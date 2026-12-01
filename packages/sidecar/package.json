@@ -1,6 +1,6 @@
 {
   "name": "@ai-rpg-engine/sidecar",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "description": "JSON-RPC sidecar for the AI RPG Engine — one authoritative sim process, N rendering clients",
   "type": "module",
   "main": "./dist/index.js",

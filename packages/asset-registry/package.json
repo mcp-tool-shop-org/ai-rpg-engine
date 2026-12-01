@@ -1,6 +1,6 @@
 {
   "name": "@ai-rpg-engine/asset-registry",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "description": "Content-addressed asset registry for portraits, icons, and media in AI RPG Engine",
   "type": "module",
   "main": "./dist/index.js",

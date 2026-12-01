@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [4.0.1] - 2026-12-01
+
+- fix(deps): resolve cross-spawn critical and 13 transitive advisories via npm audit fix (#50)
+- fix(docker): upgrade Debian 12 libpam, libzstd1, and zlib1g to clear Trivy HIGH CVEs (#51)
+
 ## [4.0.0] - 2026-11-25
 
 A major release, because every `canonicalHash` value changes: the canonical pre-image now scales numbers to integers (`digest_spec_version: 2`). It also adds two built-in AI intent profiles (`passive` and `follower`, six in all), the sidecar's `sim/resyncRequired` notice after a load, whole-world checks on every sidecar write, and player-only zone-entry presentation.

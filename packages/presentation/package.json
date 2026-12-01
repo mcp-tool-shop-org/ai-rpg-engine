@@ -1,6 +1,6 @@
 {
   "name": "@ai-rpg-engine/presentation",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "description": "Narration plan schema, render contracts, and presentation state types for AI RPG Engine",
   "type": "module",
   "main": "./dist/index.js",
