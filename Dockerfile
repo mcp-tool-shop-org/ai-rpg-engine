@@ -47,10 +47,18 @@ RUN npm ci --omit=dev --ignore-scripts
 # CRITICAL, fixed; 42496 / 42497 are perl's Archive::Tar). docker-smoke fails the
 # job on fixable HIGH/CRITICAL OS packages. apt / libapt-pkg6.0 2.6.1 (CVE-2026-109518,
 # HIGH, remote code execution via hard link reuse; fixed in 2.6.2) ship in the same
-# digest. Drop a package from the list below once the base digest carries its fix.
+# digest. The same digest also ships libpam-modules / libpam-modules-bin /
+# libpam-runtime / libpam0g 1.5.2-6+deb12u2 (CVE-2025-6020, HIGH, PAM path
+# traversal; fixed in 1.5.2-6+deb12u3), libzstd1 1.5.4+dfsg2-5 (CVE-2026-124851,
+# HIGH; fixed in 1.5.4+dfsg2-5+deb12u1), and zlib1g 1:1.2.13.dfsg-1
+# (CVE-2026-85091, HIGH; fixed in 1:1.2.13.dfsg-1+deb12u1). Drop a package from
+# the list below once the base digest carries its fix.
 USER root
 RUN apt-get update \
- && apt-get install -y --no-install-recommends --only-upgrade libpcre2-8-0 perl-base apt libapt-pkg6.0 \
+ && apt-get install -y --no-install-recommends --only-upgrade \
+      libpcre2-8-0 perl-base apt libapt-pkg6.0 \
+      libpam-modules libpam-modules-bin libpam-runtime libpam0g \
+      libzstd1 zlib1g \
  && rm -rf /var/lib/apt/lists/*
 USER node
 ENTRYPOINT ["node", "/app/packages/cli/dist/bin.js"]
