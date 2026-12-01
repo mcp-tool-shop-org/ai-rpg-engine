@@ -1,6 +1,6 @@
 {
   "name": "@ai-rpg-engine/pack-registry",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "description": "Starter pack registry, discovery, and quality rubric for AI RPG Engine",
   "type": "module",
   "main": "./dist/index.js",

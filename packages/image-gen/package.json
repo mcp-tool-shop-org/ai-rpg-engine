@@ -1,6 +1,6 @@
 {
   "name": "@ai-rpg-engine/image-gen",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "description": "Headless image generation pipeline — portrait prompts, provider abstraction, and asset storage for AI RPG Engine",
   "type": "module",
   "main": "./dist/index.js",

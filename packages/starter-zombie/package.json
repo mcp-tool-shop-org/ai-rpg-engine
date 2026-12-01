@@ -1,6 +1,6 @@
 {
   "name": "@ai-rpg-engine/starter-zombie",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "description": "AI RPG Engine zombie survival starter: Ashfall Dead",
   "type": "module",
   "main": "./dist/index.js",

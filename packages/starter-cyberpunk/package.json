@@ -1,6 +1,6 @@
 {
   "name": "@ai-rpg-engine/starter-cyberpunk",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "description": "AI RPG Engine cyberpunk starter: Neon Lockbox",
   "type": "module",
   "main": "./dist/index.js",

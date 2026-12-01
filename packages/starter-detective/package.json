@@ -1,6 +1,6 @@
 {
   "name": "@ai-rpg-engine/starter-detective",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "description": "AI RPG Engine detective starter: Gaslight Detective",
   "type": "module",
   "main": "./dist/index.js",
