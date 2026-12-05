@@ -290,8 +290,8 @@ describe('create-starter', () => {
 describe('runCreateStarter --out validation (CLI-012)', () => {
     let tmpDir: string;
     let exitSpy: MockInstance<typeof process.exit>;
-    let errSpy: ReturnType<typeof vi.spyOn>;
-    let logSpy: ReturnType<typeof vi.spyOn>;
+    let errSpy: MockInstance<typeof console.error>;
+    let logSpy: MockInstance<typeof console.log>;
 
     beforeEach(() => {
         tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-rpg-out-test-'));
@@ -361,8 +361,8 @@ describe('runCreateStarter --force safety (F-6394381d)', () => {
     let tmpDir: string;
     let originalCwd: string;
     let exitSpy: MockInstance<typeof process.exit>;
-    let errSpy: ReturnType<typeof vi.spyOn>;
-    let logSpy: ReturnType<typeof vi.spyOn>;
+    let errSpy: MockInstance<typeof console.error>;
+    let logSpy: MockInstance<typeof console.log>;
 
     beforeEach(() => {
         tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-rpg-force-test-'));

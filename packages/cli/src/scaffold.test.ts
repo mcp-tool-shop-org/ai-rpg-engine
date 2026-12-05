@@ -108,8 +108,8 @@ describe('scaffoldContent', () => {
 describe('runScaffold (CLI entry)', () => {
   let tmpDir: string;
   let exitSpy: MockInstance<typeof process.exit>;
-  let errSpy: ReturnType<typeof vi.spyOn>;
-  let logSpy: ReturnType<typeof vi.spyOn>;
+  let errSpy: MockInstance<typeof console.error>;
+  let logSpy: MockInstance<typeof console.log>;
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-rpg-runscaffold-test-'));
