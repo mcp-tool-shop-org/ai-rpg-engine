@@ -1,23 +1,21 @@
 # ai-rpg-engine: how it works
 
-Mapped at 2026-11-25 from commit 18d6551 by Atlas 1.26.0.
+Mapped at 2026-12-05 from commit 5151f22 by Atlas 1.28.0.
 
 ## What this is
 
-40 parts, mostly TypeScript (801 files), JavaScript (13), GDScript (3), CSS (2) and Astro (1). Work enters through 6 doors; CI and Release each reach 35 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.
+40 parts, mostly TypeScript (802 files), JavaScript (13), GDScript (3), CSS (2) and Astro (1). Work enters through 6 doors; CI and Release each reach 35 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.
 
-## What changed since 2026-11-24 (c678bc7)
+## What changed since 2026-11-25 (18d6551)
 
-- packages/cli/src/__fixtures__/forge-companion-roles-manifest.json is now read by packages/cli/src/c4-content-intake.test.ts and packages/cli/src/validate.test.ts.
-- packages/cli/src/__fixtures__/forge-companion-roles-pack.json is now read by packages/cli/src/c4-content-intake.test.ts and packages/cli/src/validate.test.ts.
-- packages/cli/src/__fixtures__/forge-passive-roles-manifest.json is now read by packages/cli/src/c4-content-intake.test.ts.
-- And 1 more new writer or reader of a place.
-- 5 files added and 115 changed content, across 37 parts.
+- CI runs 1 more file than before.
+- Release runs 1 more file than before.
+- 1 file added and 92 changed content, across 36 parts.
 
 ## What comes in
 
-1. **CI.** On a pull request; on a push touching 17 paths; or by hand. Runs packages/cli/src/bin.ts, scripts/check-packaging.mjs, scripts/verify-isolated-consumer.mjs and 392 more; builds docs/mixed-game-viability-proof.ts; checks templates/, docs/, eslint.config.js and 5 more; packs package-lock.json, package.json, packages/ and 1 more into an image.
-2. **Release.** When a release is published; or by hand. Runs packages/cli/src/bin.ts, scripts/check-packaging.mjs, scripts/verify-isolated-consumer.mjs and 391 more; builds docs/mixed-game-viability-proof.ts; checks templates/, docs/, eslint.config.js and 5 more; packs package-lock.json, package.json, packages/ and 1 more into an image.
+1. **CI.** On a pull request; on a push touching 17 paths; or by hand. Runs packages/cli/src/bin.ts, scripts/check-packaging.mjs, scripts/verify-isolated-consumer.mjs and 393 more; builds docs/mixed-game-viability-proof.ts; checks templates/, docs/, eslint.config.js and 5 more; packs package-lock.json, package.json, packages/ and 1 more into an image.
+2. **Release.** When a release is published; or by hand. Runs packages/cli/src/bin.ts, scripts/check-packaging.mjs, scripts/verify-isolated-consumer.mjs and 392 more; builds docs/mixed-game-viability-proof.ts; checks templates/, docs/, eslint.config.js and 5 more; packs package-lock.json, package.json, packages/ and 1 more into an image.
 3. **Deploy site to GitHub Pages.** On a pull request touching 2 paths; on a push to main touching 2 paths; or by hand. Runs site/astro.config.mjs and site/src/.
 4. **Docs Integrity.** On a pull request touching 5 paths; on a push touching 5 paths; or by hand. Runs docs/check-docs-integrity.mjs.
 5. **ai-rpg-engine** (a command people run). Runs packages/cli/src/bin.ts.
@@ -50,7 +48,7 @@ Mapped at 2026-11-25 from commit 18d6551 by Atlas 1.26.0.
 
 ## The other doors
 
-**Release** runs packages/cli/src/bin.ts, scripts/check-packaging.mjs, scripts/verify-isolated-consumer.mjs and 391 more, builds docs/mixed-game-viability-proof.ts, checks templates/, docs/, eslint.config.js and 5 more, packs package-lock.json, package.json, packages/ and 1 more into an image, writes to docs/c0-alignment/intake-table.json, docs/c0-alignment/reverse-table.json, docs/c0-alignment/version-skew.json and docs/contract-v1/rng-audit.json, and publishes workspace packages to npm and a container image (on a run by hand, only with dry_run false).
+**Release** runs packages/cli/src/bin.ts, scripts/check-packaging.mjs, scripts/verify-isolated-consumer.mjs and 392 more, builds docs/mixed-game-viability-proof.ts, checks templates/, docs/, eslint.config.js and 5 more, packs package-lock.json, package.json, packages/ and 1 more into an image, writes to docs/c0-alignment/intake-table.json, docs/c0-alignment/reverse-table.json, docs/c0-alignment/version-skew.json and docs/contract-v1/rng-audit.json, and publishes workspace packages to npm and a container image (on a run by hand, only with dry_run false).
 
 **Deploy site to GitHub Pages** runs site/astro.config.mjs and site/src/, and deploys the site on main.
 
@@ -120,7 +118,7 @@ These are candidates from names and call order, not a judgement.
 
 ## Hand-authored
 
-People write .claude/, .github/, dogfood/, fixtures/, the repository root and site/; 21 writes with paths built at run time may land here.
+People write .claude/, .github/, dogfood/, the repository root and site/. The data in fixtures/ is written by no code this map names; 21 writes with paths built at run time may land here.
 
 ## Where to start
 
@@ -138,7 +136,7 @@ Read those in order to follow one pull request end to end.
 - 12 writes and 9 reads go to the directory the command is run in, not to this repository.
 - 6 writes and 3 reads go to a temporary directory, not to this repository.
 - 4 commands are built at run time and not followed, 3 of them in tests.
-- CI runs or checks 436 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 436.
-- Release runs or checks 435 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 435.
+- CI runs or checks 437 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 437.
+- Release runs or checks 436 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 436.
 
 Regenerate with `npx --yes @dogfood-lab/atlas map`.
