@@ -189,7 +189,7 @@ describe('replayGame --replay (P8-WL-001/P8-PS-004: restore-then-continue, never
   let tmpDir: string;
   let originalCwd: string;
   let exitSpy: MockInstance<typeof process.exit>;
-  let logSpy: ReturnType<typeof vi.spyOn>;
+  let logSpy: MockInstance<typeof console.log>;
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-rpg-replay-test-'));
@@ -2226,7 +2226,7 @@ describe('replayGame --checkpoint / --list-checkpoints (F-b369c8c5)', () => {
   let tmpDir: string;
   let originalCwd: string;
   let exitSpy: MockInstance<typeof process.exit>;
-  let logSpy: ReturnType<typeof vi.spyOn>;
+  let logSpy: MockInstance<typeof console.log>;
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-rpg-checkpoint-replay-test-'));
@@ -2352,7 +2352,7 @@ describe('replayGame — ignored-arg honesty (F-fedb2573)', () => {
   describe('through replayGame itself', () => {
     let tmpDir: string;
     let originalCwd: string;
-    let logSpy: ReturnType<typeof vi.spyOn>;
+    let logSpy: MockInstance<typeof console.log>;
 
     beforeEach(() => {
       tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-rpg-replay-honesty-test-'));
