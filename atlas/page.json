@@ -208,53 +208,38 @@
   ],
   "changes": {
     "fileCounts": {
-      "added": 5,
-      "changed": 115,
+      "added": 1,
+      "assigned": 0,
+      "changed": 92,
       "moved": 0,
-      "parts": 37,
-      "removed": 0
+      "parts": 36,
+      "removed": 0,
+      "unassigned": 0
     },
     "items": [
       {
-        "kind": "landing",
-        "sentence": "packages/cli/src/__fixtures__/forge-companion-roles-manifest.json is now read by packages/cli/src/c4-content-intake.test.ts and packages/cli/src/validate.test.ts.",
+        "kind": "door",
+        "sentence": "CI runs 1 more file than before.",
         "subjects": [
-          "packages/cli/src/__fixtures__/forge-companion-roles-manifest.json",
-          "packages/cli/src/c4-content-intake.test.ts",
-          "packages/cli/src/validate.test.ts"
+          ".github/workflows/ci.yml"
         ]
       },
       {
-        "kind": "landing",
-        "sentence": "packages/cli/src/__fixtures__/forge-companion-roles-pack.json is now read by packages/cli/src/c4-content-intake.test.ts and packages/cli/src/validate.test.ts.",
+        "kind": "door",
+        "sentence": "Release runs 1 more file than before.",
         "subjects": [
-          "packages/cli/src/__fixtures__/forge-companion-roles-pack.json",
-          "packages/cli/src/c4-content-intake.test.ts",
-          "packages/cli/src/validate.test.ts"
+          ".github/workflows/release.yml"
         ]
-      },
-      {
-        "kind": "landing",
-        "sentence": "packages/cli/src/__fixtures__/forge-passive-roles-manifest.json is now read by packages/cli/src/c4-content-intake.test.ts.",
-        "subjects": [
-          "packages/cli/src/__fixtures__/forge-passive-roles-manifest.json",
-          "packages/cli/src/c4-content-intake.test.ts"
-        ]
-      },
-      {
-        "kind": "landing",
-        "sentence": "And 1 more new writer or reader of a place.",
-        "subjects": []
       },
       {
         "kind": "counts",
-        "sentence": "5 files added and 115 changed content, across 37 parts.",
+        "sentence": "1 file added and 92 changed content, across 36 parts.",
         "subjects": []
       }
     ],
     "since": {
-      "commit": "c678bc7ee4d869df08e91d8e3c2f9e669b37f437",
-      "generatedAt": "2026-11-24T13:33:16.359Z"
+      "commit": "18d65510f5c367d3e8d6314aba382d110b0e77c4",
+      "generatedAt": "2026-11-25T12:36:56.552Z"
     },
     "unchanged": false
   },
@@ -340,9 +325,9 @@
     "Window: 180 days; a pair counts from 10 shared commits, since 53 source files reach 10 revisions; the floor falls to 3 when fewer than 20 do."
   ],
   "changesTogetherWithTests": 12,
-  "commit": "18d65510f5c367d3e8d6314aba382d110b0e77c4",
+  "commit": "5151f2242c196fec6b8fe86bf55d2e59241f4624",
   "defaultBranch": "main",
-  "derived": "40 parts, mostly TypeScript (801 files), JavaScript (13), GDScript (3), CSS (2) and Astro (1). Work enters through 6 doors; CI and Release each reach 35 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.",
+  "derived": "40 parts, mostly TypeScript (802 files), JavaScript (13), GDScript (3), CSS (2) and Astro (1). Work enters through 6 doors; CI and Release each reach 35 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.",
   "doors": [
     {
       "builds": [
@@ -407,7 +392,7 @@
         {
           "boundary": "content-schema",
           "depth": 0,
-          "files": 21
+          "files": 22
         },
         {
           "boundary": "core",
@@ -583,9 +568,9 @@
         "packages/cli/src/c0-version-skew.test.ts",
         "packages/content-schema/src/ability-pack-validate.test.ts",
         "packages/content-schema/src/build-catalog.test.ts",
+        "packages/content-schema/src/gate-next-major.test.ts",
         "packages/content-schema/src/intake.test.ts",
         "packages/content-schema/src/json-schema.test.ts",
-        "packages/content-schema/src/loader-from-file.test.ts",
         "packages/core/src/actions.test.ts",
         "packages/core/src/channels.test.ts",
         "packages/core/src/deserialize-rebind.test.ts",
@@ -711,8 +696,8 @@
         "scripts/gates.test.ts",
         "templates/starter/src/starter.test.ts"
       ],
-      "runsCount": 395,
-      "runsMore": 392,
+      "runsCount": 396,
+      "runsMore": 393,
       "sends": [
         "uploads coverage to Codecov"
       ],
@@ -786,7 +771,7 @@
         {
           "boundary": "content-schema",
           "depth": 0,
-          "files": 21
+          "files": 22
         },
         {
           "boundary": "core",
@@ -962,9 +947,9 @@
         "packages/cli/src/c1-conformance.test.ts",
         "packages/content-schema/src/ability-pack-validate.test.ts",
         "packages/content-schema/src/build-catalog.test.ts",
+        "packages/content-schema/src/gate-next-major.test.ts",
         "packages/content-schema/src/intake.test.ts",
         "packages/content-schema/src/json-schema.test.ts",
-        "packages/content-schema/src/loader-from-file.test.ts",
         "packages/core/src/actions.test.ts",
         "packages/core/src/channels.test.ts",
         "packages/core/src/deserialize-rebind.test.ts",
@@ -1090,8 +1075,8 @@
         "scripts/gates.test.ts",
         "templates/starter/src/starter.test.ts"
       ],
-      "runsCount": 394,
-      "runsMore": 391,
+      "runsCount": 395,
+      "runsMore": 392,
       "sends": [
         "publishes workspace packages to npm and a container image (on a run by hand, only with dry_run false)"
       ],
@@ -1538,7 +1523,7 @@
       "to": "pack-registry"
     }
   ],
-  "engine": "1.26.0",
+  "engine": "1.28.0",
   "generated": [
     {
       "place": "docs/c0-alignment/intake-table.json",
@@ -1589,7 +1574,7 @@
       ]
     }
   ],
-  "generatedAt": "2026-11-25T12:36:56.552Z",
+  "generatedAt": "2026-12-05T18:42:46.253Z",
   "limits": [
     "5 imports could not be resolved: `fixtures/verify_state_digest_vectors.gd` imports `res://framing.gd`; `fixtures/verify_state_digest_vectors.gd` imports `res://sidecar_client.gd`; `packages/cli/src/external-pack.ts` imports a path built at run time; and 2 more.",
     "21 writes and 34 reads use paths built at run time and are not named here.",
@@ -1599,8 +1584,8 @@
     "12 writes and 9 reads go to the directory the command is run in, not to this repository.",
     "6 writes and 3 reads go to a temporary directory, not to this repository.",
     "4 commands are built at run time and not followed, 3 of them in tests.",
-    "CI runs or checks 436 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 436.",
-    "Release runs or checks 435 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 435."
+    "CI runs or checks 437 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 437.",
+    "Release runs or checks 436 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 436."
   ],
   "mainDoor": ".github/workflows/ci.yml",
   "partLabels": {
@@ -1856,7 +1841,7 @@
   ],
   "summary": null,
   "summaryFrom": null,
-  "testFiles": 393,
+  "testFiles": 394,
   "testedBy": {
     "asset-registry": 6,
     "audio-director": 3,
@@ -1864,8 +1849,8 @@
     "character-creation": 117,
     "character-profile": 12,
     "cli": 44,
-    "content-schema": 190,
-    "core": 282,
+    "content-schema": 191,
+    "core": 283,
     "equipment": 159,
     "image-gen": 6,
     "ledger-adapter": 17,
