@@ -45,7 +45,7 @@
 - [x] `[all]` `verify` script exists (test + build in one command) (2026-03-06)
 - [x] `[all]` Version in manifest matches git tag — v4.0.1 (2026-11-25)
 - [x] `[all]` Dependency scanning runs in CI (npm audit in ci.yml) (2026-03-06)
-- [ ] `[all]` SKIP: no dependabot per GitHub Actions cost rules — manual updates only
+- [x] `[all]` Dependabot configured (`.github/dependabot.yml` with `open-pull-requests-limit: 0`) (2026-12-08)
 - [x] `[npm]` `npm pack --dry-run` includes: dist/, README.md, CHANGELOG.md, LICENSE (2026-03-06)
 - [x] `[npm]` `engines.node` set to `>=20` (2026-03-06)
 - [x] `[npm]` Lockfile committed (2026-03-06)
