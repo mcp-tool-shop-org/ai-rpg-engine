@@ -332,7 +332,16 @@ export function questProgressRequired(stage: QuestStage): number | undefined {
 
 /** Strip terminal punctuation so the renderer's own `.` never doubles up. */
 function stripTerminal(text: string): string {
-  return text.replace(/[\s.!?]+$/u, '');
+  let end = text.length;
+  while (end > 0) {
+    const ch = text[end - 1];
+    if (ch === '.' || ch === '!' || ch === '?' || /\s/u.test(ch)) {
+      end--;
+    } else {
+      break;
+    }
+  }
+  return end === text.length ? text : text.slice(0, end);
 }
 
 /** The stage's one-line player hook: description first, then name. */

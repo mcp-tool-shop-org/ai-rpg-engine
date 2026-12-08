@@ -11,7 +11,9 @@ Security fixes ship only in the latest 4.x release. The last 3.x release was 3.1
 
 ## Reporting a Vulnerability
 
-Email: **64996768+mcp-tool-shop@users.noreply.github.com**
+**Preferred:** Open a [GitHub Security Advisory](https://github.com/mcp-tool-shop-org/ai-rpg-engine/security/advisories/new) (`https://github.com/mcp-tool-shop-org/ai-rpg-engine/security/advisories/new`).
+
+**Email:** **64996768+mcp-tool-shop@users.noreply.github.com**
 
 Include:
 - Description of the vulnerability
@@ -26,6 +28,7 @@ Include:
 | Acknowledge report | 48 hours |
 | Assess severity | 7 days |
 | Release fix | 30 days |
+| Coordinated disclosure window | Up to 90 days |
 
 ## Scope
 

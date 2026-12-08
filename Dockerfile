@@ -8,8 +8,8 @@
 #
 # Digest last verified 2026-10-15 against Docker Hub tag 24-bookworm-slim
 # (Node 24.22.0, index sha256:a5f4366e834695d5f363b920c104953a535d3a9864d1bdf74566a0ebe01daee5,
-# linux/amd64 + linux/arm64). Dependabot is a SHIP_GATE skip — re-verify
-# this digest when bumping Node 24. Do not add dependabot.yml.
+# linux/amd64 + linux/arm64). Tracked via .github/dependabot.yml (open-pull-requests-limit: 0) —
+# re-verify this digest when bumping Node 24.
 
 # --- build stage: compile the whole workspace ---
 FROM node:24-bookworm-slim@sha256:a5f4366e834695d5f363b920c104953a535d3a9864d1bdf74566a0ebe01daee5 AS build
