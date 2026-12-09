@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [4.0.2] - 2026-12-08
+
+### Security
+
+- **CodeQL ReDoS remediation & fuzz testing (`@ai-rpg-engine/modules`, `@ai-rpg-engine/ollama`, `@ai-rpg-engine/core`):** Remediated ReDoS alerts in `quest-core` and `ollama/parsers`, and added `fast-check` property/fuzz test suites (`state-transforms.fuzz.test.ts`, `quest-core.fuzz.test.ts`, `parsers.fuzz.test.ts`) (#57).
+- **Dependency & lockfile advisories:** Upgraded `vitest` and `@vitest/coverage-v8` to `^4.1.12` with a `ws` `^8.22.3` override to clear dev-only `tinypool`/`ws` advisories (#55), and resolved HIGH/CRITICAL lockfile advisories in `site/` (#53).
+- **OpenSSF Scorecard, Best Practices & supply-chain hardening:** Added `.github/workflows/scorecard.yml` (#56), hardened CI workflows, `Dockerfile`, `.github/dependabot.yml`, `CONTRIBUTING.md`, and `SECURITY.md` (#57), and added the OpenSSF Best Practices Passing badge to `README.md` (#58).
+
+### Changed
+
+- **Atlas CI pin:** Updated `@dogfood-lab/atlas` CI pin from `1.26.0` to `1.28.0` and regenerated `atlas/` (#54).
+
 ## [4.0.1] - 2026-12-01
 
 - fix(deps): resolve cross-spawn critical and 13 transitive advisories via npm audit fix (#50)

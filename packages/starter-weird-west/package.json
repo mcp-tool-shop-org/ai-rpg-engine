@@ -1,6 +1,6 @@
 {
   "name": "@ai-rpg-engine/starter-weird-west",
-  "version": "4.0.1",
+  "version": "4.0.2",
   "description": "AI RPG Engine weird west starter: Dust Devil's Bargain",
   "type": "module",
   "main": "./dist/index.js",
