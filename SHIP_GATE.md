@@ -43,7 +43,7 @@
 ## D. Shipping Hygiene
 
 - [x] `[all]` `verify` script exists (test + build in one command) (2026-03-06)
-- [x] `[all]` Version in manifest matches git tag — v4.0.1 (2026-11-25)
+- [x] `[all]` Version in manifest matches git tag — v4.0.2 (2026-12-08)
 - [x] `[all]` Dependency scanning runs in CI (npm audit in ci.yml) (2026-03-06)
 - [x] `[all]` Dependabot configured (`.github/dependabot.yml` with `open-pull-requests-limit: 0`) (2026-12-08)
 - [x] `[npm]` `npm pack --dry-run` includes: dist/, README.md, CHANGELOG.md, LICENSE (2026-03-06)

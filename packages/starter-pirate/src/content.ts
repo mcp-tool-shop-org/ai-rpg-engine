@@ -12,7 +12,7 @@ import type { ItemCatalog } from '@ai-rpg-engine/equipment';
 export const manifest: GameManifest = {
   id: 'black-flag-requiem',
   title: 'Black Flag Requiem',
-  version: '4.0.1',
+  version: '4.0.2',
   engineVersion: '>=4.0.0 <5.0.0',
   ruleset: 'pirate-minimal',
   modules: [
@@ -756,7 +756,7 @@ export const packMeta: PackMetadata = {
   tones: ['gritty', 'atmospheric'],
   tags: ['naval', 'treasure', 'cursed', 'exploration'],
   engineVersion: '>=4.0.0 <5.0.0',
-  version: '4.0.1',
+  version: '4.0.2',
   description: 'Captain a pirate vessel through port towns and cursed waters. Strike deals, fight the navy, and brave a sunken shrine.',
   narratorTone: 'pirate adventure, salty, atmospheric, treacherous',
 };
