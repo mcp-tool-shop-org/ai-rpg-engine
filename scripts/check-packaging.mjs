@@ -92,7 +92,7 @@ function walkExports(exp, via, out) {
   }
   if (exp && typeof exp === 'object') {
     for (const [key, val] of Object.entries(exp)) {
-      if (key === 'import' || key === 'default' || key.startsWith('.')) {
+      if (key === 'import' || key === 'default' || key === 'browser' || key.startsWith('.')) {
         const next = key.startsWith('.') ? `${via}["${key}"]` : `${via}.${key}`;
         walkExports(val, next, out);
       }

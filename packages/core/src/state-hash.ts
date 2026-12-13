@@ -3,7 +3,7 @@
 // ruling 2026-07-29): this is the cross-language identity check hosts can
 // run without taking a sidecar dependency.
 
-import { createHash } from 'node:crypto';
+import { sha256Hex } from './sha256.js';
 import type { WorldState } from './types.js';
 
 /** Decimal places kept for non-integers. Matches sidecar WIRE_PRECISION. */
@@ -13,6 +13,7 @@ export const STATE_HASH_PRECISION = 6;
 export function canonicalizeForHash(value: unknown): unknown {
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) return null;
+    if (Object.is(value, -0)) return 0;
     if (Number.isInteger(value)) return value;
     const factor = 10 ** STATE_HASH_PRECISION;
     return Math.round(value * factor) / factor;
@@ -37,10 +38,7 @@ export function canonicalizeForHash(value: unknown): unknown {
  * a `@ai-rpg-engine/sidecar` dependency.
  */
 export function stateHash(world: WorldState): string {
-  return createHash('sha256')
-    .update(JSON.stringify(canonicalizeForHash(world)))
-    .digest('hex')
-    .slice(0, 32);
+  return sha256Hex(JSON.stringify(canonicalizeForHash(world))).slice(0, 32);
 }
 
 /** Descriptive alias for {@link stateHash} over core world state. */

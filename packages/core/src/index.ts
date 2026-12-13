@@ -11,6 +11,7 @@ export * from './actions.js';
 export * from './modules.js';
 export * from './formulas.js';
 export * from './channels.js';
+export * from './sha256.js';
 export * from './state-hash.js';
 export * from './state-digest.js';
 export * from './engine.js';

@@ -18,7 +18,7 @@
 // Every failure here is HARD and every report is a diff: what was expected, what
 // arrived, and what to do about it. A gate that warns is a gate that is ignored.
 
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '@ai-rpg-engine/core';
 import type { ContentPack } from './refs.js';
 import type { ValidationError } from './validate.js';
 import { satisfiesRange, isBareVersion, parseVersion, SemVerError } from './semver-range.js';
@@ -277,7 +277,7 @@ export function computeContentHash(pack: ContentPack): string {
   for (const key of SIM_AFFECTING_KEYS) {
     if (raw[key] !== undefined) subset[key] = raw[key];
   }
-  return `sha256:${createHash('sha256').update(canonicalize(subset)).digest('hex')}`;
+  return `sha256:${sha256Hex(canonicalize(subset))}`;
 }
 
 // --- Suggestion (a courtesy, never a fallback) ----------------------------

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-12-12
+
+### Added
+
+- **100% Browser-Pure Runtime & Load Gate (`@ai-rpg-engine/core`, `@ai-rpg-engine/content-schema`, `@ai-rpg-engine/modules`):** Added synchronous pure-JS UTF-8 FIPS 180-4 `sha256Hex` / `sha256Bytes` to `@ai-rpg-engine/core` (replacing `node:crypto` in `state-hash.ts` and `content-schema/gate.ts` with 100% byte-exact Node digest parity), added browser conditional `"exports"` (`"."` `browser` condition + `./browser` and `./node` subpaths) to `@ai-rpg-engine/content-schema` isolating `loadContentFromFile` and `toJsonSchema` filesystem helpers from browser bundles, added `"sideEffects": false` across pure library packages, replaced `"*"` internal workspace ranges with `"^4.0.0"`, and enforced transitive zero-`node:*` browser graph purity in Vitest.
+
 ## [4.0.2] - 2026-12-08
 
 ### Security

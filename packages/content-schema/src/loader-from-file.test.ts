@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import { loadContentFromFile } from './loader.js';
+import { loadContentFromFile } from './loader-node.js';
 
 // CA-DX-01: loadContentFromFile reads a JSON file from local disk, parses it
 // (guarding malformed JSON with a STRUCTURED error in the LoadResult shape — never

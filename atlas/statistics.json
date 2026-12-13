@@ -157,7 +157,7 @@
       "confidence": "full",
       "highWater": 0.796067,
       "name": "cli",
-      "qualifyingSourceCommits": 119,
+      "qualifyingSourceCommits": 120,
       "rebaseline": null
     },
     {
@@ -235,7 +235,7 @@
       "confidence": "low",
       "highWater": null,
       "name": "core",
-      "qualifyingSourceCommits": 25,
+      "qualifyingSourceCommits": 26,
       "rebaseline": null
     },
     {
@@ -390,7 +390,7 @@
       "confidence": "full",
       "highWater": 0.8125,
       "name": "modules",
-      "qualifyingSourceCommits": 114,
+      "qualifyingSourceCommits": 115,
       "rebaseline": null
     },
     {
@@ -406,7 +406,7 @@
       "confidence": "full",
       "highWater": 1,
       "name": "ollama",
-      "qualifyingSourceCommits": 48,
+      "qualifyingSourceCommits": 49,
       "rebaseline": null
     },
     {
@@ -476,7 +476,7 @@
       "confidence": "low",
       "highWater": null,
       "name": "root",
-      "qualifyingSourceCommits": 1,
+      "qualifyingSourceCommits": 2,
       "rebaseline": null
     },
     {
@@ -603,7 +603,7 @@
       "confidence": "low",
       "highWater": null,
       "name": "starter-bounty-hunter",
-      "qualifyingSourceCommits": 6,
+      "qualifyingSourceCommits": 7,
       "rebaseline": null
     },
     {
@@ -625,7 +625,7 @@
       "confidence": "low",
       "highWater": null,
       "name": "starter-colony",
-      "qualifyingSourceCommits": 23,
+      "qualifyingSourceCommits": 24,
       "rebaseline": null
     },
     {
@@ -647,7 +647,7 @@
       "confidence": "low",
       "highWater": null,
       "name": "starter-cyberpunk",
-      "qualifyingSourceCommits": 20,
+      "qualifyingSourceCommits": 21,
       "rebaseline": null
     },
     {
@@ -669,7 +669,7 @@
       "confidence": "low",
       "highWater": null,
       "name": "starter-detective",
-      "qualifyingSourceCommits": 23,
+      "qualifyingSourceCommits": 24,
       "rebaseline": null
     },
     {
@@ -692,7 +692,7 @@
       "confidence": "full",
       "highWater": null,
       "name": "starter-fantasy",
-      "qualifyingSourceCommits": 30,
+      "qualifyingSourceCommits": 31,
       "rebaseline": null
     },
     {
@@ -715,7 +715,7 @@
       "confidence": "low",
       "highWater": null,
       "name": "starter-gladiator",
-      "qualifyingSourceCommits": 26,
+      "qualifyingSourceCommits": 27,
       "rebaseline": null
     },
     {
@@ -738,7 +738,7 @@
       "confidence": "low",
       "highWater": null,
       "name": "starter-merchant",
-      "qualifyingSourceCommits": 20,
+      "qualifyingSourceCommits": 21,
       "rebaseline": null
     },
     {
@@ -761,7 +761,7 @@
       "confidence": "low",
       "highWater": null,
       "name": "starter-pirate",
-      "qualifyingSourceCommits": 24,
+      "qualifyingSourceCommits": 25,
       "rebaseline": null
     },
     {
@@ -783,7 +783,7 @@
       "confidence": "low",
       "highWater": null,
       "name": "starter-ronin",
-      "qualifyingSourceCommits": 21,
+      "qualifyingSourceCommits": 22,
       "rebaseline": null
     },
     {
@@ -805,7 +805,7 @@
       "confidence": "low",
       "highWater": null,
       "name": "starter-vampire",
-      "qualifyingSourceCommits": 21,
+      "qualifyingSourceCommits": 22,
       "rebaseline": null
     },
     {
@@ -827,7 +827,7 @@
       "confidence": "low",
       "highWater": null,
       "name": "starter-weird-west",
-      "qualifyingSourceCommits": 21,
+      "qualifyingSourceCommits": 22,
       "rebaseline": null
     },
     {
@@ -849,7 +849,7 @@
       "confidence": "low",
       "highWater": null,
       "name": "starter-zombie",
-      "qualifyingSourceCommits": 23,
+      "qualifyingSourceCommits": 24,
       "rebaseline": null
     },
     {
@@ -881,24 +881,34 @@
         "path": ".gitattributes"
       },
       {
-        "commits": 28,
-        "lines": 637,
+        "commits": 1,
+        "lines": 25,
+        "path": ".github/dependabot.yml"
+      },
+      {
+        "commits": 30,
+        "lines": 652,
         "path": ".github/workflows/ci.yml"
       },
       {
-        "commits": 7,
-        "lines": 142,
+        "commits": 8,
+        "lines": 148,
         "path": ".github/workflows/docs-integrity.yml"
       },
       {
-        "commits": 7,
-        "lines": 74,
+        "commits": 8,
+        "lines": 79,
         "path": ".github/workflows/pages.yml"
       },
       {
-        "commits": 15,
-        "lines": 730,
+        "commits": 16,
+        "lines": 737,
         "path": ".github/workflows/release.yml"
+      },
+      {
+        "commits": 1,
+        "lines": 57,
+        "path": ".github/workflows/scorecard.yml"
       },
       {
         "commits": 9,
@@ -911,13 +921,18 @@
         "path": ".polyglot-pins.json"
       },
       {
-        "commits": 59,
-        "lines": 2342,
+        "commits": 60,
+        "lines": 2354,
         "path": "CHANGELOG.md"
       },
       {
-        "commits": 11,
-        "lines": 127,
+        "commits": 1,
+        "lines": 45,
+        "path": "CONTRIBUTING.md"
+      },
+      {
+        "commits": 12,
+        "lines": 131,
         "path": "Dockerfile"
       },
       {
@@ -951,8 +966,8 @@
         "path": "README.ja.md"
       },
       {
-        "commits": 43,
-        "lines": 870,
+        "commits": 45,
+        "lines": 872,
         "path": "README.md"
       },
       {
@@ -971,18 +986,18 @@
         "path": "SCORECARD.md"
       },
       {
-        "commits": 6,
-        "lines": 125,
+        "commits": 7,
+        "lines": 130,
         "path": "SECURITY.md"
       },
       {
-        "commits": 43,
-        "lines": 110,
+        "commits": 45,
+        "lines": 114,
         "path": "SHIP_GATE.md"
       },
       {
-        "commits": 14,
-        "lines": 601,
+        "commits": 15,
+        "lines": 627,
         "path": "atlas/README.md"
       },
       {
@@ -991,18 +1006,18 @@
         "path": "atlas/boundaries.yaml"
       },
       {
-        "commits": 14,
-        "lines": 5245,
+        "commits": 15,
+        "lines": 5324,
         "path": "atlas/page.json"
       },
       {
-        "commits": 14,
-        "lines": 44663,
+        "commits": 15,
+        "lines": 46330,
         "path": "atlas/statistics.json"
       },
       {
-        "commits": 14,
-        "lines": 106502,
+        "commits": 15,
+        "lines": 143170,
         "path": "atlas/structure.json"
       },
       {
@@ -1361,18 +1376,18 @@
         "path": "fixtures/verify_state_digest_vectors.gd"
       },
       {
-        "commits": 51,
-        "lines": 3391,
+        "commits": 54,
+        "lines": 4948,
         "path": "package-lock.json"
       },
       {
-        "commits": 40,
-        "lines": 86,
+        "commits": 43,
+        "lines": 96,
         "path": "package.json"
       },
       {
-        "commits": 37,
-        "lines": 74,
+        "commits": 38,
+        "lines": 76,
         "path": "packages/asset-registry/package.json"
       },
       {
@@ -1416,8 +1431,8 @@
         "path": "packages/asset-registry/src/types.ts"
       },
       {
-        "commits": 38,
-        "lines": 98,
+        "commits": 39,
+        "lines": 100,
         "path": "packages/audio-director/package.json"
       },
       {
@@ -1451,8 +1466,8 @@
         "path": "packages/campaign-memory/README.md"
       },
       {
-        "commits": 39,
-        "lines": 80,
+        "commits": 40,
+        "lines": 82,
         "path": "packages/campaign-memory/package.json"
       },
       {
@@ -1556,8 +1571,8 @@
         "path": "packages/character-creation/README.zh.md"
       },
       {
-        "commits": 39,
-        "lines": 108,
+        "commits": 40,
+        "lines": 110,
         "path": "packages/character-creation/package.json"
       },
       {
@@ -1666,8 +1681,8 @@
         "path": "packages/character-profile/README.zh.md"
       },
       {
-        "commits": 40,
-        "lines": 130,
+        "commits": 41,
+        "lines": 132,
         "path": "packages/character-profile/package.json"
       },
       {
@@ -1751,8 +1766,8 @@
         "path": "packages/cli/README.md"
       },
       {
-        "commits": 42,
-        "lines": 98,
+        "commits": 43,
+        "lines": 100,
         "path": "packages/cli/package.json"
       },
       {
@@ -1796,8 +1811,8 @@
         "path": "packages/cli/src/audit-content.ts"
       },
       {
-        "commits": 33,
-        "lines": 5949,
+        "commits": 34,
+        "lines": 5955,
         "path": "packages/cli/src/bin.test.ts"
       },
       {
@@ -1906,8 +1921,8 @@
         "path": "packages/cli/src/consumer-surface-seen.test.ts"
       },
       {
-        "commits": 6,
-        "lines": 388,
+        "commits": 7,
+        "lines": 396,
         "path": "packages/cli/src/create-starter.test.ts"
       },
       {
@@ -2081,8 +2096,8 @@
         "path": "packages/cli/src/restore-session.ts"
       },
       {
-        "commits": 6,
-        "lines": 64,
+        "commits": 7,
+        "lines": 68,
         "path": "packages/cli/src/scaffold.test.ts"
       },
       {
@@ -2186,8 +2201,8 @@
         "path": "packages/content-schema/README.zh.md"
       },
       {
-        "commits": 39,
-        "lines": 86,
+        "commits": 40,
+        "lines": 88,
         "path": "packages/content-schema/package.json"
       },
       {
@@ -2346,8 +2361,8 @@
         "path": "packages/core/README.zh.md"
       },
       {
-        "commits": 37,
-        "lines": 74,
+        "commits": 38,
+        "lines": 76,
         "path": "packages/core/package.json"
       },
       {
@@ -2476,6 +2491,11 @@
         "path": "packages/core/src/state-hash.ts"
       },
       {
+        "commits": 1,
+        "lines": 149,
+        "path": "packages/core/src/state-transforms.fuzz.test.ts"
+      },
+      {
         "commits": 2,
         "lines": 30,
         "path": "packages/core/src/test-harness.test.ts"
@@ -2551,8 +2571,8 @@
         "path": "packages/equipment/README.zh.md"
       },
       {
-        "commits": 38,
-        "lines": 82,
+        "commits": 39,
+        "lines": 84,
         "path": "packages/equipment/package.json"
       },
       {
@@ -2621,8 +2641,8 @@
         "path": "packages/image-gen/README.md"
       },
       {
-        "commits": 39,
-        "lines": 86,
+        "commits": 40,
+        "lines": 88,
         "path": "packages/image-gen/package.json"
       },
       {
@@ -2711,8 +2731,8 @@
         "path": "packages/ledger-adapter/README.md"
       },
       {
-        "commits": 31,
-        "lines": 131,
+        "commits": 32,
+        "lines": 133,
         "path": "packages/ledger-adapter/package.json"
       },
       {
@@ -2946,8 +2966,8 @@
         "path": "packages/ledger-adapter/tsconfig.test.json"
       },
       {
-        "commits": 37,
-        "lines": 74,
+        "commits": 38,
+        "lines": 76,
         "path": "packages/modules/package.json"
       },
       {
@@ -3506,13 +3526,18 @@
         "path": "packages/modules/src/profile.ts"
       },
       {
+        "commits": 1,
+        "lines": 156,
+        "path": "packages/modules/src/quest-core.fuzz.test.ts"
+      },
+      {
         "commits": 6,
         "lines": 1240,
         "path": "packages/modules/src/quest-core.test.ts"
       },
       {
-        "commits": 3,
-        "lines": 1375,
+        "commits": 4,
+        "lines": 1386,
         "path": "packages/modules/src/quest-core.ts"
       },
       {
@@ -3696,8 +3721,8 @@
         "path": "packages/ollama/README.zh.md"
       },
       {
-        "commits": 38,
-        "lines": 88,
+        "commits": 39,
+        "lines": 90,
         "path": "packages/ollama/package.json"
       },
       {
@@ -4081,13 +4106,18 @@
         "path": "packages/ollama/src/packaging.test.ts"
       },
       {
+        "commits": 1,
+        "lines": 148,
+        "path": "packages/ollama/src/parsers.fuzz.test.ts"
+      },
+      {
         "commits": 2,
         "lines": 112,
         "path": "packages/ollama/src/parsers.test.ts"
       },
       {
-        "commits": 2,
-        "lines": 14,
+        "commits": 3,
+        "lines": 297,
         "path": "packages/ollama/src/parsers.ts"
       },
       {
@@ -4276,8 +4306,8 @@
         "path": "packages/pack-registry/README.zh.md"
       },
       {
-        "commits": 39,
-        "lines": 80,
+        "commits": 40,
+        "lines": 82,
         "path": "packages/pack-registry/package.json"
       },
       {
@@ -4346,8 +4376,8 @@
         "path": "packages/presentation/README.md"
       },
       {
-        "commits": 37,
-        "lines": 74,
+        "commits": 38,
+        "lines": 76,
         "path": "packages/presentation/package.json"
       },
       {
@@ -4386,8 +4416,8 @@
         "path": "packages/rumor-system/README.md"
       },
       {
-        "commits": 37,
-        "lines": 74,
+        "commits": 38,
+        "lines": 76,
         "path": "packages/rumor-system/package.json"
       },
       {
@@ -4461,8 +4491,8 @@
         "path": "packages/sidecar/gdscript/sidecar_client.gd"
       },
       {
-        "commits": 16,
-        "lines": 128,
+        "commits": 17,
+        "lines": 130,
         "path": "packages/sidecar/package.json"
       },
       {
@@ -4566,8 +4596,8 @@
         "path": "packages/soundpack-core/README.md"
       },
       {
-        "commits": 37,
-        "lines": 74,
+        "commits": 38,
+        "lines": 76,
         "path": "packages/soundpack-core/package.json"
       },
       {
@@ -4681,8 +4711,8 @@
         "path": "packages/starter-bounty-hunter/README.zh.md"
       },
       {
-        "commits": 13,
-        "lines": 118,
+        "commits": 14,
+        "lines": 120,
         "path": "packages/starter-bounty-hunter/package.json"
       },
       {
@@ -4696,8 +4726,8 @@
         "path": "packages/starter-bounty-hunter/src/content-truth.test.ts"
       },
       {
-        "commits": 18,
-        "lines": 2118,
+        "commits": 19,
+        "lines": 2122,
         "path": "packages/starter-bounty-hunter/src/content.ts"
       },
       {
@@ -4776,8 +4806,8 @@
         "path": "packages/starter-colony/README.zh.md"
       },
       {
-        "commits": 37,
-        "lines": 74,
+        "commits": 38,
+        "lines": 76,
         "path": "packages/starter-colony/package.json"
       },
       {
@@ -4796,8 +4826,8 @@
         "path": "packages/starter-colony/src/content.test.ts"
       },
       {
-        "commits": 29,
-        "lines": 679,
+        "commits": 30,
+        "lines": 683,
         "path": "packages/starter-colony/src/content.ts"
       },
       {
@@ -4851,8 +4881,8 @@
         "path": "packages/starter-cyberpunk/README.md"
       },
       {
-        "commits": 37,
-        "lines": 74,
+        "commits": 38,
+        "lines": 76,
         "path": "packages/starter-cyberpunk/package.json"
       },
       {
@@ -4866,8 +4896,8 @@
         "path": "packages/starter-cyberpunk/src/content.test.ts"
       },
       {
-        "commits": 27,
-        "lines": 581,
+        "commits": 28,
+        "lines": 585,
         "path": "packages/starter-cyberpunk/src/content.ts"
       },
       {
@@ -4951,8 +4981,8 @@
         "path": "packages/starter-detective/README.zh.md"
       },
       {
-        "commits": 37,
-        "lines": 74,
+        "commits": 38,
+        "lines": 76,
         "path": "packages/starter-detective/package.json"
       },
       {
@@ -4971,8 +5001,8 @@
         "path": "packages/starter-detective/src/content.test.ts"
       },
       {
-        "commits": 29,
-        "lines": 673,
+        "commits": 30,
+        "lines": 677,
         "path": "packages/starter-detective/src/content.ts"
       },
       {
@@ -5021,8 +5051,8 @@
         "path": "packages/starter-fantasy/README.md"
       },
       {
-        "commits": 40,
-        "lines": 90,
+        "commits": 41,
+        "lines": 92,
         "path": "packages/starter-fantasy/package.json"
       },
       {
@@ -5031,8 +5061,8 @@
         "path": "packages/starter-fantasy/src/content-truth.test.ts"
       },
       {
-        "commits": 16,
-        "lines": 1632,
+        "commits": 17,
+        "lines": 1636,
         "path": "packages/starter-fantasy/src/content.json"
       },
       {
@@ -5041,8 +5071,8 @@
         "path": "packages/starter-fantasy/src/content.test.ts"
       },
       {
-        "commits": 36,
-        "lines": 947,
+        "commits": 37,
+        "lines": 951,
         "path": "packages/starter-fantasy/src/content.ts"
       },
       {
@@ -5131,8 +5161,8 @@
         "path": "packages/starter-gladiator/README.zh.md"
       },
       {
-        "commits": 37,
-        "lines": 74,
+        "commits": 38,
+        "lines": 76,
         "path": "packages/starter-gladiator/package.json"
       },
       {
@@ -5151,8 +5181,8 @@
         "path": "packages/starter-gladiator/src/content.test.ts"
       },
       {
-        "commits": 28,
-        "lines": 622,
+        "commits": 29,
+        "lines": 626,
         "path": "packages/starter-gladiator/src/content.ts"
       },
       {
@@ -5251,8 +5281,8 @@
         "path": "packages/starter-merchant/README.zh.md"
       },
       {
-        "commits": 19,
-        "lines": 132,
+        "commits": 20,
+        "lines": 134,
         "path": "packages/starter-merchant/package.json"
       },
       {
@@ -5271,8 +5301,8 @@
         "path": "packages/starter-merchant/src/content.test.ts"
       },
       {
-        "commits": 24,
-        "lines": 2416,
+        "commits": 25,
+        "lines": 2420,
         "path": "packages/starter-merchant/src/content.ts"
       },
       {
@@ -5346,8 +5376,8 @@
         "path": "packages/starter-pirate/README.md"
       },
       {
-        "commits": 37,
-        "lines": 74,
+        "commits": 38,
+        "lines": 76,
         "path": "packages/starter-pirate/package.json"
       },
       {
@@ -5366,8 +5396,8 @@
         "path": "packages/starter-pirate/src/content.test.ts"
       },
       {
-        "commits": 31,
-        "lines": 811,
+        "commits": 32,
+        "lines": 815,
         "path": "packages/starter-pirate/src/content.ts"
       },
       {
@@ -5446,8 +5476,8 @@
         "path": "packages/starter-ronin/README.zh.md"
       },
       {
-        "commits": 37,
-        "lines": 74,
+        "commits": 38,
+        "lines": 76,
         "path": "packages/starter-ronin/package.json"
       },
       {
@@ -5466,8 +5496,8 @@
         "path": "packages/starter-ronin/src/content.test.ts"
       },
       {
-        "commits": 27,
-        "lines": 650,
+        "commits": 28,
+        "lines": 654,
         "path": "packages/starter-ronin/src/content.ts"
       },
       {
@@ -5551,8 +5581,8 @@
         "path": "packages/starter-vampire/README.zh.md"
       },
       {
-        "commits": 37,
-        "lines": 74,
+        "commits": 38,
+        "lines": 76,
         "path": "packages/starter-vampire/package.json"
       },
       {
@@ -5571,8 +5601,8 @@
         "path": "packages/starter-vampire/src/content.test.ts"
       },
       {
-        "commits": 27,
-        "lines": 611,
+        "commits": 28,
+        "lines": 615,
         "path": "packages/starter-vampire/src/content.ts"
       },
       {
@@ -5656,8 +5686,8 @@
         "path": "packages/starter-weird-west/README.zh.md"
       },
       {
-        "commits": 37,
-        "lines": 74,
+        "commits": 38,
+        "lines": 76,
         "path": "packages/starter-weird-west/package.json"
       },
       {
@@ -5671,8 +5701,8 @@
         "path": "packages/starter-weird-west/src/content.test.ts"
       },
       {
-        "commits": 29,
-        "lines": 729,
+        "commits": 30,
+        "lines": 733,
         "path": "packages/starter-weird-west/src/content.ts"
       },
       {
@@ -5716,8 +5746,8 @@
         "path": "packages/starter-zombie/README.md"
       },
       {
-        "commits": 37,
-        "lines": 74,
+        "commits": 38,
+        "lines": 76,
         "path": "packages/starter-zombie/package.json"
       },
       {
@@ -5736,8 +5766,8 @@
         "path": "packages/starter-zombie/src/content.test.ts"
       },
       {
-        "commits": 30,
-        "lines": 656,
+        "commits": 31,
+        "lines": 660,
         "path": "packages/starter-zombie/src/content.ts"
       },
       {
@@ -5791,8 +5821,8 @@
         "path": "packages/terminal-ui/README.md"
       },
       {
-        "commits": 39,
-        "lines": 92,
+        "commits": 40,
+        "lines": 94,
         "path": "packages/terminal-ui/package.json"
       },
       {
@@ -6036,8 +6066,8 @@
         "path": "templates/starter/SCAFFOLD.md"
       },
       {
-        "commits": 37,
-        "lines": 162,
+        "commits": 39,
+        "lines": 166,
         "path": "templates/starter/package.json"
       },
       {
@@ -6081,8 +6111,8 @@
         "path": "tsconfig.tests.json"
       },
       {
-        "commits": 3,
-        "lines": 96,
+        "commits": 4,
+        "lines": 175,
         "path": "vitest.config.ts"
       }
     ]
@@ -6091,9 +6121,9 @@
     "level": "full",
     "reason": "at least 30 qualifying commits, and at least 20 source files reach 10 revisions"
   },
-  "generatedAt": "2026-12-05T18:42:46.253Z",
+  "generatedAt": "2026-12-13T00:51:20.623Z",
   "generatedFrom": {
-    "commit": "5151f2242c196fec6b8fe86bf55d2e59241f4624"
+    "commit": "1a416557ecffcfca56fd9933812b730960c0f481"
   },
   "packageImports": {
     "filesWithLeftOutImports": 0,
@@ -6135,9 +6165,9 @@
     {
       "a": "README.es.md",
       "b": "README.md",
-      "either": 22,
+      "either": 24,
       "shared": 12,
-      "strength": 0.545455
+      "strength": 0.5
     },
     {
       "a": "README.es.md",
@@ -6177,9 +6207,9 @@
     {
       "a": "README.fr.md",
       "b": "README.md",
-      "either": 22,
+      "either": 24,
       "shared": 12,
-      "strength": 0.545455
+      "strength": 0.5
     },
     {
       "a": "README.fr.md",
@@ -6212,9 +6242,9 @@
     {
       "a": "README.hi.md",
       "b": "README.md",
-      "either": 22,
+      "either": 24,
       "shared": 12,
-      "strength": 0.545455
+      "strength": 0.5
     },
     {
       "a": "README.hi.md",
@@ -6240,9 +6270,9 @@
     {
       "a": "README.it.md",
       "b": "README.md",
-      "either": 22,
+      "either": 24,
       "shared": 12,
-      "strength": 0.545455
+      "strength": 0.5
     },
     {
       "a": "README.it.md",
@@ -6261,9 +6291,9 @@
     {
       "a": "README.ja.md",
       "b": "README.md",
-      "either": 22,
+      "either": 24,
       "shared": 12,
-      "strength": 0.545455
+      "strength": 0.5
     },
     {
       "a": "README.ja.md",
@@ -6282,16 +6312,16 @@
     {
       "a": "README.md",
       "b": "README.pt-BR.md",
-      "either": 22,
+      "either": 24,
       "shared": 12,
-      "strength": 0.545455
+      "strength": 0.5
     },
     {
       "a": "README.md",
       "b": "README.zh.md",
-      "either": 22,
+      "either": 24,
       "shared": 12,
-      "strength": 0.545455
+      "strength": 0.5
     },
     {
       "a": "README.pt-BR.md",
@@ -6303,1346 +6333,1346 @@
     {
       "a": "SHIP_GATE.md",
       "b": "package.json",
-      "either": 22,
-      "shared": 12,
-      "strength": 0.545455
+      "either": 25,
+      "shared": 14,
+      "strength": 0.56
     },
     {
       "a": "SHIP_GATE.md",
       "b": "packages/asset-registry/package.json",
-      "either": 22,
-      "shared": 11,
+      "either": 24,
+      "shared": 12,
       "strength": 0.5
     },
     {
       "a": "SHIP_GATE.md",
       "b": "packages/core/package.json",
-      "either": 22,
-      "shared": 11,
+      "either": 24,
+      "shared": 12,
       "strength": 0.5
     },
     {
       "a": "SHIP_GATE.md",
       "b": "packages/modules/package.json",
-      "either": 22,
-      "shared": 11,
+      "either": 24,
+      "shared": 12,
       "strength": 0.5
     },
     {
       "a": "SHIP_GATE.md",
       "b": "packages/ollama/package.json",
-      "either": 22,
-      "shared": 11,
+      "either": 24,
+      "shared": 12,
       "strength": 0.5
     },
     {
       "a": "SHIP_GATE.md",
       "b": "packages/presentation/package.json",
-      "either": 22,
-      "shared": 11,
+      "either": 24,
+      "shared": 12,
       "strength": 0.5
     },
     {
       "a": "SHIP_GATE.md",
       "b": "packages/rumor-system/package.json",
-      "either": 22,
-      "shared": 11,
+      "either": 24,
+      "shared": 12,
       "strength": 0.5
     },
     {
       "a": "SHIP_GATE.md",
       "b": "packages/soundpack-core/package.json",
-      "either": 22,
-      "shared": 11,
+      "either": 24,
+      "shared": 12,
       "strength": 0.5
     },
     {
       "a": "SHIP_GATE.md",
       "b": "packages/starter-colony/package.json",
-      "either": 22,
-      "shared": 11,
+      "either": 24,
+      "shared": 12,
       "strength": 0.5
     },
     {
       "a": "SHIP_GATE.md",
       "b": "packages/starter-cyberpunk/package.json",
-      "either": 22,
-      "shared": 11,
+      "either": 24,
+      "shared": 12,
       "strength": 0.5
     },
     {
       "a": "SHIP_GATE.md",
       "b": "packages/starter-detective/package.json",
-      "either": 22,
-      "shared": 11,
+      "either": 24,
+      "shared": 12,
       "strength": 0.5
     },
     {
       "a": "SHIP_GATE.md",
       "b": "packages/starter-gladiator/package.json",
-      "either": 22,
-      "shared": 11,
+      "either": 24,
+      "shared": 12,
       "strength": 0.5
     },
     {
       "a": "SHIP_GATE.md",
       "b": "packages/starter-pirate/package.json",
-      "either": 22,
-      "shared": 11,
+      "either": 24,
+      "shared": 12,
       "strength": 0.5
     },
     {
       "a": "SHIP_GATE.md",
       "b": "packages/starter-ronin/package.json",
-      "either": 22,
-      "shared": 11,
+      "either": 24,
+      "shared": 12,
       "strength": 0.5
     },
     {
       "a": "SHIP_GATE.md",
       "b": "packages/starter-vampire/package.json",
-      "either": 22,
-      "shared": 11,
+      "either": 24,
+      "shared": 12,
       "strength": 0.5
     },
     {
       "a": "SHIP_GATE.md",
       "b": "packages/starter-weird-west/package.json",
-      "either": 22,
-      "shared": 11,
+      "either": 24,
+      "shared": 12,
       "strength": 0.5
     },
     {
       "a": "SHIP_GATE.md",
       "b": "packages/starter-zombie/package.json",
-      "either": 22,
-      "shared": 11,
+      "either": 24,
+      "shared": 12,
       "strength": 0.5
     },
     {
       "a": "package.json",
       "b": "packages/asset-registry/package.json",
-      "either": 17,
-      "shared": 14,
-      "strength": 0.823529
+      "either": 20,
+      "shared": 15,
+      "strength": 0.75
     },
     {
       "a": "package.json",
       "b": "packages/audio-director/package.json",
-      "either": 18,
-      "shared": 14,
-      "strength": 0.777778
+      "either": 21,
+      "shared": 15,
+      "strength": 0.714286
     },
     {
       "a": "package.json",
       "b": "packages/campaign-memory/package.json",
-      "either": 18,
-      "shared": 14,
-      "strength": 0.777778
+      "either": 21,
+      "shared": 15,
+      "strength": 0.714286
     },
     {
       "a": "package.json",
       "b": "packages/character-creation/package.json",
-      "either": 19,
-      "shared": 14,
-      "strength": 0.736842
+      "either": 22,
+      "shared": 15,
+      "strength": 0.681818
     },
     {
       "a": "package.json",
       "b": "packages/character-profile/package.json",
-      "either": 19,
-      "shared": 14,
-      "strength": 0.736842
+      "either": 22,
+      "shared": 15,
+      "strength": 0.681818
     },
     {
       "a": "package.json",
       "b": "packages/cli/package.json",
-      "either": 20,
-      "shared": 14,
-      "strength": 0.7
+      "either": 23,
+      "shared": 15,
+      "strength": 0.652174
     },
     {
       "a": "package.json",
       "b": "packages/content-schema/package.json",
-      "either": 18,
-      "shared": 14,
-      "strength": 0.777778
+      "either": 21,
+      "shared": 15,
+      "strength": 0.714286
     },
     {
       "a": "package.json",
       "b": "packages/core/package.json",
-      "either": 17,
-      "shared": 14,
-      "strength": 0.823529
+      "either": 20,
+      "shared": 15,
+      "strength": 0.75
     },
     {
       "a": "package.json",
       "b": "packages/equipment/package.json",
-      "either": 18,
-      "shared": 14,
-      "strength": 0.777778
+      "either": 21,
+      "shared": 15,
+      "strength": 0.714286
     },
     {
       "a": "package.json",
       "b": "packages/image-gen/package.json",
-      "either": 18,
-      "shared": 14,
-      "strength": 0.777778
+      "either": 21,
+      "shared": 15,
+      "strength": 0.714286
     },
     {
       "a": "package.json",
       "b": "packages/modules/package.json",
-      "either": 17,
-      "shared": 14,
-      "strength": 0.823529
+      "either": 20,
+      "shared": 15,
+      "strength": 0.75
     },
     {
       "a": "package.json",
       "b": "packages/ollama/package.json",
-      "either": 17,
-      "shared": 14,
-      "strength": 0.823529
+      "either": 20,
+      "shared": 15,
+      "strength": 0.75
     },
     {
       "a": "package.json",
       "b": "packages/pack-registry/package.json",
-      "either": 18,
-      "shared": 14,
-      "strength": 0.777778
+      "either": 21,
+      "shared": 15,
+      "strength": 0.714286
     },
     {
       "a": "package.json",
       "b": "packages/presentation/package.json",
-      "either": 17,
-      "shared": 14,
-      "strength": 0.823529
+      "either": 20,
+      "shared": 15,
+      "strength": 0.75
     },
     {
       "a": "package.json",
       "b": "packages/rumor-system/package.json",
-      "either": 17,
-      "shared": 14,
-      "strength": 0.823529
+      "either": 20,
+      "shared": 15,
+      "strength": 0.75
     },
     {
       "a": "package.json",
       "b": "packages/soundpack-core/package.json",
-      "either": 17,
-      "shared": 14,
-      "strength": 0.823529
+      "either": 20,
+      "shared": 15,
+      "strength": 0.75
     },
     {
       "a": "package.json",
       "b": "packages/starter-colony/package.json",
-      "either": 17,
-      "shared": 14,
-      "strength": 0.823529
+      "either": 20,
+      "shared": 15,
+      "strength": 0.75
     },
     {
       "a": "package.json",
       "b": "packages/starter-cyberpunk/package.json",
-      "either": 17,
-      "shared": 14,
-      "strength": 0.823529
+      "either": 20,
+      "shared": 15,
+      "strength": 0.75
     },
     {
       "a": "package.json",
       "b": "packages/starter-detective/package.json",
-      "either": 17,
-      "shared": 14,
-      "strength": 0.823529
+      "either": 20,
+      "shared": 15,
+      "strength": 0.75
     },
     {
       "a": "package.json",
       "b": "packages/starter-fantasy/package.json",
-      "either": 19,
-      "shared": 14,
-      "strength": 0.736842
+      "either": 22,
+      "shared": 15,
+      "strength": 0.681818
     },
     {
       "a": "package.json",
       "b": "packages/starter-gladiator/package.json",
-      "either": 17,
-      "shared": 14,
-      "strength": 0.823529
+      "either": 20,
+      "shared": 15,
+      "strength": 0.75
     },
     {
       "a": "package.json",
       "b": "packages/starter-pirate/package.json",
-      "either": 17,
-      "shared": 14,
-      "strength": 0.823529
+      "either": 20,
+      "shared": 15,
+      "strength": 0.75
     },
     {
       "a": "package.json",
       "b": "packages/starter-ronin/package.json",
-      "either": 17,
-      "shared": 14,
-      "strength": 0.823529
+      "either": 20,
+      "shared": 15,
+      "strength": 0.75
     },
     {
       "a": "package.json",
       "b": "packages/starter-vampire/package.json",
-      "either": 17,
-      "shared": 14,
-      "strength": 0.823529
+      "either": 20,
+      "shared": 15,
+      "strength": 0.75
     },
     {
       "a": "package.json",
       "b": "packages/starter-weird-west/package.json",
-      "either": 17,
-      "shared": 14,
-      "strength": 0.823529
+      "either": 20,
+      "shared": 15,
+      "strength": 0.75
     },
     {
       "a": "package.json",
       "b": "packages/starter-zombie/package.json",
-      "either": 17,
-      "shared": 14,
-      "strength": 0.823529
+      "either": 20,
+      "shared": 15,
+      "strength": 0.75
     },
     {
       "a": "package.json",
       "b": "packages/terminal-ui/package.json",
-      "either": 19,
-      "shared": 14,
-      "strength": 0.736842
+      "either": 22,
+      "shared": 15,
+      "strength": 0.681818
     },
     {
       "a": "package.json",
       "b": "templates/starter/package.json",
-      "either": 20,
-      "shared": 12,
-      "strength": 0.6
+      "either": 23,
+      "shared": 14,
+      "strength": 0.608696
     },
     {
       "a": "packages/asset-registry/package.json",
       "b": "packages/audio-director/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/asset-registry/package.json",
       "b": "packages/campaign-memory/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/asset-registry/package.json",
-      "b": "packages/character-creation/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/asset-registry/package.json",
-      "b": "packages/character-profile/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/asset-registry/package.json",
-      "b": "packages/cli/package.json",
-      "either": 18,
-      "shared": 15,
-      "strength": 0.833333
-    },
-    {
-      "a": "packages/asset-registry/package.json",
-      "b": "packages/content-schema/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/asset-registry/package.json",
-      "b": "packages/core/package.json",
-      "either": 15,
-      "shared": 15,
-      "strength": 1
-    },
-    {
-      "a": "packages/asset-registry/package.json",
-      "b": "packages/equipment/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/asset-registry/package.json",
-      "b": "packages/image-gen/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/asset-registry/package.json",
-      "b": "packages/modules/package.json",
-      "either": 15,
-      "shared": 15,
-      "strength": 1
-    },
-    {
-      "a": "packages/asset-registry/package.json",
-      "b": "packages/ollama/package.json",
-      "either": 15,
-      "shared": 15,
-      "strength": 1
-    },
-    {
-      "a": "packages/asset-registry/package.json",
-      "b": "packages/pack-registry/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/asset-registry/package.json",
-      "b": "packages/presentation/package.json",
-      "either": 15,
-      "shared": 15,
-      "strength": 1
-    },
-    {
-      "a": "packages/asset-registry/package.json",
-      "b": "packages/rumor-system/package.json",
-      "either": 15,
-      "shared": 15,
-      "strength": 1
-    },
-    {
-      "a": "packages/asset-registry/package.json",
-      "b": "packages/soundpack-core/package.json",
-      "either": 15,
-      "shared": 15,
-      "strength": 1
-    },
-    {
-      "a": "packages/asset-registry/package.json",
-      "b": "packages/starter-colony/package.json",
-      "either": 15,
-      "shared": 15,
-      "strength": 1
-    },
-    {
-      "a": "packages/asset-registry/package.json",
-      "b": "packages/starter-cyberpunk/package.json",
-      "either": 15,
-      "shared": 15,
-      "strength": 1
-    },
-    {
-      "a": "packages/asset-registry/package.json",
-      "b": "packages/starter-detective/package.json",
-      "either": 15,
-      "shared": 15,
-      "strength": 1
-    },
-    {
-      "a": "packages/asset-registry/package.json",
-      "b": "packages/starter-fantasy/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/asset-registry/package.json",
-      "b": "packages/starter-gladiator/package.json",
-      "either": 15,
-      "shared": 15,
-      "strength": 1
-    },
-    {
-      "a": "packages/asset-registry/package.json",
-      "b": "packages/starter-pirate/package.json",
-      "either": 15,
-      "shared": 15,
-      "strength": 1
-    },
-    {
-      "a": "packages/asset-registry/package.json",
-      "b": "packages/starter-ronin/package.json",
-      "either": 15,
-      "shared": 15,
-      "strength": 1
-    },
-    {
-      "a": "packages/asset-registry/package.json",
-      "b": "packages/starter-vampire/package.json",
-      "either": 15,
-      "shared": 15,
-      "strength": 1
-    },
-    {
-      "a": "packages/asset-registry/package.json",
-      "b": "packages/starter-weird-west/package.json",
-      "either": 15,
-      "shared": 15,
-      "strength": 1
-    },
-    {
-      "a": "packages/asset-registry/package.json",
-      "b": "packages/starter-zombie/package.json",
-      "either": 15,
-      "shared": 15,
-      "strength": 1
-    },
-    {
-      "a": "packages/asset-registry/package.json",
-      "b": "packages/terminal-ui/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/asset-registry/package.json",
-      "b": "templates/starter/package.json",
-      "either": 18,
-      "shared": 13,
-      "strength": 0.722222
-    },
-    {
-      "a": "packages/audio-director/package.json",
-      "b": "packages/campaign-memory/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/audio-director/package.json",
-      "b": "packages/character-creation/package.json",
       "either": 17,
       "shared": 16,
       "strength": 0.941176
     },
     {
-      "a": "packages/audio-director/package.json",
-      "b": "packages/character-profile/package.json",
-      "either": 17,
-      "shared": 16,
-      "strength": 0.941176
-    },
-    {
-      "a": "packages/audio-director/package.json",
-      "b": "packages/cli/package.json",
-      "either": 19,
-      "shared": 15,
-      "strength": 0.789474
-    },
-    {
-      "a": "packages/audio-director/package.json",
-      "b": "packages/content-schema/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/audio-director/package.json",
-      "b": "packages/core/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/audio-director/package.json",
-      "b": "packages/equipment/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/audio-director/package.json",
-      "b": "packages/image-gen/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/audio-director/package.json",
-      "b": "packages/modules/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/audio-director/package.json",
-      "b": "packages/ollama/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/audio-director/package.json",
-      "b": "packages/pack-registry/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/audio-director/package.json",
-      "b": "packages/presentation/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/audio-director/package.json",
-      "b": "packages/rumor-system/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/audio-director/package.json",
-      "b": "packages/soundpack-core/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/audio-director/package.json",
-      "b": "packages/starter-colony/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/audio-director/package.json",
-      "b": "packages/starter-cyberpunk/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/audio-director/package.json",
-      "b": "packages/starter-detective/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/audio-director/package.json",
-      "b": "packages/starter-fantasy/package.json",
-      "either": 18,
-      "shared": 15,
-      "strength": 0.833333
-    },
-    {
-      "a": "packages/audio-director/package.json",
-      "b": "packages/starter-gladiator/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/audio-director/package.json",
-      "b": "packages/starter-pirate/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/audio-director/package.json",
-      "b": "packages/starter-ronin/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/audio-director/package.json",
-      "b": "packages/starter-vampire/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/audio-director/package.json",
-      "b": "packages/starter-weird-west/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/audio-director/package.json",
-      "b": "packages/starter-zombie/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/audio-director/package.json",
-      "b": "packages/terminal-ui/package.json",
-      "either": 18,
-      "shared": 15,
-      "strength": 0.833333
-    },
-    {
-      "a": "packages/audio-director/package.json",
-      "b": "templates/starter/package.json",
-      "either": 18,
-      "shared": 14,
-      "strength": 0.777778
-    },
-    {
-      "a": "packages/campaign-memory/package.json",
+      "a": "packages/asset-registry/package.json",
       "b": "packages/character-creation/package.json",
       "either": 18,
-      "shared": 15,
-      "strength": 0.833333
-    },
-    {
-      "a": "packages/campaign-memory/package.json",
-      "b": "packages/character-profile/package.json",
-      "either": 17,
       "shared": 16,
-      "strength": 0.941176
+      "strength": 0.888889
     },
     {
-      "a": "packages/campaign-memory/package.json",
-      "b": "packages/cli/package.json",
-      "either": 19,
-      "shared": 15,
-      "strength": 0.789474
-    },
-    {
-      "a": "packages/campaign-memory/package.json",
-      "b": "packages/content-schema/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/campaign-memory/package.json",
-      "b": "packages/core/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/campaign-memory/package.json",
-      "b": "packages/equipment/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/campaign-memory/package.json",
-      "b": "packages/image-gen/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/campaign-memory/package.json",
-      "b": "packages/modules/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/campaign-memory/package.json",
-      "b": "packages/ollama/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/campaign-memory/package.json",
-      "b": "packages/pack-registry/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/campaign-memory/package.json",
-      "b": "packages/presentation/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/campaign-memory/package.json",
-      "b": "packages/rumor-system/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/campaign-memory/package.json",
-      "b": "packages/soundpack-core/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/campaign-memory/package.json",
-      "b": "packages/starter-colony/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/campaign-memory/package.json",
-      "b": "packages/starter-cyberpunk/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/campaign-memory/package.json",
-      "b": "packages/starter-detective/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/campaign-memory/package.json",
-      "b": "packages/starter-fantasy/package.json",
-      "either": 18,
-      "shared": 15,
-      "strength": 0.833333
-    },
-    {
-      "a": "packages/campaign-memory/package.json",
-      "b": "packages/starter-gladiator/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/campaign-memory/package.json",
-      "b": "packages/starter-pirate/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/campaign-memory/package.json",
-      "b": "packages/starter-ronin/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/campaign-memory/package.json",
-      "b": "packages/starter-vampire/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/campaign-memory/package.json",
-      "b": "packages/starter-weird-west/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/campaign-memory/package.json",
-      "b": "packages/starter-zombie/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/campaign-memory/package.json",
-      "b": "packages/terminal-ui/package.json",
-      "either": 18,
-      "shared": 15,
-      "strength": 0.833333
-    },
-    {
-      "a": "packages/campaign-memory/package.json",
-      "b": "templates/starter/package.json",
-      "either": 19,
-      "shared": 13,
-      "strength": 0.684211
-    },
-    {
-      "a": "packages/character-creation/package.json",
+      "a": "packages/asset-registry/package.json",
       "b": "packages/character-profile/package.json",
       "either": 18,
       "shared": 16,
       "strength": 0.888889
     },
     {
-      "a": "packages/character-creation/package.json",
+      "a": "packages/asset-registry/package.json",
+      "b": "packages/cli/package.json",
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
+    },
+    {
+      "a": "packages/asset-registry/package.json",
+      "b": "packages/content-schema/package.json",
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
+    },
+    {
+      "a": "packages/asset-registry/package.json",
+      "b": "packages/core/package.json",
+      "either": 16,
+      "shared": 16,
+      "strength": 1
+    },
+    {
+      "a": "packages/asset-registry/package.json",
+      "b": "packages/equipment/package.json",
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
+    },
+    {
+      "a": "packages/asset-registry/package.json",
+      "b": "packages/image-gen/package.json",
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
+    },
+    {
+      "a": "packages/asset-registry/package.json",
+      "b": "packages/modules/package.json",
+      "either": 16,
+      "shared": 16,
+      "strength": 1
+    },
+    {
+      "a": "packages/asset-registry/package.json",
+      "b": "packages/ollama/package.json",
+      "either": 16,
+      "shared": 16,
+      "strength": 1
+    },
+    {
+      "a": "packages/asset-registry/package.json",
+      "b": "packages/pack-registry/package.json",
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
+    },
+    {
+      "a": "packages/asset-registry/package.json",
+      "b": "packages/presentation/package.json",
+      "either": 16,
+      "shared": 16,
+      "strength": 1
+    },
+    {
+      "a": "packages/asset-registry/package.json",
+      "b": "packages/rumor-system/package.json",
+      "either": 16,
+      "shared": 16,
+      "strength": 1
+    },
+    {
+      "a": "packages/asset-registry/package.json",
+      "b": "packages/soundpack-core/package.json",
+      "either": 16,
+      "shared": 16,
+      "strength": 1
+    },
+    {
+      "a": "packages/asset-registry/package.json",
+      "b": "packages/starter-colony/package.json",
+      "either": 16,
+      "shared": 16,
+      "strength": 1
+    },
+    {
+      "a": "packages/asset-registry/package.json",
+      "b": "packages/starter-cyberpunk/package.json",
+      "either": 16,
+      "shared": 16,
+      "strength": 1
+    },
+    {
+      "a": "packages/asset-registry/package.json",
+      "b": "packages/starter-detective/package.json",
+      "either": 16,
+      "shared": 16,
+      "strength": 1
+    },
+    {
+      "a": "packages/asset-registry/package.json",
+      "b": "packages/starter-fantasy/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/asset-registry/package.json",
+      "b": "packages/starter-gladiator/package.json",
+      "either": 16,
+      "shared": 16,
+      "strength": 1
+    },
+    {
+      "a": "packages/asset-registry/package.json",
+      "b": "packages/starter-pirate/package.json",
+      "either": 16,
+      "shared": 16,
+      "strength": 1
+    },
+    {
+      "a": "packages/asset-registry/package.json",
+      "b": "packages/starter-ronin/package.json",
+      "either": 16,
+      "shared": 16,
+      "strength": 1
+    },
+    {
+      "a": "packages/asset-registry/package.json",
+      "b": "packages/starter-vampire/package.json",
+      "either": 16,
+      "shared": 16,
+      "strength": 1
+    },
+    {
+      "a": "packages/asset-registry/package.json",
+      "b": "packages/starter-weird-west/package.json",
+      "either": 16,
+      "shared": 16,
+      "strength": 1
+    },
+    {
+      "a": "packages/asset-registry/package.json",
+      "b": "packages/starter-zombie/package.json",
+      "either": 16,
+      "shared": 16,
+      "strength": 1
+    },
+    {
+      "a": "packages/asset-registry/package.json",
+      "b": "packages/terminal-ui/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/asset-registry/package.json",
+      "b": "templates/starter/package.json",
+      "either": 20,
+      "shared": 14,
+      "strength": 0.7
+    },
+    {
+      "a": "packages/audio-director/package.json",
+      "b": "packages/campaign-memory/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/audio-director/package.json",
+      "b": "packages/character-creation/package.json",
+      "either": 18,
+      "shared": 17,
+      "strength": 0.944444
+    },
+    {
+      "a": "packages/audio-director/package.json",
+      "b": "packages/character-profile/package.json",
+      "either": 18,
+      "shared": 17,
+      "strength": 0.944444
+    },
+    {
+      "a": "packages/audio-director/package.json",
       "b": "packages/cli/package.json",
       "either": 20,
+      "shared": 16,
+      "strength": 0.8
+    },
+    {
+      "a": "packages/audio-director/package.json",
+      "b": "packages/content-schema/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/audio-director/package.json",
+      "b": "packages/core/package.json",
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
+    },
+    {
+      "a": "packages/audio-director/package.json",
+      "b": "packages/equipment/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/audio-director/package.json",
+      "b": "packages/image-gen/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/audio-director/package.json",
+      "b": "packages/modules/package.json",
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
+    },
+    {
+      "a": "packages/audio-director/package.json",
+      "b": "packages/ollama/package.json",
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
+    },
+    {
+      "a": "packages/audio-director/package.json",
+      "b": "packages/pack-registry/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/audio-director/package.json",
+      "b": "packages/presentation/package.json",
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
+    },
+    {
+      "a": "packages/audio-director/package.json",
+      "b": "packages/rumor-system/package.json",
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
+    },
+    {
+      "a": "packages/audio-director/package.json",
+      "b": "packages/soundpack-core/package.json",
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
+    },
+    {
+      "a": "packages/audio-director/package.json",
+      "b": "packages/starter-colony/package.json",
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
+    },
+    {
+      "a": "packages/audio-director/package.json",
+      "b": "packages/starter-cyberpunk/package.json",
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
+    },
+    {
+      "a": "packages/audio-director/package.json",
+      "b": "packages/starter-detective/package.json",
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
+    },
+    {
+      "a": "packages/audio-director/package.json",
+      "b": "packages/starter-fantasy/package.json",
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
+    },
+    {
+      "a": "packages/audio-director/package.json",
+      "b": "packages/starter-gladiator/package.json",
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
+    },
+    {
+      "a": "packages/audio-director/package.json",
+      "b": "packages/starter-pirate/package.json",
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
+    },
+    {
+      "a": "packages/audio-director/package.json",
+      "b": "packages/starter-ronin/package.json",
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
+    },
+    {
+      "a": "packages/audio-director/package.json",
+      "b": "packages/starter-vampire/package.json",
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
+    },
+    {
+      "a": "packages/audio-director/package.json",
+      "b": "packages/starter-weird-west/package.json",
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
+    },
+    {
+      "a": "packages/audio-director/package.json",
+      "b": "packages/starter-zombie/package.json",
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
+    },
+    {
+      "a": "packages/audio-director/package.json",
+      "b": "packages/terminal-ui/package.json",
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
+    },
+    {
+      "a": "packages/audio-director/package.json",
+      "b": "templates/starter/package.json",
+      "either": 20,
       "shared": 15,
       "strength": 0.75
     },
     {
-      "a": "packages/character-creation/package.json",
-      "b": "packages/content-schema/package.json",
-      "either": 18,
-      "shared": 15,
-      "strength": 0.833333
-    },
-    {
-      "a": "packages/character-creation/package.json",
-      "b": "packages/core/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/character-creation/package.json",
-      "b": "packages/equipment/package.json",
-      "either": 18,
-      "shared": 15,
-      "strength": 0.833333
-    },
-    {
-      "a": "packages/character-creation/package.json",
-      "b": "packages/image-gen/package.json",
-      "either": 18,
-      "shared": 15,
-      "strength": 0.833333
-    },
-    {
-      "a": "packages/character-creation/package.json",
-      "b": "packages/modules/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/character-creation/package.json",
-      "b": "packages/ollama/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/character-creation/package.json",
-      "b": "packages/pack-registry/package.json",
-      "either": 18,
-      "shared": 15,
-      "strength": 0.833333
-    },
-    {
-      "a": "packages/character-creation/package.json",
-      "b": "packages/presentation/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/character-creation/package.json",
-      "b": "packages/rumor-system/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/character-creation/package.json",
-      "b": "packages/soundpack-core/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/character-creation/package.json",
-      "b": "packages/starter-colony/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/character-creation/package.json",
-      "b": "packages/starter-cyberpunk/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/character-creation/package.json",
-      "b": "packages/starter-detective/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/character-creation/package.json",
-      "b": "packages/starter-fantasy/package.json",
+      "a": "packages/campaign-memory/package.json",
+      "b": "packages/character-creation/package.json",
       "either": 19,
-      "shared": 15,
-      "strength": 0.789474
+      "shared": 16,
+      "strength": 0.842105
     },
     {
-      "a": "packages/character-creation/package.json",
-      "b": "packages/starter-gladiator/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "a": "packages/campaign-memory/package.json",
+      "b": "packages/character-profile/package.json",
+      "either": 18,
+      "shared": 17,
+      "strength": 0.944444
     },
     {
-      "a": "packages/character-creation/package.json",
-      "b": "packages/starter-pirate/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/character-creation/package.json",
-      "b": "packages/starter-ronin/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/character-creation/package.json",
-      "b": "packages/starter-vampire/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/character-creation/package.json",
-      "b": "packages/starter-weird-west/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/character-creation/package.json",
-      "b": "packages/starter-zombie/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/character-creation/package.json",
-      "b": "packages/terminal-ui/package.json",
-      "either": 19,
-      "shared": 15,
-      "strength": 0.789474
-    },
-    {
-      "a": "packages/character-creation/package.json",
-      "b": "templates/starter/package.json",
-      "either": 19,
-      "shared": 14,
-      "strength": 0.736842
-    },
-    {
-      "a": "packages/character-profile/package.json",
+      "a": "packages/campaign-memory/package.json",
       "b": "packages/cli/package.json",
       "either": 20,
-      "shared": 15,
-      "strength": 0.75
+      "shared": 16,
+      "strength": 0.8
     },
     {
-      "a": "packages/character-profile/package.json",
+      "a": "packages/campaign-memory/package.json",
       "b": "packages/content-schema/package.json",
       "either": 18,
-      "shared": 15,
-      "strength": 0.833333
+      "shared": 16,
+      "strength": 0.888889
     },
     {
-      "a": "packages/character-profile/package.json",
+      "a": "packages/campaign-memory/package.json",
       "b": "packages/core/package.json",
       "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "shared": 16,
+      "strength": 0.941176
     },
     {
-      "a": "packages/character-profile/package.json",
+      "a": "packages/campaign-memory/package.json",
       "b": "packages/equipment/package.json",
       "either": 18,
-      "shared": 15,
-      "strength": 0.833333
+      "shared": 16,
+      "strength": 0.888889
     },
     {
-      "a": "packages/character-profile/package.json",
+      "a": "packages/campaign-memory/package.json",
       "b": "packages/image-gen/package.json",
       "either": 18,
-      "shared": 15,
-      "strength": 0.833333
+      "shared": 16,
+      "strength": 0.888889
     },
     {
-      "a": "packages/character-profile/package.json",
+      "a": "packages/campaign-memory/package.json",
       "b": "packages/modules/package.json",
       "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "shared": 16,
+      "strength": 0.941176
     },
     {
-      "a": "packages/character-profile/package.json",
+      "a": "packages/campaign-memory/package.json",
       "b": "packages/ollama/package.json",
       "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "shared": 16,
+      "strength": 0.941176
     },
     {
-      "a": "packages/character-profile/package.json",
+      "a": "packages/campaign-memory/package.json",
       "b": "packages/pack-registry/package.json",
       "either": 18,
-      "shared": 15,
-      "strength": 0.833333
+      "shared": 16,
+      "strength": 0.888889
     },
     {
-      "a": "packages/character-profile/package.json",
+      "a": "packages/campaign-memory/package.json",
       "b": "packages/presentation/package.json",
       "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "shared": 16,
+      "strength": 0.941176
     },
     {
-      "a": "packages/character-profile/package.json",
+      "a": "packages/campaign-memory/package.json",
       "b": "packages/rumor-system/package.json",
       "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "shared": 16,
+      "strength": 0.941176
     },
     {
-      "a": "packages/character-profile/package.json",
+      "a": "packages/campaign-memory/package.json",
       "b": "packages/soundpack-core/package.json",
       "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "shared": 16,
+      "strength": 0.941176
     },
     {
-      "a": "packages/character-profile/package.json",
+      "a": "packages/campaign-memory/package.json",
       "b": "packages/starter-colony/package.json",
       "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "shared": 16,
+      "strength": 0.941176
     },
     {
-      "a": "packages/character-profile/package.json",
+      "a": "packages/campaign-memory/package.json",
       "b": "packages/starter-cyberpunk/package.json",
       "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "shared": 16,
+      "strength": 0.941176
     },
     {
-      "a": "packages/character-profile/package.json",
+      "a": "packages/campaign-memory/package.json",
       "b": "packages/starter-detective/package.json",
       "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "shared": 16,
+      "strength": 0.941176
     },
     {
-      "a": "packages/character-profile/package.json",
+      "a": "packages/campaign-memory/package.json",
       "b": "packages/starter-fantasy/package.json",
       "either": 19,
-      "shared": 15,
-      "strength": 0.789474
+      "shared": 16,
+      "strength": 0.842105
     },
     {
-      "a": "packages/character-profile/package.json",
+      "a": "packages/campaign-memory/package.json",
       "b": "packages/starter-gladiator/package.json",
       "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "shared": 16,
+      "strength": 0.941176
     },
     {
-      "a": "packages/character-profile/package.json",
+      "a": "packages/campaign-memory/package.json",
       "b": "packages/starter-pirate/package.json",
       "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "shared": 16,
+      "strength": 0.941176
     },
     {
-      "a": "packages/character-profile/package.json",
+      "a": "packages/campaign-memory/package.json",
       "b": "packages/starter-ronin/package.json",
       "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "shared": 16,
+      "strength": 0.941176
     },
     {
-      "a": "packages/character-profile/package.json",
+      "a": "packages/campaign-memory/package.json",
       "b": "packages/starter-vampire/package.json",
       "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "shared": 16,
+      "strength": 0.941176
     },
     {
-      "a": "packages/character-profile/package.json",
+      "a": "packages/campaign-memory/package.json",
       "b": "packages/starter-weird-west/package.json",
       "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "shared": 16,
+      "strength": 0.941176
     },
     {
-      "a": "packages/character-profile/package.json",
+      "a": "packages/campaign-memory/package.json",
       "b": "packages/starter-zombie/package.json",
       "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "shared": 16,
+      "strength": 0.941176
     },
     {
-      "a": "packages/character-profile/package.json",
+      "a": "packages/campaign-memory/package.json",
       "b": "packages/terminal-ui/package.json",
       "either": 19,
-      "shared": 15,
-      "strength": 0.789474
+      "shared": 16,
+      "strength": 0.842105
     },
     {
-      "a": "packages/character-profile/package.json",
-      "b": "templates/starter/package.json",
-      "either": 19,
-      "shared": 14,
-      "strength": 0.736842
-    },
-    {
-      "a": "packages/cli/package.json",
-      "b": "packages/content-schema/package.json",
-      "either": 19,
-      "shared": 15,
-      "strength": 0.789474
-    },
-    {
-      "a": "packages/cli/package.json",
-      "b": "packages/core/package.json",
-      "either": 18,
-      "shared": 15,
-      "strength": 0.833333
-    },
-    {
-      "a": "packages/cli/package.json",
-      "b": "packages/equipment/package.json",
-      "either": 19,
-      "shared": 15,
-      "strength": 0.789474
-    },
-    {
-      "a": "packages/cli/package.json",
-      "b": "packages/image-gen/package.json",
-      "either": 19,
-      "shared": 15,
-      "strength": 0.789474
-    },
-    {
-      "a": "packages/cli/package.json",
-      "b": "packages/modules/package.json",
-      "either": 18,
-      "shared": 15,
-      "strength": 0.833333
-    },
-    {
-      "a": "packages/cli/package.json",
-      "b": "packages/ollama/package.json",
-      "either": 18,
-      "shared": 15,
-      "strength": 0.833333
-    },
-    {
-      "a": "packages/cli/package.json",
-      "b": "packages/pack-registry/package.json",
-      "either": 19,
-      "shared": 15,
-      "strength": 0.789474
-    },
-    {
-      "a": "packages/cli/package.json",
-      "b": "packages/presentation/package.json",
-      "either": 18,
-      "shared": 15,
-      "strength": 0.833333
-    },
-    {
-      "a": "packages/cli/package.json",
-      "b": "packages/rumor-system/package.json",
-      "either": 18,
-      "shared": 15,
-      "strength": 0.833333
-    },
-    {
-      "a": "packages/cli/package.json",
-      "b": "packages/soundpack-core/package.json",
-      "either": 18,
-      "shared": 15,
-      "strength": 0.833333
-    },
-    {
-      "a": "packages/cli/package.json",
-      "b": "packages/starter-colony/package.json",
-      "either": 18,
-      "shared": 15,
-      "strength": 0.833333
-    },
-    {
-      "a": "packages/cli/package.json",
-      "b": "packages/starter-cyberpunk/package.json",
-      "either": 18,
-      "shared": 15,
-      "strength": 0.833333
-    },
-    {
-      "a": "packages/cli/package.json",
-      "b": "packages/starter-detective/package.json",
-      "either": 18,
-      "shared": 15,
-      "strength": 0.833333
-    },
-    {
-      "a": "packages/cli/package.json",
-      "b": "packages/starter-fantasy/package.json",
-      "either": 20,
-      "shared": 15,
-      "strength": 0.75
-    },
-    {
-      "a": "packages/cli/package.json",
-      "b": "packages/starter-gladiator/package.json",
-      "either": 18,
-      "shared": 15,
-      "strength": 0.833333
-    },
-    {
-      "a": "packages/cli/package.json",
-      "b": "packages/starter-pirate/package.json",
-      "either": 18,
-      "shared": 15,
-      "strength": 0.833333
-    },
-    {
-      "a": "packages/cli/package.json",
-      "b": "packages/starter-ronin/package.json",
-      "either": 18,
-      "shared": 15,
-      "strength": 0.833333
-    },
-    {
-      "a": "packages/cli/package.json",
-      "b": "packages/starter-vampire/package.json",
-      "either": 18,
-      "shared": 15,
-      "strength": 0.833333
-    },
-    {
-      "a": "packages/cli/package.json",
-      "b": "packages/starter-weird-west/package.json",
-      "either": 18,
-      "shared": 15,
-      "strength": 0.833333
-    },
-    {
-      "a": "packages/cli/package.json",
-      "b": "packages/starter-zombie/package.json",
-      "either": 18,
-      "shared": 15,
-      "strength": 0.833333
-    },
-    {
-      "a": "packages/cli/package.json",
-      "b": "packages/terminal-ui/package.json",
-      "either": 20,
-      "shared": 15,
-      "strength": 0.75
-    },
-    {
-      "a": "packages/cli/package.json",
+      "a": "packages/campaign-memory/package.json",
       "b": "templates/starter/package.json",
       "either": 21,
-      "shared": 13,
-      "strength": 0.619048
+      "shared": 14,
+      "strength": 0.666667
+    },
+    {
+      "a": "packages/character-creation/package.json",
+      "b": "packages/character-profile/package.json",
+      "either": 19,
+      "shared": 17,
+      "strength": 0.894737
+    },
+    {
+      "a": "packages/character-creation/package.json",
+      "b": "packages/cli/package.json",
+      "either": 21,
+      "shared": 16,
+      "strength": 0.761905
+    },
+    {
+      "a": "packages/character-creation/package.json",
+      "b": "packages/content-schema/package.json",
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
+    },
+    {
+      "a": "packages/character-creation/package.json",
+      "b": "packages/core/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/character-creation/package.json",
+      "b": "packages/equipment/package.json",
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
+    },
+    {
+      "a": "packages/character-creation/package.json",
+      "b": "packages/image-gen/package.json",
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
+    },
+    {
+      "a": "packages/character-creation/package.json",
+      "b": "packages/modules/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/character-creation/package.json",
+      "b": "packages/ollama/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/character-creation/package.json",
+      "b": "packages/pack-registry/package.json",
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
+    },
+    {
+      "a": "packages/character-creation/package.json",
+      "b": "packages/presentation/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/character-creation/package.json",
+      "b": "packages/rumor-system/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/character-creation/package.json",
+      "b": "packages/soundpack-core/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/character-creation/package.json",
+      "b": "packages/starter-colony/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/character-creation/package.json",
+      "b": "packages/starter-cyberpunk/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/character-creation/package.json",
+      "b": "packages/starter-detective/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/character-creation/package.json",
+      "b": "packages/starter-fantasy/package.json",
+      "either": 20,
+      "shared": 16,
+      "strength": 0.8
+    },
+    {
+      "a": "packages/character-creation/package.json",
+      "b": "packages/starter-gladiator/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/character-creation/package.json",
+      "b": "packages/starter-pirate/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/character-creation/package.json",
+      "b": "packages/starter-ronin/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/character-creation/package.json",
+      "b": "packages/starter-vampire/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/character-creation/package.json",
+      "b": "packages/starter-weird-west/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/character-creation/package.json",
+      "b": "packages/starter-zombie/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/character-creation/package.json",
+      "b": "packages/terminal-ui/package.json",
+      "either": 20,
+      "shared": 16,
+      "strength": 0.8
+    },
+    {
+      "a": "packages/character-creation/package.json",
+      "b": "templates/starter/package.json",
+      "either": 21,
+      "shared": 15,
+      "strength": 0.714286
+    },
+    {
+      "a": "packages/character-profile/package.json",
+      "b": "packages/cli/package.json",
+      "either": 21,
+      "shared": 16,
+      "strength": 0.761905
+    },
+    {
+      "a": "packages/character-profile/package.json",
+      "b": "packages/content-schema/package.json",
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
+    },
+    {
+      "a": "packages/character-profile/package.json",
+      "b": "packages/core/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/character-profile/package.json",
+      "b": "packages/equipment/package.json",
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
+    },
+    {
+      "a": "packages/character-profile/package.json",
+      "b": "packages/image-gen/package.json",
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
+    },
+    {
+      "a": "packages/character-profile/package.json",
+      "b": "packages/modules/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/character-profile/package.json",
+      "b": "packages/ollama/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/character-profile/package.json",
+      "b": "packages/pack-registry/package.json",
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
+    },
+    {
+      "a": "packages/character-profile/package.json",
+      "b": "packages/presentation/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/character-profile/package.json",
+      "b": "packages/rumor-system/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/character-profile/package.json",
+      "b": "packages/soundpack-core/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/character-profile/package.json",
+      "b": "packages/starter-colony/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/character-profile/package.json",
+      "b": "packages/starter-cyberpunk/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/character-profile/package.json",
+      "b": "packages/starter-detective/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/character-profile/package.json",
+      "b": "packages/starter-fantasy/package.json",
+      "either": 20,
+      "shared": 16,
+      "strength": 0.8
+    },
+    {
+      "a": "packages/character-profile/package.json",
+      "b": "packages/starter-gladiator/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/character-profile/package.json",
+      "b": "packages/starter-pirate/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/character-profile/package.json",
+      "b": "packages/starter-ronin/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/character-profile/package.json",
+      "b": "packages/starter-vampire/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/character-profile/package.json",
+      "b": "packages/starter-weird-west/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/character-profile/package.json",
+      "b": "packages/starter-zombie/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/character-profile/package.json",
+      "b": "packages/terminal-ui/package.json",
+      "either": 20,
+      "shared": 16,
+      "strength": 0.8
+    },
+    {
+      "a": "packages/character-profile/package.json",
+      "b": "templates/starter/package.json",
+      "either": 21,
+      "shared": 15,
+      "strength": 0.714286
+    },
+    {
+      "a": "packages/cli/package.json",
+      "b": "packages/content-schema/package.json",
+      "either": 20,
+      "shared": 16,
+      "strength": 0.8
+    },
+    {
+      "a": "packages/cli/package.json",
+      "b": "packages/core/package.json",
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
+    },
+    {
+      "a": "packages/cli/package.json",
+      "b": "packages/equipment/package.json",
+      "either": 20,
+      "shared": 16,
+      "strength": 0.8
+    },
+    {
+      "a": "packages/cli/package.json",
+      "b": "packages/image-gen/package.json",
+      "either": 20,
+      "shared": 16,
+      "strength": 0.8
+    },
+    {
+      "a": "packages/cli/package.json",
+      "b": "packages/modules/package.json",
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
+    },
+    {
+      "a": "packages/cli/package.json",
+      "b": "packages/ollama/package.json",
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
+    },
+    {
+      "a": "packages/cli/package.json",
+      "b": "packages/pack-registry/package.json",
+      "either": 20,
+      "shared": 16,
+      "strength": 0.8
+    },
+    {
+      "a": "packages/cli/package.json",
+      "b": "packages/presentation/package.json",
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
+    },
+    {
+      "a": "packages/cli/package.json",
+      "b": "packages/rumor-system/package.json",
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
+    },
+    {
+      "a": "packages/cli/package.json",
+      "b": "packages/soundpack-core/package.json",
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
+    },
+    {
+      "a": "packages/cli/package.json",
+      "b": "packages/starter-colony/package.json",
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
+    },
+    {
+      "a": "packages/cli/package.json",
+      "b": "packages/starter-cyberpunk/package.json",
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
+    },
+    {
+      "a": "packages/cli/package.json",
+      "b": "packages/starter-detective/package.json",
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
+    },
+    {
+      "a": "packages/cli/package.json",
+      "b": "packages/starter-fantasy/package.json",
+      "either": 21,
+      "shared": 16,
+      "strength": 0.761905
+    },
+    {
+      "a": "packages/cli/package.json",
+      "b": "packages/starter-gladiator/package.json",
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
+    },
+    {
+      "a": "packages/cli/package.json",
+      "b": "packages/starter-pirate/package.json",
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
+    },
+    {
+      "a": "packages/cli/package.json",
+      "b": "packages/starter-ronin/package.json",
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
+    },
+    {
+      "a": "packages/cli/package.json",
+      "b": "packages/starter-vampire/package.json",
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
+    },
+    {
+      "a": "packages/cli/package.json",
+      "b": "packages/starter-weird-west/package.json",
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
+    },
+    {
+      "a": "packages/cli/package.json",
+      "b": "packages/starter-zombie/package.json",
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
+    },
+    {
+      "a": "packages/cli/package.json",
+      "b": "packages/terminal-ui/package.json",
+      "either": 21,
+      "shared": 16,
+      "strength": 0.761905
+    },
+    {
+      "a": "packages/cli/package.json",
+      "b": "templates/starter/package.json",
+      "either": 23,
+      "shared": 14,
+      "strength": 0.608696
     },
     {
       "a": "packages/cli/src/director.test.ts",
@@ -7675,149 +7705,149 @@
     {
       "a": "packages/content-schema/package.json",
       "b": "packages/core/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/content-schema/package.json",
       "b": "packages/equipment/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
     },
     {
       "a": "packages/content-schema/package.json",
       "b": "packages/image-gen/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
     },
     {
       "a": "packages/content-schema/package.json",
       "b": "packages/modules/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/content-schema/package.json",
       "b": "packages/ollama/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/content-schema/package.json",
       "b": "packages/pack-registry/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
     },
     {
       "a": "packages/content-schema/package.json",
       "b": "packages/presentation/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/content-schema/package.json",
       "b": "packages/rumor-system/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/content-schema/package.json",
       "b": "packages/soundpack-core/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/content-schema/package.json",
       "b": "packages/starter-colony/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/content-schema/package.json",
       "b": "packages/starter-cyberpunk/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/content-schema/package.json",
       "b": "packages/starter-detective/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/content-schema/package.json",
       "b": "packages/starter-fantasy/package.json",
-      "either": 18,
-      "shared": 15,
-      "strength": 0.833333
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
     },
     {
       "a": "packages/content-schema/package.json",
       "b": "packages/starter-gladiator/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/content-schema/package.json",
       "b": "packages/starter-pirate/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/content-schema/package.json",
       "b": "packages/starter-ronin/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/content-schema/package.json",
       "b": "packages/starter-vampire/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/content-schema/package.json",
       "b": "packages/starter-weird-west/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/content-schema/package.json",
       "b": "packages/starter-zombie/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/content-schema/package.json",
       "b": "packages/terminal-ui/package.json",
-      "either": 18,
-      "shared": 15,
-      "strength": 0.833333
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
     },
     {
       "a": "packages/content-schema/package.json",
       "b": "templates/starter/package.json",
-      "either": 18,
-      "shared": 14,
-      "strength": 0.777778
+      "either": 20,
+      "shared": 15,
+      "strength": 0.75
     },
     {
       "a": "packages/content-schema/src/intake.test.ts",
@@ -7829,401 +7859,401 @@
     {
       "a": "packages/core/package.json",
       "b": "packages/equipment/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/core/package.json",
       "b": "packages/image-gen/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/core/package.json",
       "b": "packages/modules/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/core/package.json",
       "b": "packages/ollama/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/core/package.json",
       "b": "packages/pack-registry/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/core/package.json",
       "b": "packages/presentation/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/core/package.json",
       "b": "packages/rumor-system/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/core/package.json",
       "b": "packages/soundpack-core/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/core/package.json",
       "b": "packages/starter-colony/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/core/package.json",
       "b": "packages/starter-cyberpunk/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/core/package.json",
       "b": "packages/starter-detective/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/core/package.json",
       "b": "packages/starter-fantasy/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
     },
     {
       "a": "packages/core/package.json",
       "b": "packages/starter-gladiator/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/core/package.json",
       "b": "packages/starter-pirate/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/core/package.json",
       "b": "packages/starter-ronin/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/core/package.json",
       "b": "packages/starter-vampire/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/core/package.json",
       "b": "packages/starter-weird-west/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/core/package.json",
       "b": "packages/starter-zombie/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/core/package.json",
       "b": "packages/terminal-ui/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
     },
     {
       "a": "packages/core/package.json",
       "b": "templates/starter/package.json",
-      "either": 18,
-      "shared": 13,
-      "strength": 0.722222
+      "either": 20,
+      "shared": 14,
+      "strength": 0.7
     },
     {
       "a": "packages/equipment/package.json",
       "b": "packages/image-gen/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
     },
     {
       "a": "packages/equipment/package.json",
       "b": "packages/modules/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/equipment/package.json",
       "b": "packages/ollama/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/equipment/package.json",
       "b": "packages/pack-registry/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
     },
     {
       "a": "packages/equipment/package.json",
       "b": "packages/presentation/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/equipment/package.json",
       "b": "packages/rumor-system/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/equipment/package.json",
       "b": "packages/soundpack-core/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/equipment/package.json",
       "b": "packages/starter-colony/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/equipment/package.json",
       "b": "packages/starter-cyberpunk/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/equipment/package.json",
       "b": "packages/starter-detective/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/equipment/package.json",
       "b": "packages/starter-fantasy/package.json",
-      "either": 18,
-      "shared": 15,
-      "strength": 0.833333
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
     },
     {
       "a": "packages/equipment/package.json",
       "b": "packages/starter-gladiator/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/equipment/package.json",
       "b": "packages/starter-pirate/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/equipment/package.json",
       "b": "packages/starter-ronin/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/equipment/package.json",
       "b": "packages/starter-vampire/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/equipment/package.json",
       "b": "packages/starter-weird-west/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/equipment/package.json",
       "b": "packages/starter-zombie/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/equipment/package.json",
       "b": "packages/terminal-ui/package.json",
-      "either": 18,
-      "shared": 15,
-      "strength": 0.833333
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
     },
     {
       "a": "packages/equipment/package.json",
       "b": "templates/starter/package.json",
-      "either": 19,
-      "shared": 13,
-      "strength": 0.684211
+      "either": 21,
+      "shared": 14,
+      "strength": 0.666667
     },
     {
       "a": "packages/image-gen/package.json",
       "b": "packages/modules/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/image-gen/package.json",
       "b": "packages/ollama/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/image-gen/package.json",
       "b": "packages/pack-registry/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
     },
     {
       "a": "packages/image-gen/package.json",
       "b": "packages/presentation/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/image-gen/package.json",
       "b": "packages/rumor-system/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/image-gen/package.json",
       "b": "packages/soundpack-core/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/image-gen/package.json",
       "b": "packages/starter-colony/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/image-gen/package.json",
       "b": "packages/starter-cyberpunk/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/image-gen/package.json",
       "b": "packages/starter-detective/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/image-gen/package.json",
       "b": "packages/starter-fantasy/package.json",
-      "either": 18,
-      "shared": 15,
-      "strength": 0.833333
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
     },
     {
       "a": "packages/image-gen/package.json",
       "b": "packages/starter-gladiator/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/image-gen/package.json",
       "b": "packages/starter-pirate/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/image-gen/package.json",
       "b": "packages/starter-ronin/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/image-gen/package.json",
       "b": "packages/starter-vampire/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/image-gen/package.json",
       "b": "packages/starter-weird-west/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/image-gen/package.json",
       "b": "packages/starter-zombie/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/image-gen/package.json",
       "b": "packages/terminal-ui/package.json",
-      "either": 18,
-      "shared": 15,
-      "strength": 0.833333
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
     },
     {
       "a": "packages/image-gen/package.json",
       "b": "templates/starter/package.json",
-      "either": 19,
-      "shared": 13,
-      "strength": 0.684211
+      "either": 21,
+      "shared": 14,
+      "strength": 0.666667
     },
     {
       "a": "packages/image-gen/src/pipeline.test.ts",
@@ -8256,121 +8286,121 @@
     {
       "a": "packages/modules/package.json",
       "b": "packages/ollama/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/modules/package.json",
       "b": "packages/pack-registry/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/modules/package.json",
       "b": "packages/presentation/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/modules/package.json",
       "b": "packages/rumor-system/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/modules/package.json",
       "b": "packages/soundpack-core/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/modules/package.json",
       "b": "packages/starter-colony/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/modules/package.json",
       "b": "packages/starter-cyberpunk/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/modules/package.json",
       "b": "packages/starter-detective/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/modules/package.json",
       "b": "packages/starter-fantasy/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
     },
     {
       "a": "packages/modules/package.json",
       "b": "packages/starter-gladiator/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/modules/package.json",
       "b": "packages/starter-pirate/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/modules/package.json",
       "b": "packages/starter-ronin/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/modules/package.json",
       "b": "packages/starter-vampire/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/modules/package.json",
       "b": "packages/starter-weird-west/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/modules/package.json",
       "b": "packages/starter-zombie/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/modules/package.json",
       "b": "packages/terminal-ui/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
     },
     {
       "a": "packages/modules/package.json",
       "b": "templates/starter/package.json",
-      "either": 18,
-      "shared": 13,
-      "strength": 0.722222
+      "either": 20,
+      "shared": 14,
+      "strength": 0.7
     },
     {
       "a": "packages/modules/src/dialogue-core.test.ts",
@@ -8396,114 +8426,114 @@
     {
       "a": "packages/ollama/package.json",
       "b": "packages/pack-registry/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/ollama/package.json",
       "b": "packages/presentation/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/ollama/package.json",
       "b": "packages/rumor-system/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/ollama/package.json",
       "b": "packages/soundpack-core/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/ollama/package.json",
       "b": "packages/starter-colony/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/ollama/package.json",
       "b": "packages/starter-cyberpunk/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/ollama/package.json",
       "b": "packages/starter-detective/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/ollama/package.json",
       "b": "packages/starter-fantasy/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
     },
     {
       "a": "packages/ollama/package.json",
       "b": "packages/starter-gladiator/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/ollama/package.json",
       "b": "packages/starter-pirate/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/ollama/package.json",
       "b": "packages/starter-ronin/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/ollama/package.json",
       "b": "packages/starter-vampire/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/ollama/package.json",
       "b": "packages/starter-weird-west/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/ollama/package.json",
       "b": "packages/starter-zombie/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/ollama/package.json",
       "b": "packages/terminal-ui/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
     },
     {
       "a": "packages/ollama/package.json",
       "b": "templates/starter/package.json",
-      "either": 18,
-      "shared": 13,
-      "strength": 0.722222
+      "either": 20,
+      "shared": 14,
+      "strength": 0.7
     },
     {
       "a": "packages/ollama/src/chat-engine.test.ts",
@@ -8529,296 +8559,296 @@
     {
       "a": "packages/pack-registry/package.json",
       "b": "packages/presentation/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/pack-registry/package.json",
-      "b": "packages/rumor-system/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/pack-registry/package.json",
-      "b": "packages/soundpack-core/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/pack-registry/package.json",
-      "b": "packages/starter-colony/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/pack-registry/package.json",
-      "b": "packages/starter-cyberpunk/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/pack-registry/package.json",
-      "b": "packages/starter-detective/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
-    },
-    {
-      "a": "packages/pack-registry/package.json",
-      "b": "packages/starter-fantasy/package.json",
       "either": 17,
       "shared": 16,
       "strength": 0.941176
     },
     {
       "a": "packages/pack-registry/package.json",
+      "b": "packages/rumor-system/package.json",
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
+    },
+    {
+      "a": "packages/pack-registry/package.json",
+      "b": "packages/soundpack-core/package.json",
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
+    },
+    {
+      "a": "packages/pack-registry/package.json",
+      "b": "packages/starter-colony/package.json",
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
+    },
+    {
+      "a": "packages/pack-registry/package.json",
+      "b": "packages/starter-cyberpunk/package.json",
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
+    },
+    {
+      "a": "packages/pack-registry/package.json",
+      "b": "packages/starter-detective/package.json",
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
+    },
+    {
+      "a": "packages/pack-registry/package.json",
+      "b": "packages/starter-fantasy/package.json",
+      "either": 18,
+      "shared": 17,
+      "strength": 0.944444
+    },
+    {
+      "a": "packages/pack-registry/package.json",
       "b": "packages/starter-gladiator/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/pack-registry/package.json",
       "b": "packages/starter-pirate/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/pack-registry/package.json",
       "b": "packages/starter-ronin/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/pack-registry/package.json",
       "b": "packages/starter-vampire/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/pack-registry/package.json",
       "b": "packages/starter-weird-west/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/pack-registry/package.json",
       "b": "packages/starter-zombie/package.json",
-      "either": 16,
-      "shared": 15,
-      "strength": 0.9375
+      "either": 17,
+      "shared": 16,
+      "strength": 0.941176
     },
     {
       "a": "packages/pack-registry/package.json",
       "b": "packages/terminal-ui/package.json",
-      "either": 18,
-      "shared": 15,
-      "strength": 0.833333
+      "either": 19,
+      "shared": 16,
+      "strength": 0.842105
     },
     {
       "a": "packages/pack-registry/package.json",
       "b": "templates/starter/package.json",
-      "either": 19,
-      "shared": 13,
-      "strength": 0.684211
+      "either": 21,
+      "shared": 14,
+      "strength": 0.666667
     },
     {
       "a": "packages/presentation/package.json",
       "b": "packages/rumor-system/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/presentation/package.json",
       "b": "packages/soundpack-core/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/presentation/package.json",
       "b": "packages/starter-colony/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/presentation/package.json",
       "b": "packages/starter-cyberpunk/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/presentation/package.json",
       "b": "packages/starter-detective/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/presentation/package.json",
       "b": "packages/starter-fantasy/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
     },
     {
       "a": "packages/presentation/package.json",
       "b": "packages/starter-gladiator/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/presentation/package.json",
       "b": "packages/starter-pirate/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/presentation/package.json",
       "b": "packages/starter-ronin/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/presentation/package.json",
       "b": "packages/starter-vampire/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/presentation/package.json",
       "b": "packages/starter-weird-west/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/presentation/package.json",
       "b": "packages/starter-zombie/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/presentation/package.json",
       "b": "packages/terminal-ui/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
     },
     {
       "a": "packages/presentation/package.json",
       "b": "templates/starter/package.json",
-      "either": 18,
-      "shared": 13,
-      "strength": 0.722222
+      "either": 20,
+      "shared": 14,
+      "strength": 0.7
     },
     {
       "a": "packages/rumor-system/package.json",
       "b": "packages/soundpack-core/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/rumor-system/package.json",
       "b": "packages/starter-colony/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/rumor-system/package.json",
       "b": "packages/starter-cyberpunk/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/rumor-system/package.json",
       "b": "packages/starter-detective/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/rumor-system/package.json",
       "b": "packages/starter-fantasy/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
     },
     {
       "a": "packages/rumor-system/package.json",
       "b": "packages/starter-gladiator/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/rumor-system/package.json",
       "b": "packages/starter-pirate/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/rumor-system/package.json",
       "b": "packages/starter-ronin/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/rumor-system/package.json",
       "b": "packages/starter-vampire/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/rumor-system/package.json",
       "b": "packages/starter-weird-west/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/rumor-system/package.json",
       "b": "packages/starter-zombie/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/rumor-system/package.json",
       "b": "packages/terminal-ui/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
     },
     {
       "a": "packages/rumor-system/package.json",
       "b": "templates/starter/package.json",
-      "either": 18,
-      "shared": 13,
-      "strength": 0.722222
+      "either": 20,
+      "shared": 14,
+      "strength": 0.7
     },
     {
       "a": "packages/sidecar/src/protocol.ts",
@@ -8844,86 +8874,86 @@
     {
       "a": "packages/soundpack-core/package.json",
       "b": "packages/starter-colony/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/soundpack-core/package.json",
       "b": "packages/starter-cyberpunk/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/soundpack-core/package.json",
       "b": "packages/starter-detective/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/soundpack-core/package.json",
       "b": "packages/starter-fantasy/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
     },
     {
       "a": "packages/soundpack-core/package.json",
       "b": "packages/starter-gladiator/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/soundpack-core/package.json",
       "b": "packages/starter-pirate/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/soundpack-core/package.json",
       "b": "packages/starter-ronin/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/soundpack-core/package.json",
       "b": "packages/starter-vampire/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/soundpack-core/package.json",
       "b": "packages/starter-weird-west/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/soundpack-core/package.json",
       "b": "packages/starter-zombie/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/soundpack-core/package.json",
       "b": "packages/terminal-ui/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
     },
     {
       "a": "packages/soundpack-core/package.json",
       "b": "templates/starter/package.json",
-      "either": 18,
-      "shared": 13,
-      "strength": 0.722222
+      "either": 20,
+      "shared": 14,
+      "strength": 0.7
     },
     {
       "a": "packages/soundpack-core/src/cue-map.test.ts",
@@ -8935,464 +8965,464 @@
     {
       "a": "packages/starter-colony/package.json",
       "b": "packages/starter-cyberpunk/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/starter-colony/package.json",
       "b": "packages/starter-detective/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/starter-colony/package.json",
       "b": "packages/starter-fantasy/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/starter-colony/package.json",
-      "b": "packages/starter-gladiator/package.json",
-      "either": 15,
-      "shared": 15,
-      "strength": 1
-    },
-    {
-      "a": "packages/starter-colony/package.json",
-      "b": "packages/starter-pirate/package.json",
-      "either": 15,
-      "shared": 15,
-      "strength": 1
-    },
-    {
-      "a": "packages/starter-colony/package.json",
-      "b": "packages/starter-ronin/package.json",
-      "either": 15,
-      "shared": 15,
-      "strength": 1
-    },
-    {
-      "a": "packages/starter-colony/package.json",
-      "b": "packages/starter-vampire/package.json",
-      "either": 15,
-      "shared": 15,
-      "strength": 1
-    },
-    {
-      "a": "packages/starter-colony/package.json",
-      "b": "packages/starter-weird-west/package.json",
-      "either": 15,
-      "shared": 15,
-      "strength": 1
-    },
-    {
-      "a": "packages/starter-colony/package.json",
-      "b": "packages/starter-zombie/package.json",
-      "either": 15,
-      "shared": 15,
-      "strength": 1
-    },
-    {
-      "a": "packages/starter-colony/package.json",
-      "b": "packages/terminal-ui/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/starter-colony/package.json",
-      "b": "templates/starter/package.json",
       "either": 18,
-      "shared": 13,
-      "strength": 0.722222
+      "shared": 16,
+      "strength": 0.888889
     },
     {
-      "a": "packages/starter-cyberpunk/package.json",
-      "b": "packages/starter-detective/package.json",
-      "either": 15,
-      "shared": 15,
-      "strength": 1
-    },
-    {
-      "a": "packages/starter-cyberpunk/package.json",
-      "b": "packages/starter-fantasy/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/starter-cyberpunk/package.json",
+      "a": "packages/starter-colony/package.json",
       "b": "packages/starter-gladiator/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
-      "a": "packages/starter-cyberpunk/package.json",
+      "a": "packages/starter-colony/package.json",
       "b": "packages/starter-pirate/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
-      "a": "packages/starter-cyberpunk/package.json",
+      "a": "packages/starter-colony/package.json",
       "b": "packages/starter-ronin/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
-      "a": "packages/starter-cyberpunk/package.json",
+      "a": "packages/starter-colony/package.json",
       "b": "packages/starter-vampire/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
-      "a": "packages/starter-cyberpunk/package.json",
+      "a": "packages/starter-colony/package.json",
       "b": "packages/starter-weird-west/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
-      "a": "packages/starter-cyberpunk/package.json",
+      "a": "packages/starter-colony/package.json",
       "b": "packages/starter-zombie/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
-      "a": "packages/starter-cyberpunk/package.json",
-      "b": "packages/terminal-ui/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/starter-cyberpunk/package.json",
-      "b": "templates/starter/package.json",
-      "either": 18,
-      "shared": 13,
-      "strength": 0.722222
-    },
-    {
-      "a": "packages/starter-detective/package.json",
-      "b": "packages/starter-fantasy/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/starter-detective/package.json",
-      "b": "packages/starter-gladiator/package.json",
-      "either": 15,
-      "shared": 15,
-      "strength": 1
-    },
-    {
-      "a": "packages/starter-detective/package.json",
-      "b": "packages/starter-pirate/package.json",
-      "either": 15,
-      "shared": 15,
-      "strength": 1
-    },
-    {
-      "a": "packages/starter-detective/package.json",
-      "b": "packages/starter-ronin/package.json",
-      "either": 15,
-      "shared": 15,
-      "strength": 1
-    },
-    {
-      "a": "packages/starter-detective/package.json",
-      "b": "packages/starter-vampire/package.json",
-      "either": 15,
-      "shared": 15,
-      "strength": 1
-    },
-    {
-      "a": "packages/starter-detective/package.json",
-      "b": "packages/starter-weird-west/package.json",
-      "either": 15,
-      "shared": 15,
-      "strength": 1
-    },
-    {
-      "a": "packages/starter-detective/package.json",
-      "b": "packages/starter-zombie/package.json",
-      "either": 15,
-      "shared": 15,
-      "strength": 1
-    },
-    {
-      "a": "packages/starter-detective/package.json",
-      "b": "packages/terminal-ui/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/starter-detective/package.json",
-      "b": "templates/starter/package.json",
-      "either": 18,
-      "shared": 13,
-      "strength": 0.722222
-    },
-    {
-      "a": "packages/starter-fantasy/package.json",
-      "b": "packages/starter-gladiator/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/starter-fantasy/package.json",
-      "b": "packages/starter-pirate/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/starter-fantasy/package.json",
-      "b": "packages/starter-ronin/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/starter-fantasy/package.json",
-      "b": "packages/starter-vampire/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/starter-fantasy/package.json",
-      "b": "packages/starter-weird-west/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/starter-fantasy/package.json",
-      "b": "packages/starter-zombie/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
-    },
-    {
-      "a": "packages/starter-fantasy/package.json",
+      "a": "packages/starter-colony/package.json",
       "b": "packages/terminal-ui/package.json",
       "either": 18,
       "shared": 16,
       "strength": 0.888889
     },
     {
-      "a": "packages/starter-fantasy/package.json",
+      "a": "packages/starter-colony/package.json",
       "b": "templates/starter/package.json",
       "either": 20,
-      "shared": 13,
-      "strength": 0.65
+      "shared": 14,
+      "strength": 0.7
+    },
+    {
+      "a": "packages/starter-cyberpunk/package.json",
+      "b": "packages/starter-detective/package.json",
+      "either": 16,
+      "shared": 16,
+      "strength": 1
+    },
+    {
+      "a": "packages/starter-cyberpunk/package.json",
+      "b": "packages/starter-fantasy/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/starter-cyberpunk/package.json",
+      "b": "packages/starter-gladiator/package.json",
+      "either": 16,
+      "shared": 16,
+      "strength": 1
+    },
+    {
+      "a": "packages/starter-cyberpunk/package.json",
+      "b": "packages/starter-pirate/package.json",
+      "either": 16,
+      "shared": 16,
+      "strength": 1
+    },
+    {
+      "a": "packages/starter-cyberpunk/package.json",
+      "b": "packages/starter-ronin/package.json",
+      "either": 16,
+      "shared": 16,
+      "strength": 1
+    },
+    {
+      "a": "packages/starter-cyberpunk/package.json",
+      "b": "packages/starter-vampire/package.json",
+      "either": 16,
+      "shared": 16,
+      "strength": 1
+    },
+    {
+      "a": "packages/starter-cyberpunk/package.json",
+      "b": "packages/starter-weird-west/package.json",
+      "either": 16,
+      "shared": 16,
+      "strength": 1
+    },
+    {
+      "a": "packages/starter-cyberpunk/package.json",
+      "b": "packages/starter-zombie/package.json",
+      "either": 16,
+      "shared": 16,
+      "strength": 1
+    },
+    {
+      "a": "packages/starter-cyberpunk/package.json",
+      "b": "packages/terminal-ui/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/starter-cyberpunk/package.json",
+      "b": "templates/starter/package.json",
+      "either": 20,
+      "shared": 14,
+      "strength": 0.7
+    },
+    {
+      "a": "packages/starter-detective/package.json",
+      "b": "packages/starter-fantasy/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/starter-detective/package.json",
+      "b": "packages/starter-gladiator/package.json",
+      "either": 16,
+      "shared": 16,
+      "strength": 1
+    },
+    {
+      "a": "packages/starter-detective/package.json",
+      "b": "packages/starter-pirate/package.json",
+      "either": 16,
+      "shared": 16,
+      "strength": 1
+    },
+    {
+      "a": "packages/starter-detective/package.json",
+      "b": "packages/starter-ronin/package.json",
+      "either": 16,
+      "shared": 16,
+      "strength": 1
+    },
+    {
+      "a": "packages/starter-detective/package.json",
+      "b": "packages/starter-vampire/package.json",
+      "either": 16,
+      "shared": 16,
+      "strength": 1
+    },
+    {
+      "a": "packages/starter-detective/package.json",
+      "b": "packages/starter-weird-west/package.json",
+      "either": 16,
+      "shared": 16,
+      "strength": 1
+    },
+    {
+      "a": "packages/starter-detective/package.json",
+      "b": "packages/starter-zombie/package.json",
+      "either": 16,
+      "shared": 16,
+      "strength": 1
+    },
+    {
+      "a": "packages/starter-detective/package.json",
+      "b": "packages/terminal-ui/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/starter-detective/package.json",
+      "b": "templates/starter/package.json",
+      "either": 20,
+      "shared": 14,
+      "strength": 0.7
+    },
+    {
+      "a": "packages/starter-fantasy/package.json",
+      "b": "packages/starter-gladiator/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/starter-fantasy/package.json",
+      "b": "packages/starter-pirate/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/starter-fantasy/package.json",
+      "b": "packages/starter-ronin/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/starter-fantasy/package.json",
+      "b": "packages/starter-vampire/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/starter-fantasy/package.json",
+      "b": "packages/starter-weird-west/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/starter-fantasy/package.json",
+      "b": "packages/starter-zombie/package.json",
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
+    },
+    {
+      "a": "packages/starter-fantasy/package.json",
+      "b": "packages/terminal-ui/package.json",
+      "either": 19,
+      "shared": 17,
+      "strength": 0.894737
+    },
+    {
+      "a": "packages/starter-fantasy/package.json",
+      "b": "templates/starter/package.json",
+      "either": 22,
+      "shared": 14,
+      "strength": 0.636364
     },
     {
       "a": "packages/starter-gladiator/package.json",
       "b": "packages/starter-pirate/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/starter-gladiator/package.json",
       "b": "packages/starter-ronin/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/starter-gladiator/package.json",
       "b": "packages/starter-vampire/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/starter-gladiator/package.json",
       "b": "packages/starter-weird-west/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/starter-gladiator/package.json",
       "b": "packages/starter-zombie/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/starter-gladiator/package.json",
       "b": "packages/terminal-ui/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
     },
     {
       "a": "packages/starter-gladiator/package.json",
       "b": "templates/starter/package.json",
-      "either": 18,
-      "shared": 13,
-      "strength": 0.722222
+      "either": 20,
+      "shared": 14,
+      "strength": 0.7
     },
     {
       "a": "packages/starter-pirate/package.json",
       "b": "packages/starter-ronin/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/starter-pirate/package.json",
       "b": "packages/starter-vampire/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/starter-pirate/package.json",
       "b": "packages/starter-weird-west/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/starter-pirate/package.json",
       "b": "packages/starter-zombie/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/starter-pirate/package.json",
       "b": "packages/terminal-ui/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
     },
     {
       "a": "packages/starter-pirate/package.json",
       "b": "templates/starter/package.json",
-      "either": 18,
-      "shared": 13,
-      "strength": 0.722222
+      "either": 20,
+      "shared": 14,
+      "strength": 0.7
     },
     {
       "a": "packages/starter-ronin/package.json",
       "b": "packages/starter-vampire/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/starter-ronin/package.json",
       "b": "packages/starter-weird-west/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/starter-ronin/package.json",
       "b": "packages/starter-zombie/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/starter-ronin/package.json",
       "b": "packages/terminal-ui/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
     },
     {
       "a": "packages/starter-ronin/package.json",
       "b": "templates/starter/package.json",
-      "either": 18,
-      "shared": 13,
-      "strength": 0.722222
+      "either": 20,
+      "shared": 14,
+      "strength": 0.7
     },
     {
       "a": "packages/starter-vampire/package.json",
       "b": "packages/starter-weird-west/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/starter-vampire/package.json",
       "b": "packages/starter-zombie/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/starter-vampire/package.json",
       "b": "packages/terminal-ui/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
     },
     {
       "a": "packages/starter-vampire/package.json",
       "b": "templates/starter/package.json",
-      "either": 18,
-      "shared": 13,
-      "strength": 0.722222
+      "either": 20,
+      "shared": 14,
+      "strength": 0.7
     },
     {
       "a": "packages/starter-weird-west/package.json",
       "b": "packages/starter-zombie/package.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "packages/starter-weird-west/package.json",
       "b": "packages/terminal-ui/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
     },
     {
       "a": "packages/starter-weird-west/package.json",
       "b": "templates/starter/package.json",
-      "either": 18,
-      "shared": 13,
-      "strength": 0.722222
+      "either": 20,
+      "shared": 14,
+      "strength": 0.7
     },
     {
       "a": "packages/starter-zombie/package.json",
       "b": "packages/terminal-ui/package.json",
-      "either": 17,
-      "shared": 15,
-      "strength": 0.882353
+      "either": 18,
+      "shared": 16,
+      "strength": 0.888889
     },
     {
       "a": "packages/starter-zombie/package.json",
       "b": "templates/starter/package.json",
-      "either": 18,
-      "shared": 13,
-      "strength": 0.722222
+      "either": 20,
+      "shared": 14,
+      "strength": 0.7
     },
     {
       "a": "packages/terminal-ui/package.json",
       "b": "templates/starter/package.json",
-      "either": 20,
-      "shared": 13,
-      "strength": 0.65
+      "either": 22,
+      "shared": 14,
+      "strength": 0.636364
     },
     {
       "a": "packages/terminal-ui/src/renderer.test.ts",
@@ -9412,16 +9442,16 @@
     "floor": "strong",
     "floorHeld": false,
     "floorTrigger": null,
-    "headDate": "2026-12-05T13:12:08-05:00",
-    "inScopeFiles": 1403,
+    "headDate": "2026-12-08T20:39:29-05:00",
+    "inScopeFiles": 1415,
     "pinnedStart": null,
     "priorFloor": "strong",
-    "qualifyingCommits": 439,
+    "qualifyingCommits": 445,
     "qualifyingMinimum": 30,
     "revisions": 5,
     "shared": 10,
     "sharedFloorUsed": 10,
-    "since": "2026-06-08T18:12:08.000Z",
+    "since": "2026-06-12T01:39:29.000Z",
     "sourceExtensions": [
       ".js",
       ".mjs",
@@ -9437,7 +9467,7 @@
     ],
     "sourceFileReach": 20,
     "sourceFileRise": 25,
-    "sourceFilesReachingStrongFloor": 53,
+    "sourceFilesReachingStrongFloor": 55,
     "strength": 0.5,
     "windowDays": 180
   },

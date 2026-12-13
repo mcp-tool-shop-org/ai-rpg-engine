@@ -208,38 +208,74 @@
   ],
   "changes": {
     "fileCounts": {
-      "added": 1,
+      "added": 12,
       "assigned": 0,
-      "changed": 92,
+      "changed": 69,
       "moved": 0,
-      "parts": 36,
+      "parts": 35,
       "removed": 0,
       "unassigned": 0
     },
     "items": [
       {
         "kind": "door",
-        "sentence": "CI runs 1 more file than before.",
+        "sentence": "CI runs 5 more files than before.",
         "subjects": [
           ".github/workflows/ci.yml"
         ]
       },
       {
         "kind": "door",
-        "sentence": "Release runs 1 more file than before.",
+        "sentence": "Release runs 5 more files than before.",
         "subjects": [
           ".github/workflows/release.yml"
         ]
       },
       {
+        "kind": "door",
+        "sentence": "OpenSSF Scorecard (.github/workflows/scorecard.yml) is a new door. It starts on a `branch_protection_rule` event; on a schedule (`29 13 * * 2`), Tuesday at 13:29 UTC; or by hand. It runs no file this map can see.",
+        "subjects": [
+          ".github/workflows/scorecard.yml"
+        ]
+      },
+      {
+        "kind": "landing",
+        "sentence": "packages/audio-director/src/index.ts is now read by packages/modules/src/browser-purity.test.ts.",
+        "subjects": [
+          "packages/audio-director/src/index.ts",
+          "packages/modules/src/browser-purity.test.ts"
+        ]
+      },
+      {
+        "kind": "landing",
+        "sentence": "packages/campaign-memory/src/index.ts is now read by packages/modules/src/browser-purity.test.ts.",
+        "subjects": [
+          "packages/campaign-memory/src/index.ts",
+          "packages/modules/src/browser-purity.test.ts"
+        ]
+      },
+      {
+        "kind": "landing",
+        "sentence": "packages/character-creation/src/index.ts is now also read by packages/modules/src/browser-purity.test.ts.",
+        "subjects": [
+          "packages/character-creation/src/index.ts",
+          "packages/modules/src/browser-purity.test.ts"
+        ]
+      },
+      {
+        "kind": "landing",
+        "sentence": "And 7 more new writers and readers of places.",
+        "subjects": []
+      },
+      {
         "kind": "counts",
-        "sentence": "1 file added and 92 changed content, across 36 parts.",
+        "sentence": "12 files added and 69 changed content, across 35 parts.",
         "subjects": []
       }
     ],
     "since": {
-      "commit": "18d65510f5c367d3e8d6314aba382d110b0e77c4",
-      "generatedAt": "2026-11-25T12:36:56.552Z"
+      "commit": "5151f2242c196fec6b8fe86bf55d2e59241f4624",
+      "generatedAt": "2026-12-05T18:42:46.253Z"
     },
     "unchanged": false
   },
@@ -322,12 +358,12 @@
   ],
   "changesTogetherNote": [
     "12 files changed together with their own tests, as expected.",
-    "Window: 180 days; a pair counts from 10 shared commits, since 53 source files reach 10 revisions; the floor falls to 3 when fewer than 20 do."
+    "Window: 180 days; a pair counts from 10 shared commits, since 55 source files reach 10 revisions; the floor falls to 3 when fewer than 20 do."
   ],
   "changesTogetherWithTests": 12,
-  "commit": "5151f2242c196fec6b8fe86bf55d2e59241f4624",
+  "commit": "1a416557ecffcfca56fd9933812b730960c0f481",
   "defaultBranch": "main",
-  "derived": "40 parts, mostly TypeScript (802 files), JavaScript (13), GDScript (3), CSS (2) and Astro (1). Work enters through 6 doors; CI and Release each reach 35 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.",
+  "derived": "40 parts, mostly TypeScript (811 files), JavaScript (13), GDScript (3), CSS (2) and Astro (1). Work enters through 7 doors; CI and Release each reach 35 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.",
   "doors": [
     {
       "builds": [
@@ -392,12 +428,12 @@
         {
           "boundary": "content-schema",
           "depth": 0,
-          "files": 22
+          "files": 25
         },
         {
           "boundary": "core",
           "depth": 0,
-          "files": 34
+          "files": 37
         },
         {
           "boundary": "docs",
@@ -422,12 +458,12 @@
         {
           "boundary": "modules",
           "depth": 0,
-          "files": 174
+          "files": 176
         },
         {
           "boundary": "ollama",
           "depth": 0,
-          "files": 151
+          "files": 152
         },
         {
           "boundary": "pack-registry",
@@ -696,8 +732,8 @@
         "scripts/gates.test.ts",
         "templates/starter/src/starter.test.ts"
       ],
-      "runsCount": 396,
-      "runsMore": 393,
+      "runsCount": 401,
+      "runsMore": 398,
       "sends": [
         "uploads coverage to Codecov"
       ],
@@ -771,12 +807,12 @@
         {
           "boundary": "content-schema",
           "depth": 0,
-          "files": 22
+          "files": 25
         },
         {
           "boundary": "core",
           "depth": 0,
-          "files": 34
+          "files": 37
         },
         {
           "boundary": "docs",
@@ -801,12 +837,12 @@
         {
           "boundary": "modules",
           "depth": 0,
-          "files": 174
+          "files": 176
         },
         {
           "boundary": "ollama",
           "depth": 0,
-          "files": 151
+          "files": 152
         },
         {
           "boundary": "pack-registry",
@@ -1075,8 +1111,8 @@
         "scripts/gates.test.ts",
         "templates/starter/src/starter.test.ts"
       ],
-      "runsCount": 395,
-      "runsMore": 392,
+      "runsCount": 400,
+      "runsMore": 397,
       "sends": [
         "publishes workspace packages to npm and a container image (on a run by hand, only with dry_run false)"
       ],
@@ -1154,6 +1190,29 @@
       "checks": [],
       "checksCount": 0,
       "checksMore": 0,
+      "file": ".github/workflows/scorecard.yml",
+      "id": ".github/workflows/scorecard.yml",
+      "landings": [],
+      "name": "OpenSSF Scorecard",
+      "pushes": false,
+      "reach": [],
+      "runs": [],
+      "runsCount": 0,
+      "runsMore": 0,
+      "sends": [
+        "uploads a SARIF report to code scanning"
+      ],
+      "stages": [],
+      "triggers": [
+        "on a `branch_protection_rule` event",
+        "on a schedule (`29 13 * * 2`), Tuesday at 13:29 UTC",
+        "or by hand"
+      ]
+    },
+    {
+      "checks": [],
+      "checksCount": 0,
+      "checksMore": 0,
       "file": "packages/cli/package.json",
       "id": "packages/cli/package.json#ai-rpg-engine",
       "kind": "command",
@@ -1174,7 +1233,7 @@
         {
           "boundary": "core",
           "depth": 1,
-          "files": 16
+          "files": 17
         },
         {
           "boundary": "equipment",
@@ -1199,7 +1258,7 @@
         {
           "boundary": "content-schema",
           "depth": 2,
-          "files": 10
+          "files": 13
         },
         {
           "boundary": "pack-registry",
@@ -1320,7 +1379,7 @@
         {
           "boundary": "content-schema",
           "depth": 3,
-          "files": 10
+          "files": 13
         },
         {
           "boundary": "modules",
@@ -1330,7 +1389,7 @@
         {
           "boundary": "core",
           "depth": 4,
-          "files": 16
+          "files": 17
         },
         {
           "boundary": "character-profile",
@@ -1574,7 +1633,7 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-05T18:42:46.253Z",
+  "generatedAt": "2026-12-13T00:51:20.623Z",
   "limits": [
     "5 imports could not be resolved: `fixtures/verify_state_digest_vectors.gd` imports `res://framing.gd`; `fixtures/verify_state_digest_vectors.gd` imports `res://sidecar_client.gd`; `packages/cli/src/external-pack.ts` imports a path built at run time; and 2 more.",
     "21 writes and 34 reads use paths built at run time and are not named here.",
@@ -1584,8 +1643,8 @@
     "12 writes and 9 reads go to the directory the command is run in, not to this repository.",
     "6 writes and 3 reads go to a temporary directory, not to this repository.",
     "4 commands are built at run time and not followed, 3 of them in tests.",
-    "CI runs or checks 437 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 437.",
-    "Release runs or checks 436 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 436."
+    "CI runs or checks 442 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 442.",
+    "Release runs or checks 441 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 441."
   ],
   "mainDoor": ".github/workflows/ci.yml",
   "partLabels": {
@@ -1841,7 +1900,7 @@
   ],
   "summary": null,
   "summaryFrom": null,
-  "testFiles": 394,
+  "testFiles": 399,
   "testedBy": {
     "asset-registry": 6,
     "audio-director": 3,
@@ -1849,13 +1908,13 @@
     "character-creation": 117,
     "character-profile": 12,
     "cli": 44,
-    "content-schema": 191,
-    "core": 283,
+    "content-schema": 192,
+    "core": 286,
     "equipment": 159,
     "image-gen": 6,
     "ledger-adapter": 17,
-    "modules": 239,
-    "ollama": 38,
+    "modules": 240,
+    "ollama": 39,
     "pack-registry": 105,
     "presentation": 6,
     "rumor-system": 3,
