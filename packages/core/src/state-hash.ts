@@ -13,10 +13,10 @@ export const STATE_HASH_PRECISION = 6;
 export function canonicalizeForHash(value: unknown): unknown {
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) return null;
-    if (Object.is(value, -0)) return 0;
-    if (Number.isInteger(value)) return value;
+    if (Number.isInteger(value)) return Object.is(value, -0) ? 0 : value;
     const factor = 10 ** STATE_HASH_PRECISION;
-    return Math.round(value * factor) / factor;
+    const quantized = Math.round(value * factor) / factor;
+    return Object.is(quantized, -0) ? 0 : quantized;
   }
   if (Array.isArray(value)) return value.map(canonicalizeForHash);
   if (value !== null && typeof value === 'object') {

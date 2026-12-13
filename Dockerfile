@@ -51,14 +51,20 @@ RUN npm ci --omit=dev --ignore-scripts
 # libpam-runtime / libpam0g 1.5.2-6+deb12u2 (CVE-2025-6020, HIGH, PAM path
 # traversal; fixed in 1.5.2-6+deb12u3), libzstd1 1.5.4+dfsg2-5 (CVE-2026-124851,
 # HIGH; fixed in 1.5.4+dfsg2-5+deb12u1), and zlib1g 1:1.2.13.dfsg-1
-# (CVE-2026-85091, HIGH; fixed in 1:1.2.13.dfsg-1+deb12u1). Drop a package from
-# the list below once the base digest carries its fix.
+# (CVE-2026-85091, HIGH; fixed in 1:1.2.13.dfsg-1+deb12u1), util-linux /
+# util-linux-extra / bsdutils / mount / libblkid1 / libmount1 / libsmartcols1 /
+# libuuid1 2.38.1-5+deb12u3 (CVE-2026-53613, HIGH; fixed in 2.38.1-5+deb12u4),
+# and libc6 / libc-bin 2.36-9+deb12u14 (CVE-2026-136270, HIGH; fixed in
+# 2.36-9+deb12u15). Drop a package from the list below once the base digest
+# carries its fix.
 USER root
 RUN apt-get update \
  && apt-get install -y --no-install-recommends --only-upgrade \
       libpcre2-8-0 perl-base apt libapt-pkg6.0 \
       libpam-modules libpam-modules-bin libpam-runtime libpam0g \
       libzstd1 zlib1g \
+      bsdutils libblkid1 libmount1 libsmartcols1 libuuid1 mount util-linux util-linux-extra \
+      libc-bin libc6 \
  && rm -rf /var/lib/apt/lists/*
 USER node
 ENTRYPOINT ["node", "/app/packages/cli/dist/bin.js"]
