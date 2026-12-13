@@ -53,6 +53,12 @@ describe('core state transforms property-based fuzz suite', () => {
   });
 
   it('canonicalizeForHash normalizes non-finite numbers to null and quantizes floats idempotently', () => {
+    for (const negZeroEdge of [-0, -5e-324, -1e-9, -4e-7]) {
+      const once = canonicalizeForHash(negZeroEdge);
+      expect(Object.is(once, 0)).toBe(true);
+      expect(Object.is(once, -0)).toBe(false);
+      expect(canonicalizeForHash(once)).toEqual(once);
+    }
     fc.assert(
       fc.property(
         fc.oneof(
