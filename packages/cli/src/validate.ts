@@ -16,7 +16,14 @@
 // without spawning a process; bin.ts converts the returned code into process.exit.
 
 import * as fs from 'node:fs';
-import { loadContentFromFile, runLoadGate, type GateContext } from '@ai-rpg-engine/content-schema';
+import {
+  checkUnresolvedAiProfiles,
+  loadContentFromFile,
+  runLoadGate,
+  sanitizeDiagnosticText,
+  type GateContext,
+} from '@ai-rpg-engine/content-schema';
+import { BUILTIN_INTENT_PROFILES } from '@ai-rpg-engine/modules';
 import { ENGINE_VERSION } from './engine-version.js';
 
 /** Injectable output sink (defaults to console) so tests can capture lines. */
@@ -48,22 +55,27 @@ function readFlag(args: string[], flag: string): {
 }
 
 function printValidateHelp(log: (msg: string) => void): void {
-  log('Usage: ai-rpg-engine validate <file.json> [--manifest <manifest.json>] [--no-gate]');
+  log('Usage: ai-rpg-engine validate <file.json> [--manifest <manifest.json>] [--unresolved-ai-profile fail|warn] [--no-gate]');
   log('');
   log('Loads a content pack from a JSON file, validates it, and runs the load gate.');
   log('Prints structured errors (path + message + hint) and advisories separately.');
   log('Exit code: 0 when valid, 1 when there are errors.');
   log('');
   log('The load gate refuses a pack that carries unknown top-level keys, targets a');
-  log('different engine version, names modules this engine did not register, or does');
-  log('not match the content hash its manifest records. Checks it cannot run — module');
+  log('different engine version, names modules this engine did not register, does');
+  log('not match the content hash its manifest records, or (under default fail');
+  log('policy) names an aiProfile / entityAi profileId outside the built-in intent');
+  log('profiles (matching `sidecar --content`). Checks it cannot run — module');
   log('resolution needs a booted engine — are reported as unverified, never as passed.');
   log('');
   log('Options:');
-  log('  --manifest <path>  also check engineVersion and contentHash from a manifest.json');
-  log('                     (--manifest=<path> is accepted too)');
-  log('  --no-gate          structural validation only (pre-C1 behaviour)');
-  log('  --json             print one JSON object {ok, errors, advisories, checks, ...}');
+  log('  --manifest <path>              also check engineVersion and contentHash from a manifest.json');
+  log('                                 (--manifest=<path> is accepted too)');
+  log('  --unresolved-ai-profile fail|warn');
+  log('                                 policy for unresolved aiProfile / entityAi profileIds');
+  log('                                 (default: fail; warn emits stderr lines and exits 0)');
+  log('  --no-gate                      structural validation only (pre-C1 behaviour)');
+  log('  --json                         print one JSON object {ok, errors, advisories, checks, ...}');
   log('');
   log('Example:');
   log('  ai-rpg-engine validate ./content/content-pack.json --manifest ./content/manifest.json');
@@ -78,8 +90,9 @@ function wantsJsonFlag(args: string[]): boolean {
  * usage problem). Pure with respect to its inputs aside from the injected logger.
  */
 export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): number {
-  const { log, error } = deps;
   const json = wantsJsonFlag(args);
+  const log = json ? deps.log : (msg: string) => deps.log(sanitizeDiagnosticText(msg, 1024));
+  const error = (msg: string) => deps.error(sanitizeDiagnosticText(msg, 1024));
 
   if (args.includes('--help') || args.includes('-h')) {
     printValidateHelp(log);
@@ -105,11 +118,38 @@ export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): n
     error('  Hint: ai-rpg-engine validate ./content-pack.json --manifest ./manifest.json');
     return 1;
   }
-  // Skip the space-form value slot so the pack path is not eaten. Equals-form
-  // has valueSlot === -1 (the token itself starts with '-'), so nothing extra
-  // is filtered — a missing --manifest used to compute index 0 and drop the
-  // file path.
-  const positional = args.filter((a, i) => !a.startsWith('-') && i !== manifest.valueSlot);
+
+  const unresolvedAiProfileFlag = readFlag(args, '--unresolved-ai-profile');
+  let unresolvedAiProfilePolicy: 'fail' | 'warn' = 'fail';
+  if (unresolvedAiProfileFlag.present) {
+    const rawPolicy = unresolvedAiProfileFlag.raw;
+    if (rawPolicy !== 'fail' && rawPolicy !== 'warn') {
+      if (json) {
+        log(JSON.stringify({
+          ok: false,
+          errors: [{
+            path: 'args',
+            message: `[VALIDATE_INVALID_UNRESOLVED_AI_PROFILE] --unresolved-ai-profile must be "fail" or "warn", got "${rawPolicy ?? '(missing)'}".`,
+          }],
+          advisories: [],
+        }));
+        return 1;
+      }
+      error(
+        `✗ [VALIDATE_INVALID_UNRESOLVED_AI_PROFILE] --unresolved-ai-profile must be "fail" or "warn", got "${rawPolicy ?? '(missing)'}".`,
+      );
+      error('  Hint: pass --unresolved-ai-profile fail (default) or --unresolved-ai-profile warn.');
+      error('');
+      printValidateHelp(error);
+      return 1;
+    }
+    unresolvedAiProfilePolicy = rawPolicy;
+  }
+
+  // Skip space-form value slots so flag values are not mistaken for the pack path.
+  const positional = args.filter(
+    (a, i) => !a.startsWith('-') && i !== manifest.valueSlot && i !== unresolvedAiProfileFlag.valueSlot,
+  );
   const file = positional[0];
   if (!file) {
     if (json) {
@@ -127,12 +167,24 @@ export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): n
   }
 
   const result = loadContentFromFile(file);
+  const skipGate = args.includes('--no-gate');
+  const fileFailed = result.errors.some((e) => e.path === 'file');
+  const profileIssues =
+    skipGate || fileFailed
+      ? []
+      : checkUnresolvedAiProfiles(result.pack, { profiles: BUILTIN_INTENT_PROFILES });
+  const profileErrors = unresolvedAiProfilePolicy === 'fail' ? profileIssues : [];
+  const profileWarnings = unresolvedAiProfilePolicy === 'warn' ? profileIssues : [];
+
+  for (const w of profileWarnings) {
+    error(`⚠ [${w.code}] ${w.path}: ${w.message}`);
+  }
 
   if (json) {
-    const errors = [...result.errors];
+    const errors = [...result.errors, ...profileErrors];
     const advisories = [...result.advisories];
     let checks: ReturnType<typeof runLoadGate>['checks'] | undefined;
-    if (result.errors.length === 0 && !args.includes('--no-gate')) {
+    if (!fileFailed && !skipGate) {
       const ctx: GateContext = { engineVersion: ENGINE_VERSION };
       if (manifestPath !== undefined) {
         try {
@@ -167,6 +219,7 @@ export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): n
       ok: errors.length === 0,
       errors,
       advisories,
+      ...(profileWarnings.length > 0 ? { warnings: profileWarnings } : {}),
       ...(checks ? { checks } : {}),
       summary: result.summary,
       file,
@@ -174,10 +227,12 @@ export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): n
     return errors.length === 0 ? 0 : 1;
   }
 
+  const combinedErrors = [...result.errors, ...profileErrors];
+
   // --- Errors (block; nonzero exit) ---
-  if (result.errors.length > 0) {
-    error(`✗ Content invalid — ${result.errors.length} error${result.errors.length === 1 ? '' : 's'} in ${file}:`);
-    for (const e of result.errors) {
+  if (combinedErrors.length > 0) {
+    error(`✗ Content invalid — ${combinedErrors.length} error${combinedErrors.length === 1 ? '' : 's'} in ${file}:`);
+    for (const e of combinedErrors) {
       // The validators embed the actionable hint inside `message` (e.g. "… — fix the id"),
       // so `<path>: <message>` already carries path + message + hint.
       error(`  ✗ ${e.path}: ${e.message}`);
@@ -193,15 +248,11 @@ export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): n
     }
   }
 
-  if (result.errors.length > 0) {
-    return 1;
-  }
-
   // --- The load gate (C1/P2) ---
   // Structural validity is not loadability. C0's whole headline is that a pack
   // stamped for a two-major-old engine, carrying five keys nothing declares,
   // passed this command clean and exited 0.
-  if (!args.includes('--no-gate')) {
+  if (result.errors.length === 0 && !skipGate) {
     const ctx: GateContext = { engineVersion: ENGINE_VERSION };
     if (manifestPath !== undefined) {
       try {
@@ -225,6 +276,9 @@ export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): n
       for (const line of gate.report.split('\n')) error(line);
       return 1;
     }
+    if (combinedErrors.length > 0) {
+      return 1;
+    }
     // Unverified checks are stated, never implied to have passed.
     for (const c of gate.checks) {
       if (c.skipped) log(`  ⚠ gate.${c.check}: not verified — ${c.skipped}.`);
@@ -233,6 +287,10 @@ export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): n
       if (!a.path.startsWith('gate.')) continue;
       log(`  ⚠ ${a.path}: ${a.message}`);
     }
+  }
+
+  if (combinedErrors.length > 0) {
+    return 1;
   }
 
   // Clean (errors === 0). Report the positive summary from the loader.

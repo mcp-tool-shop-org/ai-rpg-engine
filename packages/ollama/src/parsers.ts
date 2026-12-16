@@ -1,13 +1,106 @@
 // Parsers — extract structured content from LLM output
 
+function isAsciiWordChar(ch: string): boolean {
+  const code = ch.charCodeAt(0);
+  return (
+    (code >= 48 && code <= 57) || // 0-9
+    (code >= 65 && code <= 90) || // A-Z
+    code === 95 || // _
+    (code >= 97 && code <= 122) // a-z
+  );
+}
+
+function isWsChar(ch: string): boolean {
+  return /\s/u.test(ch);
+}
+
+function matchesFenceTag(tag: string, mode: 'yaml' | 'json' | 'any'): boolean {
+  if (mode === 'any') {
+    for (let i = 0; i < tag.length; i++) {
+      if (!isAsciiWordChar(tag[i])) return false;
+    }
+    return true;
+  }
+  if (tag === '') return true;
+  if (mode === 'yaml') return tag === 'yaml' || tag === 'yml';
+  return tag === 'json';
+}
+
+function extractFencedBlock(raw: string, mode: 'yaml' | 'json' | 'any'): { content: string; index: number } | null {
+  let pos = 0;
+  while (pos < raw.length) {
+    const openIdx = raw.indexOf('```', pos);
+    if (openIdx < 0) return null;
+    const nlIdx = raw.indexOf('\n', openIdx + 3);
+    if (nlIdx < 0) return null;
+    const header = raw.slice(openIdx + 3, nlIdx);
+    let tagEnd = 0;
+    while (tagEnd < header.length && !isWsChar(header[tagEnd])) tagEnd++;
+    const tag = header.slice(0, tagEnd);
+    let trailingWsOnly = true;
+    for (let k = tagEnd; k < header.length; k++) {
+      if (!isWsChar(header[k])) {
+        trailingWsOnly = false;
+        break;
+      }
+    }
+    if (trailingWsOnly && matchesFenceTag(tag, mode)) {
+      const closeIdx = raw.indexOf('```', nlIdx + 1);
+      if (closeIdx < 0) return null;
+      return { content: raw.slice(nlIdx + 1, closeIdx), index: openIdx };
+    }
+    pos = nlIdx + 1;
+  }
+  return null;
+}
+
+function parseFoldedHeader(trimmed: string, key: string): { matched: boolean; value: string } {
+  const prefix = `${key}:`;
+  if (!trimmed.startsWith(prefix)) return { matched: false, value: '' };
+  let rest = trimmed.slice(prefix.length).trim();
+  if (rest.startsWith('>')) {
+    rest = rest.slice(1).trim();
+  }
+  return { matched: true, value: rest };
+}
+
+function parseListItemKv(trimmed: string): [string, string] | null {
+  const len = trimmed.length;
+  let i = 0;
+  while (i < len && isWsChar(trimmed[i])) i++;
+  if (i === 0 || i >= len || trimmed[i] !== '-') return null;
+  i++;
+  const afterDash = i;
+  while (i < len && isWsChar(trimmed[i])) i++;
+  if (i === afterDash || i >= len) return null;
+  const keyStart = i;
+  while (i < len && isAsciiWordChar(trimmed[i])) i++;
+  if (i === keyStart || i >= len || trimmed[i] !== ':') return null;
+  return [trimmed.slice(keyStart, i), trimmed.slice(i + 1).trim()];
+}
+
+function parseContinuationKv(trimmed: string): [string, string] | null {
+  const len = trimmed.length;
+  let i = 0;
+  while (i < len && isWsChar(trimmed[i])) i++;
+  if (i < 4 || i >= len) return null;
+  const keyStart = i;
+  while (i < len && isAsciiWordChar(trimmed[i])) i++;
+  if (i === keyStart) return null;
+  const key = trimmed.slice(keyStart, i);
+  while (i < len && isWsChar(trimmed[i])) i++;
+  if (i >= len || trimmed[i] !== ':') return null;
+  return [key, trimmed.slice(i + 1).trim()];
+}
+
 /**
  * Extract a YAML block from model output.
  * Strips markdown fences if present, returns raw text otherwise.
  */
 export function extractYaml(raw: string): string {
   // Try fenced block first
-  const fenced = /```(?:ya?ml)?\s*\n([\s\S]*?)```/.exec(raw);
-  if (fenced) return fenced[1].trim();
+  const fenced = extractFencedBlock(raw, 'yaml');
+  if (fenced) return fenced.content.trim();
 
   // Strip any leading prose before the first YAML-looking line
   const lines = raw.split('\n');
@@ -33,8 +126,8 @@ export function extractYaml(raw: string): string {
  * and degrade gracefully on failure rather than assuming valid JSON.
  */
 export function extractJson(raw: string): string {
-  const fenced = /```(?:json)?\s*\n([\s\S]*?)```/.exec(raw);
-  if (fenced) return fenced[1].trim();
+  const fenced = extractFencedBlock(raw, 'json');
+  if (fenced) return fenced.content.trim();
 
   // Find the first { or [ and take everything to the matching close
   const objStart = raw.indexOf('{');
@@ -69,8 +162,8 @@ export function extractJson(raw: string): string {
  * Extract plain text — strip markdown fences if wrapped in one.
  */
 export function extractText(raw: string): string {
-  const fenced = /```\w*\s*\n([\s\S]*?)```/.exec(raw);
-  if (fenced) return fenced[1].trim();
+  const fenced = extractFencedBlock(raw, 'any');
+  if (fenced) return fenced.content.trim();
   return raw.trim();
 }
 
@@ -106,7 +199,7 @@ export function parseCritiqueOutput(raw: string): {
   structured: StructuredCritique;
 } {
   // Find the YAML fenced block
-  const fenceMatch = /```(?:ya?ml)?\s*\n([\s\S]*?)```/.exec(raw);
+  const fenceMatch = extractFencedBlock(raw, 'yaml');
 
   if (!fenceMatch) {
     return {
@@ -117,7 +210,7 @@ export function parseCritiqueOutput(raw: string): {
 
   // Prose = everything before the fence
   const prose = raw.slice(0, fenceMatch.index).trim();
-  const yamlBlock = fenceMatch[1].trim();
+  const yamlBlock = fenceMatch.content.trim();
 
   // Parse the YAML block using the inline parser
   const structured = parseStructuredCritiqueYaml(yamlBlock);
@@ -144,7 +237,7 @@ function parseStructuredCritiqueYaml(text: string): StructuredCritique {
     const trimmed = line.trimEnd();
 
     // Top-level section headers
-    if (/^issues:\s*$/.test(trimmed)) {
+    if (trimmed === 'issues:') {
       if (inItem && section === 'suggestions') flushSuggestion(result, currentItem);
       if (inItem && section === 'issues') flushIssue(result, currentItem);
       section = 'issues';
@@ -152,7 +245,7 @@ function parseStructuredCritiqueYaml(text: string): StructuredCritique {
       inItem = false;
       continue;
     }
-    if (/^suggestions:\s*$/.test(trimmed)) {
+    if (trimmed === 'suggestions:') {
       if (inItem && section === 'issues') flushIssue(result, currentItem);
       if (inItem && section === 'suggestions') flushSuggestion(result, currentItem);
       section = 'suggestions';
@@ -160,21 +253,16 @@ function parseStructuredCritiqueYaml(text: string): StructuredCritique {
       inItem = false;
       continue;
     }
-    if (/^summary:\s*(.*)$/.test(trimmed)) {
+    const summaryHeader = parseFoldedHeader(trimmed, 'summary');
+    if (summaryHeader.matched) {
       if (inItem && section === 'issues') flushIssue(result, currentItem);
       if (inItem && section === 'suggestions') flushSuggestion(result, currentItem);
-      const match = /^summary:\s*>?\s*$/.exec(trimmed);
-      if (match) {
-        section = 'summary';
-        continue;
+      if (summaryHeader.value.length > 0) {
+        result.summary = summaryHeader.value;
       }
-      // Inline summary
-      const inline = /^summary:\s*>?\s*(.+)$/.exec(trimmed);
-      if (inline) {
-        result.summary = inline[1].trim();
-        section = 'summary';
-        continue;
-      }
+      section = 'summary';
+      inItem = false;
+      continue;
     }
 
     // Summary continuation lines
@@ -184,22 +272,25 @@ function parseStructuredCritiqueYaml(text: string): StructuredCritique {
     }
 
     // List item start (- code: ...)
-    if ((section === 'issues' || section === 'suggestions') && /^\s+-\s+\w+:/.test(trimmed)) {
-      if (inItem) {
-        if (section === 'issues') flushIssue(result, currentItem);
-        else flushSuggestion(result, currentItem);
+    if (section === 'issues' || section === 'suggestions') {
+      const listKv = parseListItemKv(trimmed);
+      if (listKv) {
+        if (inItem) {
+          if (section === 'issues') flushIssue(result, currentItem);
+          else flushSuggestion(result, currentItem);
+        }
+        currentItem = { [listKv[0]]: listKv[1] };
+        inItem = true;
+        continue;
       }
-      currentItem = {};
-      inItem = true;
-      const kv = /^\s+-\s+(\w[\w_]*)\s*:\s*(.*)$/.exec(trimmed);
-      if (kv) currentItem[kv[1]] = kv[2].trim();
-      continue;
     }
 
     // Continuation fields within a list item
-    if (inItem && /^\s{4,}\w[\w_]*\s*:/.test(trimmed)) {
-      const kv = /^\s+(\w[\w_]*)\s*:\s*(.*)$/.exec(trimmed);
-      if (kv) currentItem[kv[1]] = kv[2].trim();
+    if (inItem) {
+      const contKv = parseContinuationKv(trimmed);
+      if (contKv) {
+        currentItem[contKv[0]] = contKv[1];
+      }
     }
   }
 
@@ -285,14 +376,14 @@ export function parseSuggestNextOutput(raw: string): {
   prose: string;
   structured: GuidedSuggestions;
 } {
-  const fenceMatch = /```(?:ya?ml)?\s*\n([\s\S]*?)```/.exec(raw);
+  const fenceMatch = extractFencedBlock(raw, 'yaml');
 
   if (!fenceMatch) {
     return { prose: raw.trim(), structured: { actions: [], summary: '' } };
   }
 
   const prose = raw.slice(0, fenceMatch.index).trim();
-  const yamlBlock = fenceMatch[1].trim();
+  const yamlBlock = fenceMatch.content.trim();
   const structured = parseSuggestNextYaml(yamlBlock);
 
   return { prose, structured };
@@ -314,17 +405,17 @@ function parseSuggestNextYaml(text: string): GuidedSuggestions {
   for (const line of lines) {
     const trimmed = line.trimEnd();
 
-    if (/^actions:\s*$/.test(trimmed)) {
+    if (trimmed === 'actions:') {
       if (inItem) flushAction(result, currentItem);
       section = 'actions';
       currentItem = {};
       inItem = false;
       continue;
     }
-    if (/^summary:\s*(.*)$/.test(trimmed) && !trimmed.startsWith(' ')) {
+    const summaryHeader = parseFoldedHeader(trimmed, 'summary');
+    if (summaryHeader.matched) {
       if (inItem) flushAction(result, currentItem);
-      const inline = /^summary:\s*>?\s*(.+)$/.exec(trimmed);
-      if (inline) result.summary = inline[1].trim();
+      if (summaryHeader.value.length > 0) result.summary = summaryHeader.value;
       section = 'summary';
       inItem = false;
       continue;
@@ -335,18 +426,21 @@ function parseSuggestNextYaml(text: string): GuidedSuggestions {
       continue;
     }
 
-    if (section === 'actions' && /^\s+-\s+\w+:/.test(trimmed)) {
-      if (inItem) flushAction(result, currentItem);
-      currentItem = {};
-      inItem = true;
-      const kv = /^\s+-\s+(\w[\w_]*)\s*:\s*(.*)$/.exec(trimmed);
-      if (kv) currentItem[kv[1]] = unquote(kv[2]);
-      continue;
+    if (section === 'actions') {
+      const listKv = parseListItemKv(trimmed);
+      if (listKv) {
+        if (inItem) flushAction(result, currentItem);
+        currentItem = { [listKv[0]]: unquote(listKv[1]) };
+        inItem = true;
+        continue;
+      }
     }
 
-    if (inItem && /^\s{4,}\w[\w_]*\s*:/.test(trimmed)) {
-      const kv = /^\s+(\w[\w_]*)\s*:\s*(.*)$/.exec(trimmed);
-      if (kv) currentItem[kv[1]] = unquote(kv[2]);
+    if (inItem) {
+      const contKv = parseContinuationKv(trimmed);
+      if (contKv) {
+        currentItem[contKv[0]] = unquote(contKv[1]);
+      }
     }
   }
 
@@ -407,14 +501,14 @@ export function parsePlanOutput(raw: string): {
   prose: string;
   structured: DesignPlan;
 } {
-  const fenceMatch = /```(?:ya?ml)?\s*\n([\s\S]*?)```/.exec(raw);
+  const fenceMatch = extractFencedBlock(raw, 'yaml');
 
   if (!fenceMatch) {
     return { prose: raw.trim(), structured: { steps: [], rationale: '' } };
   }
 
   const prose = raw.slice(0, fenceMatch.index).trim();
-  const yamlBlock = fenceMatch[1].trim();
+  const yamlBlock = fenceMatch.content.trim();
   const structured = parsePlanYaml(yamlBlock);
 
   return { prose, structured };
@@ -436,17 +530,17 @@ function parsePlanYaml(text: string): DesignPlan {
   for (const line of lines) {
     const trimmed = line.trimEnd();
 
-    if (/^steps:\s*$/.test(trimmed)) {
+    if (trimmed === 'steps:') {
       if (inItem) flushStep(result, currentItem);
       section = 'steps';
       currentItem = {};
       inItem = false;
       continue;
     }
-    if (/^rationale:\s*(.*)$/.test(trimmed)) {
+    const rationaleHeader = parseFoldedHeader(trimmed, 'rationale');
+    if (rationaleHeader.matched) {
       if (inItem) flushStep(result, currentItem);
-      const inline = /^rationale:\s*>?\s*(.+)$/.exec(trimmed);
-      if (inline) result.rationale = inline[1].trim();
+      if (rationaleHeader.value.length > 0) result.rationale = rationaleHeader.value;
       section = 'rationale';
       inItem = false;
       continue;
@@ -457,18 +551,21 @@ function parsePlanYaml(text: string): DesignPlan {
       continue;
     }
 
-    if (section === 'steps' && /^\s+-\s+\w+:/.test(trimmed)) {
-      if (inItem) flushStep(result, currentItem);
-      currentItem = {};
-      inItem = true;
-      const kv = /^\s+-\s+(\w[\w_]*)\s*:\s*(.*)$/.exec(trimmed);
-      if (kv) currentItem[kv[1]] = unquote(kv[2]);
-      continue;
+    if (section === 'steps') {
+      const listKv = parseListItemKv(trimmed);
+      if (listKv) {
+        if (inItem) flushStep(result, currentItem);
+        currentItem = { [listKv[0]]: unquote(listKv[1]) };
+        inItem = true;
+        continue;
+      }
     }
 
-    if (inItem && /^\s{4,}\w[\w_]*\s*:/.test(trimmed)) {
-      const kv = /^\s+(\w[\w_]*)\s*:\s*(.*)$/.exec(trimmed);
-      if (kv) currentItem[kv[1]] = unquote(kv[2]);
+    if (inItem) {
+      const contKv = parseContinuationKv(trimmed);
+      if (contKv) {
+        currentItem[contKv[0]] = unquote(contKv[1]);
+      }
     }
   }
 
@@ -531,7 +628,7 @@ export function parseCompareOutput(raw: string): {
   prose: string;
   structured: ReplayComparison;
 } {
-  const fenceMatch = /```(?:ya?ml)?\s*\n([\s\S]*?)```/.exec(raw);
+  const fenceMatch = extractFencedBlock(raw, 'yaml');
 
   if (!fenceMatch) {
     return {
@@ -541,7 +638,7 @@ export function parseCompareOutput(raw: string): {
   }
 
   const prose = raw.slice(0, fenceMatch.index).trim();
-  const yamlBlock = fenceMatch[1].trim();
+  const yamlBlock = fenceMatch.content.trim();
   const structured = parseCompareYaml(yamlBlock);
 
   return { prose, structured };
@@ -569,38 +666,40 @@ function parseCompareYaml(text: string): ReplayComparison {
   for (const line of lines) {
     const trimmed = line.trimEnd();
 
-    if (/^improvements:\s*$/.test(trimmed)) {
+    if (trimmed === 'improvements:') {
       if (inItem) flushChange(result, section as 'improvements' | 'regressions' | 'unchanged', currentItem);
       section = 'improvements';
       currentItem = {};
       inItem = false;
       continue;
     }
-    if (/^regressions:\s*$/.test(trimmed)) {
+    if (trimmed === 'regressions:') {
       if (inItem) flushChange(result, section as 'improvements' | 'regressions' | 'unchanged', currentItem);
       section = 'regressions';
       currentItem = {};
       inItem = false;
       continue;
     }
-    if (/^unchanged:\s*$/.test(trimmed)) {
+    if (trimmed === 'unchanged:') {
       if (inItem) flushChange(result, section as 'improvements' | 'regressions' | 'unchanged', currentItem);
       section = 'unchanged';
       currentItem = {};
       inItem = false;
       continue;
     }
-    if (/^verdict:\s*(.+)$/.test(trimmed)) {
-      if (inItem) flushChange(result, section as 'improvements' | 'regressions' | 'unchanged', currentItem);
-      const match = /^verdict:\s*(.+)$/.exec(trimmed);
-      if (match) result.verdict = match[1].trim();
-      inItem = false;
-      continue;
+    if (trimmed.startsWith('verdict:')) {
+      const verdictVal = trimmed.slice('verdict:'.length).trim();
+      if (verdictVal.length > 0) {
+        if (inItem) flushChange(result, section as 'improvements' | 'regressions' | 'unchanged', currentItem);
+        result.verdict = verdictVal;
+        inItem = false;
+        continue;
+      }
     }
-    if (/^summary:\s*(.*)$/.test(trimmed)) {
+    const summaryHeader = parseFoldedHeader(trimmed, 'summary');
+    if (summaryHeader.matched) {
       if (inItem) flushChange(result, section as 'improvements' | 'regressions' | 'unchanged', currentItem);
-      const inline = /^summary:\s*>?\s*(.+)$/.exec(trimmed);
-      if (inline) result.summary = inline[1].trim();
+      if (summaryHeader.value.length > 0) result.summary = summaryHeader.value;
       section = 'summary';
       inItem = false;
       continue;
@@ -611,19 +710,21 @@ function parseCompareYaml(text: string): ReplayComparison {
       continue;
     }
 
-    if ((section === 'improvements' || section === 'regressions' || section === 'unchanged') &&
-      /^\s+-\s+\w+:/.test(trimmed)) {
-      if (inItem) flushChange(result, section, currentItem);
-      currentItem = {};
-      inItem = true;
-      const kv = /^\s+-\s+(\w[\w_]*)\s*:\s*(.*)$/.exec(trimmed);
-      if (kv) currentItem[kv[1]] = unquote(kv[2]);
-      continue;
+    if (section === 'improvements' || section === 'regressions' || section === 'unchanged') {
+      const listKv = parseListItemKv(trimmed);
+      if (listKv) {
+        if (inItem) flushChange(result, section, currentItem);
+        currentItem = { [listKv[0]]: unquote(listKv[1]) };
+        inItem = true;
+        continue;
+      }
     }
 
-    if (inItem && /^\s{4,}\w[\w_]*\s*:/.test(trimmed)) {
-      const kv = /^\s+(\w[\w_]*)\s*:\s*(.*)$/.exec(trimmed);
-      if (kv) currentItem[kv[1]] = unquote(kv[2]);
+    if (inItem) {
+      const contKv = parseContinuationKv(trimmed);
+      if (contKv) {
+        currentItem[contKv[0]] = unquote(contKv[1]);
+      }
     }
   }
 

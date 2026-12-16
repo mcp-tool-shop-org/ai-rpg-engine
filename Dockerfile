@@ -6,13 +6,13 @@
 # (current LTS). This image tracks the production LTS the matrix actually
 # exercises — do not bump ahead of ci.yml.
 #
-# Digest last verified 2026-08-30 against Docker Hub tag 24-bookworm-slim
-# (Node 24.20.0, index sha256:ba849c60be29959425b8734d57b8b4b7d56f98edd9504c9af091d5281095a71e,
-# linux/amd64 + linux/arm64). Dependabot is a SHIP_GATE skip — re-verify
-# this digest when bumping Node 24. Do not add dependabot.yml.
+# Digest last verified 2026-10-15 against Docker Hub tag 24-bookworm-slim
+# (Node 24.22.0, index sha256:a5f4366e834695d5f363b920c104953a535d3a9864d1bdf74566a0ebe01daee5,
+# linux/amd64 + linux/arm64). Tracked via .github/dependabot.yml (open-pull-requests-limit: 0) —
+# re-verify this digest when bumping Node 24.
 
 # --- build stage: compile the whole workspace ---
-FROM node:24-bookworm-slim@sha256:ba849c60be29959425b8734d57b8b4b7d56f98edd9504c9af091d5281095a71e AS build
+FROM node:24-bookworm-slim@sha256:a5f4366e834695d5f363b920c104953a535d3a9864d1bdf74566a0ebe01daee5 AS build
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.json ./
 COPY packages ./packages
@@ -21,7 +21,7 @@ RUN npm ci
 RUN npm run build
 
 # --- runtime stage: prod deps + built dist only ---
-FROM node:24-bookworm-slim@sha256:ba849c60be29959425b8734d57b8b4b7d56f98edd9504c9af091d5281095a71e AS runtime
+FROM node:24-bookworm-slim@sha256:a5f4366e834695d5f363b920c104953a535d3a9864d1bdf74566a0ebe01daee5 AS runtime
 WORKDIR /app
 # GIT_SHA is the CI build-arg (github.sha). VCS_REF is the OCI alias; created
 # is SOURCE_DATE_EPOCH (ISO-8601 from the workflow when set).
@@ -40,12 +40,31 @@ COPY --from=build /app/packages ./packages
 COPY --from=build /app/templates ./templates
 RUN npm ci --omit=dev --ignore-scripts
 
-# The 2026-08-30 node:24-bookworm-slim digest still ships libpcre2 10.42-1.
+# The 2026-08-30 node:24-bookworm-slim digest shipped libpcre2 10.42-1;
 # 10.42-1+deb12u1 closes CVE-2026-86145 / 89157 / 89161 (Trivy HIGH, fixed).
-# docker-smoke fails the job on fixable HIGH/CRITICAL OS packages.
+# The 2026-10-15 digest still ships perl-base 5.36.0-7+deb12u3; deb12u4 closes
+# CVE-2026-13221 / 8376 / 42496 / 42497 / 48962 / 57432 / 57433 (Trivy HIGH and
+# CRITICAL, fixed; 42496 / 42497 are perl's Archive::Tar). docker-smoke fails the
+# job on fixable HIGH/CRITICAL OS packages. apt / libapt-pkg6.0 2.6.1 (CVE-2026-109518,
+# HIGH, remote code execution via hard link reuse; fixed in 2.6.2) ship in the same
+# digest. The same digest also ships libpam-modules / libpam-modules-bin /
+# libpam-runtime / libpam0g 1.5.2-6+deb12u2 (CVE-2025-6020, HIGH, PAM path
+# traversal; fixed in 1.5.2-6+deb12u3), libzstd1 1.5.4+dfsg2-5 (CVE-2026-124851,
+# HIGH; fixed in 1.5.4+dfsg2-5+deb12u1), and zlib1g 1:1.2.13.dfsg-1
+# (CVE-2026-85091, HIGH; fixed in 1:1.2.13.dfsg-1+deb12u1), util-linux /
+# util-linux-extra / bsdutils / mount / libblkid1 / libmount1 / libsmartcols1 /
+# libuuid1 2.38.1-5+deb12u3 (CVE-2026-53613, HIGH; fixed in 2.38.1-5+deb12u4),
+# and libc6 / libc-bin 2.36-9+deb12u14 (CVE-2026-136270, HIGH; fixed in
+# 2.36-9+deb12u15). Drop a package from the list below once the base digest
+# carries its fix.
 USER root
 RUN apt-get update \
- && apt-get install -y --no-install-recommends --only-upgrade libpcre2-8-0 \
+ && apt-get install -y --no-install-recommends --only-upgrade \
+      libpcre2-8-0 perl-base apt libapt-pkg6.0 \
+      libpam-modules libpam-modules-bin libpam-runtime libpam0g \
+      libzstd1 zlib1g \
+      bsdutils libblkid1 libmount1 libsmartcols1 libuuid1 mount util-linux util-linux-extra \
+      libc-bin libc6 \
  && rm -rf /var/lib/apt/lists/*
 USER node
 ENTRYPOINT ["node", "/app/packages/cli/dist/bin.js"]

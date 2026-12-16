@@ -18,10 +18,25 @@
 // Every failure here is HARD and every report is a diff: what was expected, what
 // arrived, and what to do about it. A gate that warns is a gate that is ignored.
 
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '@ai-rpg-engine/core';
 import type { ContentPack } from './refs.js';
 import type { ValidationError } from './validate.js';
-import { satisfiesRange, isBareVersion, SemVerError } from './semver-range.js';
+import { satisfiesRange, isBareVersion, parseVersion, SemVerError } from './semver-range.js';
+
+/**
+ * A range suggestion for a pack that declares none: from the running engine's
+ * release (major.minor.patch, prerelease dropped) up to its next major. Built from
+ * parseVersion so a "v" prefix or a prerelease never produces a range the engine
+ * itself would fail; an unparseable version gets a generic example instead.
+ */
+function suggestedRange(engineVersion: string): string {
+  try {
+    const v = parseVersion(engineVersion);
+    return `>=${v.major}.${v.minor}.${v.patch} <${v.major + 1}.0.0`;
+  } catch {
+    return '>=4.0.0 <5.0.0';
+  }
+}
 
 // --- The allowlist --------------------------------------------------------
 
@@ -32,6 +47,7 @@ import { satisfiesRange, isBareVersion, SemVerError } from './semver-range.js';
  * because a type cannot be enumerated at runtime, and a gate that guesses its own
  * allowlist is the silent-pass it replaces.
  */
+
 export const ALLOWED_PACK_KEYS = [
   'schemaVersion',
   'entities',
@@ -90,7 +106,7 @@ export const ALLOWED_PACK_KEYS = [
   'factions',
   // ── C4: KNOWN, EVALUATED, DELIBERATELY NOT CARRIED ────────────────────────
   //
-  // ⚠ These three are here because the gate could not tell "a key nobody has ever
+  // ⚠ These 16 keys are here because the gate could not tell "a key nobody has ever
   // heard of" from "a key we examined and decided not to map", and treated both as
   // fatal. The first real forge export to meet a properly wired gate was REFUSED for
   // carrying them — so `export-ai-rpg`'s ordinary output could not boot at all, which
@@ -108,6 +124,13 @@ export const ALLOWED_PACK_KEYS = [
   //   pressureHotspots   DO NOT MAP, and the sharper refusal: `{zoneId, pressureType,
   //                      baseProbability}` would be a FOURTH parallel spawn system beside
   //                      encounter-spawn, the pressure system and typed hazards.
+  //   connections, spawnPoints, playerTemplate, lootTables, landmarks, strata,
+  //   stratumLinks, transitions, craftingStations, marketNodes, buildings, hubs,
+  //   strongholds        Evaluated world-forge pack keys deliberately not carried in
+  //                      runtime intake yet (route E): declaring them here lets a real
+  //                      world-forge pack pass the gate while `applyContentPack` names
+  //                      each present key in `dropped[]` as `evaluated-not-mapped` and
+  //                      keeps unknown typos refused.
   //
   // Declaring them does NOT carry them: they have no intake channel, so
   // `applyContentPack` reports each as dropped. The honesty property is preserved — a
@@ -116,6 +139,19 @@ export const ALLOWED_PACK_KEYS = [
   'items',
   'factionPresences',
   'pressureHotspots',
+  'connections',
+  'spawnPoints',
+  'playerTemplate',
+  'lootTables',
+  'landmarks',
+  'strata',
+  'stratumLinks',
+  'transitions',
+  'craftingStations',
+  'marketNodes',
+  'buildings',
+  'hubs',
+  'strongholds',
 ] as const;
 
 /**
@@ -241,7 +277,7 @@ export function computeContentHash(pack: ContentPack): string {
   for (const key of SIM_AFFECTING_KEYS) {
     if (raw[key] !== undefined) subset[key] = raw[key];
   }
-  return `sha256:${createHash('sha256').update(canonicalize(subset)).digest('hex')}`;
+  return `sha256:${sha256Hex(canonicalize(subset))}`;
 }
 
 // --- Suggestion (a courtesy, never a fallback) ----------------------------
@@ -323,7 +359,7 @@ function checkEngineVersion(ctx: GateContext): GateCheckResult {
       expected: `a semver range satisfied by ${ctx.engineVersion}`,
       actual: 'no engineVersion in the manifest',
       message: 'Content pack does not declare which engine versions it supports.',
-      hint: `Set manifest.engineVersion to a range, e.g. ">=${ctx.engineVersion} <4.0.0".`,
+      hint: `Set manifest.engineVersion to a range, e.g. "${suggestedRange(ctx.engineVersion)}".`,
     };
   }
   if (typeof claimed !== 'string') {
@@ -333,7 +369,7 @@ function checkEngineVersion(ctx: GateContext): GateCheckResult {
       expected: 'a semver range string',
       actual: `${typeof claimed}`,
       message: 'manifest.engineVersion must be a string.',
-      hint: 'Write a range like ">=3.8.0 <4.0.0".',
+      hint: 'Write a range like ">=4.0.0 <5.0.0".',
     };
   }
 
@@ -487,7 +523,7 @@ export function runLoadGate(pack: ContentPack, ctx: GateContext): GateResult {
       path: 'gate.engine-version',
       message:
         `engineVersion "${claimedVersion}" is a bare version, treated as an exact match. ` +
-        'Prefer an explicit range (">=3.8.0 <4.0.0") so compatibility is a claim the gate can check.',
+        'Prefer an explicit range (">=4.0.0 <5.0.0") so compatibility is a claim the gate can check.',
     });
   }
 

@@ -18,8 +18,11 @@ import { fileURLToPath } from 'node:url';
 import { Engine, type GameManifest, type ZoneState, type EntityState } from '@ai-rpg-engine/core';
 import {
   applyContentPack,
+  runLoadGate,
   zoneDefinitionToState,
   entityBlueprintToState,
+  checkUnresolvedAiProfiles,
+  sanitizeDiagnosticText,
   extractSessionContent,
   seedWorldFactionsFromMembership,
   MODULE_INTAKE_KEYS,
@@ -369,10 +372,18 @@ describe('C1/P1 — applyContentPack routes content into a booted world', () => 
     // Declared, validated, real content — and still unrouted at this rung.
     expect(paths).toContain('pack.quests');
     expect(paths).toContain('pack.verbs');
-    // Unresolved aiProfile is named in dropped[] (F-035ac806). Overlay packs
-    // without profiles still load (sidecar --content / C3 fixture).
+    // Unresolved aiProfile is named in dropped[] and emitted as a structured
+    // warning under default 'warn' mode.
     expect(r.ok).toBe(true);
     expect(r.dropped.some((d) => d.path.includes('aiProfile'))).toBe(true);
+    expect(r.warnings).toEqual([
+      expect.objectContaining({
+        code: 'UNRESOLVED_AI_PROFILE',
+        path: 'entities[0](e).aiProfile',
+        entityId: 'e',
+        profileId: 'cautious',
+      }),
+    ]);
   });
 
   it('CLOSED BY C3/P1: the placement hole is a channel now, not an advisory', () => {
@@ -854,14 +865,18 @@ describe('F-035ac806 — aiProfile resolves through profiles / entityAi', () => 
     expect(r.applied.entityAi).toBe(1);
   });
 
-  it('writes EntityState.ai from ContentPack.entityAi (goals/fears survive)', () => {
+  it('writes EntityState.ai from ContentPack.entityAi when profileId is registered (goals/fears survive)', () => {
     const engine = bootEngine();
-    const r = applyContentPack(engine, {
-      entities: [{ id: 'grunt', type: 'npc', name: 'Grunt', aiProfile: 'aggressive' }],
-      entityAi: {
-        grunt: { profileId: 'aggressive', goals: ['guard-zone'], fears: ['fire'], alertLevel: 2, knowledge: { seen: true } },
+    const r = applyContentPack(
+      engine,
+      {
+        entities: [{ id: 'grunt', type: 'npc', name: 'Grunt', aiProfile: 'aggressive' }],
+        entityAi: {
+          grunt: { profileId: 'aggressive', goals: ['guard-zone'], fears: ['fire'], alertLevel: 2, knowledge: { seen: true } },
+        },
       },
-    });
+      { profiles: [{ id: 'aggressive' }], unresolvedAiProfile: 'fail' },
+    );
     expect(r.ok).toBe(true);
     expect(engine.world.entities['grunt'].ai).toEqual({
       profileId: 'aggressive',
@@ -872,16 +887,433 @@ describe('F-035ac806 — aiProfile resolves through profiles / entityAi', () => 
     });
   });
 
-  it('unresolved aiProfile is a structured error, not a silent stand-still', () => {
+  it('pack.entityAi cannot bypass registered profile checks under fail or warn', () => {
+    const pack: ContentPack = {
+      entities: [{ id: 'grunt', type: 'npc', name: 'Grunt', aiProfile: 'aggressive' }],
+      entityAi: {
+        grunt: { profileId: 'ghost-brain', goals: ['guard-zone'] },
+      },
+    };
+    const failEngine = bootEngine();
+    const failRes = applyContentPack(failEngine, pack, {
+      profiles: [{ id: 'aggressive' }],
+      unresolvedAiProfile: 'fail',
+    });
+    expect(failRes.ok).toBe(false);
+    expect(failRes.warnings).toEqual([]);
+    expect(failRes.errors).toEqual([
+      expect.objectContaining({
+        code: 'UNRESOLVED_AI_PROFILE',
+        path: 'entityAi.grunt.profileId',
+        entityId: 'grunt',
+        profileId: 'ghost-brain',
+      }),
+    ]);
+    expect(failEngine.world.entities['grunt']).toBeUndefined();
+
+    const warnEngine = bootEngine();
+    const warnRes = applyContentPack(warnEngine, pack, {
+      profiles: [{ id: 'aggressive' }],
+      unresolvedAiProfile: 'warn',
+    });
+    expect(warnRes.ok).toBe(true);
+    expect(warnRes.errors).toEqual([]);
+    expect(warnRes.warnings).toEqual([
+      expect.objectContaining({
+        code: 'UNRESOLVED_AI_PROFILE',
+        path: 'entityAi.grunt.profileId',
+        entityId: 'grunt',
+        profileId: 'ghost-brain',
+      }),
+    ]);
+    expect(warnEngine.world.entities['grunt'].ai).toBeUndefined();
+
+    const orphanPack: ContentPack = {
+      entityAi: { orphan: { profileId: 'ghost-brain' } },
+    };
+    const orphanFail = applyContentPack(bootEngine(), orphanPack, {
+      profiles: [{ id: 'aggressive' }],
+      unresolvedAiProfile: 'fail',
+    });
+    expect(orphanFail.ok).toBe(false);
+    expect(orphanFail.errors).toEqual([
+      expect.objectContaining({ code: 'UNRESOLVED_AI_PROFILE', entityId: 'orphan', profileId: 'ghost-brain' }),
+    ]);
+
+    const orphanWarn = applyContentPack(bootEngine(), orphanPack, {
+      profiles: [{ id: 'aggressive' }],
+      unresolvedAiProfile: 'warn',
+    });
+    expect(orphanWarn.ok).toBe(true);
+    expect(orphanWarn.warnings).toEqual([
+      expect.objectContaining({ code: 'UNRESOLVED_AI_PROFILE', entityId: 'orphan', profileId: 'ghost-brain' }),
+    ]);
+  });
+
+  it('profiles map form checks target profileId against registered profiles under fail and warn', () => {
+    const mapProfiles = {
+      brutal: { profileId: 'aggressive', goals: ['rush'] },
+      phantom: { profileId: 'ghost-brain', goals: ['ambush'] },
+    };
+    const goodRes = applyContentPack(
+      bootEngine(),
+      { entities: [{ id: 'raider', type: 'enemy', name: 'Raider', aiProfile: 'brutal' }] },
+      {
+        profiles: mapProfiles,
+        registeredProfiles: [{ id: 'aggressive' }],
+        unresolvedAiProfile: 'fail',
+      },
+    );
+    expect(goodRes.ok).toBe(true);
+
+    const badPack: ContentPack = {
+      entities: [{ id: 'stalker', type: 'enemy', name: 'Stalker', aiProfile: 'phantom' }],
+    };
+    const failEngine = bootEngine();
+    const failRes = applyContentPack(failEngine, badPack, {
+      profiles: mapProfiles,
+      registeredProfiles: [{ id: 'aggressive' }],
+      unresolvedAiProfile: 'fail',
+    });
+    expect(failRes.ok).toBe(false);
+    expect(failRes.errors).toEqual([
+      expect.objectContaining({
+        code: 'UNRESOLVED_AI_PROFILE',
+        path: 'entities[0](stalker).aiProfile',
+        entityId: 'stalker',
+        profileId: 'ghost-brain',
+      }),
+    ]);
+    expect(failEngine.world.entities['stalker']).toBeUndefined();
+
+    const warnEngine = bootEngine();
+    const warnRes = applyContentPack(warnEngine, badPack, {
+      profiles: mapProfiles,
+      unresolvedAiProfile: 'warn',
+    });
+    expect(warnRes.ok).toBe(true);
+    expect(warnRes.warnings).toEqual([
+      expect.objectContaining({
+        code: 'UNRESOLVED_AI_PROFILE',
+        entityId: 'stalker',
+        profileId: 'ghost-brain',
+      }),
+    ]);
+    expect(warnEngine.world.entities['stalker'].ai).toBeUndefined();
+
+    const unmappedRes = applyContentPack(
+      bootEngine(),
+      { entities: [{ id: 'scout', type: 'npc', name: 'Scout', aiProfile: 'unlisted' }] },
+      { profiles: mapProfiles, registeredProfiles: [{ id: 'aggressive' }], unresolvedAiProfile: 'fail' },
+    );
+    expect(unmappedRes.ok).toBe(false);
+    expect(unmappedRes.errors).toEqual([
+      expect.objectContaining({ code: 'UNRESOLVED_AI_PROFILE', entityId: 'scout', profileId: 'unlisted' }),
+    ]);
+  });
+
+  it('unresolved aiProfile emits a structured warning by default and under warn policy', () => {
+    const engine = bootEngine();
+    const pack: ContentPack = {
+      entities: [
+        { id: 'grunt', type: 'npc', name: 'Grunt', aiProfile: 'ghost-brain' },
+        { id: 'stalker', type: 'enemy', name: 'Stalker', aiProfile: 'shadow-mind' },
+      ],
+    };
+    const r = applyContentPack(engine, pack, { profiles: [{ id: 'aggressive' }] });
+    expect(r.ok).toBe(true);
+    expect(r.errors).toEqual([]);
+    expect(r.warnings).toHaveLength(2);
+    expect(r.warnings).toEqual([
+      expect.objectContaining({
+        code: 'UNRESOLVED_AI_PROFILE',
+        path: 'entities[0](grunt).aiProfile',
+        entityId: 'grunt',
+        profileId: 'ghost-brain',
+      }),
+      expect.objectContaining({
+        code: 'UNRESOLVED_AI_PROFILE',
+        path: 'entities[1](stalker).aiProfile',
+        entityId: 'stalker',
+        profileId: 'shadow-mind',
+      }),
+    ]);
+    expect(r.dropped.some((d) => d.path.includes('aiProfile') && d.detail?.includes('ghost-brain'))).toBe(true);
+    expect(engine.world.entities['grunt'].ai).toBeUndefined();
+    expect(engine.world.entities['stalker'].ai).toBeUndefined();
+
+    const engineExplicitWarn = bootEngine();
+    const explicit = applyContentPack(engineExplicitWarn, pack, {
+      profiles: [{ id: 'aggressive' }],
+      unresolvedAiProfile: 'warn',
+    });
+    expect(explicit.ok).toBe(true);
+    expect(explicit.warnings).toHaveLength(2);
+  });
+
+  it('unresolvedAiProfile: fail collects structured errors for every entity+profile before any mutation', () => {
+    const engine = bootEngine();
+    const zonesBefore = Object.keys(engine.world.zones).length;
+    const entitiesBefore = Object.keys(engine.world.entities).length;
+
+    const errors: Array<{ path: string; message: string; code?: string; entityId?: string; profileId?: string }> = [];
+    const warnings: Array<{ code: string }> = [];
+    const directState = entityBlueprintToState(
+      { id: 'probe', type: 'npc', name: 'Probe', aiProfile: 'missing-direct' },
+      [],
+      'entities[0](probe)',
+      { profiles: [{ id: 'aggressive' }] },
+      errors,
+      warnings as never,
+      'fail',
+    );
+    expect(directState.ai).toBeUndefined();
+    expect(errors).toHaveLength(1);
+    expect(errors[0].code).toBe('UNRESOLVED_AI_PROFILE');
+    expect(errors[0].entityId).toBe('probe');
+    expect(errors[0].profileId).toBe('missing-direct');
+    expect(errors[0].message).toContain('missing-direct');
+    expect(warnings).toEqual([]);
+
+    const r = applyContentPack(
+      engine,
+      {
+        zones: [{ id: 'staged-zone', name: 'Staged Zone' }],
+        entities: [
+          { id: 'ok-guard', type: 'npc', name: 'OK Guard', aiProfile: 'aggressive' },
+          { id: 'grunt', type: 'npc', name: 'Grunt', aiProfile: 'ghost-brain' },
+          { id: 'stalker', type: 'enemy', name: 'Stalker', aiProfile: 'feral-mind' },
+        ],
+      },
+      {
+        profiles: [{ id: 'aggressive' }],
+        unresolvedAiProfile: 'fail',
+      },
+    );
+
+    expect(r.ok).toBe(false);
+    expect(r.warnings).toEqual([]);
+    expect(r.errors).toHaveLength(2);
+    expect(r.errors[0]).toMatchObject({
+      code: 'UNRESOLVED_AI_PROFILE',
+      path: 'entities[1](grunt).aiProfile',
+      entityId: 'grunt',
+      profileId: 'ghost-brain',
+    });
+    expect(r.errors[1]).toMatchObject({
+      code: 'UNRESOLVED_AI_PROFILE',
+      path: 'entities[2](stalker).aiProfile',
+      entityId: 'stalker',
+      profileId: 'feral-mind',
+    });
+    expect(r.applied).toEqual({});
+    expect(Object.keys(engine.world.zones).length).toBe(zonesBefore);
+    expect(Object.keys(engine.world.entities).length).toBe(entitiesBefore);
+    expect(engine.world.zones['staged-zone']).toBeUndefined();
+    expect(engine.world.entities['ok-guard']).toBeUndefined();
+    expect(engine.world.entities['grunt']).toBeUndefined();
+  });
+
+  it('entities refused by validation or the load gate still report their unresolved profiles', () => {
+    const invalidEntityPack = {
+      entities: [{ id: 'bad-entity', type: 'npc', name: '', aiProfile: 'ghost-brain' }],
+    } as unknown as ContentPack;
+
+    const failInvalid = applyContentPack(bootEngine(), invalidEntityPack, {
+      profiles: [{ id: 'aggressive' }],
+      unresolvedAiProfile: 'fail',
+    });
+    expect(failInvalid.ok).toBe(false);
+    expect(failInvalid.errors.some((e) => e.path.includes('.name'))).toBe(true);
+    expect(failInvalid.errors).toContainEqual(
+      expect.objectContaining({
+        code: 'UNRESOLVED_AI_PROFILE',
+        entityId: 'bad-entity',
+        profileId: 'ghost-brain',
+      }),
+    );
+
+    const warnInvalid = applyContentPack(bootEngine(), invalidEntityPack, {
+      profiles: [{ id: 'aggressive' }],
+      unresolvedAiProfile: 'warn',
+    });
+    expect(warnInvalid.ok).toBe(false);
+    expect(warnInvalid.warnings).toContainEqual(
+      expect.objectContaining({
+        code: 'UNRESOLVED_AI_PROFILE',
+        entityId: 'bad-entity',
+        profileId: 'ghost-brain',
+      }),
+    );
+
+    const gateRefusedPack = {
+      unknownTopLevelKey: true,
+      entities: [{ id: 'gated-npc', type: 'npc', name: 'Gated', aiProfile: 'ghost-brain' }],
+    } as unknown as ContentPack;
+    const failGated = applyContentPack(bootEngine(), gateRefusedPack, {
+      profiles: [{ id: 'aggressive' }],
+      unresolvedAiProfile: 'fail',
+      gate: { engineVersion: '3.12.2' },
+    });
+    expect(failGated.ok).toBe(false);
+    expect(failGated.gate?.ok).toBe(false);
+    expect(failGated.errors).toContainEqual(
+      expect.objectContaining({
+        code: 'UNRESOLVED_AI_PROFILE',
+        entityId: 'gated-npc',
+        profileId: 'ghost-brain',
+      }),
+    );
+
+    const warnGated = applyContentPack(bootEngine(), gateRefusedPack, {
+      profiles: [{ id: 'aggressive' }],
+      unresolvedAiProfile: 'warn',
+      gate: { engineVersion: '3.12.2' },
+    });
+    expect(warnGated.ok).toBe(false);
+    expect(warnGated.gate?.ok).toBe(false);
+    expect(warnGated.warnings).toContainEqual(
+      expect.objectContaining({
+        code: 'UNRESOLVED_AI_PROFILE',
+        entityId: 'gated-npc',
+        profileId: 'ghost-brain',
+      }),
+    );
+  });
+
+  it('preserves raw entityId/profileId on structured errors and warnings while escaping/capping rendered output', () => {
+    const longId = `\x1b[31mevil\nline\x07\u202e_${'x'.repeat(120)}`;
+    const badProfile = `\x1b[2Jbad\r\t_${'p'.repeat(120)}`;
+    const pack: ContentPack = {
+      entities: [{ id: longId, type: 'npc', name: 'Evil', aiProfile: badProfile }],
+    };
+
+    const failRes = applyContentPack(bootEngine(), pack, { unresolvedAiProfile: 'fail' });
+    expect(failRes.ok).toBe(false);
+    const err = failRes.errors[0];
+    expect(longId.length).toBeGreaterThan(64);
+    expect(badProfile.length).toBeGreaterThan(64);
+    expect(err.entityId).toBe(longId);
+    expect(err.profileId).toBe(badProfile);
+    expect(err.path).not.toMatch(/[\x00-\x1f\x7f-\x9f]/);
+    expect(err.message).not.toMatch(/[\x00-\x1f\x7f-\x9f]/);
+    expect(err.message).toContain('\\x1b[31m');
+    expect(err.message).toContain('...');
+
+    const warnEngine = bootEngine();
+    const warnRes = applyContentPack(warnEngine, pack, { unresolvedAiProfile: 'warn' });
+    expect(warnRes.ok).toBe(true);
+    expect(warnRes.warnings[0].entityId).toBe(longId);
+    expect(warnRes.warnings[0].profileId).toBe(badProfile);
+    expect(warnRes.warnings[0].message).not.toMatch(/[\x00-\x1f\x7f-\x9f]/);
+    expect(warnRes.dropped[0].detail).not.toMatch(/[\x00-\x1f\x7f-\x9f]/);
+    expect(checkUnresolvedAiProfiles(pack)).toEqual(warnRes.warnings);
+  });
+
+  it('stores raw empty profileId on orphan entityAi warn path (matching fail and checkUnresolvedAiProfiles) while printing (empty) in message', () => {
+    const pack: ContentPack = {
+      entityAi: { 'orphan-npc': { profileId: '' } },
+    };
+    const failRes = applyContentPack(bootEngine(), pack, {
+      profiles: [{ id: 'aggressive' }],
+      unresolvedAiProfile: 'fail',
+    });
+    expect(failRes.ok).toBe(false);
+    expect(failRes.errors[0]).toMatchObject({
+      code: 'UNRESOLVED_AI_PROFILE',
+      entityId: 'orphan-npc',
+      profileId: '',
+    });
+    expect(failRes.errors[0].message).toContain('(empty)');
+
+    const warnRes = applyContentPack(bootEngine(), pack, {
+      profiles: [{ id: 'aggressive' }],
+      unresolvedAiProfile: 'warn',
+    });
+    expect(warnRes.ok).toBe(true);
+    expect(warnRes.warnings[0]).toMatchObject({
+      code: 'UNRESOLVED_AI_PROFILE',
+      entityId: 'orphan-npc',
+      profileId: '',
+    });
+    expect(warnRes.warnings[0].message).toContain('(empty)');
+    expect(checkUnresolvedAiProfiles(pack, { profiles: [{ id: 'aggressive' }] })).toEqual(warnRes.warnings);
+  });
+
+  it('coerces non-string inputs cleanly in sanitizeDiagnosticText', () => {
+    expect(sanitizeDiagnosticText(null)).toBe('null');
+    expect(sanitizeDiagnosticText(['x'])).toBe('x');
+  });
+
+  it('reports non-string aiProfile (null and array) without throwing under fail and warn, including prevalidated: true', () => {
+    for (const badAiProfile of [null, ['x']] as const) {
+      const pack = {
+        zones: [{ id: 'staged-zone', name: 'Staged Zone' }],
+        entities: [
+          { id: 'ok-npc', type: 'npc', name: 'Ok', aiProfile: 'aggressive' },
+          { id: 'bad', type: 'npc', name: 'Bad', aiProfile: badAiProfile },
+        ],
+      } as unknown as ContentPack;
+
+      const failEngine = bootEngine();
+      let failRes!: ReturnType<typeof applyContentPack>;
+      expect(() => {
+        failRes = applyContentPack(failEngine, pack, {
+          profiles: [{ id: 'aggressive' }],
+          unresolvedAiProfile: 'fail',
+        });
+      }).not.toThrow();
+      expect(failRes.ok).toBe(false);
+      expect(failRes.warnings).toEqual([]);
+      expect(failRes.applied).toEqual({});
+      expect(failRes.errors).toContainEqual(
+        expect.objectContaining({
+          path: 'entities[1](bad).aiProfile',
+          message: expect.stringMatching(/must be a string/),
+        }),
+      );
+      expect(failEngine.world.zones['staged-zone']).toBeUndefined();
+      expect(failEngine.world.entities['ok-npc']).toBeUndefined();
+
+      for (const prevalidated of [false, true] as const) {
+        const warnEngine = bootEngine();
+        let warnRes!: ReturnType<typeof applyContentPack>;
+        expect(() => {
+          warnRes = applyContentPack(warnEngine, pack, {
+            profiles: [{ id: 'aggressive' }],
+            unresolvedAiProfile: 'warn',
+            ...(prevalidated ? { prevalidated: true } : {}),
+          });
+        }).not.toThrow();
+        expect(warnRes.ok).toBe(false);
+        expect(warnRes.warnings).toEqual([]);
+        expect(warnRes.errors).toContainEqual(
+          expect.objectContaining({
+            path: 'entities[1](bad).aiProfile',
+            message: expect.stringMatching(/must be a string/),
+          }),
+        );
+        expect(warnEngine.world.entities['bad']).toBeUndefined();
+      }
+    }
+  });
+
+  it('unresolvedAiProfile: fail succeeds with empty warnings when every profile resolves', () => {
     const engine = bootEngine();
     const r = applyContentPack(
       engine,
-      { entities: [{ id: 'grunt', type: 'npc', name: 'Grunt', aiProfile: 'ghost-brain' }] },
-      { profiles: [{ id: 'aggressive' }] },
+      {
+        entities: [{ id: 'guard', type: 'npc', name: 'Guard', aiProfile: 'aggressive' }],
+      },
+      {
+        profiles: [{ id: 'aggressive' }],
+        unresolvedAiProfile: 'fail',
+      },
     );
     expect(r.ok).toBe(true);
-    expect(r.dropped.some((d) => d.path.includes('aiProfile') && d.detail?.includes('ghost-brain'))).toBe(true);
-    expect(engine.world.entities['grunt'].ai).toBeUndefined();
+    expect(r.errors).toEqual([]);
+    expect(r.warnings).toEqual([]);
+    expect(engine.world.entities['guard'].ai?.profileId).toBe('aggressive');
   });
 
   it('F-cf3fc257: unknown resistance names stay dropped[] only — do not flip ok', () => {
@@ -1400,6 +1832,228 @@ describe('F-749aba8e — seedWorldFactionsFromMembership', () => {
       { factionId: 'survivors' },
     ]);
     expect(Object.keys(engine.store.state.factions)).toEqual(['survivors']);
+  });
+});
+
+describe('Step 1 Route E — 13 world-forge C4 keys declared, dropped as evaluated-not-mapped, typos still refused', () => {
+  const THIRTEEN_FORGE_KEYS = [
+    'connections',
+    'spawnPoints',
+    'playerTemplate',
+    'lootTables',
+    'landmarks',
+    'strata',
+    'stratumLinks',
+    'transitions',
+    'craftingStations',
+    'marketNodes',
+    'buildings',
+    'hubs',
+    'strongholds',
+  ] as const;
+
+  it('allows all 13 keys through runLoadGate and leaves them out of SIM_AFFECTING_KEYS', () => {
+    const pack: Record<string, unknown> = { zones: [], entities: [] };
+    for (const k of THIRTEEN_FORGE_KEYS) {
+      pack[k] = k === 'playerTemplate' ? { name: 'Hero' } : [];
+      expect([...ALLOWED_PACK_KEYS]).toContain(k);
+      expect([...SIM_AFFECTING_KEYS]).not.toContain(k);
+      expect(typeof EVALUATED_NOT_MAPPED_KEYS[k]).toBe('string');
+      expect(EVALUATED_NOT_MAPPED_KEYS[k].length).toBeGreaterThan(0);
+    }
+
+    const gate = runLoadGate(pack as unknown as ContentPack, { engineVersion: '3.12.1' });
+    expect(gate.ok, gate.report).toBe(true);
+  });
+
+  it('applyContentPack reports each present key among the 13 in dropped[] as evaluated-not-mapped', () => {
+    const engine = bootEngine();
+    const pack: Record<string, unknown> = { zones: [], entities: [] };
+    for (const k of THIRTEEN_FORGE_KEYS) {
+      pack[k] = k === 'playerTemplate' ? { name: 'Hero' } : [{ id: `${k}-1` }];
+    }
+
+    const r = applyContentPack(engine, pack as unknown as ContentPack);
+    expect(r.ok).toBe(true);
+    for (const k of THIRTEEN_FORGE_KEYS) {
+      const entry = r.dropped.find((d) => d.path === `pack.${k}`);
+      expect(entry, `expected dropped entry for pack.${k}`).toBeDefined();
+      expect(entry!.reason).toBe('evaluated-not-mapped');
+      expect(entry!.detail.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('still refuses a typo key by name even with the 13 C4 keys allowed', () => {
+    const gate = runLoadGate(
+      { zones: [], connectionz: [] } as unknown as ContentPack,
+      { engineVersion: '3.12.1' },
+    );
+    expect(gate.ok).toBe(false);
+    const allowlist = gate.checks.find((c) => c.check === 'key-allowlist');
+    expect(allowlist?.ok).toBe(false);
+    expect(allowlist?.actual).toContain('connectionz');
+    expect(gate.report).toContain('connectionz');
+  });
+
+  it('connections reason agrees with zoneDefinitionToState: traversal reads only neighbors and exits is dropped with no-runtime-field', () => {
+    const reason = EVALUATED_NOT_MAPPED_KEYS.connections;
+    expect(reason).not.toMatch(/\breads\b[^;]*\bexits\b/i);
+    expect(reason.startsWith('EVALUATED, not mapped into runtime intake:')).toBe(true);
+    expect(reason).toContain('only `zones[].neighbors`');
+    expect(reason).toContain('`zones[].exits` is dropped with `no-runtime-field`');
+    expect(reason).toContain('typed edge records (`kind`, `bidirectional`, `condition`) have no WorldState channel yet');
+
+    const engine = bootEngine();
+    const r = applyContentPack(engine, {
+      zones: [],
+      entities: [],
+      connections: [{ fromZoneId: 'a', toZoneId: 'b', kind: 'door', bidirectional: true }],
+    } as unknown as ContentPack);
+    const droppedConn = r.dropped.find((d) => d.path === 'pack.connections');
+    expect(droppedConn).toBeDefined();
+    expect(droppedConn!.detail).not.toMatch(/\breads\b[^;]*\bexits\b/i);
+    expect(droppedConn!.detail).toContain('only `zones[].neighbors`');
+  });
+});
+
+describe('applyContentPack — JSON state validation & upfront clone guard', () => {
+  it('allows canonical-only edge cases (non-ASCII keys, >9e9 numbers, NUL, lone surrogates) through content intake', () => {
+    const engine = bootEngine();
+    const r = applyContentPack(engine, {
+      zones: [{ id: 'clean-zone', name: 'Clean' }],
+      entities: [
+        {
+          id: 'npc-edge',
+          type: 'npc',
+          name: 'Npc',
+          custom: {
+            ['caf\u00e9']: 1,
+            gold: 1e10,
+            nul: 'a\u0000b',
+            surrogate: 'x\ud800y',
+          },
+        },
+      ],
+    } as unknown as ContentPack);
+
+    expect(r.ok).toBe(true);
+    expect(r.applied.zones).toBe(1);
+    expect(r.applied.entities).toBe(1);
+    expect(engine.world.zones['clean-zone']).toBeDefined();
+    expect(engine.world.entities['npc-edge']).toBeDefined();
+  });
+
+  it('refuses non-JSON values introduced by a pack (NaN) or channel (bigint) and rolls back applied writes', () => {
+    const engineNaN = bootEngine();
+    let resNaN!: ReturnType<typeof applyContentPack>;
+    expect(() => {
+      resNaN = applyContentPack(
+        engineNaN,
+        {
+          zones: [{ id: 'clean-zone', name: 'Clean' }],
+          entities: [
+            {
+              id: 'npc-bad',
+              type: 'npc',
+              name: 'Npc',
+              custom: { hp: Number.NaN },
+            },
+          ],
+        } as unknown as ContentPack,
+        { prevalidated: true },
+      );
+    }).not.toThrow();
+
+    expect(resNaN.ok).toBe(false);
+    expect(resNaN.errors.some((e) => e.code === 'NON_FINITE_NUMBER')).toBe(true);
+    expect(engineNaN.world.zones['clean-zone']).toBeUndefined();
+    expect(engineNaN.world.entities['npc-bad']).toBeUndefined();
+    expect(resNaN.applied.zones).toBeUndefined();
+    expect(resNaN.applied.entities).toBeUndefined();
+
+    const engineBig = bootEngine();
+    const resBig = applyContentPack(
+      engineBig,
+      {
+        zones: [{ id: 'clean-zone', name: 'Clean' }],
+        districts: [{ id: 'd1', name: 'District', zoneIds: ['clean-zone'], tags: [] }],
+      },
+      {
+        channels: [
+          {
+            key: 'districts',
+            apply: (target) => {
+              target.world.globals.big = 42n as unknown as never;
+              return { applied: 1 };
+            },
+          },
+        ],
+      },
+    );
+    expect(resBig.ok).toBe(false);
+    expect(resBig.errors.some((e) => e.code === 'UNSUPPORTED_VALUE_TYPE')).toBe(true);
+    expect(engineBig.world.zones['clean-zone']).toBeUndefined();
+    expect(engineBig.world.globals.big).toBeUndefined();
+    expect(resBig.applied).toEqual({});
+  });
+
+  it('refuses pre-existing closure or uncloneable (WeakMap) world state upfront without applying anything', () => {
+    const fnEngine = bootEngine();
+    fnEngine.world.globals.fn = (() => 1) as unknown as never;
+    const fnResult = applyContentPack(fnEngine, {
+      zones: [{ id: 'clean-zone', name: 'Clean' }],
+      entities: [{ id: 'npc-1', type: 'npc', name: 'One' }],
+    } as unknown as ContentPack);
+    expect(fnResult.ok).toBe(false);
+    expect(fnResult.errors.some((e) => e.code === 'UNSUPPORTED_VALUE_TYPE')).toBe(true);
+    expect(fnResult.applied).toEqual({});
+    expect(fnEngine.world.zones['clean-zone']).toBeUndefined();
+    expect(fnEngine.world.entities['npc-1']).toBeUndefined();
+
+    const wmEngine = bootEngine();
+    wmEngine.world.globals.handle = new WeakMap() as unknown as never;
+    const wmResult = applyContentPack(wmEngine, {
+      zones: [{ id: 'clean-zone', name: 'Clean' }],
+      entities: [{ id: 'npc-1', type: 'npc', name: 'One' }],
+    } as unknown as ContentPack);
+    expect(wmResult.ok).toBe(false);
+    expect(wmResult.errors.some((e) => e.code === 'UNCLONEABLE_WORLD_STATE')).toBe(true);
+    expect(wmResult.applied).toEqual({});
+    expect(wmEngine.world.zones['clean-zone']).toBeUndefined();
+    expect(wmEngine.world.entities['npc-1']).toBeUndefined();
+  });
+
+  it('rolls back applied world writes before rethrowing a non-digest validation error', () => {
+    const engine = bootEngine();
+    expect(() =>
+      applyContentPack(
+        engine,
+        {
+          zones: [{ id: 'rollback-zone', name: 'Rollback Zone' }],
+          districts: [{ id: 'd1', name: 'District', zoneIds: ['rollback-zone'], tags: [] }],
+        },
+        {
+          channels: [
+            {
+              key: 'districts',
+              apply: (target) => {
+                Object.defineProperty(target.world.globals, 'exploding', {
+                  enumerable: true,
+                  configurable: true,
+                  get() {
+                    throw new TypeError('getter exploded');
+                  },
+                });
+                return { applied: 1 };
+              },
+            },
+          ],
+        },
+      ),
+    ).toThrow(TypeError);
+
+    expect(engine.world.zones['rollback-zone']).toBeUndefined();
+    expect('exploding' in engine.world.globals).toBe(false);
   });
 });
 

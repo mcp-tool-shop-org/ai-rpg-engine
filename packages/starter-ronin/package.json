@@ -1,6 +1,6 @@
 {
   "name": "@ai-rpg-engine/starter-ronin",
-  "version": "3.12.0",
+  "version": "4.1.0",
   "description": "AI RPG Engine feudal mystery starter: Jade Veil",
   "type": "module",
   "main": "./dist/index.js",
@@ -19,11 +19,11 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@ai-rpg-engine/core": "*",
-    "@ai-rpg-engine/content-schema": "*",
-    "@ai-rpg-engine/modules": "*",
-    "@ai-rpg-engine/pack-registry": "*",
-    "@ai-rpg-engine/equipment": "*"
+    "@ai-rpg-engine/core": "^4.0.0",
+    "@ai-rpg-engine/content-schema": "^4.0.0",
+    "@ai-rpg-engine/modules": "^4.0.0",
+    "@ai-rpg-engine/pack-registry": "^4.0.0",
+    "@ai-rpg-engine/equipment": "^4.0.0"
   },
   "license": "MIT",
   "author": "mcp-tool-shop",
@@ -48,5 +48,6 @@
   },
   "engines": {
     "node": ">=20"
-  }
+  },
+  "sideEffects": false
 }

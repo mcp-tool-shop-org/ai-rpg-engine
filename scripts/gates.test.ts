@@ -13,7 +13,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -93,9 +93,9 @@ describe('PG-3: coverage ratchet is declared and non-vacuous', () => {
     const t = coverage!.thresholds!;
     for (const metric of ['statements', 'branches', 'functions', 'lines'] as const) {
       expect(typeof t[metric], `thresholds.${metric} must be a number`).toBe('number');
-      // A floor of 0/near-0 would make the ratchet vacuous. Baseline at the
-      // time the ratchet was installed: stmts 76.89 / branch 83.55 /
-      // funcs 68.40 / lines 76.89. Floors only ratchet UP.
+      // A floor of 0/near-0 would make the ratchet vacuous. Measured baseline
+      // (2026-11-21, CI run 44891915264): stmts 90.23 / branch 84.84 /
+      // funcs 90.13 / lines 90.23. Floors only ratchet UP.
       expect(t[metric] as number, `thresholds.${metric} must stay a real floor`).toBeGreaterThanOrEqual(60);
     }
   });
@@ -269,6 +269,15 @@ describe('workflow wiring: ship gates run in CI and release', () => {
     );
   });
 
+  it('ci.yml godot-digest disables checkout credentials, checks --import SCRIPT ERROR, and asserts exact vector count', () => {
+    const godot = ci.slice(ci.indexOf('godot-digest:'), ci.indexOf('docker-smoke:'));
+    expect(godot).toContain('persist-credentials: false');
+    expect(godot).toContain('/tmp/godot-import.log');
+    expect(godot).toMatch(/grep -Eq 'SCRIPT ERROR' \/tmp\/godot-import\.log/);
+    expect(godot).toContain('EXPECTED_COUNT=$((VECTOR_LINES + 5))');
+    expect(godot).toContain('grep -Fxq "DIGEST_VECTORS_OK count=${EXPECTED_COUNT}" /tmp/godot-digest.log');
+  });
+
   it('ci.yml docker-smoke job loads the image and docker-runs --help (no push)', () => {
     expect(ci).toMatch(/docker-smoke:/);
     expect(ci).toContain('docker/setup-buildx-action@');
@@ -364,6 +373,33 @@ describe('workflow wiring: ship gates run in CI and release', () => {
     expect(consumerAt).toBeGreaterThan(-1);
     expect(publishAt).toBeGreaterThan(consumerAt);
     expect(installAt).toBeGreaterThan(publishAt);
+
+    const roundTripStep = npmJob.slice(npmJob.indexOf('- name: Registry round-trip'));
+    expect(roundTripStep).toMatch(/^\s*timeout-minutes:\s*10\b/m);
+    expect(roundTripStep).toContain('RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}');
+    expect(roundTripStep).toContain('delays=(5 10 20 30 45 45)');
+    expect(roundTripStep).toContain('max_attempts=$(( ${#delays[@]} + 1 ))');
+
+    const loopMatch = roundTripStep.match(/([ \t]*)while true; do([\s\S]+?)\r?\n\1done\b/);
+    expect(loopMatch, 'Registry round-trip step must wrap npm install and version check in a while true; do ... done retry loop').toBeTruthy();
+    const retryLoop = loopMatch![2];
+    expect(retryLoop).toContain('npm install -g --prefix "$prefix" --registry=https://registry.npmjs.org "@ai-rpg-engine/cli@$ver"');
+    expect(retryLoop).toContain('E404|ETARGET');
+    expect(retryLoop).not.toMatch(/echo\s+"\$install_out"\s*\|/);
+    expect(retryLoop).toMatch(/if ! grep -Eq [^\r\n]+<<<"\$install_out"; then[\s\S]{0,260}exit 1\s+fi/);
+    expect(retryLoop).toContain('node - "$prefix" "$ver" <<\'EOF\'');
+    expect(retryLoop).not.toContain('createRequire');
+    expect(retryLoop).not.toContain('req.resolve');
+    expect(retryLoop).toContain('isPrerelease');
+    expect(retryLoop).toContain("process.env.RELEASE_PRERELEASE === 'true'");
+    expect(retryLoop).toMatch(/if \[ "\$check_ec" -eq 0 \]; then[\s\S]{0,40}break/);
+    expect(retryLoop).toMatch(/if \[ "\$check_ec" -ne 2 \]; then[\s\S]{0,180}exit 1/);
+    expect(retryLoop).toMatch(/if \[ "\$attempt" -ge "\$max_attempts" \]; then[\s\S]{0,180}exit 1/);
+    expect(retryLoop).toContain('sleep "$delay"');
+
+    const afterLoop = roundTripStep.slice(roundTripStep.indexOf(loopMatch![0]) + loopMatch![0].length);
+    expect(afterLoop).toContain('ai-rpg-engine --help');
+
     const dockerJob = release.slice(release.indexOf('name: Build & push CLI image'));
     expect(dockerJob).toContain('docker pull');
     expect(dockerJob).toContain('docker rmi');
@@ -402,6 +438,410 @@ describe('workflow wiring: ship gates run in CI and release', () => {
     expect(pages).toContain("'site/**'");
     expect(pages).toContain('npm run build');
     expect(pages).toMatch(/if:\s*github\.ref == 'refs\/heads\/main'/);
+  });
+});
+
+describe('release.yml registry version check against real package exports', () => {
+  function extractReleaseVersionCheck(): string {
+    const releaseYml = readFileSync(join(repoRoot, '.github', 'workflows', 'release.yml'), 'utf8');
+    const match = releaseYml.match(/node - "\$prefix" "\$ver" <<'EOF'[^\r\n]*\r?\n([\s\S]*?)\r?\n([ \t]*)EOF/);
+    expect(match, 'release.yml must contain node - "$prefix" "$ver" <<\'EOF\' script').toBeTruthy();
+    const indent = match![2];
+    const indentRe = indent ? new RegExp(`^${indent}`, 'gm') : null;
+    return indentRe ? match![1].replace(indentRe, '') : match![1];
+  }
+
+  function realExports(pkgDir: string): Record<string, unknown> {
+    const raw = JSON.parse(readFileSync(join(repoRoot, 'packages', pkgDir, 'package.json'), 'utf8')) as {
+      exports?: Record<string, unknown>;
+    };
+    expect(raw.exports).toBeDefined();
+    // Assert `./package.json` is not required in exports (allowing subpath exports without breaking the check).
+    expect(raw.exports).not.toHaveProperty('./package.json');
+    return raw.exports!;
+  }
+
+  function writePkg(dir: string, manifest: Record<string, unknown>, writePackageJson = true): void {
+    mkdirSync(dir, { recursive: true });
+    if (writePackageJson) {
+      writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest, null, 2));
+    }
+  }
+
+  function buildRealExportsTree(opts: {
+    cliVersion?: string;
+    coreVersion?: string;
+    sidecarVersion?: string;
+    presentationVersion?: string;
+    nestedCoreVersion?: string;
+    omitCorePkgJson?: boolean;
+    omitPresentationPkg?: boolean;
+    omitCliPkgJson?: boolean;
+  } = {}): string {
+    const prefix = mkdtempSync(join(tmpdir(), 'release-exports-fixture-'));
+    const nmRoot = join(prefix, 'lib', 'node_modules');
+    const cliDir = join(nmRoot, '@ai-rpg-engine', 'cli');
+    const coreDir = join(nmRoot, '@ai-rpg-engine', 'core');
+    const sidecarDir = join(cliDir, 'node_modules', '@ai-rpg-engine', 'sidecar');
+    const presDir = join(sidecarDir, 'node_modules', '@ai-rpg-engine', 'presentation');
+
+    writePkg(
+      cliDir,
+      {
+        name: '@ai-rpg-engine/cli',
+        version: opts.cliVersion ?? '3.12.2',
+        type: 'module',
+        exports: realExports('cli'),
+        dependencies: {
+          '@ai-rpg-engine/core': '*',
+          '@ai-rpg-engine/sidecar': '*',
+        },
+      },
+      !opts.omitCliPkgJson,
+    );
+    writePkg(
+      coreDir,
+      {
+        name: '@ai-rpg-engine/core',
+        version: opts.coreVersion ?? '3.12.2',
+        type: 'module',
+        exports: realExports('core'),
+      },
+      !opts.omitCorePkgJson,
+    );
+    writePkg(sidecarDir, {
+      name: '@ai-rpg-engine/sidecar',
+      version: opts.sidecarVersion ?? '3.12.2',
+      type: 'module',
+      exports: realExports('sidecar'),
+      dependencies: {
+        '@ai-rpg-engine/presentation': '*',
+      },
+    });
+    if (!opts.omitPresentationPkg) {
+      writePkg(presDir, {
+        name: '@ai-rpg-engine/presentation',
+        version: opts.presentationVersion ?? '3.12.2',
+        type: 'module',
+        exports: realExports('presentation'),
+      });
+    }
+    if (opts.nestedCoreVersion !== undefined) {
+      writePkg(join(cliDir, 'node_modules', '@ai-rpg-engine', 'core'), {
+        name: '@ai-rpg-engine/core',
+        version: opts.nestedCoreVersion,
+        type: 'module',
+        exports: realExports('core'),
+      });
+    }
+    return prefix;
+  }
+
+  function runExtractedCheck(
+    prefix: string,
+    ver: string,
+    extraEnv: Record<string, string | undefined> = {},
+  ) {
+    const script = extractReleaseVersionCheck();
+    const childEnv: NodeJS.ProcessEnv = { ...process.env };
+    delete childEnv.RELEASE_PRERELEASE;
+    for (const [key, value] of Object.entries(extraEnv)) {
+      if (value === undefined) {
+        delete childEnv[key];
+      } else {
+        childEnv[key] = value;
+      }
+    }
+    const res = spawnSync(process.execPath, ['-', prefix, ver], {
+      input: script,
+      encoding: 'utf8',
+      env: childEnv,
+      timeout: 30_000,
+    });
+    return {
+      status: res.status,
+      stdout: res.stdout ?? '',
+      stderr: res.stderr ?? '',
+      combined: `${res.stdout ?? ''}\n${res.stderr ?? ''}`,
+    };
+  }
+
+  it('passes when CLI and nested/transitive @ai-rpg-engine/* packages with real exports match $ver', () => {
+    const prefix = buildRealExportsTree();
+    try {
+      const res = runExtractedCheck(prefix, '3.12.2');
+      expect(res.status, res.combined).toBe(0);
+      expect(res.stdout).toContain('verified 4 @ai-rpg-engine/* packages at 3.12.2');
+    } finally {
+      rmSync(prefix, { recursive: true, force: true });
+    }
+  });
+
+  it('returns retryable mismatch (exit 2) naming any stale nested or transitive sibling without a raw stack', () => {
+    const presStale = buildRealExportsTree({ presentationVersion: '3.12.1' });
+    try {
+      const res = runExtractedCheck(presStale, '3.12.2');
+      expect(res.status, res.combined).toBe(2);
+      expect(res.stderr).toContain('@ai-rpg-engine/presentation@3.12.1');
+      expect(res.combined).not.toMatch(/\n\s+at\s+/);
+    } finally {
+      rmSync(presStale, { recursive: true, force: true });
+    }
+
+    const nestedShadowStale = buildRealExportsTree({ nestedCoreVersion: '3.12.1' });
+    try {
+      const res = runExtractedCheck(nestedShadowStale, '3.12.2');
+      expect(res.status, res.combined).toBe(2);
+      expect(res.stderr).toContain('@ai-rpg-engine/core@3.12.1');
+      expect(res.combined).not.toMatch(/\n\s+at\s+/);
+    } finally {
+      rmSync(nestedShadowStale, { recursive: true, force: true });
+    }
+  });
+
+  it('fails immediately (exit 1) when a package is missing its package.json, with no raw stack', () => {
+    const missingCorePkg = buildRealExportsTree({ omitCorePkgJson: true });
+    try {
+      const res = runExtractedCheck(missingCorePkg, '3.12.2');
+      expect(res.status, res.combined).toBe(1);
+      expect(res.stderr).toContain('@ai-rpg-engine/core');
+      expect(res.stderr).toContain('package.json');
+      expect(res.combined).not.toMatch(/\n\s+at\s+/);
+    } finally {
+      rmSync(missingCorePkg, { recursive: true, force: true });
+    }
+
+    const missingTransitive = buildRealExportsTree({ omitPresentationPkg: true });
+    try {
+      const res = runExtractedCheck(missingTransitive, '3.12.2');
+      expect(res.status, res.combined).toBe(1);
+      expect(res.stderr).toContain('@ai-rpg-engine/presentation');
+      expect(res.stderr).toContain('package.json');
+      expect(res.combined).not.toMatch(/\n\s+at\s+/);
+    } finally {
+      rmSync(missingTransitive, { recursive: true, force: true });
+    }
+
+    const missingCli = buildRealExportsTree({ omitCliPkgJson: true });
+    try {
+      const res = runExtractedCheck(missingCli, '3.12.2');
+      expect(res.status, res.combined).toBe(1);
+      expect(res.stderr).toContain('@ai-rpg-engine/cli');
+      expect(res.stderr).toContain('package.json');
+      expect(res.combined).not.toMatch(/\n\s+at\s+/);
+    } finally {
+      rmSync(missingCli, { recursive: true, force: true });
+    }
+  });
+
+  it('for prerelease $ver (--tag next), skips sibling checks when CLI matches and still refuses stale CLI', () => {
+    const nextOk = buildRealExportsTree({ cliVersion: '3.13.0-next.1', coreVersion: '3.12.2', sidecarVersion: '3.12.2', presentationVersion: '3.12.2' });
+    try {
+      const res = runExtractedCheck(nextOk, '3.13.0-next.1');
+      expect(res.status, res.combined).toBe(0);
+      expect(res.stdout).toContain('@ai-rpg-engine/cli@3.13.0-next.1');
+      expect(res.stdout).toMatch(/prerelease/i);
+    } finally {
+      rmSync(nextOk, { recursive: true, force: true });
+    }
+
+    const nextStaleCli = buildRealExportsTree({ cliVersion: '3.12.2' });
+    try {
+      const res = runExtractedCheck(nextStaleCli, '3.13.0-next.1');
+      expect(res.status, res.combined).toBe(2);
+      expect(res.stderr).toContain('@ai-rpg-engine/cli@3.12.2');
+    } finally {
+      rmSync(nextStaleCli, { recursive: true, force: true });
+    }
+  });
+
+  it('passes when RELEASE_PRERELEASE=true on a plain version with older siblings, and still exits 2 when CLI itself is stale', () => {
+    const flaggedPlainOk = buildRealExportsTree({
+      cliVersion: '3.13.0',
+      coreVersion: '3.12.2',
+      sidecarVersion: '3.12.2',
+      presentationVersion: '3.12.2',
+    });
+    try {
+      const res = runExtractedCheck(flaggedPlainOk, '3.13.0', { RELEASE_PRERELEASE: 'true' });
+      expect(res.status, res.combined).toBe(0);
+      expect(res.stdout).toContain('@ai-rpg-engine/cli@3.13.0');
+      expect(res.stdout).toMatch(/prerelease/i);
+    } finally {
+      rmSync(flaggedPlainOk, { recursive: true, force: true });
+    }
+
+    const flaggedPlainStaleCli = buildRealExportsTree({
+      cliVersion: '3.12.2',
+      coreVersion: '3.12.2',
+      sidecarVersion: '3.12.2',
+      presentationVersion: '3.12.2',
+    });
+    try {
+      const res = runExtractedCheck(flaggedPlainStaleCli, '3.13.0', { RELEASE_PRERELEASE: 'true' });
+      expect(res.status, res.combined).toBe(2);
+      expect(res.stderr).toContain('@ai-rpg-engine/cli@3.12.2');
+      expect(res.combined).not.toMatch(/\n\s+at\s+/);
+    } finally {
+      rmSync(flaggedPlainStaleCli, { recursive: true, force: true });
+    }
+  });
+
+  it('still checks sibling versions on an unflagged plain version (RELEASE_PRERELEASE unset or false)', () => {
+    const unflaggedStaleSiblings = buildRealExportsTree({
+      cliVersion: '3.13.0',
+      coreVersion: '3.12.2',
+      sidecarVersion: '3.12.2',
+      presentationVersion: '3.12.2',
+    });
+    try {
+      const resUnset = runExtractedCheck(unflaggedStaleSiblings, '3.13.0');
+      expect(resUnset.status, resUnset.combined).toBe(2);
+      expect(resUnset.stderr).toContain('@ai-rpg-engine/core@3.12.2');
+      expect(resUnset.stderr).toContain('@ai-rpg-engine/sidecar@3.12.2');
+      expect(resUnset.stderr).toContain('@ai-rpg-engine/presentation@3.12.2');
+      expect(resUnset.combined).not.toMatch(/\n\s+at\s+/);
+
+      const resFalse = runExtractedCheck(unflaggedStaleSiblings, '3.13.0', { RELEASE_PRERELEASE: 'false' });
+      expect(resFalse.status, resFalse.combined).toBe(2);
+      expect(resFalse.stderr).toContain('@ai-rpg-engine/core@3.12.2');
+      expect(resFalse.combined).not.toMatch(/\n\s+at\s+/);
+    } finally {
+      rmSync(unflaggedStaleSiblings, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('release.yml publish tag-selection parity with prerelease detection', () => {
+  function resolveBashExecutable(): string {
+    if (process.platform === 'win32') {
+      const candidates = [
+        process.env.ProgramFiles ? join(process.env.ProgramFiles, 'Git', 'bin', 'bash.exe') : '',
+        'C:\\Program Files\\Git\\bin\\bash.exe',
+      ].filter(Boolean);
+      for (const candidate of candidates) {
+        if (existsSync(candidate)) return candidate;
+      }
+    }
+    return 'bash';
+  }
+
+  function extractPublishLiveScript(): string {
+    const releaseYml = readFileSync(join(repoRoot, '.github', 'workflows', 'release.yml'), 'utf8');
+    const stepStart = releaseYml.indexOf('- name: Publish (live, idempotent)');
+    expect(stepStart, 'release.yml must define Publish (live, idempotent)').toBeGreaterThan(-1);
+    const stepSlice = releaseYml.slice(stepStart);
+    const runMatch = stepSlice.match(
+      /run:\s*\|\r?\n([\s\S]*?)\r?\n(?:[ \t]*\r?\n|[ \t]*#[^\r\n]*\r?\n)*[ \t]*-\s+name:/,
+    );
+    expect(runMatch, 'Publish (live, idempotent) must contain a multiline run block').toBeTruthy();
+    const lines = runMatch![1].split(/\r?\n/);
+    const indents = lines.filter((l) => l.trim().length > 0).map((l) => l.match(/^[ \t]*/)![0].length);
+    const minIndent = Math.min(...indents);
+    return lines.map((l) => l.slice(minIndent)).join('\n');
+  }
+
+  function runExtractedPublish(
+    version: string,
+    extraEnv: Record<string, string | undefined> = {},
+  ): { status: number | null; stdout: string; stderr: string; publishCalls: string[] } {
+    const rawScript = extractPublishLiveScript();
+    const workspace = mkdtempSync(join(tmpdir(), 'release-publish-fixture-'));
+    try {
+      mkdirSync(join(workspace, 'packages', 'core'), { recursive: true });
+      mkdirSync(join(workspace, 'packages', 'cli'), { recursive: true });
+      mkdirSync(join(workspace, 'templates'), { recursive: true });
+      writeFileSync(
+        join(workspace, 'packages', 'core', 'package.json'),
+        JSON.stringify({ name: '@ai-rpg-engine/core', version }),
+      );
+      writeFileSync(
+        join(workspace, 'packages', 'cli', 'package.json'),
+        JSON.stringify({ name: '@ai-rpg-engine/cli', version }),
+      );
+      const logFile = join(workspace, 'publish-calls.log').replace(/\\/g, '/');
+      const shim = [
+        `PUBLISH_LOG="${logFile}"`,
+        'npm() {',
+        '  if [ "$1" = "view" ]; then',
+        '    echo "E404 version not found"',
+        '    return 1',
+        '  fi',
+        '  printf \'%s\\n\' "$*" >> "$PUBLISH_LOG"',
+        '}',
+      ].join('\n');
+      const wrappedScript = rawScript.replace('set -euo pipefail', `set -euo pipefail\n${shim}`);
+      const childEnv: NodeJS.ProcessEnv = { ...process.env };
+      delete childEnv.RELEASE_PRERELEASE;
+      for (const [k, v] of Object.entries(extraEnv)) {
+        if (v === undefined) delete childEnv[k];
+        else childEnv[k] = v;
+      }
+      const res = spawnSync(resolveBashExecutable(), ['-s'], {
+        cwd: workspace,
+        input: wrappedScript,
+        encoding: 'utf8',
+        env: childEnv,
+        timeout: 30_000,
+      });
+      const publishCalls = existsSync(logFile)
+        ? readFileSync(logFile, 'utf8')
+            .split(/\r?\n/)
+            .filter(Boolean)
+        : [];
+      return {
+        status: res.status,
+        stdout: res.stdout ?? '',
+        stderr: res.stderr ?? '',
+        publishCalls,
+      };
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  }
+
+  it('passes --tag next for a flagged plain version (RELEASE_PRERELEASE=true)', () => {
+    const res = runExtractedPublish('3.13.0', { RELEASE_PRERELEASE: 'true' });
+    expect(res.status, `${res.stdout}\n${res.stderr}`).toBe(0);
+    expect(res.publishCalls).toHaveLength(2);
+    for (const call of res.publishCalls) {
+      expect(call).toContain('publish ');
+      expect(call).toContain('--tag next');
+    }
+  });
+
+  it('passes --tag next for an unflagged hyphenated version (RELEASE_PRERELEASE=false)', () => {
+    const res = runExtractedPublish('3.13.0-next.1', { RELEASE_PRERELEASE: 'false' });
+    expect(res.status, `${res.stdout}\n${res.stderr}`).toBe(0);
+    expect(res.publishCalls).toHaveLength(2);
+    for (const call of res.publishCalls) {
+      expect(call).toContain('--tag next');
+    }
+  });
+
+  it('passes --tag next when RELEASE_PRERELEASE is empty (workflow_dispatch) with a hyphenated version', () => {
+    for (const ver of ['3.13.0-rc.1', '3.13.0-rc.1+20261124']) {
+      const res = runExtractedPublish(ver, { RELEASE_PRERELEASE: '' });
+      expect(res.status, `${res.stdout}\n${res.stderr}`).toBe(0);
+      expect(res.publishCalls).toHaveLength(2);
+      for (const call of res.publishCalls) {
+        expect(call).toContain('--tag next');
+      }
+    }
+  });
+
+  it('publishes to latest (no --tag next) for unflagged plain versions, including hyphens only in +build metadata', () => {
+    for (const envVal of ['false', '', undefined] as const) {
+      for (const ver of ['3.13.0', '3.13.0+2026-11-24']) {
+        const res = runExtractedPublish(ver, { RELEASE_PRERELEASE: envVal });
+        expect(res.status, `${res.stdout}\n${res.stderr}`).toBe(0);
+        expect(res.publishCalls).toHaveLength(2);
+        for (const call of res.publishCalls) {
+          expect(call).toMatch(/^publish -w @ai-rpg-engine\/(cli|core) --access public --provenance$/);
+          expect(call).not.toContain('--tag');
+        }
+      }
+    }
   });
 });
 

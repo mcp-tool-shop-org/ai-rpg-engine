@@ -1,14 +1,26 @@
 {
   "name": "@ai-rpg-engine/content-schema",
-  "version": "3.12.0",
+  "version": "4.1.0",
   "description": "AI RPG Engine content schemas and validators",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
+      "browser": {
+        "types": "./dist/browser.d.ts",
+        "import": "./dist/browser.js"
+      },
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./browser": {
+      "types": "./dist/browser.d.ts",
+      "import": "./dist/browser.js"
+    },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "import": "./dist/node.js"
     },
     "./schema/content-pack.schema.json": "./schema/content-pack.schema.json"
   },
@@ -21,7 +33,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@ai-rpg-engine/core": "*"
+    "@ai-rpg-engine/core": "^4.0.0"
   },
   "license": "MIT",
   "author": "mcp-tool-shop",
@@ -44,5 +56,6 @@
   },
   "engines": {
     "node": ">=20"
-  }
+  },
+  "sideEffects": false
 }

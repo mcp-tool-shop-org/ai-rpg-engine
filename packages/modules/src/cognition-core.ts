@@ -108,6 +108,9 @@ export type CognitionCoreConfig = {
   moraleFleeThresholds?: Record<string, number>;
 };
 
+/** Formula id publishing this engine's registered intent profiles at construction. */
+export const COGNITION_PROFILES_FORMULA = 'cognition-core:profiles';
+
 const DEFAULT_DECAY: BeliefDecayConfig = {
   baseRate: 0.02,
   pruneThreshold: 0.05,
@@ -121,8 +124,8 @@ export function createCognitionCore(configOrProfiles?: CognitionCoreConfig | Int
     : (configOrProfiles ?? {});
 
   // Built-ins first, so every profile id shipped in starter content
-  // ('aggressive', 'cautious', 'territorial', 'calculating') resolves out of
-  // the box; config-passed profiles override by id.
+  // ('aggressive', 'cautious', 'territorial', 'calculating', 'passive',
+  // 'follower') resolves out of the box; config-passed profiles override by id.
   const profileMap = new Map<string, IntentProfile>();
   for (const p of BUILTIN_INTENT_PROFILES) {
     profileMap.set(p.id, p);
@@ -130,6 +133,7 @@ export function createCognitionCore(configOrProfiles?: CognitionCoreConfig | Int
   for (const p of config.profiles ?? []) {
     profileMap.set(p.id, p);
   }
+  const registeredProfiles: readonly IntentProfile[] = [...profileMap.values()];
 
   const decayConfig: BeliefDecayConfig = { ...DEFAULT_DECAY, ...config.decay };
   const moraleFleeThresholds = config.moraleFleeThresholds ?? {};
@@ -142,6 +146,7 @@ export function createCognitionCore(configOrProfiles?: CognitionCoreConfig | Int
       ctx.persistence.registerNamespace('cognition-core', {
         entityCognition: {} as Record<string, CognitionState>,
       });
+      ctx.formulas.register(COGNITION_PROFILES_FORMULA, () => registeredProfiles);
 
       // Per-tick defeat morale budget (cap at -20 per entity per tick).
       // Tick-stamped rather than cleared on a 'tick.start' event: the engine
@@ -943,21 +948,156 @@ export const calculatingProfile: IntentProfile = {
   },
 };
 
+/**
+ * Built-in passive profile: non-combatant default (used by World Forge for
+ * npc, merchant, and quest-giver roles). Never proposes a hostile intent
+ * regardless of perceived threats, idles/inspects peacefully, and disengages
+ * through the FLEEING path when morale collapses.
+ */
+export const passiveProfile: IntentProfile = {
+  id: 'passive',
+  evaluate(entity, _cognition, world) {
+    const options: IntentOption[] = [];
+    const zone = entity.zoneId;
+
+    // Fleeing entities can only disengage — suppress all other intents
+    if (hasStatus(entity, COMBAT_STATES.FLEEING)) {
+      const zoneState = world.zones[zone ?? ''];
+      if (zoneState?.neighbors.length) {
+        options.push({
+          verb: 'disengage',
+          priority: 100,
+          reason: 'disengage: fleeing',
+        });
+      }
+      return options;
+    }
+
+    options.push({
+      verb: 'inspect',
+      priority: 10,
+      reason: 'idle: passive',
+    });
+
+    return options;
+  },
+};
+
+function findNextStepTowardZone(
+  world: WorldState,
+  fromZoneId: string,
+  toZoneId: string,
+): string | undefined {
+  const start = world.zones[fromZoneId];
+  if (!start || !world.zones[toZoneId]) return undefined;
+
+  const visited = new Set<string>([fromZoneId]);
+  const queue: Array<{ zoneId: string; firstStep: string }> = [];
+
+  for (const neighbor of start.neighbors) {
+    if (!world.zones[neighbor] || visited.has(neighbor)) continue;
+    if (neighbor === toZoneId) return neighbor;
+    visited.add(neighbor);
+    queue.push({ zoneId: neighbor, firstStep: neighbor });
+  }
+
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    const zone = world.zones[current.zoneId];
+    for (const neighbor of zone.neighbors) {
+      if (!world.zones[neighbor] || visited.has(neighbor)) continue;
+      if (neighbor === toZoneId) return current.firstStep;
+      visited.add(neighbor);
+      queue.push({ zoneId: neighbor, firstStep: current.firstStep });
+    }
+  }
+
+  return undefined;
+}
+
+/**
+ * Built-in follower profile: companion default (used by World Forge for
+ * companion roles). Follows the player one step along a neighbor path when
+ * apart, idles/inspects in the player's zone, never proposes a hostile intent
+ * regardless of perceived threats, and disengages through the FLEEING path
+ * when morale collapses.
+ */
+export const followerProfile: IntentProfile = {
+  id: 'follower',
+  evaluate(entity, _cognition, world) {
+    const options: IntentOption[] = [];
+    const zone = entity.zoneId;
+
+    // Fleeing entities can only disengage — suppress all other intents
+    if (hasStatus(entity, COMBAT_STATES.FLEEING)) {
+      const zoneState = world.zones[zone ?? ''];
+      if (zoneState?.neighbors.length) {
+        options.push({
+          verb: 'disengage',
+          priority: 100,
+          reason: 'disengage: fleeing',
+        });
+      }
+      return options;
+    }
+
+    const player = world.entities[world.playerId];
+    const playerZone = player?.zoneId ?? world.locationId;
+    if (player && entity.id !== world.playerId && zone && playerZone && zone !== playerZone) {
+      const nextZone = findNextStepTowardZone(world, zone, playerZone);
+      if (nextZone) {
+        options.push({
+          verb: 'move',
+          targetIds: [nextZone],
+          priority: 60,
+          reason: `follow player: move toward ${playerZone}`,
+        });
+        return options;
+      }
+    }
+
+    options.push({
+      verb: 'inspect',
+      priority: 10,
+      reason: 'idle: follower',
+    });
+
+    return options;
+  },
+};
+
 // --- Built-in Profile Registry ---
 
 /**
  * All built-in intent profiles, in id-resolution order. Content references
- * these by `entity.ai.profileId` — the four shipped ids are 'aggressive',
- * 'cautious', 'territorial', and 'calculating'. `createCognitionCore` seeds
- * its profile map from this list (config-passed profiles override by id), and
- * `resolveIntentProfile` / `selectActionForEntity` resolve against it.
+ * these by `entity.ai.profileId` — the six shipped ids are 'aggressive',
+ * 'cautious', 'territorial', 'calculating', 'passive', and 'follower'.
+ * `createCognitionCore` seeds its profile map from this list (config-passed
+ * profiles override by id), and `resolveIntentProfile` / `selectActionForEntity`
+ * resolve against it.
  */
 export const BUILTIN_INTENT_PROFILES: readonly IntentProfile[] = [
   aggressiveProfile,
   cautiousProfile,
   territorialProfile,
   calculatingProfile,
+  passiveProfile,
+  followerProfile,
 ];
+
+/**
+ * Return the intent profiles registered on `engine` by cognition-core,
+ * falling back to `BUILTIN_INTENT_PROFILES` when cognition-core is absent.
+ */
+export function getRegisteredIntentProfiles(
+  engine: { formulas: { has: (id: string) => boolean; get: (id: string) => () => unknown } },
+): IntentProfile[] {
+  if (engine.formulas.has(COGNITION_PROFILES_FORMULA)) {
+    const registered = engine.formulas.get(COGNITION_PROFILES_FORMULA)();
+    if (Array.isArray(registered)) return [...(registered as IntentProfile[])];
+  }
+  return [...BUILTIN_INTENT_PROFILES];
+}
 
 /**
  * Resolve an intent profile by id. Caller-supplied `extraProfiles` win over

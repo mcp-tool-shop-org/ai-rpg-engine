@@ -1,6 +1,6 @@
 {
   "name": "@ai-rpg-engine/terminal-ui",
-  "version": "3.12.0",
+  "version": "4.1.0",
   "description": "AI RPG Engine terminal renderer and input layer",
   "type": "module",
   "main": "./dist/index.js",
@@ -19,10 +19,10 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@ai-rpg-engine/core": "*",
-    "@ai-rpg-engine/presentation": "*",
-    "@ai-rpg-engine/audio-director": "*",
-    "@ai-rpg-engine/soundpack-core": "*"
+    "@ai-rpg-engine/core": "^4.0.0",
+    "@ai-rpg-engine/presentation": "^4.0.0",
+    "@ai-rpg-engine/audio-director": "^4.0.0",
+    "@ai-rpg-engine/soundpack-core": "^4.0.0"
   },
   "devDependencies": {
     "@ai-rpg-engine/equipment": "*",

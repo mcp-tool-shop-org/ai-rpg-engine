@@ -1,6 +1,6 @@
 {
   "name": "@ai-rpg-engine/audio-director",
-  "version": "3.12.0",
+  "version": "4.1.0",
   "description": "Audio cue scheduling, priority, ducking, and cooldown engine for AI RPG Engine",
   "type": "module",
   "main": "./dist/index.js",
@@ -19,7 +19,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@ai-rpg-engine/presentation": "^3.12.0"
+    "@ai-rpg-engine/presentation": "^4.0.0"
   },
   "license": "MIT",
   "author": "mcp-tool-shop",
@@ -42,5 +42,6 @@
   },
   "engines": {
     "node": ">=20"
-  }
+  },
+  "sideEffects": false
 }

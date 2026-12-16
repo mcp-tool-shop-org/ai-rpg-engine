@@ -16,9 +16,40 @@ import { describe, it, expect } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runSidecar } from './sidecar-command.js';
 import { ENGINE_VERSION } from './engine-version.js';
+import { FIXTURE_PACK_PATH } from './c0/fixture-path.js';
+
+const FORGE_MANIFEST_PATH = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '__fixtures__/c1-forge-manifest.json',
+);
+
+// Fixture shaped like mcp-tool-shop-org/world-forge commit eb2514c4
+// (packages/export-ai-rpg/src/convert-entities.ts:27-30, :144), where
+// npc, merchant, and quest-giver roles default to aiProfile: 'passive'.
+const FORGE_PASSIVE_PACK_PATH = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '__fixtures__/forge-passive-roles-pack.json',
+);
+const FORGE_PASSIVE_MANIFEST_PATH = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '__fixtures__/forge-passive-roles-manifest.json',
+);
+
+// Fixture shaped like mcp-tool-shop-org/world-forge commit eb2514c4
+// (packages/export-ai-rpg/src/convert-entities.ts:9-33, :139-145 and
+// packages/editor/src/templates/samples.ts:91-96), where companion roles
+// default to aiProfile: 'follower'.
+const FORGE_COMPANION_PACK_PATH = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '__fixtures__/forge-companion-roles-pack.json',
+);
+const FORGE_COMPANION_MANIFEST_PATH = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '__fixtures__/forge-companion-roles-manifest.json',
+);
 
 const HOST_PACK = 'chapel-threshold';
 
@@ -223,6 +254,270 @@ describe('sidecar --content', () => {
     expect(text).toContain('2.0.0');
     expect(readyLine(text)).toBe(false);
   });
+
+  it('unresolved aiProfile values are refused with SIDECAR_CONTENT_REFUSED naming every entity and profile', async () => {
+    const file = writePack({
+      ...MINIMAL_PACK,
+      entities: [
+        { id: 'grunt', type: 'npc', name: 'Grunt', aiProfile: 'ghost-brain' },
+        { id: 'stalker', type: 'enemy', name: 'Stalker', aiProfile: 'feral-mind' },
+      ],
+    });
+    const man = writeManifest(file);
+    const { code, lines } = await run([
+      HOST_PACK, '--content', file, '--manifest', man, '--start', 'quay-probe', '--listen', '0',
+    ]);
+    expect(code).toBe(1);
+    const text = lines.join('\n');
+    expect(text).toContain('SIDECAR_CONTENT_REFUSED');
+    expect(text).toContain('grunt');
+    expect(text).toContain('ghost-brain');
+    expect(text).toContain('stalker');
+    expect(text).toContain('feral-mind');
+    expect(readyLine(text)).toBe(false);
+  });
+
+  it('a content entity whose aiProfile matches a registered cognition profile loads cleanly', async () => {
+    const file = writePack({
+      ...MINIMAL_PACK,
+      entities: [
+        { id: 'lookout', type: 'npc', name: 'Lookout', aiProfile: 'cautious' },
+      ],
+    });
+    const man = writeManifest(file);
+    const { code, lines } = await run([
+      HOST_PACK, '--content', file, '--manifest', man, '--start', 'quay-probe', '--listen', '0',
+    ]);
+    expect(code).toBeNull();
+    const text = lines.join('\n');
+    expect(readyLine(text)).toBe(true);
+    expect(text).toContain('entities=1');
+    expect(text).toContain('entityAi=1');
+    expect(text).not.toContain('SIDECAR_CONTENT_REFUSED');
+    expect(text).not.toContain('dropped entities[0](lookout).aiProfile');
+  });
+
+  it('accepts a custom profile registered by an external host pack and refuses it on a stock host', async () => {
+    const packFile = writePack({
+      ...MINIMAL_PACK,
+      entities: [
+        { id: 'watchman', type: 'npc', name: 'Watchman', aiProfile: 'sentinel' },
+      ],
+    });
+    const manFile = writeManifest(packFile);
+
+    const stockRes = await run([
+      HOST_PACK, '--content', packFile, '--manifest', manFile, '--start', 'quay-probe', '--listen', '0',
+    ]);
+    expect(stockRes.code).toBe(1);
+    expect(stockRes.lines.join('\n')).toContain('SIDECAR_CONTENT_REFUSED');
+    expect(stockRes.lines.join('\n')).toContain('sentinel');
+
+    const hostDir = fs.mkdtempSync(path.join(os.tmpdir(), 'c4-custom-host-'));
+    try {
+      const cliSrcDir = path.dirname(fileURLToPath(import.meta.url));
+      const coreEntry = pathToFileURL(path.resolve(cliSrcDir, '../../core/dist/index.js')).href;
+      const modulesEntry = pathToFileURL(path.resolve(cliSrcDir, '../../modules/dist/index.js')).href;
+      const hostFile = path.join(hostDir, 'host.mjs');
+      fs.writeFileSync(
+        hostFile,
+        [
+          `import { Engine } from ${JSON.stringify(coreEntry)};`,
+          `import { traversalCore, createCognitionCore } from ${JSON.stringify(modulesEntry)};`,
+          'export const manifest = {',
+          '  id: "custom-profile-host",',
+          '  title: "Custom Profile Host",',
+          '  version: "1.0.0",',
+          '  engineVersion: "1.0.0",',
+          '  ruleset: "standard-v1",',
+          '  modules: ["traversal-core", "cognition-core"],',
+          '  contentPacks: [],',
+          '};',
+          'export function createGame(seed = 1) {',
+          '  return new Engine({',
+          '    manifest,',
+          '    seed,',
+          '    modules: [traversalCore, createCognitionCore([{ id: "sentinel", evaluate: () => [] }])],',
+          '  });',
+          '}',
+        ].join('\n'),
+        'utf-8',
+      );
+
+      const customRes = await run([
+        hostFile, '--content', packFile, '--manifest', manFile, '--start', 'quay-probe', '--listen', '0',
+      ]);
+      expect(customRes.code).toBeNull();
+      const customText = customRes.lines.join('\n');
+      expect(readyLine(customText)).toBe(true);
+      expect(customText).toContain('entities=1');
+      expect(customText).toContain('entityAi=1');
+    } finally {
+      fs.rmSync(hostDir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses the committed forge fixture when npc-gantry-runner names unregistered skirmisher', async () => {
+    const { code, lines } = await run([
+      HOST_PACK,
+      '--content',
+      FIXTURE_PACK_PATH,
+      '--manifest',
+      FORGE_MANIFEST_PATH,
+      '--start',
+      'zone-surface-yard',
+      '--listen',
+      '0',
+    ]);
+    expect(code).toBe(1);
+    const text = lines.join('\n');
+    expect(text).toContain('SIDECAR_CONTENT_REFUSED');
+    expect(text).toContain('npc-gantry-runner');
+    expect(text).toContain('skirmisher');
+    expect(readyLine(text)).toBe(false);
+  });
+
+  it('escapes control/ANSI characters and caps echoed entity/profile ids on stderr', async () => {
+    const file = writePack({
+      ...MINIMAL_PACK,
+      entities: [
+        {
+          id: `\x1b[31mbad\nnpc_${'a'.repeat(100)}`,
+          type: 'npc',
+          name: 'Bad',
+          aiProfile: `\x1b[2Jbad\x07_${'b'.repeat(100)}`,
+        },
+      ],
+    });
+    const man = writeManifest(file);
+    const { code, lines } = await run([
+      HOST_PACK, '--content', file, '--manifest', man, '--start', 'quay-probe', '--listen', '0',
+    ]);
+    expect(code).toBe(1);
+    for (const line of lines) {
+      expect(line).not.toMatch(/[\x00-\x1f\x7f-\x9f]/);
+    }
+    const text = lines.join('\n');
+    expect(text).toContain('\\x1b[31m');
+    expect(text).toContain('...');
+  });
+
+  it('loads the World Forge default-roles fixture (npc/merchant/quest-giver passive) under default fail mode', async () => {
+    const { code, lines } = await run([
+      HOST_PACK,
+      '--content',
+      FORGE_PASSIVE_PACK_PATH,
+      '--manifest',
+      FORGE_PASSIVE_MANIFEST_PATH,
+      '--start',
+      'market-square',
+      '--listen',
+      '0',
+    ]);
+    expect(code).toBeNull();
+    const text = lines.join('\n');
+    expect(readyLine(text)).toBe(true);
+    expect(text).toContain('entities=5');
+    expect(text).toContain('entityAi=5');
+    expect(text).not.toContain('SIDECAR_CONTENT_REFUSED');
+  });
+
+  it('loads the World Forge default-roles fixture with companions (aiProfile follower) under default fail mode', async () => {
+    const { code, lines } = await run([
+      HOST_PACK,
+      '--content',
+      FORGE_COMPANION_PACK_PATH,
+      '--manifest',
+      FORGE_COMPANION_MANIFEST_PATH,
+      '--start',
+      'sanctuary-nave',
+      '--listen',
+      '0',
+    ]);
+    expect(code).toBeNull();
+    const text = lines.join('\n');
+    expect(readyLine(text)).toBe(true);
+    expect(text).toContain('entities=7');
+    expect(text).toContain('entityAi=7');
+    expect(text).not.toContain('SIDECAR_CONTENT_REFUSED');
+  });
+
+  it('--unresolved-ai-profile warn loads an unknown-profile pack and writes sanitized per-entity warnings to stderr', async () => {
+    const rawId = `\x1b[31mevil-npc\n_${'x'.repeat(80)}`;
+    const rawProfile = `bad\x07mind_${'p'.repeat(80)}`;
+    const pack = {
+      ...MINIMAL_PACK,
+      entities: [
+        { id: 'lookout', type: 'npc', name: 'Lookout', aiProfile: 'skirmisher' },
+        { id: rawId, type: 'npc', name: 'Bad', aiProfile: rawProfile },
+      ],
+    };
+    const file = writePack(pack);
+    const man = writeManifest(file);
+
+    for (const flagArgs of [
+      ['--unresolved-ai-profile', 'warn'],
+      ['--unresolved-ai-profile=warn'],
+    ]) {
+      const { code, lines } = await run([
+        HOST_PACK, '--content', file, '--manifest', man, '--start', 'quay-probe', '--listen', '0', ...flagArgs,
+      ]);
+      expect(code).toBeNull();
+      const text = lines.join('\n');
+      expect(readyLine(text)).toBe(true);
+      expect(text).not.toContain('SIDECAR_CONTENT_REFUSED');
+      for (const line of lines) {
+        expect(line).not.toMatch(/[\x00-\x1f\x7f-\x9f]/);
+      }
+      const warningLines = lines.filter((l) => l.includes('UNRESOLVED_AI_PROFILE'));
+      expect(warningLines).toHaveLength(2);
+      expect(warningLines[0]).toContain('lookout');
+      expect(warningLines[0]).toContain('skirmisher');
+      expect(warningLines[1]).toContain('\\x1b[31m');
+      expect(warningLines[1]).toContain('bad\\x07mind');
+    }
+
+    const explicitFail = await run([
+      HOST_PACK, '--content', file, '--manifest', man, '--start', 'quay-probe', '--listen', '0',
+      '--unresolved-ai-profile', 'fail',
+    ]);
+    expect(explicitFail.code).toBe(1);
+    expect(explicitFail.lines.join('\n')).toContain('SIDECAR_CONTENT_REFUSED');
+
+    const prePositionalWarn = await run([
+      '--unresolved-ai-profile', 'warn', HOST_PACK, '--content', file, '--manifest', man, '--start', 'quay-probe', '--listen', '0',
+    ]);
+    expect(prePositionalWarn.code).toBeNull();
+    expect(prePositionalWarn.lines.join('\n')).not.toContain('SIDECAR_PACK_UNKNOWN');
+
+    const defaultFail = await run([
+      HOST_PACK, '--content', file, '--manifest', man, '--start', 'quay-probe', '--listen', '0',
+    ]);
+    expect(defaultFail.code).toBe(1);
+    expect(defaultFail.lines.join('\n')).toContain('SIDECAR_CONTENT_REFUSED');
+  });
+
+  it('refuses invalid --unresolved-ai-profile flag values with exit 1 and a usage error', async () => {
+    for (const badArgs of [
+      ['--unresolved-ai-profile', 'loud'],
+      ['--unresolved-ai-profile=ignore'],
+      ['--unresolved-ai-profile='],
+      ['--unresolved-ai-profile'],
+      ['--unresolved-ai-profile', '--listen', '0'],
+    ]) {
+      const { code, lines } = await run([HOST_PACK, ...badArgs]);
+      expect(code).toBe(1);
+      const text = lines.join('\n');
+      expect(text).toContain('SIDECAR_INVALID_UNRESOLVED_AI_PROFILE');
+      expect(text).toContain('--unresolved-ai-profile');
+      expect(text).toContain('fail');
+      expect(text).toContain('warn');
+      expect(text).toContain('Usage: ai-rpg-engine sidecar <pack-id|path>');
+      expect(text).toContain('TRANSPORTS');
+      expect(text).toContain('CONTENT');
+      expect(readyLine(text)).toBe(false);
+    }
+  });
 });
 
 describe('sidecar --start', () => {
@@ -337,6 +632,16 @@ describe('sidecar — equals-form value flags', () => {
     const { code, lines } = await run([HOST_PACK, '--listen=0', '--host=0.0.0.0']);
     expect(code).toBeNull();
     expect(await waitForListening(lines)).toContain('listening 0.0.0.0:');
+  });
+
+  it('whitespace-only --host is trimmed to unset and falls back to 127.0.0.1 loopback', async () => {
+    const { code, lines } = await run([HOST_PACK, '--listen=0', '--host=   ']);
+    expect(code).toBeNull();
+    expect(await waitForListening(lines)).toContain('listening 127.0.0.1:');
+
+    const spaceForm = await run([HOST_PACK, '--listen', '0', '--host', '  \t ']);
+    expect(spaceForm.code).toBeNull();
+    expect(await waitForListening(spaceForm.lines)).toContain('listening 127.0.0.1:');
   });
 
   it('--shock=malformed is refused rather than ignored', async () => {

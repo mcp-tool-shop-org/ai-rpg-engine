@@ -3,7 +3,7 @@
 // ruling 2026-07-29): this is the cross-language identity check hosts can
 // run without taking a sidecar dependency.
 
-import { createHash } from 'node:crypto';
+import { sha256Hex } from './sha256.js';
 import type { WorldState } from './types.js';
 
 /** Decimal places kept for non-integers. Matches sidecar WIRE_PRECISION. */
@@ -13,9 +13,10 @@ export const STATE_HASH_PRECISION = 6;
 export function canonicalizeForHash(value: unknown): unknown {
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) return null;
-    if (Number.isInteger(value)) return value;
+    if (Number.isInteger(value)) return Object.is(value, -0) ? 0 : value;
     const factor = 10 ** STATE_HASH_PRECISION;
-    return Math.round(value * factor) / factor;
+    const quantized = Math.round(value * factor) / factor;
+    return Object.is(quantized, -0) ? 0 : quantized;
   }
   if (Array.isArray(value)) return value.map(canonicalizeForHash);
   if (value !== null && typeof value === 'object') {
@@ -33,15 +34,18 @@ export function canonicalizeForHash(value: unknown): unknown {
 
 /**
  * Deterministic identity of a world: sha256 of canonical JSON, truncated to
- * 32 hex chars (same width as the sidecar legacy hash, different contract —
- * sorted keys + quantized numbers).
+ * 32 hex chars. Computes a core-local hash over `WorldState` without taking
+ * a `@ai-rpg-engine/sidecar` dependency.
  */
 export function stateHash(world: WorldState): string {
-  return createHash('sha256')
-    .update(JSON.stringify(canonicalizeForHash(world)))
-    .digest('hex')
-    .slice(0, 32);
+  return sha256Hex(JSON.stringify(canonicalizeForHash(world))).slice(0, 32);
 }
 
-/** Alias matching the capability-negotiated name from the 2026-07-29 ruling. */
+/** Descriptive alias for {@link stateHash} over core world state. */
+export const worldStateHash = stateHash;
+
+/**
+ * @deprecated Use {@link stateHash} or {@link worldStateHash} for core world state hashing,
+ * or `canonicalStateHash` from `@ai-rpg-engine/sidecar` for the cross-language wire digest.
+ */
 export const canonicalStateHash = stateHash;
