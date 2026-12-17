@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [4.1.1] - 2026-12-16
+
+### Fixed
+
+- **World-persisted `--shock` cue round count (`@ai-rpg-engine/cli`, #29):** Store the `--shock` cue round count inside world state instead of process-local memory so saving and reloading a run re-arms scheduled shock cues deterministically.
+
+### Security
+
+- **CLI Docker image (`Dockerfile`, #61):** Upgrade Debian `login` and `passwd` packages to clear `CVE-2026-150246`.
+
 ## [4.1.0] - 2026-12-12
 
 ### Added
