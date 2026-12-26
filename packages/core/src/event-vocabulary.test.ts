@@ -85,13 +85,37 @@ function buildWorkspaceSourcePaths(): Record<string, string[]> {
     if (!entry.isDirectory()) continue;
     const pkgJsonPath = join(packagesDir, entry.name, 'package.json');
     if (!existsSync(pkgJsonPath)) continue;
-    const pkgJson = JSON.parse(readFileSync(pkgJsonPath, 'utf8')) as { name?: string };
+    const pkgJson = JSON.parse(readFileSync(pkgJsonPath, 'utf8')) as {
+      name?: string;
+      exports?: Record<string, unknown>;
+    };
     if (typeof pkgJson.name !== 'string' || pkgJson.name.length === 0) continue;
     const srcIndex = `packages/${entry.name}/src/index.ts`;
     if (existsSync(resolve(repoRoot, srcIndex))) {
       paths[pkgJson.name] = [srcIndex];
     }
-    paths[`${pkgJson.name}/*`] = [`packages/${entry.name}/src/*`, `packages/${entry.name}/*`];
+    if (pkgJson.exports && typeof pkgJson.exports === 'object') {
+      for (const expKey of Object.keys(pkgJson.exports)) {
+        if (!expKey.startsWith('./') || expKey === '.' || expKey === './package.json' || expKey.includes('*')) {
+          continue;
+        }
+        const sub = expKey.slice(2);
+        const candidates = [
+          `packages/${entry.name}/src/${sub}.ts`,
+          `packages/${entry.name}/src/${sub}/index.ts`,
+        ].filter((rel) => existsSync(resolve(repoRoot, rel)));
+        if (candidates.length > 0) {
+          paths[`${pkgJson.name}/${sub}`] = candidates;
+          paths[`${pkgJson.name}/${sub}.js`] = candidates;
+        }
+      }
+    }
+    paths[`${pkgJson.name}/*`] = [
+      `packages/${entry.name}/src/*.ts`,
+      `packages/${entry.name}/src/*/index.ts`,
+      `packages/${entry.name}/src/*`,
+      `packages/${entry.name}/*`,
+    ];
   }
   return paths;
 }

@@ -1,22 +1,15 @@
 # ai-rpg-engine: how it works
 
-Mapped at 2026-12-26 from commit 934ca67 by Atlas 1.29.0.
+Mapped at 2026-12-26 from commit d1a23b3 by Atlas 1.29.0.
 
 ## What this is
 
 40 parts, mostly TypeScript (857 files), JavaScript (14), GDScript (3), CSS (2) and Astro (1). Work enters through 7 doors; CI and Release each reach 35 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.
 
-## What changed since 2026-12-26 (fb94173)
+## What changed since 2026-12-26 (934ca67)
 
-- CI runs 2 more files than before.
-- Release runs 2 more files than before.
-- packages/cli/ is now also read by packages/cli/src/wave14-cli-humanization.test.ts.
-- scripts/verify-isolated-consumer.mjs is now read by scripts/gates.test.ts.
-- In packages/cli/src/bin.ts, `main` gained a step, `resolveRenderWidth`, before `frameRule`.
-- In packages/cli/src/bin.ts, `main` gained a step, `sanitizeDiagnosticText`, after `promptMenu`.
-- In packages/cli/src/bin.ts, `main` lost a step, `frameRule`.
-- And 3 more changes to the order of work.
-- 2 files added and 149 changed content, across 24 parts.
+- package.json is now also read by packages/core/src/event-vocabulary.test.ts.
+- 2 files changed content, across 2 parts.
 
 ## What comes in
 

@@ -8901,7 +8901,7 @@
           "path": "packages/cli/src/create-starter.ts"
         },
         {
-          "hash": "df52985ee0e88d3de3531fb53e40d51135e94ac465f64f4c4ad6b75c0a63eb9b",
+          "hash": "bb730543ff29f53211cdbec9986b050eaab7643e6cc18469914db847260f914d",
           "importNames": [
             {
               "form": "import",
@@ -17653,7 +17653,7 @@
           "path": "packages/core/src/engine.ts"
         },
         {
-          "hash": "9e5151103b4ae67f1f80ec3ffe756ea2518650dd7cf156569f8b17d928fbbc5b",
+          "hash": "55f5f6c368b5a4d5982fb92e862291563e26ef1699b6a9173f862a4c5637fb82",
           "importNames": [
             {
               "form": "import",
@@ -70109,7 +70109,7 @@
   ],
   "engine": "1.29.0",
   "generatedFrom": {
-    "commit": "934ca67cc5835186d448451e723e93f812af82a3",
+    "commit": "d1a23b3d7edc97339a649aeee0c6b6e78da7906a",
     "tracked": 1457
   },
   "landings": [
@@ -71117,6 +71117,12 @@
           "by": "packages/cli/src/external-pack.ts",
           "call": "existsSync",
           "confidence": "weak"
+        },
+        {
+          "by": "packages/core/src/event-vocabulary.test.ts",
+          "call": "literal",
+          "confidence": "ast",
+          "fromTests": true
         },
         {
           "by": "packages/pack-registry/src/catalog.test.ts",

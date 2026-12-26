@@ -208,80 +208,32 @@
   ],
   "changes": {
     "fileCounts": {
-      "added": 2,
+      "added": 0,
       "assigned": 0,
-      "changed": 149,
+      "changed": 2,
       "moved": 0,
-      "parts": 24,
+      "parts": 2,
       "removed": 0,
       "unassigned": 0
     },
     "items": [
       {
-        "kind": "door",
-        "sentence": "CI runs 2 more files than before.",
-        "subjects": [
-          ".github/workflows/ci.yml"
-        ]
-      },
-      {
-        "kind": "door",
-        "sentence": "Release runs 2 more files than before.",
-        "subjects": [
-          ".github/workflows/release.yml"
-        ]
-      },
-      {
         "kind": "landing",
-        "sentence": "packages/cli/ is now also read by packages/cli/src/wave14-cli-humanization.test.ts.",
+        "sentence": "package.json is now also read by packages/core/src/event-vocabulary.test.ts.",
         "subjects": [
-          "packages/cli/",
-          "packages/cli/src/wave14-cli-humanization.test.ts"
+          "package.json",
+          "packages/core/src/event-vocabulary.test.ts"
         ]
-      },
-      {
-        "kind": "landing",
-        "sentence": "scripts/verify-isolated-consumer.mjs is now read by scripts/gates.test.ts.",
-        "subjects": [
-          "scripts/verify-isolated-consumer.mjs",
-          "scripts/gates.test.ts"
-        ]
-      },
-      {
-        "kind": "sequence",
-        "sentence": "In packages/cli/src/bin.ts, `main` gained a step, `resolveRenderWidth`, before `frameRule`.",
-        "subjects": [
-          "packages/cli/src/bin.ts"
-        ]
-      },
-      {
-        "kind": "sequence",
-        "sentence": "In packages/cli/src/bin.ts, `main` gained a step, `sanitizeDiagnosticText`, after `promptMenu`.",
-        "subjects": [
-          "packages/cli/src/bin.ts"
-        ]
-      },
-      {
-        "kind": "sequence",
-        "sentence": "In packages/cli/src/bin.ts, `main` lost a step, `frameRule`.",
-        "subjects": [
-          "packages/cli/src/bin.ts"
-        ]
-      },
-      {
-        "kind": "sequence",
-        "sentence": "And 3 more changes to the order of work.",
-        "subjects": []
       },
       {
         "kind": "counts",
-        "sentence": "2 files added and 149 changed content, across 24 parts.",
+        "sentence": "2 files changed content, across 2 parts.",
         "subjects": []
       }
     ],
     "since": {
-      "commit": "fb94173f1a93b8ffe18c89ab50a8a6b77e6883ab",
-      "generatedAt": "2026-12-26T02:53:55.294Z"
+      "commit": "934ca67cc5835186d448451e723e93f812af82a3",
+      "generatedAt": "2026-12-26T03:21:09.638Z"
     },
     "unchanged": false
   },
@@ -367,7 +319,7 @@
     "Window: 180 days; a pair counts from 10 shared commits, since 62 source files reach 10 revisions; the floor falls to 3 when fewer than 20 do."
   ],
   "changesTogetherWithTests": 12,
-  "commit": "934ca67cc5835186d448451e723e93f812af82a3",
+  "commit": "d1a23b3d7edc97339a649aeee0c6b6e78da7906a",
   "defaultBranch": "main",
   "derived": "40 parts, mostly TypeScript (857 files), JavaScript (14), GDScript (3), CSS (2) and Astro (1). Work enters through 7 doors; CI and Release each reach 35 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.",
   "doors": [
@@ -1673,7 +1625,7 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-26T03:21:09.638Z",
+  "generatedAt": "2026-12-26T03:24:19.844Z",
   "limits": [
     "6 imports could not be resolved: `fixtures/verify_state_digest_vectors.gd` imports `res://framing.gd`; `fixtures/verify_state_digest_vectors.gd` imports `res://sidecar_client.gd`; `packages/cli/src/external-pack.ts` imports a path built at run time; and 3 more.",
     "7 writes and 45 reads use paths built at run time and are not named here.",

@@ -632,7 +632,7 @@ describe("renderDirectorLedger (F-ENG005) — the Director's Ledger", () => {
       const report = renderDirectorLedger(engine);
 
       expect(report).toContain('Plain Knife (weapon, common)');
-      expect(report).toContain('Chronicle: 1 events, 0 kills, 0 recognitions');
+      expect(report).toContain('Chronicle: 1 event, 0 kills, 0 recognitions');
       // Still no epithet — one acquisition crosses nothing.
       expect(report).not.toContain('Relic:');
     });
