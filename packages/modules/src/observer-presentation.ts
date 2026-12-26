@@ -17,6 +17,7 @@ import { getPerceptionLog } from './perception-filter.js';
 import type { PerceivedEvent } from './perception-filter.js';
 import { getZonePropertyOrDefault } from './environment-core.js';
 import { affiliationOf } from './targeting.js';
+import { WorldBindingRegistry } from './world-binding.js';
 
 // --- Types ---
 
@@ -93,8 +94,8 @@ export type DivergenceRecord = {
 // and persist only the ID in the world state.
 
 const ruleRegistry = new Map<string, PresentationRule[]>();
-const worldRuleRegistry = new WeakMap<WorldState, PresentationRule[]>();
-const maxDivergencesByWorld = new WeakMap<WorldState, number>();
+const worldRuleRegistry = new WorldBindingRegistry<PresentationRule[]>();
+const maxDivergencesByWorld = new WorldBindingRegistry<number>();
 
 /**
  * Deterministic registry key from rule CONTENT — not just ids (F-d16bd990).
@@ -137,6 +138,7 @@ export function createObserverPresentation(config?: ObserverPresentationConfig):
 
   const registryId = makeRegistryId(customRules);
   ruleRegistry.set(registryId, allRules);
+  const unbinders: Array<() => void> = [];
 
   return {
     id: 'observer-presentation',
@@ -144,9 +146,12 @@ export function createObserverPresentation(config?: ObserverPresentationConfig):
     dependsOn: ['cognition-core', 'perception-filter'],
 
     register(ctx) {
+      unbinders.push(worldRuleRegistry.bind(ctx, allRules));
+      unbinders.push(maxDivergencesByWorld.bind(ctx, maxDivergences));
+
       ctx.persistence.registerNamespace('observer-presentation', (world: WorldState) => {
-        worldRuleRegistry.set(world, allRules);
-        maxDivergencesByWorld.set(world, maxDivergences);
+        worldRuleRegistry.setWorld(world, allRules);
+        maxDivergencesByWorld.setWorld(world, maxDivergences);
         return {
           divergences: [],
           _registryId: registryId,
@@ -158,6 +163,18 @@ export function createObserverPresentation(config?: ObserverPresentationConfig):
         label: 'Presentation Divergences',
         inspect: (world) => getModuleState(world).divergences,
       });
+    },
+
+    init(ctx) {
+      const world = ctx.getWorld?.();
+      if (world) {
+        worldRuleRegistry.setWorld(world, allRules);
+        maxDivergencesByWorld.setWorld(world, maxDivergences);
+      }
+    },
+
+    teardown() {
+      for (const unbind of unbinders.splice(0)) unbind();
     },
   };
 }

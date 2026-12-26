@@ -21,6 +21,21 @@ import {
 import type { EncounterDefinition, EncounterComposition } from './combat-roles.js';
 import { registerTypedHazards, type HazardSpec } from './hazard-interpreter.js';
 import { getRegisteredStatusIds } from './status-semantics.js';
+import { COMPANION_HP_RECOVERY_STATUS } from './companion-core.js';
+import { COMBAT_STATES } from './combat-core.js';
+import { ENGAGEMENT_STATES } from './engagement-core.js';
+import { MORALE_AFTERMATH_STATUSES } from './combat-recovery.js';
+
+const BUILTIN_ENGINE_STATUS_IDS: readonly string[] = [
+  ...Object.values(COMBAT_STATES),
+  ...Object.values(ENGAGEMENT_STATES),
+  ...Object.values(MORALE_AFTERMATH_STATUSES),
+  COMPANION_HP_RECOVERY_STATUS,
+];
+
+function isInternalEngineStatusId(id: string): boolean {
+  return id === COMPANION_HP_RECOVERY_STATUS || id.startsWith('equipped-');
+}
 
 /**
  * Route exported `districts` into a booted world.
@@ -417,17 +432,28 @@ export function hazardDefinitionsChannel(opts?: { knownStatusIds?: readonly stri
         if (resolved.length > 0) byZone[zone.id] = resolved;
       }
 
-      // F-2d82e760: populate knownStatusIds from the live status-semantics
-      // registry (plus any pack-declared status IDs passed via opts) so unknown
-      // statusIds in imported hazardDefinitions fail closed as designed.
-      const knownStatusIds = [
-        ...new Set([
-          ...getRegisteredStatusIds(),
-          ...(opts?.knownStatusIds ?? []),
-        ]),
-      ];
+      // F-2d82e760 / F-c626d1de: only turn on fail-closed status-ID validation
+      // when explicit `opts.knownStatusIds` were supplied OR when non-internal
+      // pack status definitions were registered via `registerStatusDefinitions`
+      // (excluding internal `companion-hp-recovery` / `equipped-*` statuses
+      // automatically registered by engine modules like companion-core in
+      // `buildWorldStack()`). When validation IS active, include built-in
+      // engine status IDs alongside pack/explicit IDs so combat/engagement/
+      // morale statuses stay valid while typos are refused.
+      const packRegisteredIds = getRegisteredStatusIds().filter((id) => !isInternalEngineStatusId(id));
+      const explicitIds = opts?.knownStatusIds ?? [];
+      const enforceKnownStatuses = explicitIds.length > 0 || packRegisteredIds.length > 0;
+      const knownStatusIds = enforceKnownStatuses
+        ? [
+            ...new Set([
+              ...BUILTIN_ENGINE_STATUS_IDS,
+              ...packRegisteredIds,
+              ...explicitIds,
+            ]),
+          ]
+        : [];
 
-      const { skippedIds } = registerTypedHazards(world, specs, byZone, knownStatusIds);
+      const { skippedIds } = registerTypedHazards(engine, specs, byZone, knownStatusIds);
       for (const id of skippedIds) {
         dropped.push({
           path: `pack.hazardDefinitions(${id})`,

@@ -438,4 +438,32 @@ describe('runAuditContent', () => {
       expect(encountersResult.errors.some((e) => e.path === 'encounters[0]')).toBe(true);
     }
   });
+
+  it('F-6989171d: rejects non-array district.zoneIds and missing ids on districts, encounters, and bossDefinitions', () => {
+    const badZoneIds = writeFile('bad-zone-ids.json', {
+      entities: [{ id: 'p', tags: ['player'] }],
+      districts: [{ id: 'd1', zoneIds: 'abc' }],
+    });
+    const r1 = loadAuditContentFile(badZoneIds);
+    expect(r1.ok).toBe(false);
+    if (!r1.ok) {
+      expect(r1.errors.some((e) => e.path === 'districts[0].zoneIds')).toBe(true);
+    }
+
+    const badIds = writeFile('bad-ids.json', {
+      entities: [{ id: 'p', tags: ['player'] }],
+      districts: [{ id: '  ', zoneIds: [123] }],
+      encounters: [{ id: '', participants: [] }],
+      bossDefinitions: [{ entityId: '   ', phases: [] }],
+    });
+    const r2 = loadAuditContentFile(badIds);
+    expect(r2.ok).toBe(false);
+    if (!r2.ok) {
+      const paths = r2.errors.map((e) => e.path);
+      expect(paths).toContain('districts[0].id');
+      expect(paths).toContain('districts[0].zoneIds');
+      expect(paths).toContain('encounters[0].id');
+      expect(paths).toContain('bossDefinitions[0].entityId');
+    }
+  });
 });

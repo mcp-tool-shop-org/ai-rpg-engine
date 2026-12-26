@@ -639,14 +639,37 @@ describe('sidecar — equals-form value flags', () => {
     expect(await waitForListening(lines)).toContain('listening 0.0.0.0:');
   });
 
-  it('whitespace-only --host is trimmed to unset and falls back to 127.0.0.1 loopback', async () => {
-    const { code, lines } = await run([HOST_PACK, '--listen=0', '--host=   ']);
-    expect(code).toBeNull();
-    expect(await waitForListening(lines)).toContain('listening 127.0.0.1:');
+  it('F-792281b9: empty or whitespace-only --host is rejected with SIDECAR_HOST_MISSING on both transports', async () => {
+    for (const badArgs of [
+      [HOST_PACK, '--host', ''],
+      [HOST_PACK, '--listen=0', '--host=   '],
+      [HOST_PACK, '--listen', '0', '--host', '  \t '],
+      [HOST_PACK, '--listen=0', '--host='],
+    ]) {
+      const res = await run(badArgs);
+      expect(res.code).toBe(1);
+      expect(res.lines.join('\n')).toContain('SIDECAR_HOST_MISSING');
+      expect(readyLine(res.lines.join('\n'))).toBe(false);
+    }
+  });
 
-    const spaceForm = await run([HOST_PACK, '--listen', '0', '--host', '  \t ']);
-    expect(spaceForm.code).toBeNull();
-    expect(await waitForListening(spaceForm.lines)).toContain('listening 127.0.0.1:');
+  it('F-f62b5882: boolean flags inside value-flag slots are not treated as booleans, and dash-prefixed values are rejected', async () => {
+    const spoofedRemote = await run([HOST_PACK, '--listen', '0', '--host', '0.0.0.0', '--start', '--allow-remote']);
+    expect(spoofedRemote.code).toBe(1);
+    expect(spoofedRemote.lines.join('\n')).toContain('SIDECAR_REMOTE_HOST_REFUSED');
+    expect(spoofedRemote.lines.join('\n')).not.toContain('WARNING');
+
+    const spoofedHelp = await run([HOST_PACK, '--start', '--help']);
+    expect(spoofedHelp.code).toBe(1);
+    expect(spoofedHelp.lines.join('\n')).toContain('SIDECAR_START_MISSING_ZONE');
+
+    const missingContent = await run([HOST_PACK, '--content', '--seed', '1']);
+    expect(missingContent.code).toBe(1);
+    expect(missingContent.lines.join('\n')).toContain('SIDECAR_CONTENT_MISSING_PATH');
+
+    const missingHost = await run([HOST_PACK, '--listen', '0', '--host', '--allow-remote']);
+    expect(missingHost.code).toBe(1);
+    expect(missingHost.lines.join('\n')).toContain('SIDECAR_HOST_MISSING');
   });
 
   it('--shock=malformed is refused rather than ignored', async () => {

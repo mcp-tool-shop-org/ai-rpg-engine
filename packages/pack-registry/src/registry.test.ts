@@ -225,4 +225,14 @@ describe('PackRegistry', () => {
     expect(getPack('immutable-summary')!.meta.genres).toEqual(['fantasy']);
     expect(getPack('immutable-summary')!.meta.tones).toEqual(['dark']);
   });
+
+  it('F-f9250c50: rejects manifest objects with missing or non-string manifest.id', () => {
+    const missingId = makePack({ id: 'missing-manifest-id' });
+    delete (missingId.manifest as { id?: unknown }).id;
+    expect(() => registerPack(missingId)).toThrow(/manifest\.id \(undefined\) must match meta\.id/);
+
+    const numericId = makePack({ id: 'numeric-manifest-id' });
+    (numericId.manifest as { id?: unknown }).id = 42;
+    expect(() => registerPack(numericId)).toThrow(/manifest\.id \(number\) must match meta\.id/);
+  });
 });

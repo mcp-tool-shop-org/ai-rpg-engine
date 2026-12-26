@@ -73,6 +73,12 @@ import { genId } from '@ai-rpg-engine/core';
 import type { EngineModule } from '@ai-rpg-engine/core';
 import type { EncounterDefinition } from './combat-roles.js';
 import { getDistrictForZone } from './district-core.js';
+import {
+  applyCompactionToCursor,
+  latestCompactedEventId,
+  syncCursorWithCompactions,
+} from './event-cursor.js';
+import { WorldBindingRegistry } from './world-binding.js';
 
 // ---------------------------------------------------------------------------
 // Tuning constants (exported so tests pin thresholds, not magic numbers)
@@ -156,6 +162,8 @@ export type EncounterSpawnState = {
    * `freshEncounterSpawnState`.)
    */
   cooledUntilTick?: Record<string, number>;
+  /** Event id of the latest `event.log.compacted` already applied to `cursor` (F-2606b318). */
+  lastCompactedEventId?: string;
 };
 
 /** What one spawn did — returned via WorldTickResult.encounters for tests/debug. */
@@ -190,7 +198,7 @@ type RegistryEntry = {
 // ---------------------------------------------------------------------------
 
 const registry = new Map<string, RegistryEntry>();
-const worldRegistry = new WeakMap<WorldState, RegistryEntry>();
+const worldBindings = new WorldBindingRegistry<RegistryEntry>();
 
 function isWorldStateTarget(target: WorldState | string): target is WorldState {
   return typeof target === 'object' && target !== null;
@@ -211,13 +219,14 @@ function cloneRegistryEntry(entry: RegistryEntry): RegistryEntry {
 }
 
 function getRegistryEntry(world: WorldState): RegistryEntry | undefined {
-  return worldRegistry.get(world) ?? registry.get(world.meta.gameId);
+  if (worldBindings.isDeleted(world)) return undefined;
+  return worldBindings.get(world) ?? registry.get(world.meta.gameId);
 }
 
 /** Exposed for tests: drop a pack's or world's registered spawn content. */
 export function unregisterEncounterSpawnContent(target: WorldState | string): void {
   if (isWorldStateTarget(target)) {
-    worldRegistry.delete(target);
+    worldBindings.deleteWorld(target);
   } else {
     registry.delete(target);
   }
@@ -254,7 +263,7 @@ export function mergeEncounterSpawnContent(
 ): { skippedEncounterIds: string[]; skippedTemplateIds: string[] } {
   let entry: RegistryEntry;
   if (isWorldStateTarget(target)) {
-    const existingWorld = worldRegistry.get(target);
+    const existingWorld = worldBindings.get(target);
     if (existingWorld) {
       entry = existingWorld;
     } else {
@@ -307,7 +316,7 @@ export function mergeEncounterSpawnContent(
   }
 
   if (isWorldStateTarget(target)) {
-    worldRegistry.set(target, entry);
+    worldBindings.setWorld(target, entry);
   } else {
     registry.set(target, entry);
   }
@@ -332,7 +341,13 @@ const STATE_KEY = 'encounter-spawn';
  * starts from "now".
  */
 function freshEncounterSpawnState(world: WorldState): EncounterSpawnState {
-  return { cursor: world.eventLog.length, liveByZone: {}, cooledUntilTick: {} };
+  const latestCompaction = latestCompactedEventId(world.eventLog);
+  return {
+    cursor: world.eventLog.length,
+    liveByZone: {},
+    cooledUntilTick: {},
+    ...(latestCompaction ? { lastCompactedEventId: latestCompaction } : {}),
+  };
 }
 
 export function getEncounterSpawnState(world: WorldState): EncounterSpawnState {
@@ -491,20 +506,24 @@ export function validateEncounterSpawnContent(
  * runs inside world-tick's tick so the round keeps ONE world tick.
  */
 export function createEncounterSpawn(config: EncounterSpawnConfig): EngineModule {
+  const moduleEntry: RegistryEntry = {
+    encountersById: new Map(config.encounters.map((e) => [e.id, e])),
+    templatesById: new Map(config.entityTemplates.map((t) => [t.id, t])),
+    zoneTables: Object.fromEntries(
+      Object.entries(config.zoneTables).map(([z, list]) => [z, [...list]]),
+    ),
+    baseChance: config.baseChance ?? BASE_SPAWN_CHANCE,
+    safetyStep: config.safetyStep ?? SAFETY_CHANCE_STEP,
+  };
+  const unbinders: Array<() => void> = [];
+
   return {
     id: 'encounter-spawn',
     version: '1.0.0',
 
     register(ctx) {
-      const moduleEntry: RegistryEntry = {
-        encountersById: new Map(config.encounters.map((e) => [e.id, e])),
-        templatesById: new Map(config.entityTemplates.map((t) => [t.id, t])),
-        zoneTables: Object.fromEntries(
-          Object.entries(config.zoneTables).map(([z, list]) => [z, [...list]]),
-        ),
-        baseChance: config.baseChance ?? BASE_SPAWN_CHANCE,
-        safetyStep: config.safetyStep ?? SAFETY_CHANCE_STEP,
-      };
+      const instanceEntry = cloneRegistryEntry(moduleEntry);
+      unbinders.push(worldBindings.bind(ctx, instanceEntry));
 
       // Factory default (NamespaceDefaultsFactory), not static data: the
       // cursor must baseline to the log length of the world the namespace
@@ -512,23 +531,35 @@ export function createEncounterSpawn(config: EncounterSpawnConfig): EngineModule
       // legacy save without the namespace is restored and initialized
       // (P8-WL-006; a static `cursor: 0` planted by namespace-init over an
       // old log re-armed the spawn burst on every migration-seam load path).
-      // Also binds per-world registry isolation (F-f4c55572).
+      // Also binds per-world registry isolation (F-f4c55572 / F-f6f19bc8).
       ctx.persistence.registerNamespace(STATE_KEY, (world: WorldState) => {
-        worldRegistry.set(world, cloneRegistryEntry(moduleEntry));
+        if (!worldBindings.has(world)) {
+          worldBindings.setWorld(world, instanceEntry);
+        }
         return freshEncounterSpawnState(world);
       });
 
-      // Legacy fallback for callers without WeakMap binding (e.g. deserialized snapshots).
-      registry.set(config.gameId, cloneRegistryEntry(moduleEntry));
+      // Only write legacy gameId registry when NOT bound to an Engine/WorldStore
+      // (prevents sibling engines sharing gameId from overwriting each other, F-f6f19bc8).
+      if (!ctx.getWorld) {
+        registry.set(config.gameId, cloneRegistryEntry(moduleEntry));
+      }
 
-      // F-01a0af2b: rebase cursor on eventLog compaction so subsequent
-      // zone-entry spawn scans never stall past log.length.
+      // F-01a0af2b / F-2606b318: rebase cursor on eventLog compaction and track
+      // event.id so fallback checks never double-subtract earlier compactions.
       ctx.events.on('event.log.compacted', (event, world) => {
         const dropped = typeof event.payload.droppedCount === 'number' ? event.payload.droppedCount : 0;
-        if (dropped <= 0) return;
         const existing = world.modules[STATE_KEY] as EncounterSpawnState | undefined;
         if (!existing) return;
-        existing.cursor = Math.max(0, existing.cursor - dropped);
+        const next = applyCompactionToCursor(
+          existing.cursor,
+          existing.lastCompactedEventId,
+          dropped,
+          event.id,
+        );
+        if (!next.applied) return;
+        existing.cursor = next.cursor;
+        if (next.lastCompactedEventId) existing.lastCompactedEventId = next.lastCompactedEventId;
       });
 
       // F-33099b8e / F-a7e22505: proactive liveByZone cleanup + default
@@ -544,6 +575,17 @@ export function createEncounterSpawn(config: EncounterSpawnConfig): EngineModule
         if (event.payload.outcome === 'retreat' && stillLive) return;
         armDefaultCooldownIfElapsed(state, zoneId, event.tick);
       });
+    },
+
+    init(ctx) {
+      const world = ctx.getWorld?.();
+      if (world && !worldBindings.has(world)) {
+        worldBindings.setWorld(world, cloneRegistryEntry(moduleEntry));
+      }
+    },
+
+    teardown() {
+      for (const unbind of unbinders.splice(0)) unbind();
     },
   };
 }
@@ -772,16 +814,10 @@ export function runEncounterSpawnStep(engine: Engine): SpawnedEncounterReport[] 
   const state = getEncounterSpawnState(world);
   const log = world.eventLog;
 
-  if (state.cursor > log.length) {
-    let totalDropped = 0;
-    for (const ev of log) {
-      if (ev.type === 'event.log.compacted' && typeof ev.payload?.droppedCount === 'number') {
-        totalDropped += ev.payload.droppedCount;
-      }
-    }
-    state.cursor = totalDropped > 0
-      ? Math.min(log.length, Math.max(0, state.cursor - totalDropped))
-      : 0;
+  const synced = syncCursorWithCompactions(log, state.cursor, state.lastCompactedEventId);
+  if (synced.changed) {
+    state.cursor = synced.cursor;
+    if (synced.lastCompactedEventId) state.lastCompactedEventId = synced.lastCompactedEventId;
   }
 
   const entry = getRegistryEntry(world);

@@ -437,8 +437,16 @@ function consignHandler(
   const actor = world.entities[action.actorId];
   if (!actor) return reject(action, 'actor not found', 'Only a live entity can consign.');
 
-  // The seal is the licence. Without it you are cash-on-the-barrel only, which
-  // is the Warrens' whole pitch — and the reason seizing the seal hurts.
+  // The seal is the licence. Once revoked, even a stray seal cannot reopen
+  // consignment; without a seal you are cash-on-the-barrel only, which is the
+  // Warrens' whole pitch — and the reason seizing the seal hurts.
+  if (world.globals['seal-revoked']) {
+    return reject(
+      action,
+      'your guild seal has been revoked — nobody will hold goods against your word',
+      'The Assay Guild struck your name off the rolls.',
+    );
+  }
   if (!holdsVerbGrantingItem(actor, catalog, 'consign')) {
     return reject(
       action,
@@ -771,14 +779,26 @@ export function tickObligations(
     }
 
     let equippedInLoadout = false;
-    const equipNs = world.modules['equipment-core'] as { loadouts?: Record<string, Record<string, string | null | undefined>> } | undefined;
+    let inventoryInLoadout = false;
+    const equipNs = world.modules['equipment-core'] as {
+      loadouts?: Record<string, {
+        equipped?: Record<string, string | null | undefined>;
+        inventory?: string[];
+      }>;
+    } | undefined;
     const loadout = equipNs?.loadouts?.[player.id];
     if (loadout && typeof loadout === 'object') {
-      for (const slot of Object.keys(loadout)) {
-        if (loadout[slot] === 'guild-seal') {
-          loadout[slot] = null;
-          equippedInLoadout = true;
+      if (loadout.equipped && typeof loadout.equipped === 'object' && !Array.isArray(loadout.equipped)) {
+        for (const slot of Object.keys(loadout.equipped)) {
+          if (loadout.equipped[slot] === 'guild-seal') {
+            loadout.equipped[slot] = null;
+            equippedInLoadout = true;
+          }
         }
+      }
+      if (Array.isArray(loadout.inventory) && loadout.inventory.includes('guild-seal')) {
+        loadout.inventory = loadout.inventory.filter((id) => id !== 'guild-seal');
+        inventoryInLoadout = true;
       }
     }
 
@@ -786,7 +806,7 @@ export function tickObligations(
     events.push(base('merchant.seal.revoked', {
       lien: resource(player, 'lien'),
       threshold: REVOCATION_THRESHOLD,
-      sealTaken: held || equippedRemoved,
+      sealTaken: held || equippedRemoved || inventoryInLoadout,
       equippedSealRemoved: equippedRemoved,
     }));
   }

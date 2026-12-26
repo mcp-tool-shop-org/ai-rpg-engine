@@ -64,6 +64,7 @@ import {
   assertTestnetHost,
   assertTestnetLedgerIdentity,
   networkNameFromEndpoint,
+  redactSeedsInText,
   resolveTestnetEndpoint,
 } from '../security/index.js';
 
@@ -146,7 +147,13 @@ function memoEntry(memo: string): xrpl.Memo {
 }
 
 function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+  return redactSeedsInText(err instanceof Error ? err.message : String(err));
+}
+
+function redactedError(err: unknown): Error {
+  const safe = errorMessage(err);
+  if (err instanceof Error && err.message === safe) return err;
+  return new Error(safe);
 }
 
 /** Best-effort engine result code out of a submitAndWait response's `meta`
@@ -182,14 +189,14 @@ function withDeadline<T>(work: Promise<T>, ms: number, label: string): Promise<T
       },
       (err: unknown) => {
         clearTimeout(timer);
-        reject(err instanceof Error ? err : new Error(errorMessage(err)));
+        reject(redactedError(err));
       },
     );
   });
 }
 
 function escrowKey(owner: string, sequence: number): string {
-  return `${owner} ${sequence}`;
+  return `${owner}\0${sequence}`;
 }
 
 // ── The mockable slice of xrpl.js's Client ──────────────────────────────
@@ -306,7 +313,7 @@ export class TestnetTransport implements LedgerTransport, NFTTransport {
       } catch {
         // Best-effort close — the identity failure is what the caller sees.
       }
-      throw err instanceof Error ? err : new Error(errorMessage(err));
+      throw redactedError(err);
     }
     this.connected = true;
   }

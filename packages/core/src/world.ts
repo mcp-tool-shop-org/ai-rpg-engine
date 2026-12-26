@@ -214,6 +214,14 @@ export function assertSaveMetaShape(meta: unknown): void {
     if (typeof mv !== 'object' || mv === null || Array.isArray(mv)) {
       fail('moduleVersions', 'an object mapping module ids to version strings', mv);
     }
+    const badMvKey = findForbiddenOwnKey(mv as object);
+    if (badMvKey !== undefined) {
+      throw new SaveLoadError({
+        code: 'SAVE_MALFORMED',
+        message: `Save meta.moduleVersions contains forbidden prototype key "${badMvKey}".`,
+        hint: 'The save file is corrupt or crafted. Restore from a backup.',
+      });
+    }
     for (const [modId, version] of Object.entries(mv as Record<string, unknown>)) {
       if (typeof version !== 'string') {
         fail(`moduleVersions["${modId}"]`, 'a version string', version);
@@ -703,7 +711,10 @@ export class WorldStore {
     let minKeptTick: number | undefined;
 
     if (policy.mode === 'keep-last-ticks') {
-      const ticks = Number.isFinite(policy.ticks) ? Math.max(0, Math.floor(policy.ticks)) : 0;
+      if (typeof policy.ticks !== 'number' || !Number.isFinite(policy.ticks) || policy.ticks < 0) {
+        return undefined;
+      }
+      const ticks = Math.floor(policy.ticks);
       const minTick = this.state.meta.tick - ticks + (ticks > 0 ? 1 : 0);
       kept = log.filter((e) => e && typeof e.tick === 'number' && e.tick >= minTick);
       minKeptTick = ticks > 0 ? minTick : undefined;

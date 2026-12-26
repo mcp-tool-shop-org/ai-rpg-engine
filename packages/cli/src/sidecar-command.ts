@@ -50,7 +50,10 @@ function readFlag(args: string[], flag: string): FlagRead {
 }
 
 function isMissingValue(read: FlagRead): boolean {
-  return read.present && (read.raw === undefined || read.raw === '');
+  return (
+    read.present
+    && (read.raw === undefined || read.raw === '' || (read.valueSlot >= 0 && read.raw.startsWith('-')))
+  );
 }
 
 export interface SidecarDeps {
@@ -195,12 +198,7 @@ function printSidecarHelp(error: (msg: string) => void): void {
 export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps): Promise<number | null> {
   const error = (msg: string) => deps.error(sanitizeDiagnosticText(msg, 1024));
 
-  if (args.includes('--help') || args.includes('-h')) {
-    printSidecarHelp(error);
-    return 0;
-  }
-
-  // Every flag that takes a VALUE, so the positional scan can skip those values.
+  // Every flag that takes a VALUE, so boolean/unknown/positional scans can skip those values.
   // Space form (`--flag value`) AND equals form (`--flag=value`) — `run` already
   // accepts `--seed=<n>` and `replay` already accepts `--checkpoint=<selector>`.
   // `indexOf(flag)` alone dropped every equals-form sidecar flag with no error.
@@ -212,11 +210,21 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
   const shock = readFlag(args, '--shock');
   const manifest = readFlag(args, '--manifest');
   const unresolvedAiProfile = readFlag(args, '--unresolved-ai-profile');
-  const allowRemote = args.includes('--allow-remote');
   const valueIndices = new Set<number>();
   for (const read of [seed, listen, host, content, start, shock, manifest, unresolvedAiProfile]) {
     if (read.valueSlot >= 0) valueIndices.add(read.valueSlot);
   }
+  const hasBooleanFlag = (flag: string): boolean =>
+    args.some((arg, i) => !valueIndices.has(i) && arg === flag);
+
+  if (hasBooleanFlag('--help') || hasBooleanFlag('-h')) {
+    printSidecarHelp(error);
+    return 0;
+  }
+
+  const allowRemote = hasBooleanFlag('--allow-remote');
+  void hasBooleanFlag('--ascii');
+  void hasBooleanFlag('--plain');
 
   // Reject unknown flags before inspecting positionals or loading any external module.
   for (let i = 0; i < args.length; i++) {
@@ -235,7 +243,7 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
   const seedRaw = seed.raw;
   const listenRaw = listen.raw;
   const trimmedHost = host.present && host.raw !== undefined ? host.raw.trim() : '';
-  const hostRaw = trimmedHost !== '' ? trimmedHost : undefined;
+  const hostRaw = host.present && trimmedHost !== '' ? trimmedHost : undefined;
   const contentRaw = content.present && content.raw !== '' ? content.raw : undefined;
   const positionals = args.filter((a, i) => !a.startsWith('-') && !valueIndices.has(i));
   const packId = positionals[0];
@@ -280,6 +288,12 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
       return 1;
     }
     port = Number(listenRaw);
+  }
+
+  if (host.present && (isMissingValue(host) || trimmedHost === '')) {
+    error('✗ [SIDECAR_HOST_MISSING] --host requires a non-empty host address.');
+    error('  Hint: pass --host <addr> or --host=<addr> (e.g. --host 127.0.0.1).');
+    return 1;
   }
 
   if (hostRaw !== undefined && port === undefined) {
@@ -327,7 +341,7 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
     return 1;
   }
 
-  if (start.present && (start.raw === undefined || start.raw === '')) {
+  if (isMissingValue(start)) {
     error('✗ [SIDECAR_START_MISSING_ZONE] --start requires a zone id.');
     return 1;
   }

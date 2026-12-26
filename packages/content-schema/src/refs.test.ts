@@ -760,3 +760,78 @@ describe('validateRefs districts', () => {
     }
   });
 });
+
+describe('Wave 4 refs hardening', () => {
+  it('F-23f6e598: validateRefs and validateGameContent degrade cleanly on malformed nested arrays/records', () => {
+    const badPack = {
+      zones: [
+        {
+          id: 'z1',
+          name: 'Z1',
+          neighbors: 'not-an-array',
+          exits: [null, 'bad', { targetZoneId: 123 }],
+          entities: 42,
+        },
+        {
+          id: 'z2',
+          name: 'Z2',
+          neighbors: ['z1', 99],
+        },
+      ],
+      dialogues: [
+        {
+          id: 'd1',
+          speakers: 'not-an-array',
+          entryNodeId: 's',
+          nodes: {},
+        },
+      ],
+      entities: [
+        {
+          id: 'e1',
+          type: 'npc',
+          name: 'E1',
+          inventory: 'not-an-array',
+          startingStatuses: { bad: true },
+          equipment: 'not-an-object',
+        },
+      ],
+      archetypes: [{ id: 'a1', startingInventory: 123 }],
+      backgrounds: [{ id: 'b1', startingInventory: { bad: true } }],
+      quests: [{ id: 'q1', name: 'Q1', stages: [], rewards: 'not-an-array' }],
+    } as unknown as ContentPack;
+
+    expect(() => validateRefs(badPack)).not.toThrow();
+    expect(() =>
+      validateGameContent(badPack, {
+        statusIds: ['burn'],
+        itemIds: ['torch'],
+      }),
+    ).not.toThrow();
+  });
+
+  it('F-a20ea802: validateGameContent checks pack.itemPlacements[].itemId against external registries.itemIds', () => {
+    const r = validateGameContent(
+      {
+        entities: [{ id: 'hero', type: 'player', name: 'Hero' }],
+        itemPlacements: [{ itemId: 'missing-item', entityId: 'hero' }],
+      },
+      { itemIds: ['sword'] },
+    );
+    expect(r.ok).toBe(false);
+    expect(
+      r.errors.some(
+        (e) => e.path === 'game.itemPlacements[0].itemId' && e.message.includes('missing-item'),
+      ),
+    ).toBe(true);
+
+    const okRes = validateGameContent(
+      {
+        entities: [{ id: 'hero', type: 'player', name: 'Hero' }],
+        itemPlacements: [{ itemId: 'sword', entityId: 'hero' }],
+      },
+      { itemIds: ['sword'] },
+    );
+    expect(okRes.ok).toBe(true);
+  });
+});

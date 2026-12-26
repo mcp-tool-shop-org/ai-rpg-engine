@@ -404,7 +404,8 @@ export function validateRefs(pack: ContentPack): RefsResult {
 
   // Zone neighbors must reference existing zones
   for (const zone of zones) {
-    for (const neighbor of zone.neighbors ?? []) {
+    for (const neighbor of Array.isArray(zone.neighbors) ? zone.neighbors : []) {
+      if (typeof neighbor !== 'string') continue;
       if (!zoneIds.has(neighbor)) {
         errors.push({
           path: `${path}.zone(${zone.id}).neighbors`,
@@ -413,7 +414,8 @@ export function validateRefs(pack: ContentPack): RefsResult {
       }
     }
     // Exit targets must reference existing zones
-    for (const exit of zone.exits ?? []) {
+    for (const exit of Array.isArray(zone.exits) ? zone.exits : []) {
+      if (!isRecord(exit) || typeof exit.targetZoneId !== 'string') continue;
       if (!zoneIds.has(exit.targetZoneId)) {
         errors.push({
           path: `${path}.zone(${zone.id}).exits`,
@@ -422,7 +424,8 @@ export function validateRefs(pack: ContentPack): RefsResult {
       }
     }
     // Entities placed in zones must exist
-    for (const entityId of zone.entities ?? []) {
+    for (const entityId of Array.isArray(zone.entities) ? zone.entities : []) {
+      if (typeof entityId !== 'string') continue;
       if (!entityIds.has(entityId)) {
         errors.push({
           path: `${path}.zone(${zone.id}).entities`,
@@ -614,7 +617,8 @@ export function validateRefs(pack: ContentPack): RefsResult {
 
   // Dialogue speakers should reference known entities
   for (const dialogue of dialogues) {
-    for (const speaker of dialogue.speakers ?? []) {
+    for (const speaker of Array.isArray(dialogue.speakers) ? dialogue.speakers : []) {
+      if (typeof speaker !== 'string') continue;
       if (!entityIds.has(speaker)) {
         errors.push({
           path: `${path}.dialogue(${dialogue.id}).speakers`,
@@ -627,9 +631,10 @@ export function validateRefs(pack: ContentPack): RefsResult {
   // Entity starting statuses, inventory — can't fully validate without status/item registries,
   // but we flag duplicates
   for (const entity of entities) {
-    if (entity.inventory) {
+    if (Array.isArray(entity.inventory)) {
       const seen = new Set<string>();
       for (const item of entity.inventory) {
+        if (typeof item !== 'string') continue;
         if (seen.has(item)) {
           errors.push({
             path: `${path}.entity(${entity.id}).inventory`,
@@ -665,9 +670,10 @@ export function validateRefs(pack: ContentPack): RefsResult {
   // legitimate design choice (a ledge you drop off, a collapsing bridge), so it must not
   // force ok:false. We surface it as an actionable advisory instead.
   for (const zone of zones) {
-    for (const neighbor of zone.neighbors ?? []) {
+    for (const neighbor of Array.isArray(zone.neighbors) ? zone.neighbors : []) {
+      if (typeof neighbor !== 'string') continue;
       const neighborZone = zones.find((z) => z.id === neighbor);
-      if (neighborZone && !(neighborZone.neighbors ?? []).includes(zone.id)) {
+      if (neighborZone && !(Array.isArray(neighborZone.neighbors) ? neighborZone.neighbors : []).includes(zone.id)) {
         advisories.push({
           path: `${path}.zone(${zone.id}).neighbors`,
           message: `one-way passage: zone '${zone.id}' lists '${neighbor}' as neighbor but not vice versa — add '${zone.id}' to '${neighbor}'.neighbors if the passage should be two-way`,
@@ -757,7 +763,8 @@ export function validateGameContent(
   // entity.startingStatuses → status registry
   if (statusReg) {
     for (const entity of entities) {
-      for (const statusId of entity.startingStatuses ?? []) {
+      for (const statusId of Array.isArray(entity.startingStatuses) ? entity.startingStatuses : []) {
+        if (typeof statusId !== 'string') continue;
         if (!statusReg.has(statusId)) {
           errors.push({
             path: `${path}.entity(${entity.id}).startingStatuses`,
@@ -771,7 +778,8 @@ export function validateGameContent(
   // entity.inventory + entity.equipment → item registry
   if (itemReg) {
     for (const entity of entities) {
-      for (const item of entity.inventory ?? []) {
+      for (const item of Array.isArray(entity.inventory) ? entity.inventory : []) {
+        if (typeof item !== 'string') continue;
         if (!itemReg.has(item)) {
           errors.push({
             path: `${path}.entity(${entity.id}).inventory`,
@@ -779,12 +787,15 @@ export function validateGameContent(
           });
         }
       }
-      for (const [slot, item] of Object.entries(entity.equipment ?? {})) {
-        if (!itemReg.has(item)) {
-          errors.push({
-            path: `${path}.entity(${entity.id}).equipment.${slot}`,
-            message: `references unknown item "${item}" — define it in the item registry or fix the id`,
-          });
+      if (isRecord(entity.equipment)) {
+        for (const [slot, item] of Object.entries(entity.equipment)) {
+          if (typeof item !== 'string') continue;
+          if (!itemReg.has(item)) {
+            errors.push({
+              path: `${path}.entity(${entity.id}).equipment.${slot}`,
+              message: `references unknown item "${item}" — define it in the item registry or fix the id`,
+            });
+          }
         }
       }
     }
@@ -793,7 +804,8 @@ export function validateGameContent(
     // Same bug class as entity.inventory above: a typo'd id in a character-creation
     // build-catalog kit ships silently because nothing cross-checks it.
     for (const archetype of archetypes) {
-      for (const item of archetype.startingInventory ?? []) {
+      for (const item of Array.isArray(archetype.startingInventory) ? archetype.startingInventory : []) {
+        if (typeof item !== 'string') continue;
         if (!itemReg.has(item)) {
           errors.push({
             path: `${path}.archetype(${archetype.id}).startingInventory`,
@@ -803,7 +815,8 @@ export function validateGameContent(
       }
     }
     for (const background of backgrounds) {
-      for (const item of background.startingInventory ?? []) {
+      for (const item of Array.isArray(background.startingInventory) ? background.startingInventory : []) {
+        if (typeof item !== 'string') continue;
         if (!itemReg.has(item)) {
           errors.push({
             path: `${path}.background(${background.id}).startingInventory`,
@@ -827,13 +840,28 @@ export function validateGameContent(
       }
     }
 
+    // itemPlacements[].itemId → combined item registry (F-a20ea802).
+    // validateRefs checks only when pack.items is non-empty; external
+    // registries.itemIds must also be enforced here.
+    const itemPlacements = Array.isArray(pack.itemPlacements) ? pack.itemPlacements : [];
+    for (let i = 0; i < itemPlacements.length; i++) {
+      const rec = itemPlacements[i];
+      if (!isRecord(rec)) continue;
+      if (typeof rec.itemId === 'string' && !itemReg.has(rec.itemId)) {
+        errors.push({
+          path: `${path}.itemPlacements[${i}].itemId`,
+          message: `references unknown item "${rec.itemId}" — define it in the item registry or fix the id`,
+        });
+      }
+    }
+
     // bespoke item-use-effect itemId fields → item registry (F-703048a5). Runtime
     // item-use wiring (e.g. inventory-core's ItemEffect[]) keys effects by itemId
     // with no catalog cross-check today — same silent-typo risk as above.
     const itemUseEffects = Array.isArray(pack.itemUseEffects) ? pack.itemUseEffects : [];
     for (let i = 0; i < itemUseEffects.length; i++) {
       const effect = itemUseEffects[i];
-      if (effect && typeof effect.itemId === 'string' && !itemReg.has(effect.itemId)) {
+      if (isRecord(effect) && typeof effect.itemId === 'string' && !itemReg.has(effect.itemId)) {
         errors.push({
           path: `${path}.itemUseEffect[${i}].itemId`,
           message: `references unknown item "${effect.itemId}" — define it in the item registry or fix the id`,
@@ -845,10 +873,13 @@ export function validateGameContent(
     // shape modules' quest-core.ts already expects at apply time
     // (reward.type === 'item' && typeof reward.params.itemId === 'string').
     for (const quest of quests) {
-      const rewards = quest.rewards ?? [];
+      const rewards = Array.isArray(quest.rewards) ? quest.rewards : [];
       for (let i = 0; i < rewards.length; i++) {
         const reward = rewards[i];
-        const itemId = reward && reward.type === 'item' ? reward.params?.itemId : undefined;
+        const itemId =
+          isRecord(reward) && reward.type === 'item' && isRecord(reward.params)
+            ? reward.params.itemId
+            : undefined;
         if (typeof itemId === 'string' && !itemReg.has(itemId)) {
           errors.push({
             path: `${path}.quest(${quest.id}).rewards[${i}].params.itemId`,

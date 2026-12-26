@@ -750,5 +750,68 @@ describe('Security & transport hardening (F-a54b2d42, F-7817da65, F-0114f42c, F-
       await new Promise<void>((resolve) => rawServer.close(() => resolve()));
     }
   }, 12000);
+
+  it('destroys accepted TCP socket on oversized declared Content-Length and frees maxConnections slot (F-d4ca3561)', async () => {
+    const framingErrors: string[] = [];
+    const disconnects: number[] = [];
+    const h = startSocketServer(
+      { engine: stubEngine() as never, engineVersion: '4.1.1-test', port: 0, maxConnections: 1 },
+      {
+        onFramingError: (d) => framingErrors.push(d),
+        onDisconnect: (idx) => disconnects.push(idx),
+      },
+    );
+    opened.push(h);
+    const port = await ready(h);
+
+    const hostile = await connect(port);
+    hostile.socket.write('Content-Length: 999999999999999\r\n\r\nx');
+    await waitUntil(() => disconnects.includes(1), 'hostile socket destroyed');
+    expect(framingErrors.some((d) => d.includes('bad-length'))).toBe(true);
+
+    // Slot is immediately reusable by a legitimate client
+    const good = await connect(port);
+    const init = await good.request<{ serverName: string }>(METHODS.INITIALIZE, {
+      clientName: 'good',
+      clientVersion: '1',
+      capabilities: {},
+    });
+    expect(init.serverName).toBeTruthy();
+  }, 12000);
+
+  it('registers at most one drain listener while backpressured across burst writes (F-2aebec71)', async () => {
+    const h = serve({ maxConnections: 1 });
+    const port = await ready(h);
+    const c = await connect(port);
+    await c.request(METHODS.INITIALIZE, { clientName: 'bp', clientVersion: '1', capabilities: {} });
+
+    const origOnce = net.Socket.prototype.once as (
+      this: net.Socket,
+      event: string | symbol,
+      listener: (...args: unknown[]) => void,
+    ) => net.Socket;
+    let drainListeners = 0;
+    const writeSpy = vi.spyOn(net.Socket.prototype, 'write').mockReturnValue(false);
+    const onceSpy = vi.spyOn(net.Socket.prototype, 'once').mockImplementation(function (
+      this: net.Socket,
+      event: string | symbol,
+      listener: (...args: unknown[]) => void,
+    ) {
+      if (event === 'drain') drainListeners += 1;
+      return origOnce.call(this, event, listener);
+    });
+    try {
+      const session = h.sessions[0] as unknown as {
+        outbound: (m: RpcMessage) => void;
+      };
+      for (let i = 0; i < 15; i++) {
+        session.outbound({ jsonrpc: '2.0', method: 'sim/tick', params: { i } });
+      }
+      expect(drainListeners).toBe(1);
+    } finally {
+      onceSpy.mockRestore();
+      writeSpy.mockRestore();
+    }
+  }, 12000);
 });
 

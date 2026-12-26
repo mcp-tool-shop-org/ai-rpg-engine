@@ -213,7 +213,9 @@ export function createGame(seed?: number): Engine {
       // The six pursuit verbs. Registers no namespace default, so a run in
       // which nothing is collared, posted, bought or fenced is indistinguishable
       // from one where this module was never included.
-      createPursuitCore(),
+      createPursuitCore({
+        wantedIds: ['rookery-runner', 'bludger', 'nightman', 'jonathan-quill'],
+      }),
       createAbilityCore({
         abilities: bountyHunterAbilities,
         statMapping: { power: 'grip', precision: 'nose', focus: 'authority' },

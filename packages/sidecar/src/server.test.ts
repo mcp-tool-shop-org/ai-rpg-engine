@@ -2480,6 +2480,27 @@ describe('Server hardening (F-7a70eeec, F-d4fab52a, F-9e7393cc)', () => {
       stderrSpy.mockRestore();
     }
   });
+
+  it('skips historical replay and emits sim/resyncRequired on cursor mismatch for logs > 2048 entries (F-2d634719)', () => {
+    const { server, engine, sent, call } = boot();
+    call(METHODS.SNAPSHOT);
+
+    const bigLog = Array.from({ length: 2060 }, (_, i) => ({
+      id: `old-${i}`,
+      tick: i,
+      type: 'test.old',
+      payload: {},
+    }));
+    (engine.world as { eventLog: unknown[] }).eventLog = bigLog;
+    // Force cursor mismatch (cursor points to index 500 with a non-matching id)
+    (server as unknown as { emittedLogCursor: number; emittedLogLastId: string | undefined }).emittedLogCursor = 500;
+    (server as unknown as { emittedLogCursor: number; emittedLogLastId: string | undefined }).emittedLogLastId =
+      'missing-id';
+
+    const res = call(METHODS.SUBMIT_ACTION, { verb: 'brand' })?.result as SubmitActionResult;
+    expect(res.events.some((e) => e.id.startsWith('old-'))).toBe(false);
+    expect(sent.some((m) => m.method === NOTIFICATIONS.RESYNC_REQUIRED)).toBe(true);
+  });
 });
 
 

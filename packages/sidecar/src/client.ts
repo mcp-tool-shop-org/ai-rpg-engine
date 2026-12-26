@@ -170,10 +170,19 @@ export class SidecarClient {
     this.pending.delete(id);
     if (resolver.timer) clearTimeout(resolver.timer);
     if (message.error !== undefined) {
-      const err = message.error as { code: number; message: string };
-      const e = new Error(err.message) as Error & { code?: number };
-      e.code = err.code;
-      resolver.reject(e);
+      const rawErr = message.error;
+      if (rawErr !== null && typeof rawErr === 'object' && !Array.isArray(rawErr)) {
+        const err = rawErr as Record<string, unknown>;
+        const e = new Error(typeof err.message === 'string' ? err.message : String(rawErr)) as Error & {
+          code?: number;
+        };
+        e.code = typeof err.code === 'number' ? err.code : ERROR_CODES.INTERNAL_ERROR;
+        resolver.reject(e);
+      } else {
+        const e = new Error(String(rawErr)) as Error & { code?: number };
+        e.code = ERROR_CODES.INTERNAL_ERROR;
+        resolver.reject(e);
+      }
       return;
     }
     resolver.resolve(message.result);

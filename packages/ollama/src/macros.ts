@@ -123,7 +123,7 @@ export function buildMacroResult(progress: MacroProgress): MacroResult {
 // --- Macro: scaffold-and-critique ---
 
 import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { createRoom } from './commands/create-room.js';
 import { createFaction } from './commands/create-faction.js';
 import { createDistrict } from './commands/create-district.js';
@@ -204,12 +204,13 @@ export async function scaffoldAndCritique(
   // explicit caller-supplied target.
   if (input.scaffoldWritePath) {
     const sandboxRoot = input.projectRoot ?? process.cwd();
-    if (!(await withinRootReal(input.scaffoldWritePath, sandboxRoot))) {
+    const resolvedWritePath = resolve(sandboxRoot, input.scaffoldWritePath);
+    if (!(await withinRootReal(resolvedWritePath, sandboxRoot))) {
       failStep(progress, `Error: scaffoldWritePath escapes project root (${input.scaffoldWritePath})`, onProgress);
       return buildMacroResult(progress);
     }
-    await mkdir(dirname(input.scaffoldWritePath), { recursive: true });
-    await writeFile(input.scaffoldWritePath, yaml, 'utf-8');
+    await mkdir(dirname(resolvedWritePath), { recursive: true });
+    await writeFile(resolvedWritePath, yaml, 'utf-8');
   }
 
   // Step 2: Critique

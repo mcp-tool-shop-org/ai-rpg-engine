@@ -49,9 +49,9 @@ export function registerPack(entry: PackEntry): void {
   const manifest = (entry as { manifest?: unknown }).manifest;
   if (manifest !== undefined && manifest !== null && typeof manifest === 'object' && !Array.isArray(manifest)) {
     const manifestId = (manifest as { id?: unknown }).id;
-    if (typeof manifestId === 'string' && manifestId !== id) {
+    if (typeof manifestId !== 'string' || manifestId !== id) {
       throw new Error(
-        `registerPack: pack "${id}" manifest.id (${JSON.stringify(manifestId)}) must match meta.id (${JSON.stringify(id)})`,
+        `registerPack: pack "${id}" manifest.id (${describeValue(manifestId)}) must match meta.id (${JSON.stringify(id)})`,
       );
     }
   }

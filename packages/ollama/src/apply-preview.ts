@@ -4,7 +4,7 @@
 // Writes only with explicit --confirm: sibling .bak then atomic tmp+rename.
 
 import { readFile, writeFile, mkdir, rename, copyFile, unlink, access, lstat, realpath } from 'node:fs/promises';
-import { existsSync, realpathSync } from 'node:fs';
+import { lstatSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, join } from 'node:path';
 
 export type ApplyPreviewInput = {
@@ -77,25 +77,27 @@ export async function withinRootReal(targetPath: string, projectRoot?: string): 
 
   // Walk upward from target until an existing ancestor is found so newly
   // created subpaths under a symlinked/junctioned directory are caught.
+  // Before ascending past any component, inspect it with lstat() so dangling
+  // symlinks / broken junctions (where realpath throws ENOENT) are refused.
   let probe = resolvedTarget;
   const tail: string[] = [];
   for (;;) {
     try {
       const realProbe = await realpath(probe);
-      const canonical = tail.length > 0 ? join(realProbe, ...tail.reverse()) : realProbe;
+      const canonical = tail.length > 0 ? join(realProbe, ...tail.slice().reverse()) : realProbe;
       return withinRoot(canonical, realRoot);
     } catch (err) {
+      try {
+        const li = await lstat(probe);
+        if (li.isSymbolicLink()) return false;
+      } catch (lstatErr) {
+        const lstatCode = (lstatErr as NodeJS.ErrnoException | null)?.code;
+        if (lstatCode !== 'ENOENT' && lstatCode !== 'ENOTDIR') {
+          return false;
+        }
+      }
       const code = (err as NodeJS.ErrnoException | null)?.code;
       if (code !== 'ENOENT' && code !== 'ENOTDIR') {
-        // Broken symlink target: inspect with lstat so dangling symlinks don't bypass.
-        if (tail.length === 0) {
-          try {
-            const li = await lstat(probe);
-            if (li.isSymbolicLink()) return false;
-          } catch {
-            // Fall through to fail-closed check
-          }
-        }
         return false;
       }
       const parent = dirname(probe);
@@ -122,19 +124,29 @@ export function withinRootRealSync(targetPath: string, projectRoot?: string): bo
   let probe = resolvedTarget;
   const tail: string[] = [];
   for (;;) {
-    if (existsSync(probe)) {
+    try {
+      const realProbe = realpathSync(probe);
+      const canonical = tail.length > 0 ? join(realProbe, ...tail.slice().reverse()) : realProbe;
+      return withinRoot(canonical, realRoot);
+    } catch (err) {
       try {
-        const realProbe = realpathSync(probe);
-        const canonical = tail.length > 0 ? join(realProbe, ...tail.reverse()) : realProbe;
-        return withinRoot(canonical, realRoot);
-      } catch {
+        const li = lstatSync(probe);
+        if (li.isSymbolicLink()) return false;
+      } catch (lstatErr) {
+        const lstatCode = (lstatErr as NodeJS.ErrnoException | null)?.code;
+        if (lstatCode !== 'ENOENT' && lstatCode !== 'ENOTDIR') {
+          return false;
+        }
+      }
+      const code = (err as NodeJS.ErrnoException | null)?.code;
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') {
         return false;
       }
+      const parent = dirname(probe);
+      if (parent === probe) return withinRoot(resolvedTarget, realRoot);
+      tail.push(probe.slice(parent.length).replace(/^[/\\]+/, ''));
+      probe = parent;
     }
-    const parent = dirname(probe);
-    if (parent === probe) return withinRoot(resolvedTarget, realRoot);
-    tail.push(probe.slice(parent.length).replace(/^[/\\]+/, ''));
-    probe = parent;
   }
 }
 

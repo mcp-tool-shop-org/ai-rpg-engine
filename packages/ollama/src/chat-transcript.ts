@@ -4,7 +4,7 @@
 
 import { writeFile, readFile, mkdir } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
-import { withinRoot, resolveUnderRoot } from './apply-preview.js';
+import { withinRootReal, resolveUnderRoot } from './apply-preview.js';
 import type { ChatMessage, ChatTranscript } from './chat-types.js';
 
 /** Sandboxed save: success returns the path written, failure never writes. */
@@ -49,7 +49,7 @@ export async function saveTranscript(
   projectRoot?: string,
 ): Promise<TranscriptSaveResult> {
   const resolved = resolveUnderRoot(path, projectRoot);
-  if (!withinRoot(resolved, projectRoot)) {
+  if (!(await withinRootReal(resolved, projectRoot))) {
     return { ok: false, error: `Error: target path escapes project root (${resolved})` };
   }
 
@@ -85,7 +85,7 @@ export async function saveTranscript(
  */
 export async function loadTranscript(path: string, projectRoot?: string): Promise<ChatTranscript | null> {
   const resolved = resolveUnderRoot(path, projectRoot);
-  if (!withinRoot(resolved, projectRoot)) return null;
+  if (!(await withinRootReal(resolved, projectRoot))) return null;
 
   let raw: string;
   try {

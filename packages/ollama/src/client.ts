@@ -1,6 +1,13 @@
 // Ollama HTTP client — thin wrapper around /api/generate, /api/tags, /api/version
 
-import { clampTimeoutMs, clampMaxAttempts, clampRetryDelayMs, type OllamaConfig } from './config.js';
+import {
+  clampTimeoutMs,
+  clampMaxAttempts,
+  clampRetryDelayMs,
+  validateOllamaBaseUrl,
+  validateOllamaModel,
+  type OllamaConfig,
+} from './config.js';
 import { readBodyWithByteCap } from './chat-webfetch.js';
 
 /** Finite generate() body budget (F-b67b6830). Multi-GB 200s are refused before any concatenate. */
@@ -201,7 +208,8 @@ function modelNotFoundError(status: number, body: string, model: string): string
     return null; // non-JSON 404 body — not the daemon's model-missing response
   }
   if (!detail || !/not found/i.test(detail)) return null;
-  return `Model "${model}" is not installed on the Ollama server (${detail}). `
+  const safeDetail = sanitizeErrorBody(detail);
+  return `Model "${model}" is not installed on the Ollama server (${safeDetail}). `
     + `Pull it first with "ollama pull ${model}", `
     + 'or pick an installed model via AI_RPG_ENGINE_OLLAMA_MODEL or --model.';
 }
@@ -400,6 +408,8 @@ export function formatModelsReport(input: {
 }
 
 export function createClient(config: OllamaConfig, options?: OllamaClientOptions): OllamaTextClient {
+  const baseUrl = validateOllamaBaseUrl(config.baseUrl);
+  const model = validateOllamaModel(config.model);
   const onRetry = options?.onRetry ?? defaultOnRetry;
   // Belt-and-braces for hand-built configs that predate the retry fields
   // (resolveConfig always sets them): missing / non-finite values fall back
@@ -415,7 +425,7 @@ export function createClient(config: OllamaConfig, options?: OllamaClientOptions
     path: string,
     parse: (json: unknown) => T | { error: string },
   ): Promise<{ ok: true; value: T } | { ok: false; error: string }> {
-    const url = `${config.baseUrl}${path}`;
+    const url = `${baseUrl}${path}`;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       let res: Response;
       try {
@@ -425,7 +435,7 @@ export function createClient(config: OllamaConfig, options?: OllamaClientOptions
           signal: AbortSignal.timeout(timeoutMs),
         });
       } catch (err) {
-        const outcome = fetchFailureResult(err, attempt, maxAttempts, timeoutMs, config.baseUrl);
+        const outcome = fetchFailureResult(err, attempt, maxAttempts, timeoutMs, baseUrl);
         if ('retry' in outcome) {
           onRetry({ attempt, maxAttempts, reason: outcome.reason, delayMs: retryDelayMs });
           await sleep(retryDelayMs);
@@ -467,15 +477,15 @@ export function createClient(config: OllamaConfig, options?: OllamaClientOptions
       }
       return { ok: true, value: parsed as T };
     }
-    return { ok: false, error: `Ollama request failed: too many attempts (max retries exceeded). ${offlineHint(config.baseUrl)}` };
+    return { ok: false, error: `Ollama request failed: too many attempts (max retries exceeded). ${offlineHint(baseUrl)}` };
   }
 
   async function* generateStream(
     input: GenerateStreamInput,
   ): AsyncGenerator<GenerateStreamChunk, PromptResult, void> {
-    const url = `${config.baseUrl}/api/generate`;
+    const url = `${baseUrl}/api/generate`;
     const body = {
-      model: config.model,
+      model,
       system: input.system,
       prompt: input.prompt,
       stream: true,
@@ -496,7 +506,7 @@ export function createClient(config: OllamaConfig, options?: OllamaClientOptions
           signal: combineAbortSignals(timeoutMs, input.signal),
         });
       } catch (err) {
-        const outcome = fetchFailureResult(err, attempt, maxAttempts, timeoutMs, config.baseUrl);
+        const outcome = fetchFailureResult(err, attempt, maxAttempts, timeoutMs, baseUrl);
         if ('retry' in outcome) {
           onRetry({ attempt, maxAttempts, reason: outcome.reason, delayMs: retryDelayMs });
           await sleep(retryDelayMs);
@@ -519,7 +529,7 @@ export function createClient(config: OllamaConfig, options?: OllamaClientOptions
         }
         const read = await readGenerateBody(res);
         const text = read.ok ? read.text : '(no body)';
-        const notPulled = modelNotFoundError(res.status, text, config.model);
+        const notPulled = modelNotFoundError(res.status, text, model);
         if (notPulled) return { ok: false, error: notPulled };
         if (!read.ok) return { ok: false, error: `Ollama HTTP ${res.status}: ${read.error}` };
         return { ok: false, error: `Ollama HTTP ${res.status}: ${sanitizeErrorBody(text)}` };
@@ -535,7 +545,7 @@ export function createClient(config: OllamaConfig, options?: OllamaClientOptions
       }
     }
 
-    return { ok: false, error: `Ollama request failed: too many attempts (max retries exceeded). ${offlineHint(config.baseUrl)}` };
+    return { ok: false, error: `Ollama request failed: too many attempts (max retries exceeded). ${offlineHint(baseUrl)}` };
   }
 
   async function generate(input: PromptInput, options?: GenerateOptions): Promise<PromptResult> {

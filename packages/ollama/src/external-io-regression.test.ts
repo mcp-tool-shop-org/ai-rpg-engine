@@ -1,18 +1,22 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { createServer } from 'node:http';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import https from 'node:https';
+import { existsSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { withinRoot, withinRootReal } from './apply-preview.js';
+import { withinRoot, withinRootReal, withinRootRealSync } from './apply-preview.js';
 import { resolveConfig } from './config.js';
 import { createClient } from './client.js';
 import { isAllowedUrl, pinnedHttpFetch } from './chat-webfetch.js';
-import { exportSession, saveSession, createSession } from './session.js';
+import { exportSession, loadSession, saveSession, createSession } from './session.js';
 import { resolveImportTarget } from './session-import.js';
 import { assembleContentPack } from './commands/emit-pack.js';
 import { loadProjectPack } from './replay-producer.js';
 import { parseYamlish } from './validators.js';
 import { scaffoldAndCritique } from './macros.js';
+import { createTranscript, saveTranscript, loadTranscript } from './chat-transcript.js';
+import { handleSlashCommand } from './chat-shell.js';
+import { createChatEngine } from './chat-engine.js';
 import type { OllamaTextClient } from './client.js';
 
 const temps: string[] = [];
@@ -144,5 +148,245 @@ describe('external-io wave-2 regressions (ollama)', () => {
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
     expect(parsed.name).toBe('safe');
     expect(Object.prototype.hasOwnProperty.call(parsed, '__proto__')).toBe(false);
+  });
+});
+
+function trySymlink(target: string, linkPath: string, type: 'file' | 'dir' | 'junction'): boolean {
+  try {
+    symlinkSync(target, linkPath, type);
+    return true;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | null)?.code;
+    if (code === 'EPERM' || code === 'EACCES') return false;
+    throw err;
+  }
+}
+
+describe('external-io wave-4 regressions (ollama)', () => {
+  it('F-bfeed71b: withinRootReal and withinRootRealSync reject dangling symlinks and broken/escaping junctions', async () => {
+    const root = makeTemp();
+    const outside = makeTemp();
+
+    // Legitimate non-existent nested path inside root still passes
+    expect(await withinRootReal(join(root, 'newdir', 'child.yaml'), root)).toBe(true);
+    expect(withinRootRealSync(join(root, 'newdir', 'child.yaml'), root)).toBe(true);
+
+    // 1) Live directory junction / symlink escaping root
+    const dirLinkType = process.platform === 'win32' ? 'junction' : 'dir';
+    const liveDirLink = join(root, 'escape-dir');
+    if (trySymlink(outside, liveDirLink, dirLinkType)) {
+      expect(await withinRootReal(join(liveDirLink, 'new.yaml'), root)).toBe(false);
+      expect(withinRootRealSync(join(liveDirLink, 'new.yaml'), root)).toBe(false);
+    }
+
+    // 2) Broken / dangling directory junction / symlink (target deleted after creation)
+    const doomedDir = join(outside, 'to-be-deleted');
+    mkdirSync(doomedDir, { recursive: true });
+    const brokenDirLink = join(root, 'broken-dir');
+    if (trySymlink(doomedDir, brokenDirLink, dirLinkType)) {
+      rmSync(doomedDir, { recursive: true, force: true });
+      expect(await withinRootReal(brokenDirLink, root)).toBe(false);
+      expect(withinRootRealSync(brokenDirLink, root)).toBe(false);
+      expect(await withinRootReal(join(brokenDirLink, 'nested', 'evil.yaml'), root)).toBe(false);
+      expect(withinRootRealSync(join(brokenDirLink, 'nested', 'evil.yaml'), root)).toBe(false);
+    }
+
+    // 3) Dangling file symlink pointing to a non-existent file outside root
+    const danglingFileLink = join(root, 'dangling.yaml');
+    if (trySymlink(join(outside, 'does-not-exist-yet.yaml'), danglingFileLink, 'file')) {
+      expect(await withinRootReal(danglingFileLink, root)).toBe(false);
+      expect(withinRootRealSync(danglingFileLink, root)).toBe(false);
+    }
+  });
+
+  it('F-0a5b0f60: scaffoldAndCritique resolves relative scaffoldWritePath against projectRoot, not process.cwd()', async () => {
+    const root = makeTemp();
+    const relPath = join('rooms', 'relative-crypt.yaml');
+    const mockClient: OllamaTextClient = {
+      generate: async () => ({ ok: true, text: 'id: crypt_1\nname: Crypt\n' }),
+      generateStream: async function* () { return { ok: true, text: 'id: crypt_1\nname: Crypt\n' }; },
+      listModels: async () => ({ ok: true, models: [] }),
+      version: async () => ({ ok: true, version: '0.0.0' }),
+    };
+
+    await scaffoldAndCritique(mockClient, {
+      kind: 'room',
+      theme: 'crypt',
+      projectRoot: root,
+      scaffoldWritePath: relPath,
+    });
+
+    expect(existsSync(join(root, relPath))).toBe(true);
+    expect(existsSync(join(process.cwd(), relPath))).toBe(false);
+  });
+
+  it('F-a802faaa: saveTranscript and loadTranscript enforce realpath containment against symlinks/junctions', async () => {
+    const root = makeTemp();
+    const outside = makeTemp();
+    const outsideTranscript = join(outside, 'leaked.jsonl');
+    writeFileSync(
+      outsideTranscript,
+      `${JSON.stringify({ _type: 'transcript', sessionName: 'secret', startedAt: '2026-01-01T00:00:00Z', messageCount: 0 })}\n`,
+      'utf-8',
+    );
+
+    const dirLinkType = process.platform === 'win32' ? 'junction' : 'dir';
+    const linkedDir = join(root, 'linked-transcripts');
+    if (trySymlink(outside, linkedDir, dirLinkType)) {
+      const saveRes = await saveTranscript(
+        join(linkedDir, 'escaped.jsonl'),
+        createTranscript('demo'),
+        root,
+      );
+      expect(saveRes.ok).toBe(false);
+      expect(existsSync(join(outside, 'escaped.jsonl'))).toBe(false);
+
+      const loaded = await loadTranscript(join(linkedDir, 'leaked.jsonl'), root);
+      expect(loaded).toBeNull();
+    }
+  });
+
+  it('F-68d6930c: chat /emit-pack rejects symlink/junction target escaping projectRoot', async () => {
+    const root = makeTemp();
+    const outside = makeTemp();
+    mkdirSync(join(root, 'rooms'), { recursive: true });
+    writeFileSync(join(root, 'rooms', 'r1.yaml'), 'id: r1\nname: Hall\n', 'utf-8');
+
+    const dirLinkType = process.platform === 'win32' ? 'junction' : 'dir';
+    const linkedDir = join(root, 'out-link');
+    if (trySymlink(outside, linkedDir, dirLinkType)) {
+      const mockClient: OllamaTextClient = {
+        generate: async () => ({ ok: true, text: 'ok' }),
+        generateStream: async function* () { return { ok: true, text: 'ok' }; },
+        listModels: async () => ({ ok: true, models: [] }),
+        version: async () => ({ ok: true, version: '0.0.0' }),
+      };
+      const engine = createChatEngine({ client: mockClient, projectRoot: root });
+      const transcript = createTranscript('test');
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      try {
+        await handleSlashCommand('/emit-pack out-link/pack.json', engine, transcript, root, false);
+      } finally {
+        logSpy.mockRestore();
+      }
+      expect(existsSync(join(outside, 'pack.json'))).toBe(false);
+    }
+  });
+
+  it('F-91ea1d5a: readSessionFile rejects symlinked session files via lstat', async () => {
+    const root = makeTemp();
+    const outside = makeTemp();
+    const outsideSession = join(outside, 'target-session.json');
+    await saveSession(outside, createSession('outside-secret'));
+    const realOutsideFile = join(outside, '.ai-session.json');
+    writeFileSync(outsideSession, JSON.stringify(createSession('outside-secret')), 'utf-8');
+
+    const linkPath = join(root, '.ai-session.json');
+    if (trySymlink(realOutsideFile, linkPath, 'file')) {
+      await expect(loadSession(root)).rejects.toThrow(/symlink|non-regular/i);
+    }
+  });
+
+  it('F-cfd130cd: pinnedHttpFetch omits TLS SNI servername for IP literals but preserves it for hostnames', async () => {
+    const seenOptions: Array<https.RequestOptions> = [];
+    const reqSpy = vi.spyOn(https, 'request').mockImplementation(((opts: unknown) => {
+      seenOptions.push(opts as https.RequestOptions);
+      const fakeReq = {
+        on(event: string, cb: (err: Error) => void) {
+          if (event === 'error') queueMicrotask(() => cb(new Error('mock-abort')));
+          return fakeReq;
+        },
+        end() { return fakeReq; },
+      };
+      return fakeReq as unknown as ReturnType<typeof https.request>;
+    }) as typeof https.request);
+
+    try {
+      await expect(
+        pinnedHttpFetch('https://93.184.216.34/a', { address: '93.184.216.34', family: 4 }, { headers: {} }),
+      ).rejects.toThrow('mock-abort');
+      await expect(
+        pinnedHttpFetch('https://[2606:2800:220:1:248:1893:25c8:1946]/a', { address: '2606:2800:220:1:248:1893:25c8:1946', family: 6 }, { headers: {} }),
+      ).rejects.toThrow('mock-abort');
+      await expect(
+        pinnedHttpFetch('https://example.com/a', { address: '93.184.216.34', family: 4 }, { headers: {} }),
+      ).rejects.toThrow('mock-abort');
+    } finally {
+      reqSpy.mockRestore();
+    }
+
+    expect(seenOptions).toHaveLength(3);
+    expect(seenOptions[0].servername).toBeUndefined();
+    expect(seenOptions[1].servername).toBeUndefined();
+    expect(seenOptions[2].servername).toBe('example.com');
+  });
+
+  it('F-d62a3882: validateOllamaBaseUrl rejects credentials without echoing raw URL and createClient enforces cloud guards', () => {
+    expect(() => resolveConfig({ baseUrl: 'http://alice:supersecret@127.0.0.1:11434' })).toThrow(/credentials/i);
+    try {
+      resolveConfig({ baseUrl: 'not-a-url-secret-token-xyz' });
+      expect.unreachable('should throw');
+    } catch (err) {
+      expect((err as Error).message).not.toContain('secret-token-xyz');
+    }
+
+    // Hand-built OllamaConfig passed straight to createClient cannot bypass cloud/credential guards
+    const handBuiltCloudUrl = {
+      baseUrl: 'https://ollama.com',
+      model: 'qwen2.5-coder',
+      timeoutMs: 1000,
+      temperature: 0.2,
+      maxAttempts: 1,
+      retryDelayMs: 0,
+    };
+    expect(() => createClient(handBuiltCloudUrl)).toThrow(/Ollama Cloud/);
+
+    const handBuiltCloudModel = {
+      baseUrl: 'http://127.0.0.1:11434',
+      model: 'qwen3:cloud',
+      timeoutMs: 1000,
+      temperature: 0.2,
+      maxAttempts: 1,
+      retryDelayMs: 0,
+    };
+    expect(() => createClient(handBuiltCloudModel)).toThrow(/cloud/i);
+
+    const handBuiltCreds = {
+      baseUrl: 'http://user:pw@127.0.0.1:11434',
+      model: 'qwen2.5-coder',
+      timeoutMs: 1000,
+      temperature: 0.2,
+      maxAttempts: 1,
+      retryDelayMs: 0,
+    };
+    expect(() => createClient(handBuiltCreds)).toThrow(/credentials/i);
+  });
+
+  it('F-fd21171c: modelNotFoundError sanitizes ANSI sequences and caps length on 404 JSON detail', async () => {
+    const server = createServer((_req, res) => {
+      const payload = JSON.stringify({
+        error: `model "missing" not found \x1b[31m${'X'.repeat(600)}`,
+      });
+      res.writeHead(404, { 'Content-Type': 'application/json', 'Content-Length': String(Buffer.byteLength(payload)) });
+      res.end(payload);
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as { port: number };
+    try {
+      const client = createClient(resolveConfig({
+        baseUrl: `http://127.0.0.1:${port}`,
+        model: 'missing',
+        maxAttempts: 1,
+      }));
+      const res = await client.generate({ system: 's', prompt: 'p' });
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error).toContain('ollama pull missing');
+        expect(res.error).not.toContain('\x1b[');
+        expect(res.error.length).toBeLessThan(550);
+      }
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });

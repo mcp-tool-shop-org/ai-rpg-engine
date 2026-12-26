@@ -540,6 +540,22 @@ describe('Stage A regressions — eventLogRetention, advanceRound, serialize, de
       expect(store.state.eventLog[0].type).toBe('keep.me');
     }
   });
+
+  it('F-d6d3fbaa: compactEventLog ignores non-finite or negative ticks in keep-last-ticks mode', () => {
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -1]) {
+      const store = new WorldStore({
+        manifest,
+        seed: 1,
+        eventLogRetention: { mode: 'keep-last-ticks', ticks: bad },
+      });
+      store.emitEvent('keep.old', { ok: true });
+      store.advanceTick();
+      const res = store.compactEventLog();
+      expect(res).toBeUndefined();
+      expect(store.state.eventLog).toHaveLength(1);
+      expect(store.state.eventLog[0].type).toBe('keep.old');
+    }
+  });
 });
 
 describe('Stage A regressions — deserialize initAll, namespace migration, preview EventBus', () => {
@@ -708,6 +724,58 @@ describe('Stage A regressions — prototype-key hardening, state-hash rounding, 
     expect(canonicalizeForHash(0.0000005)).toBe(0.000001);
     expect(canonicalizeForHash(1e305)).toBe(1e305);
     expect(canonicalizeForHash(Number.NaN)).toBeNull();
+  });
+
+  it('F-5444bb1c: Engine.preview forwards onListenerError to the isolated preview EventBus', () => {
+    const errors: Array<{ message: string; eventType: string }> = [];
+    const throwingReactiveMod: EngineModule = {
+      id: 'throwing-reactive',
+      version: '1.0.0',
+      register(ctx) {
+        ctx.actions.registerVerb('probe', (action): ResolvedEvent[] => [
+          { id: '', tick: action.issuedAtTick, type: 'probe.event', actorId: action.actorId, payload: {} },
+        ]);
+        ctx.events.on('probe.event', () => {
+          throw new Error('preview-listener-boom');
+        });
+      },
+    };
+    const engine = new Engine({
+      manifest: { ...manifest, modules: ['throwing-reactive'] },
+      seed: 1,
+      modules: [throwingReactiveMod],
+      onListenerError: (err, event) => {
+        errors.push({
+          message: err instanceof Error ? err.message : String(err),
+          eventType: event.type,
+        });
+      },
+    });
+    withPlayer(engine);
+
+    const previewEvents = engine.preview('probe');
+    expect(previewEvents.some((e) => e.type === 'probe.event')).toBe(true);
+    expect(errors).toEqual([{ message: 'preview-listener-boom', eventType: 'probe.event' }]);
+  });
+
+  it('F-56d060d8: assertSaveMetaShape rejects forbidden prototype keys in meta.moduleVersions', () => {
+    const engine = new Engine({ manifest, seed: 1 });
+    const saved = engine.serialize();
+    expect(saved).toContain('"moduleVersions":{}');
+    for (const forbiddenKey of ['__proto__', 'constructor', 'prototype']) {
+      const injected = saved.replace(
+        '"moduleVersions":{}',
+        `"moduleVersions":{"${forbiddenKey}":"1.0.0"}`,
+      );
+      try {
+        Engine.deserialize(injected);
+        throw new Error(`expected SAVE_MALFORMED for ${forbiddenKey}`);
+      } catch (err) {
+        expect(err).toBeInstanceOf(SaveLoadError);
+        expect((err as SaveLoadError).code).toBe('SAVE_MALFORMED');
+        expect((err as SaveLoadError).message).toContain(forbiddenKey);
+      }
+    }
   });
 
   it('F-da24f7b8: packages/core/README.md Quick Start uses engine.world (not engine.getState)', () => {

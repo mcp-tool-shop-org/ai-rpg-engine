@@ -609,21 +609,21 @@ function equipHandler(
   const statusesSnapshot =
     displacedId && displacedId !== item.id ? structuredClone(actor.statuses) : undefined;
   let displaced: ItemDefinition | undefined;
-  if (displacedId && displacedId !== item.id) {
-    displaced = findItem(catalog, displacedId);
-    const removed = statuses.remove(actor, equipStatusId(displacedId), tick);
-    if (removed) {
-      removed.payload.description = `Unequipped: ${displaced?.name ?? displacedId}.`;
-      removed.payload.itemId = displacedId;
-      removed.payload.slot = item.slot;
-      removed.presentation = presentation(['objective'], 'normal');
-      events.push(removed);
-    }
-  }
-
-  // The stat carrier: one status per equipped item; effectiveStat aggregates.
   let applied: ResolvedEvent;
   try {
+    if (displacedId && displacedId !== item.id) {
+      displaced = findItem(catalog, displacedId);
+      const removed = statuses.remove(actor, equipStatusId(displacedId), tick);
+      if (removed) {
+        removed.payload.description = `Unequipped: ${displaced?.name ?? displacedId}.`;
+        removed.payload.itemId = displacedId;
+        removed.payload.slot = item.slot;
+        removed.presentation = presentation(['objective'], 'normal');
+        events.push(removed);
+      }
+    }
+
+    // The stat carrier: one status per equipped item; effectiveStat aggregates.
     applied = statuses.apply(
       actor,
       equipStatusId(item.id),
@@ -842,13 +842,15 @@ export function createEquipmentCore(config: EquipmentCoreConfig): EngineModule {
         const runtime = bindAutoWear(world, readCatalog(), config.statuses);
         // Explicit loadout verbs mean the player owns this entity's slots —
         // do not auto-wear inventory back into an emptied slot on the next
-        // getEntityLoadout (F-5164895e is first-snapshot only).
-        if (action.actorId) runtime.worn.add(action.actorId);
+        // getEntityLoadout (F-5164895e is first-snapshot only). Persist in
+        // state.autoWornIds so ownership survives save/load even when no
+        // state.loadouts[id] entry is written (F-2d4c607b).
+        if (action.actorId) markAutoWorn(getEquipmentState(world), runtime, action.actorId);
         return equipHandler(action, world, readCatalog, config.statuses);
       });
       ctx.actions.registerVerb('unequip', (action, world) => {
         const runtime = bindAutoWear(world, readCatalog(), config.statuses);
-        if (action.actorId) runtime.worn.add(action.actorId);
+        if (action.actorId) markAutoWorn(getEquipmentState(world), runtime, action.actorId);
         return unequipHandler(action, world, readCatalog, config.statuses);
       });
 

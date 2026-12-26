@@ -393,8 +393,16 @@ describe('CampaignJournal schema versioning + substructure guards (CM-01)', () =
   });
 
   test('corrupt substructure: non-array witnesses is rejected', () => {
-    const bad = { ...makeRecord(), id: 'cr_1', witnesses: 'everyone' } as any;
+    const bad = { ...makeRecord(), id: 'cr_1', witnesses: 'everyone' } as unknown as CampaignRecord;
     expect(() => CampaignJournal.deserialize([bad])).toThrowError(/witnesses/i);
+  });
+
+  test('F-6454ee34: corrupt substructure: non-string witnesses entries and non-string targetId are rejected', () => {
+    const badWitness = { ...makeRecord(), id: 'cr_1', witnesses: [123, null] } as unknown as CampaignRecord;
+    expect(() => CampaignJournal.deserialize([badWitness])).toThrowError(/witnesses\[0\]/i);
+
+    const badTarget = { ...makeRecord(), id: 'cr_2', targetId: 42 } as unknown as CampaignRecord;
+    expect(() => CampaignJournal.deserialize([badTarget])).toThrowError(/targetId/i);
   });
 
   test('substructure guards apply on the versioned-envelope path too', () => {

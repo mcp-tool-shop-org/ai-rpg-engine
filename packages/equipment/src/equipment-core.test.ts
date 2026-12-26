@@ -891,6 +891,59 @@ describe('F-5164895e: starting kits auto-wear on first loadout snapshot', () => 
     expect(hasStatus(player, equipStatusId('gladius'))).toBe(false);
   });
 
+  it('F-e0bb7505: swap restores actor.statuses atomically if statuses.remove partially mutates and throws', () => {
+    let failRemove = false;
+    const flakyRemove: EquipmentStatusOps = {
+      registerDefinitions: registerStatusDefinitions,
+      apply: applyStatus,
+      remove: (entity, statusId, tick) => {
+        if (failRemove) {
+          entity.statuses = entity.statuses.filter((s) => s.statusId !== statusId);
+          throw new Error('remove-boom');
+        }
+        return removeStatus(entity, statusId, tick);
+      },
+    };
+    const engine = makeEngine((p) => {
+      p.inventory = ['trident-and-net', 'gladius'];
+    }, flakyRemove);
+    engine.submitAction('equip', { parameters: { itemId: 'trident-and-net' } });
+    expect(hasStatus(engine.world.entities['player'], equipStatusId('trident-and-net'))).toBe(true);
+
+    failRemove = true;
+    engine.submitAction('equip', { parameters: { itemId: 'gladius' } });
+
+    const player = engine.world.entities['player'];
+    expect(getEntityLoadout(engine.world, 'player')?.equipped.weapon).toBe('trident-and-net');
+    expect(hasStatus(player, equipStatusId('trident-and-net'))).toBe(true);
+    expect(hasStatus(player, equipStatusId('gladius'))).toBe(false);
+  });
+
+  it('F-2d4c607b: rejected equip and empty-slot unequip persist autoWornIds across save/load', () => {
+    for (const verb of ['equip', 'unequip'] as const) {
+      const engine = makeEngine((p) => {
+        p.inventory = ['chapel-lantern'];
+      });
+      if (verb === 'equip') {
+        engine.submitAction('equip', { parameters: { itemId: 'missing-item' } });
+      } else {
+        engine.submitAction('unequip');
+      }
+
+      const eqState = engine.world.modules[EQUIPMENT_STATE_KEY] as EquipmentModuleState;
+      expect(eqState.loadouts['player']).toBeUndefined();
+      expect(eqState.autoWornIds).toContain('player');
+
+      const restored = Engine.deserialize(engine.serialize(), {
+        modules: [statusCore, createEquipmentCore({ catalog, statuses: statusOps })],
+      });
+      ensureStartingLoadouts(restored.store.state);
+
+      expect(getEntityLoadout(restored.world, 'player')).toBeUndefined();
+      expect(restored.world.entities['player'].inventory).toEqual(['chapel-lantern']);
+    }
+  });
+
   it('F-6911e471: package.json declares @ai-rpg-engine/core in dependencies', () => {
     const pkgPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json');
     const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as {

@@ -181,7 +181,9 @@ export class ModuleManager {
    * effects to host listeners (F-551c7dc0).
    */
   createPreviewEventBus(): EventBus {
-    const previewBus = new EventBus();
+    const previewBus = new EventBus({
+      onListenerError: this.liveEventBus.getListenerErrorHook(),
+    });
     for (const { eventType, handler } of this.moduleListeners) {
       previewBus.on(eventType, handler);
     }

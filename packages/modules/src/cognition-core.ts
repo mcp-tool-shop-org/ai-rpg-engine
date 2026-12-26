@@ -15,6 +15,7 @@ import { COMBAT_STATES } from './combat-core.js';
 import { affiliationOf } from './targeting.js';
 import { hazardBlocksEntry } from './hazard-interpreter.js';
 import { evaluateConditions } from './condition-eval.js';
+import { WorldBindingRegistry } from './world-binding.js';
 
 // --- Knowledge Model ---
 
@@ -119,7 +120,7 @@ const DEFAULT_DECAY: BeliefDecayConfig = {
   instabilityFactor: 0.5,
 };
 
-const decayConfigByWorld = new WeakMap<WorldState, BeliefDecayConfig>();
+const decayConfigByWorld = new WorldBindingRegistry<BeliefDecayConfig>();
 
 export function createCognitionCore(configOrProfiles?: CognitionCoreConfig | IntentProfile[]): EngineModule {
   // Support both old (profiles array) and new (config object) signatures
@@ -141,14 +142,16 @@ export function createCognitionCore(configOrProfiles?: CognitionCoreConfig | Int
 
   const decayConfig: BeliefDecayConfig = { ...DEFAULT_DECAY, ...config.decay };
   const moraleFleeThresholds = config.moraleFleeThresholds ?? {};
+  const unbinders: Array<() => void> = [];
 
   return {
     id: 'cognition-core',
     version: '0.2.0',
 
     register(ctx) {
+      unbinders.push(decayConfigByWorld.bind(ctx, decayConfig));
       ctx.persistence.registerNamespace('cognition-core', (world: WorldState) => {
-        decayConfigByWorld.set(world, decayConfig);
+        decayConfigByWorld.setWorld(world, decayConfig);
         return {
           entityCognition: {} as Record<string, CognitionState>,
         };
@@ -403,6 +406,15 @@ export function createCognitionCore(configOrProfiles?: CognitionCoreConfig | Int
         processBeliefDecay(world, decayConfig);
         return [];
       });
+    },
+
+    init(ctx) {
+      const world = ctx.getWorld?.();
+      if (world) decayConfigByWorld.setWorld(world, decayConfig);
+    },
+
+    teardown() {
+      for (const unbind of unbinders.splice(0)) unbind();
     },
   };
 }

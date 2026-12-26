@@ -291,11 +291,17 @@ export function loadAuditContentFile(filePath: string): LoadAuditContentResult {
       }
     }
   }
-  // Validate encounter.participants shapes (F-575b2fa6)
+  // Validate encounter.id and encounter.participants shapes (F-575b2fa6, F-6989171d)
   if (Array.isArray(parsed.encounters)) {
     for (let i = 0; i < parsed.encounters.length; i++) {
       const enc = parsed.encounters[i];
       if (!isPlainObject(enc)) continue;
+      if (typeof enc.id !== 'string' || enc.id.trim() === '') {
+        errors.push({
+          path: `encounters[${i}].id`,
+          message: 'must be a non-empty string',
+        });
+      }
       if (!Array.isArray(enc.participants)) {
         errors.push({
           path: `encounters[${i}].participants`,
@@ -311,6 +317,40 @@ export function loadAuditContentFile(filePath: string): LoadAuditContentResult {
             message: 'must be an object with a non-empty string "entityId"',
           });
         }
+      }
+    }
+  }
+
+  // Validate district.id and district.zoneIds shapes (F-6989171d)
+  if (Array.isArray(parsed.districts)) {
+    for (let i = 0; i < parsed.districts.length; i++) {
+      const d = parsed.districts[i];
+      if (!isPlainObject(d)) continue;
+      if (typeof d.id !== 'string' || d.id.trim() === '') {
+        errors.push({
+          path: `districts[${i}].id`,
+          message: 'must be a non-empty string',
+        });
+      }
+      if (d.zoneIds !== undefined && !isStringArray(d.zoneIds)) {
+        errors.push({
+          path: `districts[${i}].zoneIds`,
+          message: `must be an array of strings if provided (got ${describe(d.zoneIds)})`,
+        });
+      }
+    }
+  }
+
+  // Validate bossDefinitions[].entityId (BossDefinition's identifier field; F-6989171d)
+  if (Array.isArray(parsed.bossDefinitions)) {
+    for (let i = 0; i < parsed.bossDefinitions.length; i++) {
+      const boss = parsed.bossDefinitions[i];
+      if (!isPlainObject(boss)) continue;
+      if (typeof boss.entityId !== 'string' || boss.entityId.trim() === '') {
+        errors.push({
+          path: `bossDefinitions[${i}].entityId`,
+          message: 'must be a non-empty string',
+        });
       }
     }
   }

@@ -237,15 +237,18 @@ export function startSocketServer(
       });
     }
 
+    let awaitingDrain = false;
     const send = (msg: RpcMessage): void => {
       // A client can vanish between the sim deciding something and the write. That
       // is ordinary, not an error, and must not take the sim down.
       if (socket.destroyed || socket.writableEnded) return;
       const frame = encodeMessage(msg);
       const ok = socket.write(frame);
-      if (!ok && !socket.destroyed) {
+      if (!ok && !socket.destroyed && !awaitingDrain) {
+        awaitingDrain = true;
         socket.pause();
         socket.once('drain', () => {
+          awaitingDrain = false;
           if (!socket.destroyed) socket.resume();
         });
       }
@@ -295,7 +298,7 @@ export function startSocketServer(
       },
       (err) => {
         onFramingError(`${err.kind}: ${err.detail}`);
-        if (err.kind === 'oversize' && !socket.destroyed) {
+        if ((err.kind === 'oversize' || err.oversizeBody) && !socket.destroyed) {
           socket.destroy();
         }
       },

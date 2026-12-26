@@ -322,7 +322,9 @@ function vDurationSpec(path: string, v: unknown): ValidationError[] {
   const c = checker(path);
   reqEnum(c, v, 'type', ['ticks', 'permanent', 'conditional']);
   optNum(c, v, 'value');
-  if (typeof v.value === 'number' && Number.isFinite(v.value)) {
+  if (v.type === 'ticks' && v.value === undefined) {
+    c.errors.push({ path: `${path}.value`, message: 'ticks duration value is required and must be a positive integer' });
+  } else if (typeof v.value === 'number' && Number.isFinite(v.value)) {
     if (v.type === 'ticks') {
       if (!Number.isInteger(v.value) || v.value < 1) {
         c.errors.push({ path: `${path}.value`, message: 'ticks duration value must be a positive integer' });
@@ -1212,6 +1214,24 @@ function vFormulaDeclaration(path: string, v: unknown): ValidationError[] {
   return c.errors;
 }
 
+function checkDuplicateIds(
+  errors: ValidationError[],
+  collectionPath: string,
+  kind: string,
+  items: unknown[],
+): void {
+  const seen = new Set<string>();
+  for (const item of items) {
+    if (!isObj(item)) continue;
+    if (typeof item.id === 'string') {
+      if (seen.has(item.id)) {
+        errors.push({ path: collectionPath, message: `duplicate ${kind} id "${item.id}"` });
+      }
+      seen.add(item.id);
+    }
+  }
+}
+
 export function validateRulesetDefinition(v: unknown, path = 'RulesetDefinition'): ValidationResult {
   if (!isObj(v)) return fail([{ path, message: 'must be an object' }]);
   const c = checker(path);
@@ -1223,34 +1243,28 @@ export function validateRulesetDefinition(v: unknown, path = 'RulesetDefinition'
     c.errors.push({ path: `${path}.stats`, message: 'required array of StatDefinition' });
   } else {
     c.errors.push(...vArr(`${path}.stats`, v.stats, vStatDefinition));
+    checkDuplicateIds(c.errors, `${path}.stats`, 'stat', v.stats);
   }
 
   if (!Array.isArray(v.resources)) {
     c.errors.push({ path: `${path}.resources`, message: 'required array of ResourceDefinition' });
   } else {
     c.errors.push(...vArr(`${path}.resources`, v.resources, vResourceDefinition));
+    checkDuplicateIds(c.errors, `${path}.resources`, 'resource', v.resources);
   }
 
   if (!Array.isArray(v.verbs)) {
     c.errors.push({ path: `${path}.verbs`, message: 'required array of VerbDefinition' });
   } else {
     c.errors.push(...vArr(`${path}.verbs`, v.verbs, vVerbDefinition));
-    // Check for duplicate verb ids
-    const verbIds = new Set<string>();
-    for (const verb of v.verbs as Array<Record<string, unknown>>) {
-      if (typeof verb.id === 'string') {
-        if (verbIds.has(verb.id)) {
-          c.errors.push({ path: `${path}.verbs`, message: `duplicate verb id "${verb.id}"` });
-        }
-        verbIds.add(verb.id);
-      }
-    }
+    checkDuplicateIds(c.errors, `${path}.verbs`, 'verb', v.verbs);
   }
 
   if (!Array.isArray(v.formulas)) {
     c.errors.push({ path: `${path}.formulas`, message: 'required array of FormulaDeclaration' });
   } else {
     c.errors.push(...vArr(`${path}.formulas`, v.formulas, vFormulaDeclaration));
+    checkDuplicateIds(c.errors, `${path}.formulas`, 'formula', v.formulas);
   }
 
   reqStrArr(c, v, 'defaultModules');

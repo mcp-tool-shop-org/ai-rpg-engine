@@ -188,4 +188,16 @@ describe('formatRumorBoard (F-823e0edf)', () => {
     // UTF-16: 'B' (66) < 'a' (97)
     expect(board.map((line) => line.subject)).toEqual(['Beta', 'alpha']);
   });
+
+  test("F-2f79d707: formatRumorForPlayer inserts '$' sequences literally when rewriting IDs", () => {
+    const r = rumor({
+      claim: 'merchant_1 saw guard_1 leave',
+      subject: 'merchant_1',
+      sourceId: 'guard_1',
+    });
+    const view = formatRumorForPlayer(r, {
+      resolveName: (id) => (id === 'merchant_1' ? 'Mr. $& $1' : id === 'guard_1' ? "$` $'" : id),
+    });
+    expect(view.spoken).toBe("Mr. $& $1 saw $` $' leave");
+  });
 });

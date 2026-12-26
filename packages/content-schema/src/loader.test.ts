@@ -469,4 +469,14 @@ describe('loadContent', () => {
     expect(r.advisories.some((a) => a.message.includes('unreachable'))).toBe(true);
     expect(r.advisories.some((a) => a.message.includes('zero cost and zero cooldown'))).toBe(true);
   });
+
+  it('F-ca5ec220: rejects faction records whose rec.id does not match the map key', () => {
+    const r = loadContent({
+      factions: {
+        guild: { id: 'other', name: 'Guild', reputation: 0, disposition: 'neutral' },
+      },
+    });
+    expect(r.ok).toBe(false);
+    expect(r.errors.some((e) => e.path === 'factions.guild.id' && e.message.includes('does not match map key'))).toBe(true);
+  });
 });

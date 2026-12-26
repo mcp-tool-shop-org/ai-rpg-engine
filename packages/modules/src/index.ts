@@ -4,7 +4,7 @@ export { makeEvent } from './make-event.js';
 export { traversalCore, createTraversalCore, emitZoneEnteredForPlacement } from './traversal-core.js';
 export type { TraversalCoreOptions } from './traversal-core.js';
 export { statusCore, applyStatus, removeStatus, hasStatus, getStatusStacks } from './status-core.js';
-export { combatCore, createCombatCore, COMBAT_STATES, simpleRoll, DEFAULT_STAT_MAPPING } from './combat-core.js';
+export { combatCore, createCombatCore, COMBAT_STATES, simpleRoll, DEFAULT_STAT_MAPPING, getReachableExits } from './combat-core.js';
 export type { CombatFormulas, CombatStatMapping } from './combat-core.js';
 export { inventoryCore, createInventoryCore, giveItem } from './inventory-core.js';
 export type { ItemEffect } from './inventory-core.js';

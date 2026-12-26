@@ -313,5 +313,44 @@ describe('finale', () => {
       expect(terminal).not.toMatch(/merchant-guild:/);
       expect(director).not.toMatch(/merchant-guild:/);
     });
+
+    it('F-b6dadcbd: buildFinaleOutline marks companion dead when recorded solely under companion-died', () => {
+      const byActorJournal = new CampaignJournal();
+      byActorJournal.record({
+        tick: 12,
+        category: 'companion-died',
+        actorId: 'sara',
+        description: 'Sara fell defending the bridge',
+        significance: 0.9,
+        witnesses: ['player'],
+        data: {},
+      });
+      const byTargetJournal = new CampaignJournal();
+      byTargetJournal.record({
+        tick: 15,
+        category: 'companion-died',
+        actorId: 'bandit_1',
+        targetId: 'sara',
+        description: 'Bandit struck down Sara',
+        significance: 0.9,
+        witnesses: ['player'],
+        data: {},
+      });
+      const companionNpc: FinaleNpcInput[] = [
+        { npcId: 'sara', name: 'Sara', breakpoint: 'favorable', isCompanion: true },
+      ];
+
+      const outlineByActor = buildFinaleOutline(
+        'victory', null, byActorJournal, companionNpc, [], [], 20,
+      );
+      expect(outlineByActor.npcFates[0].outcome).toBe('dead');
+      expect(outlineByActor.companionFates[0].outcome).toBe('dead');
+
+      const outlineByTarget = buildFinaleOutline(
+        'victory', null, byTargetJournal, companionNpc, [], [], 20,
+      );
+      expect(outlineByTarget.npcFates[0].outcome).toBe('dead');
+      expect(outlineByTarget.companionFates[0].outcome).toBe('dead');
+    });
   });
 });

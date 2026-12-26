@@ -203,6 +203,35 @@ export class FileAssetStore implements AssetStore {
     const existing = await this.readSidecarUnlocked(hash);
     if (existing) {
       const intact = await this.readBlobVerifiedUnlocked(hash);
+      if (!intact) {
+        const realRootForCheck = await this.resolveRoot();
+        let corruptBytes: number | null = null;
+        if (realRootForCheck) {
+          const shardForCheck = await this.verifyShardDir(
+            realRootForCheck,
+            path.join(realRootForCheck, hash.slice(0, 2)),
+          );
+          if (shardForCheck) {
+            const existingBlob = await this.verifyRegularFile(
+              realRootForCheck,
+              path.join(shardForCheck, `${hash}.bin`),
+            );
+            if (existingBlob) corruptBytes = existingBlob.size;
+          }
+        }
+        if (corruptBytes === null) {
+          // Missing .bin was skipped by listWithActualSizesUnlocked() — treat
+          // ghost restoration as adding a full entry + data.length bytes.
+          await this.enforceQuotaUnlocked(data.length);
+        } else {
+          // Corrupt .bin is already counted at corruptBytes — enforce only any
+          // positive byte delta without evicting the entry being repaired.
+          await this.enforceQuotaUnlocked(data.length, {
+            existingHash: hash,
+            existingBytes: corruptBytes,
+          });
+        }
+      }
       const { realRoot, shardPath } = await this.ensureSafeShardDir(hash);
       if (!intact) {
         await this.writeFileAtomic(realRoot, path.join(shardPath, `${hash}.bin`), data);
@@ -376,8 +405,10 @@ export class FileAssetStore implements AssetStore {
         const blob = await this.verifyRegularFile(realRoot, path.join(shardPath, `${parsed.hash}.bin`));
         if (!blob) continue;
 
-        if (!filter || matchesFilter(parsed, filter)) {
-          results.push({ meta: cloneMetadata(parsed), actualBytes: blob.size });
+        const overlaid = cloneMetadata(parsed);
+        overlaid.sizeBytes = blob.size;
+        if (!filter || matchesFilter(overlaid, filter)) {
+          results.push({ meta: overlaid, actualBytes: blob.size });
         }
       }
     }
@@ -450,9 +481,8 @@ export class FileAssetStore implements AssetStore {
   private async evictUntilUnlocked(
     quota: StoreQuota,
     keepHashes?: readonly string[],
-    preloaded?: Array<{ meta: AssetMetadata; actualBytes: number }>,
   ): Promise<number> {
-    const entries = preloaded ?? (await this.listWithActualSizesUnlocked());
+    const entries = await this.listWithActualSizesUnlocked();
     const sizeByHash = new Map<string, number>();
     const metas: AssetMetadata[] = [];
     let bytes = 0;
@@ -541,15 +571,80 @@ export class FileAssetStore implements AssetStore {
   }
 
   /**
-   * New-blob puts only — hash-hits never consume quota (CAS identity).
+   * Enforce quota before writing a new blob (or repairing a missing/corrupt blob).
    * Single directory walk (F-bcdf47b4), feasibility pre-check before eviction
    * (F-e2508f74), and actual .bin sizes for quota accounting (F-fa70326c).
+   * When `replace` is provided (corrupt blob repair), only the positive byte
+   * delta against the already-counted entry is enforced, and `existingHash` is
+   * excluded from eviction candidates.
    */
-  private async enforceQuotaUnlocked(incomingBytes: number): Promise<void> {
+  private async enforceQuotaUnlocked(
+    incomingBytes: number,
+    replace?: { existingHash: string; existingBytes: number },
+  ): Promise<void> {
     const quota = this.quota;
     if (!quota) return;
     const entries = await this.listWithActualSizesUnlocked();
     const metasWithActualSizes = entries.map((e) => ({ ...e.meta, sizeBytes: e.actualBytes }));
+
+    if (replace) {
+      const deltaBytes = incomingBytes - replace.existingBytes;
+      if (deltaBytes <= 0) return;
+
+      let count = metasWithActualSizes.length;
+      let bytes = metasWithActualSizes.reduce((s, m) => s + m.sizeBytes, 0);
+      const candidates = metasWithActualSizes.filter((m) => m.hash !== replace.existingHash);
+      const targetMaxBytes = quota.maxBytes;
+
+      if (targetMaxBytes !== undefined && incomingBytes > targetMaxBytes) {
+        throw new OverQuotaError({
+          sizeBytes: bytes + deltaBytes,
+          count,
+          quota,
+        });
+      }
+
+      if (!isEvictingPolicy(quota.policy)) {
+        if (wouldExceedQuota(count, bytes, quota, 0, deltaBytes)) {
+          throw new OverQuotaError({
+            sizeBytes: bytes + deltaBytes,
+            count,
+            quota,
+          });
+        }
+        return;
+      }
+
+      const ordered = sortOldestFirst(candidates, undefined, quota.policy);
+      const protectedBytes = metasWithActualSizes
+        .filter((m) => m.hash === replace.existingHash || !ordered.some((o) => o.hash === m.hash))
+        .reduce((s, m) => s + (m.hash === replace.existingHash ? incomingBytes : m.sizeBytes), 0);
+      if (targetMaxBytes !== undefined && protectedBytes > targetMaxBytes) {
+        throw new OverQuotaError({
+          sizeBytes: bytes + deltaBytes,
+          count,
+          quota,
+        });
+      }
+
+      for (const meta of ordered) {
+        if (targetMaxBytes === undefined || bytes + deltaBytes <= targetMaxBytes) break;
+        const deleted = await this.deleteUnlocked(meta.hash);
+        if (deleted) {
+          count--;
+          bytes -= meta.sizeBytes;
+        }
+      }
+
+      if (wouldExceedQuota(count, bytes, quota, 0, deltaBytes)) {
+        throw new OverQuotaError({
+          sizeBytes: bytes + deltaBytes,
+          count,
+          quota,
+        });
+      }
+      return;
+    }
 
     // Pre-check feasibility BEFORE evicting anything.
     assertQuotaFeasible(metasWithActualSizes, quota, incomingBytes);

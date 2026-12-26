@@ -1059,8 +1059,49 @@ function nextCheckpointOrdinal(saveDir: string): number {
   return max + 1;
 }
 
-const SAVE_META_MAX_BYTES = 16 * 1024 * 1024;
+export const SAVE_META_MAX_BYTES = 16 * 1024 * 1024;
 let atomicWriteSeq = 0;
+
+type SaveFileReadResult =
+  | { ok: true; data: unknown }
+  | { ok: false; kind: 'unreadable' | 'not-file' | 'too-large' | 'invalid-json'; message: string };
+
+/**
+ * Stat-check, size-cap, read, and JSON-parse a save file without throwing.
+ * Distinguishes missing/unreadable/non-file/oversized inputs from malformed JSON.
+ */
+function readSaveJsonFile(filePath: string): SaveFileReadResult {
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(filePath);
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    return { ok: false, kind: 'unreadable', message: reason };
+  }
+  if (!stat.isFile()) {
+    return { ok: false, kind: 'not-file', message: 'path is not a regular file' };
+  }
+  if (stat.size > SAVE_META_MAX_BYTES) {
+    return {
+      ok: false,
+      kind: 'too-large',
+      message: `file is ${stat.size} bytes (limit ${SAVE_META_MAX_BYTES})`,
+    };
+  }
+  let raw: string;
+  try {
+    raw = fs.readFileSync(filePath, 'utf-8');
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    return { ok: false, kind: 'unreadable', message: reason };
+  }
+  try {
+    return { ok: true, data: JSON.parse(raw) };
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    return { ok: false, kind: 'invalid-json', message: reason };
+  }
+}
 
 /**
  * Atomic temp-file + rename write in the destination's own directory so a
@@ -1328,15 +1369,13 @@ export function loadSessionFromFile(
   filePath: string,
   log: (msg: string) => void = console.log,
 ): Session | null {
-  let data: unknown;
-  try {
-    data = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-  } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
-    log(`  [LOAD_FAILED] Could not read ${path.resolve(filePath)}: ${reason}`);
+  const read = readSaveJsonFile(filePath);
+  if (!read.ok) {
+    log(`  [LOAD_FAILED] Could not read ${path.resolve(filePath)}: ${read.message}`);
     log('  Hint: pick a save from "load" or "checkpoints". Your session is still live.');
     return null;
   }
+  const data = read.data;
   const savedGameId = (data as { world?: { state?: { meta?: { gameId?: unknown } } } })?.world?.state
     ?.meta?.gameId;
   if (typeof savedGameId === 'string' && savedGameId !== pack.meta.id) {
@@ -1638,6 +1677,12 @@ export function handlePlayerInput(
         return { kind: 'help' };
       }
       return { kind: 'load-menu' };
+    }
+    if (restTokens.length > 1) {
+      const rawRest = restTokens.join(' ');
+      log(`  [LOAD_SLOT_INVALID] "${rawRest}" is not a valid slot name (spaces are not allowed).`);
+      log('  Hint: use a single token (e.g. load chapel-night or load 1), or bare "load" for the menu.');
+      return { kind: 'unknown' };
     }
     if (!opts.pack) {
       log('  Cannot load: this command needs a live pack (use it from inside a session).');
@@ -2007,13 +2052,16 @@ export async function replayGame(args: string[] = []): Promise<Session | number>
     return 1;
   }
 
-  let data: unknown;
-  try {
-    data = JSON.parse(fs.readFileSync(saveFile, 'utf-8'));
-  } catch {
-    console.error('  Save file is corrupted or not valid JSON.');
+  const read = readSaveJsonFile(saveFile);
+  if (!read.ok) {
+    if (read.kind === 'invalid-json') {
+      console.error('  Save file is corrupted or not valid JSON.');
+    } else {
+      console.error(`  Could not read save file ${path.resolve(saveFile)}: ${read.message}.`);
+    }
     return 1;
   }
+  const data = read.data;
 
   if (typeof data !== 'object' || data === null || Array.isArray(data)) {
     console.error('  Save file is corrupted: root value must be a JSON object.');

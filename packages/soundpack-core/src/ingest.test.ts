@@ -251,4 +251,33 @@ describe('ingestFilePack (F-2f138ec3)', () => {
     expect(result.errors[0].message).toMatch(/disk full/);
     expect(result.manifest.entries[0].hashes?.['b.wav']).toBe('b'.repeat(64));
   });
+
+  it('returns structured schema errors instead of throwing on non-object root or non-array entry fields (F-e4178b7d)', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'sp-ingest-malformed-'));
+    await writeFile(join(dir, 'manifest.json'), 'null', 'utf8');
+    const store = new MemoryAssetStore();
+
+    const nullRes = await ingestFilePack(dir, store);
+    expect(nullRes.ingested).toBe(0);
+    expect(nullRes.errors.length).toBeGreaterThan(0);
+    expect(nullRes.errors[0].message).not.toMatch(/could not read manifest\.json/);
+
+    const badFieldsManifest = {
+      name: 'bad-fields',
+      version: '1.0.0',
+      description: 'bad',
+      author: 'test',
+      entries: [
+        {
+          ...fileEntry('broken', []),
+          tags: 'not-an-array',
+          mood: 42,
+          variants: { bad: true },
+        },
+      ],
+    } as unknown as SoundPackManifest;
+    const fieldsRes = await ingestFilePack(dir, store, { manifest: badFieldsManifest });
+    expect(fieldsRes.ingested).toBe(0);
+    expect(fieldsRes.errors.length).toBeGreaterThan(0);
+  });
 });

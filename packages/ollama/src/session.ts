@@ -2,7 +2,7 @@
 // Active copy lives in .ai-session.json; named slots live under .ai-sessions/<slug>.json.
 // Commands read session state to enrich prompts but never require it.
 
-import { readFile, writeFile, unlink, stat, mkdir, readdir, rename } from 'node:fs/promises';
+import { readFile, writeFile, unlink, lstat, mkdir, readdir, rename } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { withinRootReal } from './apply-preview.js';
 import type { CritiqueIssue } from './parsers.js';
@@ -515,8 +515,13 @@ function normalizeInFlightFields(session: DesignSession): void {
 async function readSessionFile(file: string): Promise<DesignSession> {
   let fileSize: number;
   try {
-    fileSize = (await stat(file)).size;
+    const st = await lstat(file);
+    if (st.isSymbolicLink() || !st.isFile()) {
+      throw new SessionLoadError(file, 'refusing symlink or non-regular session file');
+    }
+    fileSize = st.size;
   } catch (err) {
+    if (err instanceof SessionLoadError) throw err;
     if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') {
       throw new SessionLoadError(file, 'file does not exist', 'SESSION_NOT_FOUND');
     }

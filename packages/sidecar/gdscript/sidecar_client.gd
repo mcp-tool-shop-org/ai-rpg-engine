@@ -94,15 +94,22 @@ func push_bytes(chunk: PackedByteArray) -> void:
 
 
 func initialize(capabilities: Dictionary = { "notifications": true, "hashes": true, "canonicalHashes": true, "audio": true }) -> int:
-	canonical_hashes = bool(capabilities.get("canonicalHashes", false))
-	writes = capabilities.get("writes", true) != false
+	var requested_canonical := bool(capabilities.get("canonicalHashes", false))
+	var requested_writes := capabilities.get("writes", true) != false
 	if str(capabilities.get("role", "")) == "observer":
-		writes = false
-	return _request(METHOD_INITIALIZE, {
-		"clientName": "godot-sidecar",
-		"clientVersion": "4.x",
-		"capabilities": capabilities,
-	})
+		requested_writes = false
+	return _request(
+		METHOD_INITIALIZE,
+		{
+			"clientName": "godot-sidecar",
+			"clientVersion": "4.x",
+			"capabilities": capabilities,
+		},
+		{
+			"requested_canonical_hashes": requested_canonical,
+			"requested_writes": requested_writes,
+		},
+	)
 
 
 func snapshot(params: Dictionary = {}) -> int:
@@ -157,13 +164,16 @@ func shutdown() -> int:
 	return _request(METHOD_SHUTDOWN, {})
 
 
-func _request(method: String, params: Dictionary) -> int:
+func _request(method: String, params: Dictionary, extra: Dictionary = {}) -> int:
 	if _closed:
 		rpc_error.emit(-32004, "session is closed; further methods are refused.", { "method": method })
 		return -1
 	var id := _next_id
 	_next_id += 1
-	_pending[id] = { "method": method, "started": Time.get_ticks_msec() }
+	var rec := extra.duplicate()
+	rec["method"] = method
+	rec["started"] = Time.get_ticks_msec()
+	_pending[id] = rec
 	var err := _send({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
 	if err != OK:
 		_pending.erase(id)
@@ -251,6 +261,7 @@ func _on_message(msg: Dictionary) -> void:
 		_handle_notification(str(msg["method"]), msg.get("params", {}))
 		return
 	var id: Variant = _normalize_rpc_id(msg.get("id", null))
+	var pending_rec: Variant = _pending.get(id, null)
 	var method: String = _pending_method(id)
 	_pending.erase(id)
 	if msg.has("error"):
@@ -267,6 +278,12 @@ func _on_message(msg: Dictionary) -> void:
 		return
 	var result: Variant = msg.get("result", {})
 	if method == METHOD_INITIALIZE:
+		if typeof(pending_rec) == TYPE_DICTIONARY:
+			var rec := pending_rec as Dictionary
+			if rec.has("requested_canonical_hashes"):
+				canonical_hashes = bool(rec["requested_canonical_hashes"])
+			if rec.has("requested_writes"):
+				writes = bool(rec["requested_writes"])
 		var has_ver := false
 		if typeof(result) == TYPE_DICTIONARY and result.has("digest_spec_version"):
 			var raw_ver: Variant = result["digest_spec_version"]

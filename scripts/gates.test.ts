@@ -23,6 +23,7 @@ import vitestConfig from '../vitest.config.js';
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const docsIntegrity = join(repoRoot, 'docs', 'check-docs-integrity.mjs');
 const checkPackaging = join(repoRoot, 'scripts', 'check-packaging.mjs');
+const topoPublishOrder = join(repoRoot, 'scripts', 'topo-publish-order.mjs');
 
 function runNode(args: string[], extraEnv: Record<string, string> = {}) {
   const result = spawnSync(process.execPath, args, {
@@ -751,6 +752,11 @@ describe('release.yml publish tag-selection parity with prerelease detection', (
       mkdirSync(join(workspace, 'packages', 'core'), { recursive: true });
       mkdirSync(join(workspace, 'packages', 'cli'), { recursive: true });
       mkdirSync(join(workspace, 'templates'), { recursive: true });
+      mkdirSync(join(workspace, 'scripts'), { recursive: true });
+      writeFileSync(
+        join(workspace, 'scripts', 'topo-publish-order.mjs'),
+        readFileSync(topoPublishOrder, 'utf8'),
+      );
       writeFileSync(
         join(workspace, 'packages', 'core', 'package.json'),
         JSON.stringify({ name: '@ai-rpg-engine/core', version }),
@@ -935,5 +941,244 @@ describe('PG-5: extended exports (types/node/require), browser purity, and start
       rmSync(dir, { recursive: true, force: true });
     }
   }, 120_000);
+
+  it('FIRES on dynamic import("node:*") and transitive relative JS imports in browser targets (F-44ea80d6)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gate-browser-trans-'));
+    try {
+      writeFileSync(join(dir, 'LICENSE'), 'MIT\n');
+      writeFileSync(join(dir, 'README.md'), '# browser trans\n');
+      writeFileSync(join(dir, 'browser.js'), "import { read } from './helper.js';\nexport const fn = () => import('node:crypto').then(() => read());\n");
+      writeFileSync(join(dir, 'helper.js'), "export { readFileSync as read } from 'node:fs';\n");
+      writeFileSync(
+        join(dir, 'package.json'),
+        JSON.stringify({
+          name: 'gate-browser-trans-pkg',
+          version: '0.0.0',
+          type: 'module',
+          exports: { '.': { browser: './browser.js', import: './browser.js' } },
+          files: ['browser.js', 'helper.js', 'LICENSE', 'README.md'],
+          license: 'MIT',
+        }, null, 2),
+      );
+      const { status, output } = runNode([checkPackaging, `--dir=${dir}`]);
+      expect(status).not.toBe(0);
+      expect(output).toContain('node:crypto');
+      expect(output).toContain('node:fs');
+      expect(output).toContain('browser.js -> helper.js');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it('ignores node:* mentions in comments, strings, and regex literals for browser targets (F-44ea80d6)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gate-browser-clean-'));
+    try {
+      writeFileSync(join(dir, 'LICENSE'), 'MIT\n');
+      writeFileSync(join(dir, 'README.md'), '# browser clean\n');
+      writeFileSync(
+        join(dir, 'browser.js'),
+        [
+          "// import fs from 'node:fs';",
+          '/* require("node:path") */',
+          'export const url = "https://example.com/a//b";',
+          "export const msg = \"import('node:os')\";",
+          'export const re = /import\\s+"node:fs"/;',
+          '',
+        ].join('\n'),
+      );
+      writeFileSync(
+        join(dir, 'package.json'),
+        JSON.stringify({
+          name: 'gate-browser-clean-pkg',
+          version: '0.0.0',
+          type: 'module',
+          exports: { '.': { browser: './browser.js', import: './browser.js' } },
+          files: ['browser.js', 'LICENSE', 'README.md'],
+          license: 'MIT',
+        }, null, 2),
+      );
+      const { status, output } = runNode([checkPackaging, `--dir=${dir}`]);
+      expect(status, output).toBe(0);
+      expect(output).toContain('ok    gate-browser-clean-pkg');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it('recurses into src/ subdirs and catches side-effect, re-export, and dynamic imports while ignoring JSDoc (F-44ea80d6)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gate-starter-deep-'));
+    try {
+      mkdirSync(join(dir, 'src', 'nested'), { recursive: true });
+      writeFileSync(join(dir, 'LICENSE'), 'MIT\n');
+      writeFileSync(join(dir, 'README.md'), '# starter deep\n');
+      writeFileSync(join(dir, 'index.js'), 'export {};\n');
+      writeFileSync(
+        join(dir, 'src', 'nested', 'mod.ts'),
+        [
+          "/** @see import('@ai-rpg-engine/fake-jsdoc-only') */",
+          "import '@ai-rpg-engine/side-effect-pkg';",
+          "export { thing } from '@ai-rpg-engine/reexport-pkg';",
+          "export const load = () => import('@ai-rpg-engine/dynamic-pkg');",
+          '',
+        ].join('\n'),
+      );
+      writeFileSync(
+        join(dir, 'package.json'),
+        JSON.stringify({
+          name: '@ai-rpg-engine/starter-deep-fixture',
+          version: '0.0.0',
+          type: 'module',
+          main: './index.js',
+          files: ['index.js', 'LICENSE', 'README.md'],
+          dependencies: {},
+          license: 'MIT',
+        }, null, 2),
+      );
+      const { status, output } = runNode([checkPackaging, `--dir=${dir}`]);
+      expect(status).not.toBe(0);
+      expect(output).toContain('src/nested/mod.ts');
+      expect(output).toContain('@ai-rpg-engine/side-effect-pkg');
+      expect(output).toContain('@ai-rpg-engine/reexport-pkg');
+      expect(output).toContain('@ai-rpg-engine/dynamic-pkg');
+      expect(output).not.toContain('@ai-rpg-engine/fake-jsdoc-only');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
+});
+
+describe('release.yml publish order helper and fail-closed wiring (F-0c1bb291, F-631b3157)', () => {
+  function resolveBash(): string {
+    if (process.platform === 'win32') {
+      const candidates = [
+        process.env.ProgramFiles ? join(process.env.ProgramFiles, 'Git', 'bin', 'bash.exe') : '',
+        'C:\\Program Files\\Git\\bin\\bash.exe',
+      ].filter(Boolean);
+      for (const candidate of candidates) {
+        if (existsSync(candidate)) return candidate;
+      }
+    }
+    return 'bash';
+  }
+
+  it('orders packages across dependencies, peerDependencies, and optionalDependencies and skips private', () => {
+    const workspace = mkdtempSync(join(tmpdir(), 'topo-order-ok-'));
+    try {
+      const write = (rel: string, pkg: Record<string, unknown>) => {
+        mkdirSync(join(workspace, rel), { recursive: true });
+        writeFileSync(join(workspace, rel, 'package.json'), JSON.stringify(pkg, null, 2));
+      };
+      write('packages/app', {
+        name: '@scope/app',
+        dependencies: { '@scope/mid': '1.0.0' },
+        optionalDependencies: { '@scope/opt': '1.0.0' },
+      });
+      write('packages/mid', {
+        name: '@scope/mid',
+        peerDependencies: { '@scope/base': '1.0.0' },
+      });
+      write('packages/opt', { name: '@scope/opt' });
+      write('packages/base', { name: '@scope/base' });
+      write('packages/secret', { name: '@scope/secret', private: true });
+      const res = spawnSync(process.execPath, [topoPublishOrder], {
+        cwd: workspace,
+        encoding: 'utf8',
+        timeout: 30_000,
+      });
+      expect(res.status, res.stderr).toBe(0);
+      const order = res.stdout.trim().split(/\r?\n/);
+      expect(order).not.toContain('packages/secret');
+      expect(order.indexOf('packages/base')).toBeLessThan(order.indexOf('packages/mid'));
+      expect(order.indexOf('packages/mid')).toBeLessThan(order.indexOf('packages/app'));
+      expect(order.indexOf('packages/opt')).toBeLessThan(order.indexOf('packages/app'));
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it('exits 1 on circular dependencies (including optionalDependencies) and malformed package.json', () => {
+    const cycleWs = mkdtempSync(join(tmpdir(), 'topo-order-cycle-'));
+    try {
+      mkdirSync(join(cycleWs, 'packages', 'a'), { recursive: true });
+      mkdirSync(join(cycleWs, 'packages', 'b'), { recursive: true });
+      writeFileSync(
+        join(cycleWs, 'packages', 'a', 'package.json'),
+        JSON.stringify({ name: '@scope/a', optionalDependencies: { '@scope/b': '1.0.0' } }),
+      );
+      writeFileSync(
+        join(cycleWs, 'packages', 'b', 'package.json'),
+        JSON.stringify({ name: '@scope/b', dependencies: { '@scope/a': '1.0.0' } }),
+      );
+      const res = spawnSync(process.execPath, [topoPublishOrder], {
+        cwd: cycleWs,
+        encoding: 'utf8',
+        timeout: 30_000,
+      });
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain('Circular workspace dependency detected');
+    } finally {
+      rmSync(cycleWs, { recursive: true, force: true });
+    }
+
+    const badWs = mkdtempSync(join(tmpdir(), 'topo-order-bad-'));
+    try {
+      mkdirSync(join(badWs, 'packages', 'bad'), { recursive: true });
+      writeFileSync(join(badWs, 'packages', 'bad', 'package.json'), '{ not json');
+      const res = spawnSync(process.execPath, [topoPublishOrder], {
+        cwd: badWs,
+        encoding: 'utf8',
+        timeout: 30_000,
+      });
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain('Malformed package.json');
+    } finally {
+      rmSync(badWs, { recursive: true, force: true });
+    }
+  });
+
+  it('both release.yml publish steps invoke scripts/topo-publish-order.mjs fail-closed without process substitution', () => {
+    const releaseYml = readFileSync(join(repoRoot, '.github/workflows/release.yml'), 'utf8');
+    expect(releaseYml).not.toMatch(/mapfile\s+-t\s+ORDERED_DIRS\s*<\s*<\(/);
+    const invocations = releaseYml.match(/raw_ordered="\$\(node scripts\/topo-publish-order\.mjs\)"/g) ?? [];
+    expect(invocations).toHaveLength(2);
+    const emptyGuards = releaseYml.match(/topological publish order is empty — refusing to publish/g) ?? [];
+    expect(emptyGuards).toHaveLength(4);
+
+    // Execute the real dry-run step against a cyclic workspace to prove bash exits non-zero.
+    const stepStart = releaseYml.indexOf('- name: Publish (dry-run)');
+    const stepSlice = releaseYml.slice(stepStart);
+    const runMatch = stepSlice.match(/run:\s*\|\r?\n([\s\S]*?)\r?\n(?:[ \t]*\r?\n)*[ \t]*-\s+name:/);
+    expect(runMatch).toBeTruthy();
+    const lines = runMatch![1].split(/\r?\n/);
+    const indents = lines.filter((l) => l.trim().length > 0).map((l) => l.match(/^[ \t]*/)![0].length);
+    const minIndent = Math.min(...indents);
+    const dryRunScript = lines.map((l) => l.slice(minIndent)).join('\n');
+
+    const cycleWs = mkdtempSync(join(tmpdir(), 'release-failclosed-'));
+    try {
+      mkdirSync(join(cycleWs, 'scripts'), { recursive: true });
+      mkdirSync(join(cycleWs, 'packages', 'a'), { recursive: true });
+      mkdirSync(join(cycleWs, 'packages', 'b'), { recursive: true });
+      writeFileSync(join(cycleWs, 'scripts', 'topo-publish-order.mjs'), readFileSync(topoPublishOrder, 'utf8'));
+      writeFileSync(
+        join(cycleWs, 'packages', 'a', 'package.json'),
+        JSON.stringify({ name: '@scope/a', dependencies: { '@scope/b': '1.0.0' } }),
+      );
+      writeFileSync(
+        join(cycleWs, 'packages', 'b', 'package.json'),
+        JSON.stringify({ name: '@scope/b', dependencies: { '@scope/a': '1.0.0' } }),
+      );
+      const res = spawnSync(resolveBash(), ['-s'], {
+        cwd: cycleWs,
+        input: dryRunScript,
+        encoding: 'utf8',
+        timeout: 30_000,
+      });
+      expect(res.status, `stdout=${res.stdout}\nstderr=${res.stderr}`).not.toBe(0);
+      expect(res.stderr).toContain('Circular workspace dependency detected');
+    } finally {
+      rmSync(cycleWs, { recursive: true, force: true });
+    }
+  });
 });
 

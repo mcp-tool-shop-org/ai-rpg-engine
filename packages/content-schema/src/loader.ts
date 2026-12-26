@@ -26,6 +26,7 @@ import {
 } from './validate.js';
 import { validateBuildCatalog } from './build-catalog.js';
 import { validateRefs } from './refs.js';
+import { sanitizeDiagnosticText } from './diagnostic.js';
 
 export type LoadResult = {
   ok: boolean;
@@ -338,7 +339,15 @@ export function loadContent(pack: ContentPack): LoadResult {
   }
   if (isPlainObject(pack.factions)) {
     for (const [id, rec] of Object.entries(pack.factions)) {
-      allErrors.push(...validateFactionRecord(rec, `factions.${id}`).errors);
+      const safeId = sanitizeDiagnosticText(id);
+      const factionPath = `factions.${safeId}`;
+      allErrors.push(...validateFactionRecord(rec, factionPath).errors);
+      if (isPlainObject(rec) && typeof rec.id === 'string' && rec.id.length > 0 && rec.id !== id) {
+        allErrors.push({
+          path: `${factionPath}.id`,
+          message: `faction record id "${sanitizeDiagnosticText(rec.id)}" does not match map key "${safeId}"`,
+        });
+      }
     }
   }
   if (Array.isArray(pack.progressionTrees)) {

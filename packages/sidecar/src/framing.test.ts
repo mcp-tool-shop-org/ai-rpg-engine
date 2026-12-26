@@ -257,4 +257,40 @@ describe('C1/P3 — Content-Length framing', () => {
     for (const fn of listeners.end) fn();
     expect(ended).toBe(0);
   });
+
+  it('accepts an exact MAX_HEADER_BYTES header split before the final newline and rejects MAX_HEADER_BYTES + 1 (F-01dd6992)', () => {
+    const body = JSON.stringify({ jsonrpc: '2.0', id: 8192 });
+    const clLine = `Content-Length: ${Buffer.byteLength(body, 'utf-8')}\r\n`;
+    const padPrefix = 'X-Pad: ';
+    const padLen = MAX_HEADER_BYTES - clLine.length - padPrefix.length;
+    expect(padLen).toBeGreaterThan(0);
+    const exactHeader = `${clLine}${padPrefix}${'a'.repeat(padLen)}`;
+    expect(Buffer.byteLength(exactHeader, 'utf-8')).toBe(MAX_HEADER_BYTES);
+
+    const { reader, messages, errors } = collect();
+    // 8192-byte header + "\r\n\r" (8195 bytes buffered) must wait, not trigger oversize
+    reader.push(`${exactHeader}\r\n\r`);
+    expect(errors).toEqual([]);
+    expect(messages).toEqual([]);
+    reader.push(`\n${body}`);
+    expect(errors).toEqual([]);
+    expect(messages).toEqual([{ jsonrpc: '2.0', id: 8192 }]);
+
+    // 8193-byte header + "\r\n\r\n" must still be rejected as oversize
+    const over = collect();
+    over.reader.push(`${exactHeader}b\r\n\r\n${body}`);
+    expect(over.errors).toHaveLength(1);
+    expect(over.errors[0].kind).toBe('oversize');
+    expect(over.messages).toEqual([]);
+  });
+
+  it('tags declared Content-Length > MAX_MESSAGE_BYTES with oversizeBody: true while preserving reader resync (F-d4ca3561)', () => {
+    const { reader, errors, messages } = collect();
+    reader.push('Content-Length: 999999999999999\r\n\r\n');
+    reader.push(encodeMessage({ jsonrpc: '2.0', id: 9 }));
+    expect(errors).toHaveLength(1);
+    expect(errors[0].kind).toBe('bad-length');
+    expect(errors[0].oversizeBody).toBe(true);
+    expect(messages).toEqual([{ jsonrpc: '2.0', id: 9 }]);
+  });
 });

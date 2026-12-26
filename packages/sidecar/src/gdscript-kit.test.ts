@@ -103,5 +103,8 @@ describe('F-c53b68ee — GDScript kit is awaitable and watches transport livenes
     expect(src).toMatch(/var err := _socket\.put_data\(frame\)/);
     expect(src).toContain('typeof(raw_err) == TYPE_DICTIONARY');
     expect(src).toContain('if _snapshot_in_flight == 0:');
+    expect(framingSrc).toContain('if _header_buf.size() >= MAX_HEADER_BYTES + 4:');
+    expect(src).toContain('"requested_canonical_hashes"');
+    expect(src).toContain('"requested_writes"');
   });
 });

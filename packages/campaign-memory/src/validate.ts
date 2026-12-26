@@ -73,6 +73,15 @@ export function validateCampaignRecord(record: unknown): ValidationError[] {
   requireFiniteInRange(errors, 'significance', r.significance, 0, 1);
   if (!Array.isArray(r.witnesses)) {
     errors.push({ field: 'witnesses', message: 'must be an array' });
+  } else {
+    for (let i = 0; i < r.witnesses.length; i++) {
+      if (typeof r.witnesses[i] !== 'string') {
+        errors.push({ field: `witnesses[${i}]`, message: 'must be a string' });
+      }
+    }
+  }
+  if (r.targetId !== undefined && typeof r.targetId !== 'string') {
+    errors.push({ field: 'targetId', message: 'must be a string when provided' });
   }
 
   return errors;

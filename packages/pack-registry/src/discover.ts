@@ -1,6 +1,6 @@
 // Discover / load installed packs into the in-memory registry (Node.js runtime).
 
-import { realpathSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { basename, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ContentPack, GateContext } from '@ai-rpg-engine/content-schema';
@@ -33,8 +33,17 @@ import {
 
 export { packEntryFromModule, registerFromModule };
 
+function readPackageVersion(): string {
+  const pkgUrl = new URL('../package.json', import.meta.url);
+  const parsed = JSON.parse(readFileSync(pkgUrl, 'utf8')) as { version?: unknown };
+  if (typeof parsed.version !== 'string' || parsed.version.length === 0) {
+    throw new Error('discoverInstalledPacks: could not determine default engine version from package.json');
+  }
+  return parsed.version;
+}
+
 /** Default engine version used by the load gate when `options.gate` is omitted. */
-const DEFAULT_ENGINE_VERSION = '4.1.1';
+const DEFAULT_ENGINE_VERSION = readPackageVersion();
 
 /** Default package allowlist for `from.nodeResolution` (F-8c87b57f). */
 const DEFAULT_ALLOWED_PACKAGES: readonly string[] = ['@ai-rpg-engine/'];
@@ -68,6 +77,7 @@ function matchesPackageAllowlist(
         return true;
       }
     } else if (rule instanceof RegExp) {
+      if (rule.global || rule.sticky) rule.lastIndex = 0;
       if (rule.test(spec)) return true;
     }
   }

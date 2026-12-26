@@ -26,9 +26,10 @@
  *                 be packed). Output names each offending package and file.
  */
 import { execSync } from 'node:child_process';
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
+import { join, dirname, resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -130,39 +131,171 @@ function collectBrowserTargets(exp, inBrowser, out) {
   }
 }
 
-const NODE_BUILTIN_IMPORT_RE =
-  /(?:^|[\s;])(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?['"]node:[^'"]+['"]|\brequire\s*\(\s*['"]node:[^'"]+['"]\s*\)/g;
+function scriptKindForFile(filePath) {
+  if (filePath.endsWith('.tsx')) return ts.ScriptKind.TSX;
+  if (filePath.endsWith('.ts') || filePath.endsWith('.mts') || filePath.endsWith('.cts')) {
+    return ts.ScriptKind.TS;
+  }
+  return ts.ScriptKind.JS;
+}
 
-/** Strip JS comments while preserving quotes so comment mentions of node:* are ignored. */
-function stripComments(source) {
-  return source
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/(^|[^:])\/\/.*$/gm, '$1');
+/**
+ * Parse a JS/TS module with TypeScript's parser so comments, string literals,
+ * template literals, and regex literals can never cause false positives.
+ */
+function collectModuleSpecifiers(filePath, source) {
+  const sf = ts.createSourceFile(
+    filePath,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    scriptKindForFile(filePath),
+  );
+  const refs = [];
+  const visit = (node) => {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+      let isType = false;
+      const clause = node.importClause;
+      if (clause) {
+        if (clause.isTypeOnly) {
+          isType = true;
+        } else if (
+          !clause.name &&
+          clause.namedBindings &&
+          ts.isNamedImports(clause.namedBindings) &&
+          clause.namedBindings.elements.length > 0 &&
+          clause.namedBindings.elements.every((el) => el.isTypeOnly)
+        ) {
+          isType = true;
+        }
+      }
+      refs.push({ specifier: node.moduleSpecifier.text, isType, kind: 'import' });
+    } else if (
+      ts.isExportDeclaration(node) &&
+      node.moduleSpecifier &&
+      ts.isStringLiteral(node.moduleSpecifier)
+    ) {
+      let isType = false;
+      if (node.isTypeOnly) {
+        isType = true;
+      } else if (
+        node.exportClause &&
+        ts.isNamedExports(node.exportClause) &&
+        node.exportClause.elements.length > 0 &&
+        node.exportClause.elements.every((el) => el.isTypeOnly)
+      ) {
+        isType = true;
+      }
+      refs.push({ specifier: node.moduleSpecifier.text, isType, kind: 'export' });
+    } else if (
+      ts.isImportEqualsDeclaration(node) &&
+      ts.isExternalModuleReference(node.moduleReference) &&
+      ts.isStringLiteral(node.moduleReference.expression)
+    ) {
+      refs.push({
+        specifier: node.moduleReference.expression.text,
+        isType: Boolean(node.isTypeOnly),
+        kind: 'import=',
+      });
+    } else if (ts.isCallExpression(node) && node.arguments.length >= 1) {
+      const arg0 = node.arguments[0];
+      if (ts.isStringLiteralLike(arg0)) {
+        if (node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+          refs.push({ specifier: arg0.text, isType: false, kind: 'dynamic-import' });
+        } else if (ts.isIdentifier(node.expression) && node.expression.text === 'require') {
+          refs.push({ specifier: arg0.text, isType: false, kind: 'require' });
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return refs;
+}
+
+function isFile(filePath) {
+  try {
+    return statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function resolveRelativeJsModule(fromFile, specifier) {
+  const base = resolve(dirname(fromFile), specifier);
+  const candidates = [
+    base,
+    `${base}.js`,
+    `${base}.mjs`,
+    `${base}.cjs`,
+    join(base, 'index.js'),
+    join(base, 'index.mjs'),
+    join(base, 'index.cjs'),
+  ];
+  for (const cand of candidates) {
+    if (isFile(cand) && /\.(?:mjs|cjs|js)$/.test(cand)) return cand;
+  }
+  return null;
 }
 
 function findBrowserNodeImports(dir, pkg) {
   const targets = [];
   collectBrowserTargets(pkg.exports, false, targets);
+  const rootResolved = resolve(dir);
   const violations = [];
-  for (const rel of targets) {
-    if (!/\.(?:mjs|cjs|js)$/.test(rel)) continue;
-    const full = join(dir, rel);
-    if (!existsSync(full)) continue;
-    const cleaned = stripComments(readFileSync(full, 'utf8'));
-    const hits = [...cleaned.matchAll(NODE_BUILTIN_IMPORT_RE)].map((m) => m[0].trim());
-    if (hits.length > 0) {
-      violations.push(`${rel} statically imports node:* (${hits.join(', ')})`);
+  const visited = new Set();
+
+  for (const entryRel of targets) {
+    if (!/\.(?:mjs|cjs|js)$/.test(entryRel)) continue;
+    const entryFull = resolve(dir, entryRel);
+    if (!isFile(entryFull)) continue;
+    const queue = [entryFull];
+    while (queue.length > 0) {
+      const current = queue.shift();
+      if (visited.has(current)) continue;
+      visited.add(current);
+      const currentRel = relative(rootResolved, current).replace(/\\/g, '/');
+      const refs = collectModuleSpecifiers(current, readFileSync(current, 'utf8'));
+      const nodeHits = [];
+      for (const ref of refs) {
+        if (ref.isType) continue;
+        if (ref.specifier.startsWith('node:')) {
+          nodeHits.push(`${ref.kind}(${ref.specifier})`);
+        } else if (ref.specifier.startsWith('./') || ref.specifier.startsWith('../')) {
+          const next = resolveRelativeJsModule(current, ref.specifier);
+          if (next && !visited.has(next)) {
+            queue.push(next);
+          }
+        }
+      }
+      if (nodeHits.length > 0) {
+        const via = currentRel === entryRel ? currentRel : `${entryRel} -> ${currentRel}`;
+        violations.push(`${via} imports node:* (${nodeHits.join(', ')})`);
+      }
     }
   }
-  return violations;
+  return [...new Set(violations)];
+}
+
+/** Recursively collect TypeScript source files under a directory. */
+function collectTsFiles(rootDir, out = []) {
+  for (const entry of readdirSync(rootDir, { withFileTypes: true })) {
+    const full = join(rootDir, entry.name);
+    if (entry.isDirectory()) {
+      collectTsFiles(full, out);
+    } else if (entry.isFile() && /\.(?:[cm]?ts|tsx)$/.test(entry.name)) {
+      out.push(full);
+    }
+  }
+  return out;
 }
 
 /**
  * Dependency-manifest check for starter packages (F-0fae1b61): verify every
- * `@ai-rpg-engine/*` import in `src/` is declared in `package.json`
- * (`dependencies` for non-test value imports; `dependencies` or
- * `devDependencies` for type-only and test imports) so hoisted-only imports
- * cannot slip through CI.
+ * `@ai-rpg-engine/*` import/re-export/side-effect/dynamic import anywhere under
+ * `src/` is declared in `package.json` (`dependencies` for non-test value
+ * imports; `dependencies` or `devDependencies` for type-only and test imports)
+ * so hoisted-only imports cannot slip through CI.
  */
 function findUndeclaredStarterImports(dir, pkg) {
   if (!String(pkg.name ?? '').startsWith('@ai-rpg-engine/starter-')) return [];
@@ -171,21 +304,22 @@ function findUndeclaredStarterImports(dir, pkg) {
   const deps = new Set(Object.keys(pkg.dependencies ?? {}));
   const allDeps = new Set([...deps, ...Object.keys(pkg.devDependencies ?? {})]);
   const violations = [];
-  const importRe = /\bimport\s+(type\s+)?(?:[^;'"]+?)\s+from\s+['"](@ai-rpg-engine\/[^'"]+)['"]/g;
-  for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
-    if (!entry.isFile() || !entry.name.endsWith('.ts')) continue;
-    const isTest = entry.name.endsWith('.test.ts');
-    const txt = readFileSync(join(srcDir, entry.name), 'utf8');
-    for (const m of txt.matchAll(importRe)) {
-      const isType = Boolean(m[1]);
-      const target = m[2].split('/').slice(0, 2).join('/');
+  const rootResolved = resolve(dir);
+  for (const full of collectTsFiles(srcDir)) {
+    const rel = relative(rootResolved, full).replace(/\\/g, '/');
+    const isTest = /\.(?:test|spec)\.(?:[cm]?ts|tsx)$/.test(rel);
+    const isDts = /\.d\.[cm]?ts$/.test(rel);
+    const refs = collectModuleSpecifiers(full, readFileSync(full, 'utf8'));
+    for (const ref of refs) {
+      if (!ref.specifier.startsWith('@ai-rpg-engine/')) continue;
+      const target = ref.specifier.split('/').slice(0, 2).join('/');
       if (target === pkg.name) continue;
-      if (isTest || isType) {
+      if (isTest || isDts || ref.isType) {
         if (!allDeps.has(target)) {
-          violations.push(`src/${entry.name} imports ${target} (undeclared in dependencies/devDependencies)`);
+          violations.push(`${rel} imports ${target} (undeclared in dependencies/devDependencies)`);
         }
       } else if (!deps.has(target)) {
-        violations.push(`src/${entry.name} runtime-imports ${target} (undeclared in dependencies)`);
+        violations.push(`${rel} runtime-imports ${target} (undeclared in dependencies)`);
       }
     }
   }

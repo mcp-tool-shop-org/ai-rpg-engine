@@ -1010,7 +1010,11 @@ export class SidecarServer {
     const cursorValid =
       this.emittedLogCursor <= log.length &&
       (this.emittedLogCursor === 0 || log[this.emittedLogCursor - 1]?.id === this.emittedLogLastId);
-    const startIdx = cursorValid ? this.emittedLogCursor : 0;
+    // Falling back to index 0 is only safe when the log fits within MAX_RECENT_EMITTED;
+    // on larger logs evicted ids would re-emit as fresh events, so skip historical replay
+    // and ask the client to resync from snapshot instead (F-2d634719).
+    const cursorOverflow = !cursorValid && log.length > MAX_RECENT_EMITTED;
+    const startIdx = cursorValid ? this.emittedLogCursor : cursorOverflow ? log.length : 0;
 
     const seenTurn = new Set<string>();
     const freshIds: string[] = [];
@@ -1048,6 +1052,15 @@ export class SidecarServer {
     this.emittedLogLastId = log.length > 0 ? log[log.length - 1].id : undefined;
     this.rememberEmitted(freshIds);
     this.lastState = digest.nextLastState;
+
+    if (cursorOverflow) {
+      this.notifyResyncRequired(
+        'tick_skipped',
+        new Error(
+          `eventLog cursor mismatch on log of ${log.length} entries (> MAX_RECENT_EMITTED=${MAX_RECENT_EMITTED}); skipped historical replay`,
+        ),
+      );
+    }
 
     const result: SubmitActionResult = {
       tick: this.engine.store.tick,

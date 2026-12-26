@@ -12,6 +12,7 @@ import type {
 } from '@ai-rpg-engine/core';
 import { getZonePropertyOrDefault, hasZoneProperty } from './environment-core.js';
 import { resolveEntityFaction, getFactionCognition } from './faction-cognition.js';
+import { WorldBindingRegistry } from './world-binding.js';
 
 // --- Types ---
 
@@ -39,6 +40,8 @@ export type DistrictDefinition = {
   tags: string[];
   controllingFaction?: string;
   baseMetrics?: Partial<DistrictMetrics>;
+  /** Explicit stability scale multiplier onto 0-100 (`10` for 0-10 zone-average districts, `1` for 0-100 authored districts). */
+  stabilityScale?: 1 | 10;
 };
 
 export type DistrictState = DistrictMetrics & {
@@ -139,10 +142,11 @@ export function ingestDistrictDefinitions(
 
 // --- Module ---
 
-const decayConfigByWorld = new WeakMap<WorldState, DistrictDecayConfig>();
+const decayConfigByWorld = new WorldBindingRegistry<DistrictDecayConfig>();
 
 export function createDistrictCore(config: DistrictCoreConfig): EngineModule {
   const decayConfig: DistrictDecayConfig = { ...DEFAULT_DECAY, ...config.decay };
+  const unbinders: Array<() => void> = [];
 
   const initialState: ModuleState = {
     districts: {},
@@ -158,8 +162,9 @@ export function createDistrictCore(config: DistrictCoreConfig): EngineModule {
     dependsOn: ['environment-core'],
 
     register(ctx) {
+      unbinders.push(decayConfigByWorld.bind(ctx, decayConfig));
       ctx.persistence.registerNamespace('district-core', (world: WorldState) => {
-        decayConfigByWorld.set(world, decayConfig);
+        decayConfigByWorld.setWorld(world, decayConfig);
         return initialState;
       });
 
@@ -255,6 +260,15 @@ export function createDistrictCore(config: DistrictCoreConfig): EngineModule {
         processDistrictTick(world, decayConfig);
         return [];
       });
+    },
+
+    init(ctx) {
+      const world = ctx.getWorld?.();
+      if (world) decayConfigByWorld.setWorld(world, decayConfig);
+    },
+
+    teardown() {
+      for (const unbind of unbinders.splice(0)) unbind();
     },
   };
 }

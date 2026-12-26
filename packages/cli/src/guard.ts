@@ -2,6 +2,8 @@
 // driver (turns.ts) can reuse it without a bin ⇄ turns import cycle.
 // bin.ts re-exports runGuardedAction, so existing imports/tests are unchanged.
 
+import { glyphsFor } from '@ai-rpg-engine/terminal-ui';
+
 /**
  * CLI-010: run an engine action (submitAction / submitActionAs / choose) under a
  * guard so a buggy custom module that throws mid-turn cannot crash an unsaved
@@ -53,6 +55,7 @@ export function describeActionError(err: unknown): string {
 
   // Bound the total length so a huge error cannot flood the terminal.
   const MAX = 240;
-  if (line.length > MAX) line = line.slice(0, MAX - 1) + '…';
+  const ellipsis = glyphsFor().ellipsis;
+  if (line.length > MAX) line = line.slice(0, MAX - ellipsis.length) + ellipsis;
   return line;
 }

@@ -256,6 +256,12 @@ import {
   setPlayerRumorState,
   type NpcRumorSource,
 } from './player-rumor.js';
+import {
+  applyCompactionToCursor,
+  latestCompactedEventId,
+  syncCursorWithCompactions,
+} from './event-cursor.js';
+import { WorldBindingRegistry } from './world-binding.js';
 
 // ---------------------------------------------------------------------------
 // Tuning constants (exported so tests pin the thresholds, not magic numbers)
@@ -427,6 +433,12 @@ export type WorldTickState = {
    * for the identical SEED-0 reason lastXp documents above.
    */
   leveragePressureResolutionTick?: number;
+  /**
+   * Event id of the latest `event.log.compacted` already applied to
+   * `lastEventIndex` (F-2606b318). OPTIONAL/lazily-written so uncompacted
+   * worlds preserve SEED-0 byte-identical serialization.
+   */
+  lastCompactedEventId?: string;
 };
 
 export type WorldTickOptions = {
@@ -479,6 +491,7 @@ const STATE_KEY = 'world-tick';
  * discipline starts from "now".
  */
 function freshWorldTickState(world: WorldState): WorldTickState {
+  const latestCompaction = latestCompactedEventId(world.eventLog);
   return {
     pressures: [],
     lastHeat: 0,
@@ -487,6 +500,7 @@ function freshWorldTickState(world: WorldState): WorldTickState {
     milestones: [],
     resolvedPressures: [],
     districtTones: {},
+    ...(latestCompaction ? { lastCompactedEventId: latestCompaction } : {}),
   };
 }
 
@@ -514,7 +528,7 @@ export function getWorldTickState(world: WorldState): WorldTickState {
  * migrateState hook: present slices load as-is across versions because every
  * reader (the tick, the accessors below) tolerates absent fields.
  */
-const decayTicksByWorld = new WeakMap<WorldState, boolean>();
+const decayTicksByWorld = new WorldBindingRegistry<boolean>();
 
 export type WorldTickModuleOptions = {
   /** Automatically drive environment, district, cognition, and faction decay ticks at the end of each world round (default: false to preserve v4.1 calibrated pacing). */
@@ -523,23 +537,32 @@ export type WorldTickModuleOptions = {
 
 export function createWorldTick(options?: WorldTickModuleOptions): EngineModule {
   const runDecayTicks = options?.runDecayTicks === true;
+  const unbinders: Array<() => void> = [];
   return {
     id: STATE_KEY,
     version: '1.0.0',
 
     register(ctx) {
+      unbinders.push(decayTicksByWorld.bind(ctx, runDecayTicks));
       ctx.persistence.registerNamespace(STATE_KEY, (world: WorldState) => {
-        decayTicksByWorld.set(world, runDecayTicks);
+        decayTicksByWorld.setWorld(world, runDecayTicks);
         return freshWorldTickState(world);
       });
-      // F-01a0af2b: rebase lastEventIndex when core compacts eventLog so
-      // milestone and combat-reaction delta scans never stall past log.length.
+      // F-01a0af2b / F-2606b318: rebase lastEventIndex when core compacts
+      // eventLog and record event.id so fallback checks never double-subtract.
       ctx.events.on('event.log.compacted', (event, world) => {
         const dropped = typeof event.payload.droppedCount === 'number' ? event.payload.droppedCount : 0;
-        if (dropped <= 0) return;
         const existing = world.modules[STATE_KEY] as WorldTickState | undefined;
         if (!existing) return;
-        existing.lastEventIndex = Math.max(0, existing.lastEventIndex - dropped);
+        const next = applyCompactionToCursor(
+          existing.lastEventIndex,
+          existing.lastCompactedEventId,
+          dropped,
+          event.id,
+        );
+        if (!next.applied) return;
+        existing.lastEventIndex = next.cursor;
+        if (next.lastCompactedEventId) existing.lastCompactedEventId = next.lastCompactedEventId;
       });
       // F-04dece4f: the player resolve op. Expiry still passes
       // 'expired-ignored'; this verb is the live 'resolved-by-player' path
@@ -547,6 +570,15 @@ export function createWorldTick(options?: WorldTickModuleOptions): EngineModule 
       ctx.actions.registerVerb('resolve-pressure', (action, world) =>
         resolvePressureHandler(action, world),
       );
+    },
+
+    init(ctx) {
+      const world = ctx.getWorld?.();
+      if (world) decayTicksByWorld.setWorld(world, runDecayTicks);
+    },
+
+    teardown() {
+      for (const unbind of unbinders.splice(0)) unbind();
     },
   };
 }
@@ -809,19 +841,16 @@ function tickDistrictEconomies(world: WorldState, currentTick: number): void {
   }
 }
 
-/** Clamp/rebase world-tick's eventLog cursor if compaction happened without the listener. */
+/** Clamp/rebase world-tick's eventLog cursor for unapplied compactions without double-subtracting. */
 function syncWorldTickEventCursor(world: WorldState, state: WorldTickState): void {
-  const log = world.eventLog;
-  if (state.lastEventIndex <= log.length) return;
-  let totalDropped = 0;
-  for (const ev of log) {
-    if (ev.type === 'event.log.compacted' && typeof ev.payload?.droppedCount === 'number') {
-      totalDropped += ev.payload.droppedCount;
-    }
-  }
-  state.lastEventIndex = totalDropped > 0
-    ? Math.min(log.length, Math.max(0, state.lastEventIndex - totalDropped))
-    : 0;
+  const synced = syncCursorWithCompactions(
+    world.eventLog,
+    state.lastEventIndex,
+    state.lastCompactedEventId,
+  );
+  if (!synced.changed) return;
+  state.lastEventIndex = synced.cursor;
+  if (synced.lastCompactedEventId) state.lastCompactedEventId = synced.lastCompactedEventId;
 }
 
 /** Accumulate milestones from the eventLog delta since the last tick. */

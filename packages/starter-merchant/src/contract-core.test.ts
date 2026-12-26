@@ -7,8 +7,8 @@
 import { describe, it, expect } from 'vitest';
 import { createTestEngine, Engine } from '@ai-rpg-engine/core';
 import type { EntityState, ZoneState } from '@ai-rpg-engine/core';
-import { statusCore } from '@ai-rpg-engine/modules';
-import { traversalCore } from '@ai-rpg-engine/modules';
+import { statusCore, traversalCore, applyStatus, removeStatus } from '@ai-rpg-engine/modules';
+import { getEntityLoadout } from '@ai-rpg-engine/equipment';
 import {
   createContractCore,
   getContractState,
@@ -22,6 +22,7 @@ import {
   REVOCATION_THRESHOLD,
 } from './contract-core.js';
 import { itemCatalog } from './content.js';
+import { createGame } from './setup.js';
 
 const zones: ZoneState[] = [
   { id: 'counting-house', roomId: 'saltgate', name: 'The Counting House', tags: ['safe'], neighbors: ['weighing-floor'] },
@@ -339,29 +340,56 @@ describe('the obligation clock', () => {
     expect(second.some((e) => e.type === 'merchant.seal.revoked')).toBe(false);
   });
 
-  it('revocation removes equipped-guild-seal status and blocks subsequent consign (F-f2459405)', () => {
-    const engine = harness(factor({
-      inventory: ['bale-of-flax', 'ledger-book'],
-      statuses: [{ id: 's-seal', statusId: 'equipped-guild-seal', appliedAtTick: 0, sourceId: 'factor', stacks: 1 }],
-    }));
-    engine.world.modules['equipment-core'] = { loadouts: { factor: { trinket: 'guild-seal' } } };
-    engine.submitAction('consign', { parameters: { itemId: 'bale-of-flax' }, targetIds: ['broker-inaya'] });
-    engine.world.entities.factor.resources.lien = REVOCATION_THRESHOLD;
+  it('revocation clears the real equipment-core loadout, prevents unequip recovery, and blocks subsequent consign (F-83ceb3aa)', () => {
+    const engine = createGame(71);
+    const player = engine.world.entities.factor;
+    player.inventory = [...(player.inventory ?? []), 'guild-seal'];
+    player.zoneId = engine.world.entities['broker-inaya'].zoneId;
 
-    const first = tickObligations(engine.world, engine.world.meta.tick);
+    engine.submitAction('equip', { parameters: { itemId: 'guild-seal' } });
+    expect(getEntityLoadout(engine.world, 'factor')?.equipped.trinket).toBe('guild-seal');
+    expect(player.inventory).not.toContain('guild-seal');
+    expect(player.statuses.some((s) => s.statusId === 'equipped-guild-seal')).toBe(true);
+
+    // Consign works while equipped before revocation
+    engine.submitAction('consign', { parameters: { itemId: 'bale-of-flax' }, targetIds: ['broker-inaya'] });
+    expect(getOpenObligations(engine.world)).toHaveLength(1);
+
+    // Trigger revocation against the real equipment-core loadout shape
+    player.resources.lien = REVOCATION_THRESHOLD;
+    const first = tickObligations(engine.world, engine.world.meta.tick, {
+      statuses: { apply: applyStatus, remove: removeStatus },
+    });
     const revoked = first.find((e) => e.type === 'merchant.seal.revoked');
     expect(revoked).toBeDefined();
     expect(revoked!.payload.sealTaken).toBe(true);
     expect(revoked!.payload.equippedSealRemoved).toBe(true);
-    expect(engine.world.entities.factor.statuses.some((s) => s.statusId === 'equipped-guild-seal')).toBe(false);
-    expect((engine.world.modules['equipment-core'] as { loadouts: { factor: { trinket: string | null } } }).loadouts.factor.trinket).toBeNull();
+    expect(player.statuses.some((s) => s.statusId === 'equipped-guild-seal')).toBe(false);
+    expect(getEntityLoadout(engine.world, 'factor')?.equipped.trinket).toBeNull();
+    expect(getEntityLoadout(engine.world, 'factor')?.inventory).not.toContain('guild-seal');
 
-    // Must no longer grant consign after revocation
-    engine.world.entities.factor.inventory = ['bale-of-flax', 'ledger-book'];
-    engine.world.entities.factor.resources.lien = 0;
+    // Step 2 seized the open obligation at the seizure threshold; revocation
+    // fired at step 5 and cleared the real equipment-core loadout.
+    expect(getOpenObligations(engine.world)).toHaveLength(0);
+
+    // Unequipping after revocation must NOT recover the guild seal into inventory
+    engine.submitAction('unequip', { parameters: { itemId: 'guild-seal' } });
+    expect(player.inventory).not.toContain('guild-seal');
+
+    // Subsequent consign must be refused even after lien resets
+    player.inventory = [...(player.inventory ?? []), 'bale-of-flax'];
+    player.resources.lien = 0;
     engine.submitAction('consign', { parameters: { itemId: 'bale-of-flax' }, targetIds: ['broker-inaya'] });
-    const rejected = eventsOfType(engine, 'action.rejected').at(-1);
+    expect(getOpenObligations(engine.world)).toHaveLength(0);
+    const rejected = engine.world.eventLog.filter((e) => e.type === 'action.rejected').at(-1);
     expect(String(rejected?.payload.reason)).toContain('seal');
+
+    // Even a stray replacement seal in inventory must not bypass seal-revoked
+    player.inventory = [...(player.inventory ?? []), 'guild-seal'];
+    engine.submitAction('consign', { parameters: { itemId: 'bale-of-flax' }, targetIds: ['broker-inaya'] });
+    expect(getOpenObligations(engine.world)).toHaveLength(0);
+    const rejectedAgain = engine.world.eventLog.filter((e) => e.type === 'action.rejected').at(-1);
+    expect(String(rejectedAgain?.payload.reason)).toContain('revoked');
   });
 
   it('the clock runs off real movement, not a timer', () => {

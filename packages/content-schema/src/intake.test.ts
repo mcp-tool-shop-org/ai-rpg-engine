@@ -2230,5 +2230,35 @@ describe('Wave 2 intake hardening — F-12cef80e, F-15abf76a, F-72ad1409, F-73ec
     // Unhandled unrouted keys still reported when not in consumedKeys
     expect(rSessionOnly.dropped.some((d) => d.path === 'pack.dialogues')).toBe(true);
   });
+
+  it('F-ca5ec220: cloneFactions drops mismatched faction record id vs map key with a diagnostic notice', () => {
+    const engine = bootEngine();
+    const r = applyContentPack(engine, {
+      factions: {
+        guild: { id: 'other', name: 'Guild', reputation: 0, disposition: 'neutral' },
+      },
+    });
+    expect(r.ok).toBe(true);
+    expect(engine.store.state.factions.guild).toBeUndefined();
+    expect(r.dropped.some((d) => d.path === 'pack.factions.guild.id' && d.detail.includes('does not match map key'))).toBe(true);
+  });
+
+  it('F-e945c48e: sanitizes untrusted placement and itemPlacement IDs in diagnostics', () => {
+    const engine = bootEngine();
+    const r = applyContentPack(engine, {
+      items: [{ id: 'torch', name: 'Torch' }],
+      placements: [{ entityId: 'ghost\x1b[31m\nspoof', zoneId: 'missing\x1b[32m\nzone' }],
+      itemPlacements: [{ itemId: 'bad\x1b[33m\nitem', entityId: 'bad\x1b[34m\nactor' }],
+    });
+    expect(r.ok).toBe(false);
+    for (const err of r.errors) {
+      expect(err.path).not.toContain('\x1b');
+      expect(err.path).not.toContain('\n');
+      expect(err.message).not.toContain('\x1b');
+      expect(err.message).not.toContain('\n');
+    }
+    expect(r.errors.some((e) => e.message.includes('ghost\\x1b[31m\\nspoof'))).toBe(true);
+    expect(r.errors.some((e) => e.message.includes('bad\\x1b[33m\\nitem'))).toBe(true);
+  });
 });
 

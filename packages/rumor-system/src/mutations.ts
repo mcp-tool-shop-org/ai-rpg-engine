@@ -101,7 +101,7 @@ function replaceWholeIdToken(text: string, id: string, replacement: string): str
   const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const re = new RegExp(`(?<![A-Za-z0-9_-])${escaped}(?![A-Za-z0-9_-])`);
   if (!re.test(text)) return null;
-  return text.replace(re, replacement);
+  return text.replace(re, () => replacement);
 }
 
 /**

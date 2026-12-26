@@ -6,6 +6,7 @@ import type {
   WorldState,
   ResolvedEvent,
   EntityState,
+  ZoneState,
 } from '@ai-rpg-engine/core';
 import { applyStatus, removeStatus, hasStatus } from './status-core.js';
 import { makeEvent } from './make-event.js';
@@ -557,10 +558,19 @@ function guardHandler(
   return events;
 }
 
-/** Pick the safest reachable neighbor zone to flee to. Prefers non-chokepoint zones with allies and no enemies. */
-function selectBestExit(neighbors: string[], world: WorldState, actor: EntityState): string | undefined {
+/**
+ * Return the neighbor zone IDs reachable from `zone` by `actor`: filters out
+ * nonexistent zones, unmet hard entryGates, and zones blocked by typed hazards.
+ * Shared by `combat-core` disengage resolution and `combat-intent` exit scoring (F-ae75fd32).
+ */
+export function getReachableExits(
+  world: WorldState,
+  zone: ZoneState | undefined,
+  actor: EntityState,
+): string[] {
+  if (!zone?.neighbors?.length) return [];
   const reachable: string[] = [];
-  for (const nid of neighbors) {
+  for (const nid of zone.neighbors) {
     const nzone = world.zones[nid];
     if (!nzone) continue;
     if (nzone.entryGate?.mode === 'hard') {
@@ -570,6 +580,12 @@ function selectBestExit(neighbors: string[], world: WorldState, actor: EntitySta
     if (hazardBlocksEntry(world, nid, actor).blocked) continue;
     reachable.push(nid);
   }
+  return reachable;
+}
+
+/** Pick the safest reachable neighbor zone to flee to. Prefers non-chokepoint zones with allies and no enemies. */
+function selectBestExit(zone: ZoneState, world: WorldState, actor: EntityState): string | undefined {
+  const reachable = getReachableExits(world, zone, actor);
   if (reachable.length === 0) return undefined;
   if (reachable.length === 1) return reachable[0];
   let bestId = reachable[0];
@@ -613,7 +629,7 @@ function disengageHandler(
     return [makeEvent(action, 'action.rejected', { reason: 'no exit from current zone' })];
   }
 
-  const bestExit = selectBestExit(zoneState.neighbors, world, actor);
+  const bestExit = selectBestExit(zoneState, world, actor);
   if (!bestExit) {
     return [makeEvent(action, 'action.rejected', { reason: 'no reachable exit' })];
   }

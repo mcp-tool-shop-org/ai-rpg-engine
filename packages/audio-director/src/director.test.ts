@@ -716,5 +716,53 @@ describe('AudioDirector', () => {
         director.schedule(makePlan({ sfx: [null as unknown as NarrationPlan['sfx'][number]] }), 0),
       ).not.toThrow();
     });
+
+    it('keys cooldownMs overrides by logical effectId for hash-resolved SFX and blocks NaN on unseen resources (F-5651113e)', () => {
+      const sfxHash = 'e'.repeat(64);
+      const stingHash = 'f'.repeat(64);
+      const director = new AudioDirector({
+        defaultCooldownMs: 2000,
+        cooldownMs: { hit_file: 500, sting_file: 750 },
+        variantRoll: 0,
+        soundRegistry: {
+          get(id: string): ReturnType<SoundLookup['get']> {
+            if (id === 'hit_file') {
+              return { source: 'file', variants: ['hit.wav'], hashes: { 'hit.wav': sfxHash } };
+            }
+            if (id === 'sting_file') {
+              return { source: 'file', variants: ['sting.wav'], hashes: { 'sting.wav': stingHash } };
+            }
+            return undefined;
+          },
+          pickVariant(id) {
+            if (id === 'hit_file') return 'hit.wav';
+            if (id === 'sting_file') return 'sting.wav';
+            return undefined;
+          },
+        },
+      });
+
+      const plan = makePlan({
+        sfx: [{ effectId: 'hit_file', timing: 'immediate', intensity: 0.8 }],
+      });
+
+      // NaN on an unseen resource must be blocked (never play unthrottled)
+      expect(director.isOnCooldown('never_seen', Number.NaN)).toBe(true);
+      expect(director.schedule(plan, Number.NaN).filter((c) => c.domain === 'sfx' && c.action === 'play')).toHaveLength(0);
+
+      // Finite clock: plays once with resolved hash, cooldown stored under logical effectId
+      const first = director.schedule(plan, 0);
+      expect(first.find((c) => c.domain === 'sfx' && c.action === 'play')?.resourceId).toBe(sfxHash);
+      expect(director.isOnCooldown('hit_file', 499)).toBe(true);
+      expect(director.isOnCooldown('hit_file', 500)).toBe(false);
+      // Re-plays after the 500ms override, NOT blocked until 2000ms default
+      const afterOverride = director.schedule(plan, 500);
+      expect(afterOverride.filter((c) => c.domain === 'sfx' && c.action === 'play')).toHaveLength(1);
+
+      // scheduleSting shares the same logical keying
+      expect(director.scheduleSting('sting_file', { now: 0 })?.resourceId).toBe(stingHash);
+      expect(director.isOnCooldown('sting_file', 749)).toBe(true);
+      expect(director.isOnCooldown('sting_file', 750)).toBe(false);
+    });
   });
 });

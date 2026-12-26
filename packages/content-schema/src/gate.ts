@@ -433,14 +433,15 @@ function checkEngineVersion(ctx: GateContext): GateCheckResult {
     };
   }
 
+  const safeClaimed = sanitizeDiagnosticText(claimed);
   try {
     if (satisfiesRange(ctx.engineVersion, claimed)) return { check: 'engine-version', ok: true };
     return {
       check: 'engine-version',
       ok: false,
       expected: `a range satisfied by engine ${ctx.engineVersion}`,
-      actual: `engineVersion: "${claimed}"`,
-      message: `This pack targets "${claimed}"; the running engine is ${ctx.engineVersion}.`,
+      actual: `engineVersion: "${safeClaimed}"`,
+      message: `This pack targets "${safeClaimed}"; the running engine is ${ctx.engineVersion}.`,
       hint:
         `Re-export the pack against ${ctx.engineVersion}, or widen the range if it is genuinely compatible. ` +
         'A version claim nothing checks is how eight minor releases of drift went unnoticed (C0 REPORT §5).',
@@ -451,8 +452,8 @@ function checkEngineVersion(ctx: GateContext): GateCheckResult {
       check: 'engine-version',
       ok: false,
       expected: 'a parseable semver range',
-      actual: `engineVersion: "${claimed}"`,
-      message: e.message,
+      actual: `engineVersion: "${safeClaimed}"`,
+      message: sanitizeDiagnosticText(e.message, 512),
       hint: e.hint,
     };
   }
@@ -500,7 +501,8 @@ function checkModuleIds(ctx: GateContext): GateCheckResult {
 
   const lines = unresolved.map((id) => {
     const s = suggestModuleId(id, registered);
-    return s ? `  ${id}  — did you mean "${s}"?` : `  ${id}`;
+    const safeId = sanitizeDiagnosticText(id);
+    return s ? `  ${safeId}  — did you mean "${s}"?` : `  ${safeId}`;
   });
   return {
     check: 'module-ids',

@@ -31,7 +31,7 @@
 // state, which flips the dressing variant the client renders.
 
 import type { Engine, EngineModule, WorldState, ZoneState } from '@ai-rpg-engine/core';
-import { getDistrictForZone, getDistrictState } from './district-core.js';
+import { getDistrictDefinition, getDistrictForZone, getDistrictState } from './district-core.js';
 import { getDistrictEconomy, deriveEconomyDescriptor } from './economy-core.js';
 
 /**
@@ -58,7 +58,7 @@ export type ZoneStateModuleState = {
    * Persisted, so a save/reload does not re-baseline a district that has already
    * fallen — which would silently declare a ruined town intact again.
    */
-  baselines?: Record<string, { stability: number; morale: number; safety?: number }>;
+  baselines?: Record<string, { stability: number; morale: number; safety?: number; stabilityScale?: 1 | 10 }>;
 };
 
 export const ZONE_STATE_KEY = 'zone-state';
@@ -174,14 +174,13 @@ export function deriveZoneConditionWithReason(
   // observation and persisted, so condition is a fact about the district rather
   // than about the engine's defaults (see ZONE_STATE_THRESHOLDS).
   //
-  // F-c6269f5a: unify stability onto the 0-100 effective scale combining
-  // district.stability (scaled x10 when baselined on the 0-10 zone-average
-  // scale, x1 when authored directly on 0-100) and `district_<id>_safety`
-  // globals written by defeat-fallout / world-tick so 'damaged' and 'ruined'
-  // are reachable under sustained conflict on default-baseline districts.
+  // F-c6269f5a / F-b4fe9ce3: unify stability onto the 0-100 effective scale
+  // using the explicitly recorded `baseline.stabilityScale` (10 for default
+  // 0-10 zone-average districts, 1 for 0-100 authored districts), falling back
+  // only for legacy persisted baselines saved before `stabilityScale` existed.
   const currentSafety = safetyGlobalFor(world, districtId);
   const baseline = baselineFor(world, districtId, district, currentSafety);
-  const scale = baseline.stability <= 10 ? 10 : 1;
+  const scale = baseline.stabilityScale ?? (baseline.stability <= 10 ? 10 : 1);
   const baselineEffective = clamp0100(baseline.stability * scale + (baseline.safety ?? 0));
   const currentEffective = clamp0100(district.stability * scale + currentSafety);
   const stabilityDrop = Math.max(0, baselineEffective - currentEffective);
@@ -249,12 +248,21 @@ function baselineFor(
   districtId: string,
   current: { stability: number; morale: number },
   currentSafety: number,
-): { stability: number; morale: number; safety?: number } {
+): { stability: number; morale: number; safety?: number; stabilityScale?: 1 | 10 } {
   const state = getZoneStateModuleState(world);
   state.baselines ??= {};
   const existing = state.baselines[districtId];
   if (existing) return existing;
-  const captured = { stability: current.stability, morale: current.morale, safety: currentSafety };
+  const def = getDistrictDefinition(world, districtId);
+  const stabilityScale: 1 | 10 =
+    def?.stabilityScale ??
+    (def?.baseMetrics?.stability !== undefined ? 1 : current.stability <= 10 ? 10 : 1);
+  const captured = {
+    stability: current.stability,
+    morale: current.morale,
+    safety: currentSafety,
+    stabilityScale,
+  };
   state.baselines[districtId] = captured;
   return captured;
 }

@@ -148,7 +148,7 @@ function overlayVariantMark(
   mask?: Uint8Array,
 ): Uint8Array {
   const text = new TextDecoder().decode(svgBytes);
-  if (!text.includes('<svg')) return svgBytes;
+  if (!/<svg\b/i.test(text)) return svgBytes;
   let x = 0;
   let y = 0;
   let markW = Math.max(8, Math.floor(width * 0.12));
@@ -165,8 +165,8 @@ function overlayVariantMark(
     }
   }
   const mark = `  <rect x="${x}" y="${y}" width="${markW}" height="${markH}" fill="#c9a227" data-variant="1"${masked ? ' data-mask="1"' : ''}/>`;
-  const patched = text.includes('</svg>')
-    ? text.replace('</svg>', `${mark}\n</svg>`)
+  const patched = /<\/svg>/i.test(text)
+    ? text.replace(/<\/svg>/i, `${mark}\n</svg>`)
     : `${text}\n${mark}`;
   return new TextEncoder().encode(patched);
 }
@@ -179,16 +179,37 @@ function clampDimension(value: unknown, fallback = 512): number {
   return Math.min(MAX_PLACEHOLDER_DIM, Math.max(MIN_PLACEHOLDER_DIM, Math.floor(value)));
 }
 
-/** Reject untrusted initImage SVGs that carry active/scripting constructs. */
+const ALLOWED_SVG_TAGS: ReadonlySet<string> = new Set([
+  'svg', 'g', 'defs', 'clippath', 'title', 'desc',
+  'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'path',
+  'text', 'tspan', 'lineargradient', 'radialgradient', 'stop',
+]);
+
+/** Reject untrusted initImage SVGs that carry active, scripted, or external-resource constructs. */
 function isSafeSvgInitImage(text: string): boolean {
-  if (!text.includes('<svg')) return false;
-  if (/<!/i.test(text)) return false;
-  if (/<\s*(script|foreignobject|iframe|object|embed|animate|animatetransform|set|use|link|meta|style)\b/i.test(text)) {
-    return false;
+  if (!/<svg\b/i.test(text)) return false;
+  if (/<!|<\?/i.test(text)) return false;
+  // Reject XML numeric character entity obfuscation (e.g. &#x6a;avascript:)
+  if (/&#(?:x[0-9a-f]+|\d+);?/i.test(text)) return false;
+  // Strict element allowlist: blocks <script>, <foreignObject>, <feImage>,
+  // <animateMotion>, <style>, <use>, <iframe>, <a>, <image>, etc.
+  const tagRe = /<\/?\s*([a-z][a-z0-9:_-]*)/gi;
+  let tagMatch: RegExpExecArray | null;
+  while ((tagMatch = tagRe.exec(text)) !== null) {
+    if (!ALLOWED_SVG_TAGS.has(tagMatch[1].toLowerCase())) return false;
   }
   if (/\bon[a-z]+\s*=/i.test(text)) return false;
+  if (/\b(?:style|filter)\s*=/i.test(text)) return false;
+  if (/\b(?:[a-z0-9_-]+:)?href\s*=/i.test(text)) return false;
   if (/\b(?:javascript|vbscript|data)\s*:/i.test(text)) return false;
-  if (/\b(?:xlink:)?href\s*=/i.test(text)) return false;
+  // Permit only local fragment url(#id) references (e.g. clip-path="url(#...)");
+  // reject external or unclosed url(...) references.
+  const urlRe = /\burl\s*\(/gi;
+  let urlMatch: RegExpExecArray | null;
+  while ((urlMatch = urlRe.exec(text)) !== null) {
+    const rest = text.slice(urlMatch.index);
+    if (!/^url\s*\(\s*#[a-z0-9_-]+\s*\)/i.test(rest)) return false;
+  }
   return true;
 }
 

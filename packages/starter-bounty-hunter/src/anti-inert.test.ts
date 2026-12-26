@@ -136,6 +136,19 @@ describe('anti-inert: collar', () => {
     expect(rejection(submit(engine, 'collar', {}, ['rookery-runner']))).toContain('no maxHp');
     expect(getPursuitState(engine.world).marks).toEqual([]);
   });
+
+  it('refuses non-wanted lawful NPCs and allies in createGame() even at low HP (F-fbbf7d47)', () => {
+    for (const npcId of ['clerk-hesper', 'mother-slack', 'sergeant-pike', 'the-scrivener']) {
+      const engine = boot();
+      standWith(engine, npcId);
+      const npc = engine.world.entities[npcId];
+      npc.resources.hp = 1;
+      const warrantBefore = res(engine, 'warrant');
+      expect(rejection(submit(engine, 'collar', {}, [npcId])), `${npcId} must not be collarable`).toContain('not a wanted mark');
+      expect(res(engine, 'warrant')).toBe(warrantBefore);
+      expect(getPursuitState(engine.world).marks).toEqual([]);
+    }
+  });
 });
 
 describe('anti-inert: impeach', () => {

@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   createSidecar,
   putSeed,
@@ -252,5 +253,63 @@ describe('external-io wave-2 regressions (ledger-adapter)', () => {
     const res = await adapter.settle(state, { coin: 5, items: {} }, 1, 'dock');
     expect(res.success).toBe(false);
     expect(escrowFinishSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('external-io wave-4 regressions (ledger-adapter)', () => {
+  it('F-2aeda297: transport source files contain no raw NUL (0x00) bytes', () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    for (const rel of ['transport/testnet.ts', 'transport/dry-run.ts']) {
+      const bytes = readFileSync(join(here, rel));
+      expect(bytes.includes(0)).toBe(false);
+    }
+  });
+
+  it('F-3b1af010: TestnetTransport redacts XRPL seeds in connect, collectPages, and submit errors', async () => {
+    const connectTransport = TestnetTransport.forTests('wss://s.altnet.rippletest.net:51233', {
+      connect: vi.fn().mockRejectedValue(new Error(`ws failed for seed ${SAMPLE_SEED}`)),
+      disconnect: vi.fn().mockResolvedValue(undefined),
+      fundWallet: vi.fn(),
+      submitAndWait: vi.fn(),
+      request: vi.fn(),
+    });
+    try {
+      await connectTransport.connect();
+      expect.unreachable('should reject');
+    } catch (err) {
+      expect((err as Error).message).not.toContain(SAMPLE_SEED);
+      expect((err as Error).message).toContain('...');
+    }
+
+    const pageTransport = TestnetTransport.forTests('wss://s.altnet.rippletest.net:51233', {
+      connect: vi.fn().mockResolvedValue(undefined),
+      disconnect: vi.fn().mockResolvedValue(undefined),
+      fundWallet: vi.fn(),
+      submitAndWait: vi.fn(),
+      request: vi.fn().mockImplementation(async (req: { command: string }) => {
+        if (req.command === 'server_info') return { result: { info: { network_id: 1 } } };
+        throw new Error(`rpc failed with ${SAMPLE_FAMILY_SEED}`);
+      }),
+    });
+    try {
+      await pageTransport.accountTx('rAddr');
+      expect.unreachable('should reject');
+    } catch (err) {
+      expect((err as Error).message).not.toContain(SAMPLE_FAMILY_SEED);
+      expect((err as Error).message).toContain('...');
+    }
+  });
+
+  it('F-3f7772dd: describeSidecarShapeError redacts seed-shaped keys in malformed sidecars', () => {
+    const malformed = JSON.stringify({ seeds: { [SAMPLE_SEED]: 42 } });
+    try {
+      deserializeSidecar(malformed);
+      expect.unreachable('should throw');
+    } catch (err) {
+      const msg = (err as Error).message;
+      expect(msg).toContain('expected string value');
+      expect(msg).not.toContain(SAMPLE_SEED);
+      expect(msg).toContain('...');
+    }
   });
 });

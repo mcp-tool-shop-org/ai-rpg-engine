@@ -352,6 +352,7 @@ export function pinnedHttpFetch(
   const parsed = new URL(url);
   const isHttps = parsed.protocol === 'https:';
   const hostname = normalizeHost(parsed);
+  const isIpLiteral = parseV4(hostname) !== null || parseV6(hostname) !== null;
   const requestFn = isHttps ? https.request : http.request;
 
   return new Promise<Response>((resolveResponse, rejectResponse) => {
@@ -367,7 +368,7 @@ export function pinnedHttpFetch(
           Host: parsed.host,
         },
         signal: init.signal,
-        ...(isHttps ? { servername: hostname } : {}),
+        ...(isHttps && !isIpLiteral ? { servername: hostname } : {}),
         lookup: (_h, opts, cb) => {
           if (opts && typeof opts === 'object' && opts.all) {
             cb(null, [{ address: pinned.address, family: pinned.family }]);

@@ -609,11 +609,9 @@ export class ComfyUIProvider implements ImageProvider {
         redirect: 'manual',
         signal: AbortSignal.timeout(3000),
       });
-      if (isRedirectStatus(res.status)) {
-        await res.body?.cancel().catch(() => {});
-        return false;
-      }
-      return res.ok;
+      const ok = !isRedirectStatus(res.status) && res.ok;
+      await res.body?.cancel().catch(() => {});
+      return ok;
     } catch {
       return false;
     }
@@ -920,8 +918,23 @@ export class ComfyUIProvider implements ImageProvider {
         'Long generations can exceed the default budget — raise timeoutMs if the server is healthy.',
       );
     }
-    const img = outputImages[0];
-    const viewUrl = `${this.baseUrl}/view?filename=${encodeURIComponent(img.filename)}&subfolder=${encodeURIComponent(img.subfolder)}&type=${encodeURIComponent(img.type)}`;
+    const img = outputImages[0] as { filename?: unknown; subfolder?: unknown; type?: unknown } | undefined;
+    if (
+      !img ||
+      typeof img.filename !== 'string' ||
+      img.filename.trim() === '' ||
+      (img.subfolder !== undefined && typeof img.subfolder !== 'string') ||
+      (img.type !== undefined && typeof img.type !== 'string')
+    ) {
+      return fail(
+        'invalid_response',
+        'ComfyUI history entry contained an invalid image descriptor',
+      );
+    }
+    const imgFilename = img.filename;
+    const imgSubfolder = img.subfolder ?? '';
+    const imgType = img.type ?? 'output';
+    const viewUrl = `${this.baseUrl}/view?filename=${encodeURIComponent(imgFilename)}&subfolder=${encodeURIComponent(imgSubfolder)}&type=${encodeURIComponent(imgType)}`;
     const imageRes = await fetch(viewUrl, {
       redirect: 'manual',
       signal: AbortSignal.timeout(viewRemaining),

@@ -44,7 +44,7 @@ import { importSessionArtifacts } from './session-import.js';
 import { assembleContentPack, defaultPackWritePath, formatEmitPackReport, packJson } from './commands/emit-pack.js';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { withinRoot, resolveUnderRoot } from './apply-preview.js';
+import { withinRootReal, resolveUnderRoot } from './apply-preview.js';
 import {
   resolveAlias, formatGroupedHelp,
   buildStudioSnapshot, formatStudioDashboard,
@@ -1197,7 +1197,7 @@ export async function handleSlashCommand(
           return 'handled';
         }
         const resolved = resolveUnderRoot(writePath, projectRoot);
-        if (!withinRoot(resolved, projectRoot)) {
+        if (!(await withinRootReal(resolved, projectRoot))) {
           console.log(`Error: --write target escapes the project root (${resolved})`);
           return 'handled';
         }

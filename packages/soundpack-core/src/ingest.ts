@@ -66,19 +66,27 @@ function mimeFromName(filename: string): string {
 }
 
 function cloneManifest(manifest: SoundPackManifest): SoundPackManifest {
+  if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
+    return manifest;
+  }
   const entries = Array.isArray(manifest.entries) ? manifest.entries : [];
   return {
     ...manifest,
     entries: entries.map((e) => {
-      if (!e || typeof e !== 'object') return e;
+      if (!e || typeof e !== 'object' || Array.isArray(e)) return e;
       const entry = {
         ...e,
-        tags: [...(e.tags ?? [])],
-        mood: [...(e.mood ?? [])],
-        variants: [...(e.variants ?? [])],
+        tags: Array.isArray(e.tags) ? [...e.tags] : e.tags,
+        mood: Array.isArray(e.mood) ? [...e.mood] : e.mood,
+        variants: Array.isArray(e.variants) ? [...e.variants] : e.variants,
       };
-      if (e.hashes) entry.hashes = { ...e.hashes };
-      else delete entry.hashes;
+      if (e.hashes && typeof e.hashes === 'object' && !Array.isArray(e.hashes)) {
+        entry.hashes = { ...e.hashes };
+      } else if (e.hashes !== undefined) {
+        entry.hashes = e.hashes;
+      } else {
+        delete entry.hashes;
+      }
       return entry;
     }),
   };

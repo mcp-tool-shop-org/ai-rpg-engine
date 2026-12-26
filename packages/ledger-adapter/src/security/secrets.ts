@@ -75,7 +75,7 @@ function describeSidecarShapeError(value: unknown): string {
     }
     const entry = (seeds as Record<string, unknown>)[key];
     if (typeof entry !== 'string') {
-      return `expected string value for seeds entry "${key}", got ${Array.isArray(entry) ? 'array' : entry === null ? 'null' : typeof entry}`;
+      return `expected string value for seeds entry "${redactSeedsInText(key)}", got ${Array.isArray(entry) ? 'array' : entry === null ? 'null' : typeof entry}`;
     }
   }
   return 'expected { seeds: Record<string, string> }';

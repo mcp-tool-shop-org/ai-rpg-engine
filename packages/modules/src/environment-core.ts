@@ -12,6 +12,8 @@ import type {
   ScalarValue,
 } from '@ai-rpg-engine/core';
 import { TYPED_HAZARD_STATE_KEY, rebaseTypedHazardCursor } from './hazard-interpreter.js';
+import { latestCompactedEventId } from './event-cursor.js';
+import { WorldBindingRegistry } from './world-binding.js';
 
 // --- Types ---
 
@@ -62,7 +64,7 @@ export type EnvironmentCoreConfig = {
 const DEFAULT_MAX_HAZARD_LOG = 200;
 
 /** Per-world tickEffects registry so world-tick can drive environment tickEffects too. */
-const tickEffectsByWorld = new WeakMap<WorldState, ZoneTickEffect[]>();
+const tickEffectsByWorld = new WorldBindingRegistry<ZoneTickEffect[]>();
 
 export type EnvironmentState = {
   /** Zone property overrides/dynamic values: zoneId → property → value */
@@ -94,6 +96,7 @@ export function createEnvironmentCore(config?: EnvironmentCoreConfig): EngineMod
   const hazards = config?.hazards ?? [];
   const tickEffects = config?.tickEffects ?? [];
   const maxHazardLog = config?.maxHazardLog ?? DEFAULT_MAX_HAZARD_LOG;
+  const unbinders: Array<() => void> = [];
 
   // Add built-in rules
   const allRules: EnvironmentRule[] = [
@@ -106,8 +109,11 @@ export function createEnvironmentCore(config?: EnvironmentCoreConfig): EngineMod
     version: '0.1.0',
 
     register(ctx) {
+      if (tickEffects.length > 0) {
+        unbinders.push(tickEffectsByWorld.bind(ctx, tickEffects));
+      }
       ctx.persistence.registerNamespace('environment-core', (world: WorldState) => {
-        if (tickEffects.length > 0) tickEffectsByWorld.set(world, tickEffects);
+        if (tickEffects.length > 0) tickEffectsByWorld.setWorld(world, tickEffects);
         return {
           dynamics: {},
           decays: [],
@@ -129,16 +135,20 @@ export function createEnvironmentCore(config?: EnvironmentCoreConfig): EngineMod
       // A factory default, not a static object, for exactly the reason
       // `freshEncounterSpawnState` is one: the baseline depends on the world the
       // namespace joins (0 for a fresh world, the full length for a legacy save).
-      ctx.persistence.registerNamespace(TYPED_HAZARD_STATE_KEY, (world: WorldState) => ({
-        cursor: world.eventLog.length,
-        lastTimedTick: world.meta.tick,
-      }));
+      ctx.persistence.registerNamespace(TYPED_HAZARD_STATE_KEY, (world: WorldState) => {
+        const latestCompaction = latestCompactedEventId(world.eventLog);
+        return {
+          cursor: world.eventLog.length,
+          lastTimedTick: world.meta.tick,
+          ...(latestCompaction ? { lastCompactedEventId: latestCompaction } : {}),
+        };
+      });
 
-      // F-01a0af2b: rebase the typed-hazards eventLog cursor on log compaction
-      // so subsequent zone-entry hazard scans never stall past log.length.
+      // F-01a0af2b / F-2606b318: rebase the typed-hazards eventLog cursor on log
+      // compaction and record event.id so fallback checks never double-subtract.
       ctx.events.on('event.log.compacted', (event, world) => {
         const dropped = typeof event.payload.droppedCount === 'number' ? event.payload.droppedCount : 0;
-        rebaseTypedHazardCursor(world, dropped);
+        rebaseTypedHazardCursor(world, dropped, event.id);
       });
 
       // Register environment rules
@@ -175,6 +185,15 @@ export function createEnvironmentCore(config?: EnvironmentCoreConfig): EngineMod
         processDecays(world);
         return processEnvironmentTick(world, tickEffects, action.issuedAtTick);
       });
+    },
+
+    init(ctx) {
+      const world = ctx.getWorld?.();
+      if (tickEffects.length > 0 && world) tickEffectsByWorld.setWorld(world, tickEffects);
+    },
+
+    teardown() {
+      for (const unbind of unbinders.splice(0)) unbind();
     },
   };
 }

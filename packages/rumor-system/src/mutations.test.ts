@@ -94,4 +94,15 @@ describe('attributeShiftMutation', () => {
     expect(mutated.claim).toBe('npc_5 saw guard_10 near the gate');
     expect(mutated.mutationCount).toBe(1);
   });
+
+  test("F-2f79d707: inserts spreaderId '$' sequences literally", () => {
+    const rumor = baseRumor({
+      claim: 'guard_1 spread the story',
+      sourceId: 'guard_1',
+    });
+    const mutated = attributeShiftMutation.apply(rumor, defaultCtx({ spreaderId: "agent_$& $1 $`" }));
+
+    expect(mutated.claim).toBe("agent_$& $1 $` spread the story");
+    expect(mutated.mutationCount).toBe(1);
+  });
 });

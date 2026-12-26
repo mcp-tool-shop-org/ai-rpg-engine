@@ -498,5 +498,27 @@ describe('SidecarClient resilience (F-304e8b20, F-7610d24e, F-a88a6267, F-3fdd4c
     await c2.request(METHODS.SUBMIT_ACTION, { seq: 2 });
     expect((c2.mirroredState as WorldState).locationId).toBe('z-2');
   });
+
+  it('rejects malformed JSON-RPC error payloads with INTERNAL_ERROR instead of throwing inside handle() (F-fe56643e)', async () => {
+    const cases: Array<{ error: unknown; expectedMsg: string; expectedCode: number }> = [
+      { error: null, expectedMsg: 'null', expectedCode: ERROR_CODES.INTERNAL_ERROR },
+      { error: 'boom', expectedMsg: 'boom', expectedCode: ERROR_CODES.INTERNAL_ERROR },
+      { error: 42, expectedMsg: '42', expectedCode: ERROR_CODES.INTERNAL_ERROR },
+      { error: { code: 'bad', message: 123 }, expectedMsg: '[object Object]', expectedCode: ERROR_CODES.INTERNAL_ERROR },
+      { error: { code: -32602, message: 'explicit' }, expectedMsg: 'explicit', expectedCode: -32602 },
+    ];
+
+    for (const c of cases) {
+      const sent: RpcMessage[] = [];
+      const client = new SidecarClient((msg) => sent.push(msg), undefined, { requestTimeoutMs: 0 });
+      const pending = client.request(METHODS.SNAPSHOT);
+      const reqId = sent[0].id;
+      expect(() => client.handle({ jsonrpc: '2.0', id: reqId, error: c.error })).not.toThrow();
+      await expect(pending).rejects.toMatchObject({
+        code: c.expectedCode,
+        message: c.expectedMsg,
+      });
+    }
+  });
 });
 

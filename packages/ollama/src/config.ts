@@ -46,16 +46,21 @@ export function clampTimeoutMs(raw: number | undefined): number {
 
 const CLOUD_MODEL_RE = /-cloud\b|:cloud\b/i;
 
-function validateOllamaBaseUrl(raw: string): string {
+export function validateOllamaBaseUrl(raw: string): string {
   let parsed: URL;
   try {
     parsed = new URL(raw);
   } catch (cause) {
-    throw new Error(`Invalid Ollama baseUrl "${raw}": expected an http:// or https:// URL`, { cause });
+    throw new Error('Invalid Ollama baseUrl: expected an http:// or https:// URL', { cause });
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new Error(
       `Invalid Ollama baseUrl scheme "${parsed.protocol}": only http: and https: are allowed`,
+    );
+  }
+  if (parsed.username !== '' || parsed.password !== '') {
+    throw new Error(
+      'Invalid Ollama baseUrl: embedded URL credentials are not allowed (credentials redacted)',
     );
   }
   const host = parsed.hostname.toLowerCase().replace(/\.+$/, '');
@@ -67,7 +72,7 @@ function validateOllamaBaseUrl(raw: string): string {
   return raw;
 }
 
-function validateOllamaModel(model: string): string {
+export function validateOllamaModel(model: string): string {
   if (CLOUD_MODEL_RE.test(model)) {
     throw new Error(
       `Refusing cloud-routed Ollama model "${model}" (matches -cloud / :cloud; zero Ollama Cloud spend policy). Pick a local model instead.`,

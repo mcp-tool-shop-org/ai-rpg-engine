@@ -605,3 +605,56 @@ describe('FileAssetStore Wave 2 security, quota feasibility, atomicity & browser
     }
   });
 });
+
+describe('FileAssetStore Wave 4 quota & actual size consistency', () => {
+  it('F-18051725: ghost repair enforces quota for missing .bin and byte delta for corrupt .bin', async () => {
+    // Missing .bin under maxCount: 1, policy: 'reject'
+    const limitedReject = new FileAssetStore(tmpDir, { maxCount: 1, policy: 'reject' });
+    const a = await limitedReject.put(new Uint8Array([1, 2, 3]), testInput);
+    const aBin = path.join(tmpDir, a.hash.slice(0, 2), `${a.hash}.bin`);
+    await fs.unlink(aBin);
+    const b = await limitedReject.put(new Uint8Array([4, 5, 6]), testInput);
+    await expect(limitedReject.put(new Uint8Array([1, 2, 3]), testInput)).rejects.toBeInstanceOf(OverQuotaError);
+    expect(await limitedReject.has(b.hash)).toBe(true);
+    expect(await limitedReject.has(a.hash)).toBe(false);
+
+    // Missing .bin under maxCount: 1, policy: 'evict-oldest' evicts B to restore A
+    const limitedEvict = new FileAssetStore(tmpDir, { maxCount: 1, policy: 'evict-oldest' });
+    await limitedEvict.put(new Uint8Array([1, 2, 3]), testInput);
+    expect(await limitedEvict.has(a.hash)).toBe(true);
+    expect(await limitedEvict.has(b.hash)).toBe(false);
+
+    // Corrupt .bin growing past maxBytes rejects without dropping the entry
+    const byteDir = await fs.mkdtemp(path.join(os.tmpdir(), 'asset-corrupt-quota-'));
+    try {
+      const byteStore = new FileAssetStore(byteDir, { maxBytes: 5, policy: 'reject' });
+      const orig = new Uint8Array([10, 11, 12, 13, 14]);
+      const meta = await byteStore.put(orig, testInput);
+      const binPath = path.join(byteDir, meta.hash.slice(0, 2), `${meta.hash}.bin`);
+      // Shrink corrupt blob to 2 bytes and add a 3-byte neighbor (total = 5)
+      await fs.writeFile(binPath, new Uint8Array([99, 98]));
+      await byteStore.put(new Uint8Array([20, 21, 22]), testInput);
+      await expect(byteStore.put(orig, testInput)).rejects.toBeInstanceOf(OverQuotaError);
+
+      // Under evict-oldest, restoring the 5-byte corrupt blob evicts the 3-byte neighbor
+      const byteEvict = new FileAssetStore(byteDir, { maxBytes: 5, policy: 'evict-oldest' });
+      await byteEvict.put(orig, testInput);
+      expect(await byteEvict.totalBytes()).toBe(5);
+      expect(await byteEvict.get(meta.hash, { verify: true })).toEqual(orig);
+    } finally {
+      await fs.rm(byteDir, { recursive: true, force: true });
+    }
+  });
+
+  it('F-23cea5ca: list() overlays actual .bin sizeBytes and filters on actual size', async () => {
+    const meta = await store.put(new Uint8Array([1, 2, 3, 4, 5]), testInput);
+    const metaPath = path.join(tmpDir, meta.hash.slice(0, 2), `${meta.hash}.json`);
+    await fs.writeFile(metaPath, JSON.stringify({ ...meta, sizeBytes: 1 }));
+
+    const listed = await store.list();
+    expect(listed).toHaveLength(1);
+    expect(listed[0].sizeBytes).toBe(5);
+    expect(await store.list({ minSize: 4 })).toHaveLength(1);
+    expect(await store.list({ maxSize: 2 })).toHaveLength(0);
+  });
+});

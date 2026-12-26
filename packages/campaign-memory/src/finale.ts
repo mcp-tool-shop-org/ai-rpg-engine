@@ -319,7 +319,11 @@ export function buildFinaleOutline(
     // Check if NPC died in chronicle, and resolve companion-joined vs
     // companion-departed history so departed companions reach companionFates
     // and buildEpilogueSeeds' 'departed' branch (F-b5775251).
-    const diedRecord = npcRecords.find((r) => r.category === 'death' && r.targetId === npc.npcId);
+    const diedRecord = npcRecords.find(
+      (r) =>
+        (r.category === 'death' && r.targetId === npc.npcId) ||
+        (r.category === 'companion-died' && (r.actorId === npc.npcId || r.targetId === npc.npcId)),
+    );
     let lastJoinedIdx = -1;
     let lastDepartedIdx = -1;
     for (let i = 0; i < npcRecords.length; i++) {

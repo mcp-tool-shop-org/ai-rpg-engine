@@ -954,4 +954,47 @@ describe('Wave 2 validator hardening — F-8313eccc, F-973328f3, F-f1bf7597', ()
     expect(badTree.errors.some((e) => e.message.includes('duplicate node id "a"'))).toBe(true);
     expect(badTree.errors.some((e) => e.message.includes('circular progression dependency'))).toBe(true);
   });
+
+  it('F-c5469fa7: rejects ticks duration when value is omitted', () => {
+    const res = validateStatusDefinition({
+      id: 'burning',
+      name: 'Burning',
+      tags: ['debuff'],
+      stacking: 'replace',
+      duration: { type: 'ticks' },
+    });
+    expect(res.ok).toBe(false);
+    expect(res.errors.some((e) => e.path.endsWith('duration.value') && e.message.includes('required'))).toBe(true);
+  });
+
+  it('F-fdad17f6: rejects duplicate stat, resource, and formula IDs in validateRulesetDefinition', () => {
+    const res = validateRulesetDefinition({
+      id: 'dup-ruleset',
+      name: 'Dup Ruleset',
+      version: '1.0.0',
+      stats: [
+        { id: 'might', name: 'Might', default: 5 },
+        { id: 'might', name: 'Might 2', default: 6 },
+      ],
+      resources: [
+        { id: 'mp', name: 'MP', default: 10 },
+        { id: 'mp', name: 'MP 2', default: 20 },
+      ],
+      verbs: [
+        { id: 'strike', name: 'Strike' },
+        { id: 'strike', name: 'Strike 2' },
+      ],
+      formulas: [
+        { id: 'dmg', name: 'Dmg', inputs: ['might'], output: 'hp' },
+        { id: 'dmg', name: 'Dmg 2', inputs: ['might'], output: 'hp' },
+      ],
+      defaultModules: [],
+      progressionModels: [],
+    });
+    expect(res.ok).toBe(false);
+    expect(res.errors.some((e) => e.path.endsWith('.stats') && e.message.includes('duplicate stat id "might"'))).toBe(true);
+    expect(res.errors.some((e) => e.path.endsWith('.resources') && e.message.includes('duplicate resource id "mp"'))).toBe(true);
+    expect(res.errors.some((e) => e.path.endsWith('.verbs') && e.message.includes('duplicate verb id "strike"'))).toBe(true);
+    expect(res.errors.some((e) => e.path.endsWith('.formulas') && e.message.includes('duplicate formula id "dmg"'))).toBe(true);
+  });
 });

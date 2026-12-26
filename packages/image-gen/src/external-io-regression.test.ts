@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { ComfyUIProvider } from './comfyui-provider.js';
 import { PlaceholderProvider } from './placeholder-provider.js';
@@ -151,6 +151,88 @@ describe('external-io wave-2 regressions (image-gen)', () => {
       expect(text).not.toContain('<script');
       expect(text).not.toContain('onload=');
       expect(text).toContain('data-variant="1"');
+    }
+  });
+});
+
+describe('external-io wave-4 regressions (image-gen)', () => {
+  it('F-2935d946: PlaceholderProvider rejects style/filter/external url()/feImage/animateMotion/numeric entities and handles uppercase SVG', async () => {
+    const p = new PlaceholderProvider();
+    const evilVectors = [
+      '<svg width="64" height="64" style="background:url(http://evil.example/x)"><rect width="64" height="64"/></svg>',
+      '<svg width="64" height="64"><rect width="64" height="64" filter="url(http://evil.example/f.svg#x)"/></svg>',
+      '<svg width="64" height="64"><rect width="64" height="64" fill="url(http://evil.example/paint)"/></svg>',
+      '<svg width="64" height="64"><feImage href="http://evil.example/img.png"/></svg>',
+      '<svg width="64" height="64"><animateMotion path="M0,0 L10,10"/></svg>',
+      '<svg width="64" height="64"><text>&#x6a;avascript:alert(1)</text></svg>',
+      '<SVG width="64" height="64"><SCRIPT>alert(1)</SCRIPT></SVG>',
+    ];
+
+    for (const payload of evilVectors) {
+      const res = await p.generate('Portrait of Guard', {
+        initImage: new TextEncoder().encode(payload),
+        width: 64,
+        height: 64,
+      });
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        const text = new TextDecoder().decode(res.image);
+        expect(text).toContain('Portrait placeholder: Guard');
+        expect(text).toContain('data-variant="1"');
+        expect(text).not.toContain('evil.example');
+        expect(text).not.toContain('<feImage');
+        expect(text).not.toContain('<animateMotion');
+        expect(text).not.toContain('<SCRIPT');
+      }
+    }
+
+    // Legitimate uppercase <SVG> without active constructs is accepted
+    const safeUpper = new TextEncoder().encode(
+      '<SVG width="64" height="64"><RECT width="64" height="64" fill="#123456"/></SVG>',
+    );
+    const upperRes = await p.generate('Portrait of Guard', { initImage: safeUpper, width: 64, height: 64 });
+    expect(upperRes.ok).toBe(true);
+    if (upperRes.ok) {
+      const text = new TextDecoder().decode(upperRes.image);
+      expect(text).toContain('#123456');
+      expect(text).toContain('data-variant="1"');
+    }
+  });
+
+  it('F-9b9a0479: ComfyUIProvider validates history image fields and cancels response body in isAvailable()', async () => {
+    const badHistoryMock = await startMock((req, res) => {
+      if (req.method === 'POST' && req.url === '/prompt') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ prompt_id: 'p1' }));
+        return;
+      }
+      if (req.url?.startsWith('/history/p1')) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ p1: { outputs: { '7': { images: [{ subfolder: 123 }] } } } }));
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    const p = new ComfyUIProvider({ baseUrl: badHistoryMock.url, pollIntervalMs: 5, timeoutMs: 500 });
+    const res = await p.generate('test');
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.code).toBe('invalid_response');
+
+    // Verify isAvailable() cancels response body on 200 OK
+    const cancelSpy = vi.fn().mockResolvedValue(undefined);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      body: { cancel: cancelSpy },
+    } as unknown as Response);
+    try {
+      const avail = await p.isAvailable();
+      expect(avail).toBe(true);
+      expect(cancelSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchSpy.mockRestore();
     }
   });
 });

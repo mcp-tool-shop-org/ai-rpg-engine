@@ -459,4 +459,39 @@ describe('discoverInstalledPacks', () => {
     expect(typeof browserMod.registerPack).toBe('function');
     expect(typeof browserMod.validatePackRubric).toBe('function');
   });
+
+  it('F-5a226292: resets lastIndex for global/sticky allowedPackages RegExp rules and derives default engineVersion', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'w4-discover-'));
+    const { readFileSync } = await import('node:fs');
+    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+    const matchingVer = join(dir, 'matching-ver.json');
+    writeFileSync(matchingVer, JSON.stringify({
+      manifest: {
+        id: 'cur-pack',
+        title: 'Cur',
+        version: '1.0.0',
+        engineVersion: pkg.version,
+        ruleset: 'r',
+        modules: [],
+      },
+      zones: [{ id: 'z', name: 'Z' }],
+    }));
+    try {
+      const packs = await discoverInstalledPacks({ from: { moduleUrls: [matchingVer] } });
+      expect(packs[0].meta.id).toBe('cur-pack');
+
+      // Global regex allowlist must not alternate allow/deny across repeated specs
+      const globalRe = /^@ai-rpg-engine\//g;
+      await expect(
+        discoverInstalledPacks({
+          from: {
+            nodeResolution: ['@ai-rpg-engine/starter-fantasy', '@ai-rpg-engine/starter-fantasy'],
+          },
+          allowedPackages: [globalRe],
+        }),
+      ).resolves.toHaveLength(2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

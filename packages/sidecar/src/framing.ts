@@ -36,7 +36,12 @@ export type RpcMessage = Record<string, unknown>;
 
 export type FramingErrorKind = 'malformed-header' | 'bad-length' | 'parse-error' | 'oversize';
 
-export type FramingError = { kind: FramingErrorKind; detail: string };
+export type FramingError = {
+  kind: FramingErrorKind;
+  detail: string;
+  /** True when a declared Content-Length exceeded MAX_MESSAGE_BYTES and the reader entered discard mode. */
+  oversizeBody?: boolean;
+};
 
 /**
  * Hard ceiling on one message, so a hostile or broken peer cannot make the
@@ -231,14 +236,14 @@ export class MessageReader {
           if (b === 13) this.headerScanState = 1;
           else this.headerScanState = 0;
         }
-        if (this.headerScanTotal > MAX_HEADER_BYTES + 4) {
+        if (this.headerScanTotal >= MAX_HEADER_BYTES + 4) {
           return -2;
         }
       }
       this.headerScanChunkIdx += 1;
       this.headerScanByteIdx = 0;
     }
-    return this.bufferedBytes > MAX_HEADER_BYTES ? -2 : -1;
+    return this.bufferedBytes >= MAX_HEADER_BYTES + 4 ? -2 : -1;
   }
 
   private peekPrefix(maxLen: number): Buffer {
@@ -358,7 +363,12 @@ export class MessageReader {
         const header = headerBuf.subarray(0, headerEnd).toString('utf-8');
         const parsedHeader = parseContentLength(header);
         if (!parsedHeader.ok) {
-          this.onError({ kind: parsedHeader.kind, detail: parsedHeader.detail });
+          const oversizeBody = parsedHeader.oversizeLength !== undefined;
+          this.onError({
+            kind: parsedHeader.kind,
+            detail: parsedHeader.detail,
+            ...(oversizeBody ? { oversizeBody: true } : {}),
+          });
           if (parsedHeader.oversizeLength !== undefined) {
             this.discardRemaining = parsedHeader.oversizeLength;
             this.discardJustStarted = true;

@@ -141,7 +141,7 @@ func _drain() -> void:
 
 			var header_end := _find_crlfcrlf(_header_buf, _scan_offset)
 			if header_end < 0:
-				if _header_buf.size() > MAX_HEADER_BYTES:
+				if _header_buf.size() >= MAX_HEADER_BYTES + 4:
 					framing_error.emit("oversize", "header exceeded %d bytes without a terminator" % MAX_HEADER_BYTES)
 					_clear_buffer()
 					return

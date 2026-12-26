@@ -111,4 +111,35 @@ describe('Wave 2 load-gate hardening — F-50cbc1e4, F-5e49ed45, F-d5714a12', ()
     expect(tamperedRes.ok).toBe(false);
     expect(tamperedRes.report).toContain('Content hash mismatch');
   });
+
+  it('F-e945c48e: sanitizes untrusted engineVersion and unresolved module IDs in gate diagnostics', () => {
+    const versionRes = runLoadGate(
+      { zones: [{ id: 'z', name: 'Z' }] },
+      {
+        engineVersion: '4.1.1',
+        manifest: {
+          engineVersion: '>=1.0.0\x1b[31m\nspoof',
+          modules: [],
+        },
+      },
+    );
+    expect(versionRes.ok).toBe(false);
+    expect(versionRes.report).not.toContain('\x1b');
+    expect(versionRes.report).toContain('\\x1b[31m\\nspoof');
+
+    const moduleRes = runLoadGate(
+      { zones: [{ id: 'z', name: 'Z' }] },
+      {
+        engineVersion: '4.1.1',
+        registeredModuleIds: ['combat-core'],
+        manifest: {
+          engineVersion: '>=4.0.0 <5.0.0',
+          modules: ['bad\x1b[31m\nmod'],
+        },
+      },
+    );
+    expect(moduleRes.ok).toBe(false);
+    expect(moduleRes.report).not.toContain('\x1b');
+    expect(moduleRes.report).toContain('bad\\x1b[31m\\nmod');
+  });
 });

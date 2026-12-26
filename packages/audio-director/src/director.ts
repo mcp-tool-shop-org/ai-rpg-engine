@@ -47,6 +47,13 @@ export class AudioDirector {
     this.variantRoll = typeof roll === 'number' && Number.isFinite(roll) ? roll : 0;
   }
 
+  /** Resolve the cooldown key for a command: logical effectId when rewritten to a hash/variant, else resourceId. */
+  private cooldownKey(cmd: AudioCommand): string {
+    return typeof cmd.params.effectId === 'string' && cmd.params.effectId.length > 0
+      ? cmd.params.effectId
+      : cmd.resourceId;
+  }
+
   /** Resolve the cooldown for a resource: per-resource override, else the default. */
   private cooldownFor(resourceId: string): number {
     const override = this.cooldownOverrides[resourceId];
@@ -100,16 +107,18 @@ export class AudioDirector {
       : raw;
 
     // Filter out cooled-down resources, including duplicates within the same
-    // NarrationPlan batch (F-c7d7f1ac).
+    // NarrationPlan batch (F-c7d7f1ac). Key by logical effectId so per-resource
+    // cooldownMs overrides still apply when soundRegistry rewrites resourceId to a hash (F-5651113e).
     const playedSfxInBatch = new Set<string>();
     const filtered = resolved.filter((cmd) => {
       if (cmd.action !== 'play') return true;
-      if (this.isOnCooldown(cmd.resourceId, now)) return false;
+      const cdKey = this.cooldownKey(cmd);
+      if (this.isOnCooldown(cdKey, now)) return false;
       if (cmd.domain === 'sfx') {
-        const cd = this.cooldownFor(cmd.resourceId);
+        const cd = this.cooldownFor(cdKey);
         if (cd > 0) {
-          if (playedSfxInBatch.has(cmd.resourceId)) return false;
-          playedSfxInBatch.add(cmd.resourceId);
+          if (playedSfxInBatch.has(cdKey)) return false;
+          playedSfxInBatch.add(cdKey);
         }
       }
       return true;
@@ -120,10 +129,11 @@ export class AudioDirector {
     if (Number.isFinite(now)) {
       for (const cmd of filtered) {
         if (cmd.action === 'play' && cmd.domain === 'sfx') {
-          this.cooldowns.set(cmd.resourceId, {
-            resourceId: cmd.resourceId,
+          const cdKey = this.cooldownKey(cmd);
+          this.cooldowns.set(cdKey, {
+            resourceId: cdKey,
             lastPlayedMs: now,
-            cooldownMs: this.cooldownFor(cmd.resourceId),
+            cooldownMs: this.cooldownFor(cdKey),
           });
         }
       }
@@ -215,9 +225,9 @@ export class AudioDirector {
    *                   wall time) so the check is deterministic.
    */
   isOnCooldown(resourceId: string, now: number): boolean {
+    if (!Number.isFinite(now)) return true;
     const entry = this.cooldowns.get(resourceId);
     if (!entry) return false;
-    if (!Number.isFinite(now)) return true;
     if (!Number.isFinite(entry.lastPlayedMs)) return false;
     // Clock regression (e.g. save load / reset) must not permanently lock a sound.
     if (now < entry.lastPlayedMs) return false;

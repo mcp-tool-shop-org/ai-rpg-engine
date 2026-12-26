@@ -1063,7 +1063,7 @@ export function applyContentPack(
     let count = 0;
     for (let i = 0; i < placements.length; i++) {
       const rec = placements[i];
-      const label = `placements[${i}](${isRecord(rec) ? String(rec.entityId ?? '?') : '?'})`;
+      const label = `placements[${i}](${sanitizeDiagnosticText(isRecord(rec) ? (rec.entityId ?? '?') : '?')})`;
       if (!options.prevalidated) {
         const r = validateEntityPlacementRecord(rec, label);
         if (r.errors.length > 0) {
@@ -1086,7 +1086,7 @@ export function applyContentPack(
         errors.push({
           path: `${label}.entityId`,
           message:
-            `no entity "${entityId}" in the booted world — a placement writes to an existing EntityState. ` +
+            `no entity "${sanitizeDiagnosticText(entityId)}" in the booted world — a placement writes to an existing EntityState. ` +
             'Check the entity is in this pack\'s entities[] (or was registered by pack code).',
         });
         continue;
@@ -1095,7 +1095,7 @@ export function applyContentPack(
         errors.push({
           path: `${label}.zoneId`,
           message:
-            `no zone "${zoneId}" in the booted world — the entity would be placed nowhere, ` +
+            `no zone "${sanitizeDiagnosticText(zoneId)}" in the booted world — the entity would be placed nowhere, ` +
             'which is the exact gap placements exist to close.',
         });
         continue;
@@ -1212,7 +1212,7 @@ export function applyContentPack(
     let count = 0;
     for (let i = 0; i < itemPlacements.length; i++) {
       const rec = itemPlacements[i];
-      const label = `itemPlacements[${i}](${isRecord(rec) ? String(rec.itemId ?? '?') : '?'})`;
+      const label = `itemPlacements[${i}](${sanitizeDiagnosticText(isRecord(rec) ? (rec.itemId ?? '?') : '?')})`;
       if (!options.prevalidated) {
         const r = validateItemPlacementRecord(rec, label);
         if (r.errors.length > 0) {
@@ -1224,7 +1224,7 @@ export function applyContentPack(
       if (itemCatalogIds.size > 0 && !itemCatalogIds.has(itemId)) {
         errors.push({
           path: `${label}.itemId`,
-          message: `item "${itemId}" is not in pack.items — itemPlacements resolve against this pack's item catalog`,
+          message: `item "${sanitizeDiagnosticText(itemId)}" is not in pack.items — itemPlacements resolve against this pack's item catalog`,
         });
         continue;
       }
@@ -1235,7 +1235,7 @@ export function applyContentPack(
         errors.push({
           path: `${label}.entityId`,
           message:
-            `no entity "${entityId}" in the booted world — itemPlacements give an item to an existing EntityState`,
+            `no entity "${sanitizeDiagnosticText(entityId)}" in the booted world — itemPlacements give an item to an existing EntityState`,
         });
         continue;
       }
@@ -1615,7 +1615,11 @@ export function applyContentPack(
  *       : []),
  *   ],
  * });
- * applyContentPack(engine, pack, { profiles, channels: createStandardChannels() });
+ * applyContentPack(engine, pack, {
+ *   profiles,
+ *   channels: createStandardChannels(),
+ *   consumedKeys: consumedKeysFromSession(session),
+ * });
  * ```
  *
  * `applyContentPack` in that last line also stamps `world.playerId` (and
@@ -1979,6 +1983,18 @@ function cloneFactions(
         reason: 'needs-module-vocabulary',
         detail:
           `unresolved faction "${id}" — expected { id, name, reputation (finite), disposition }. ` +
+          'Dropped, not refused (does not flip applyContentPack.ok).',
+      });
+      continue;
+    }
+    if (rec.id !== id) {
+      const safeKey = sanitizeDiagnosticText(id);
+      const safeRecId = sanitizeDiagnosticText(rec.id);
+      dropped.push({
+        path: `pack.factions.${safeKey}.id`,
+        reason: 'needs-module-vocabulary',
+        detail:
+          `faction record id "${safeRecId}" does not match map key "${safeKey}". ` +
           'Dropped, not refused (does not flip applyContentPack.ok).',
       });
       continue;
