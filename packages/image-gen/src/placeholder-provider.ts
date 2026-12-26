@@ -59,9 +59,22 @@ function extractNameAndSubtitle(prompt: string): { name: string; subtitle: strin
     if (/\b(oil painting|digital art|concept art|cinematic lighting|painterly|illustration|neon lighting|dramatic lighting|high contrast)\b/i.test(seg)) {
       break;
     }
-    identity.push(seg.replace(/[.…]+$/u, '').trim());
+    identity.push(trimTrailingEllipsis(seg).trim());
   }
   return { name, subtitle: identity.find(Boolean) ?? '', kind: rawKind };
+}
+
+function trimTrailingEllipsis(s: string): string {
+  let end = s.length;
+  while (end > 0) {
+    const ch = s.charCodeAt(end - 1);
+    if (ch === 46 || ch === 0x2026) {
+      end--;
+    } else {
+      break;
+    }
+  }
+  return end === s.length ? s : s.slice(0, end);
 }
 
 function clipId(name: string): string {

@@ -373,7 +373,7 @@ function matchWildcardExportTarget(exportsObj, subpathKey) {
       if (raw) {
         const matched = subpathKey.slice(prefix.length, subpathKey.length - suffix.length);
         bestPrefixLen = prefix.length;
-        bestTarget = raw.replace('*', matched);
+        bestTarget = raw.replaceAll('*', matched);
       }
     }
   }

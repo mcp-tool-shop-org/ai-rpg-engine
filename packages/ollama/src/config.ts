@@ -46,6 +46,12 @@ export function clampTimeoutMs(raw: number | undefined): number {
 
 const CLOUD_MODEL_RE = /-cloud\b|:cloud\b/i;
 
+function trimTrailingChar(s: string, chCode: number): string {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === chCode) end--;
+  return end === s.length ? s : s.slice(0, end);
+}
+
 export function validateOllamaBaseUrl(raw: string): string {
   let parsed: URL;
   try {
@@ -68,13 +74,13 @@ export function validateOllamaBaseUrl(raw: string): string {
       'Invalid Ollama baseUrl: query strings and fragments are not allowed (redacted). Remove any "?..." or "#..." suffix from AI_RPG_ENGINE_OLLAMA_URL / --url.',
     );
   }
-  const host = parsed.hostname.toLowerCase().replace(/\.+$/, '');
+  const host = trimTrailingChar(parsed.hostname.toLowerCase(), 46);
   if (host === 'ollama.com' || host.endsWith('.ollama.com')) {
     throw new Error(
       `Refusing Ollama Cloud endpoint "${host}" (zero Ollama Cloud spend policy). Point AI_RPG_ENGINE_OLLAMA_URL / --url at a local Ollama daemon.`,
     );
   }
-  return raw.replace(/\/+$/, '');
+  return trimTrailingChar(raw, 47);
 }
 
 export function validateOllamaModel(model: string): string {

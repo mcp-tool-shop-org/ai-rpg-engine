@@ -933,8 +933,8 @@
         "path": ".polyglot-pins.json"
       },
       {
-        "commits": 62,
-        "lines": 2370,
+        "commits": 63,
+        "lines": 2386,
         "path": "CHANGELOG.md"
       },
       {
@@ -953,28 +953,28 @@
         "path": "PHILOSOPHY.md"
       },
       {
-        "commits": 34,
-        "lines": 2798,
+        "commits": 35,
+        "lines": 2800,
         "path": "README.es.md"
       },
       {
-        "commits": 34,
-        "lines": 2436,
+        "commits": 35,
+        "lines": 2438,
         "path": "README.fr.md"
       },
       {
-        "commits": 34,
-        "lines": 2606,
+        "commits": 35,
+        "lines": 2608,
         "path": "README.hi.md"
       },
       {
-        "commits": 34,
-        "lines": 2985,
+        "commits": 35,
+        "lines": 2987,
         "path": "README.it.md"
       },
       {
-        "commits": 34,
-        "lines": 2569,
+        "commits": 35,
+        "lines": 2571,
         "path": "README.ja.md"
       },
       {
@@ -983,18 +983,18 @@
         "path": "README.md"
       },
       {
-        "commits": 34,
-        "lines": 2270,
+        "commits": 35,
+        "lines": 2272,
         "path": "README.pt-BR.md"
       },
       {
-        "commits": 34,
-        "lines": 2975,
+        "commits": 35,
+        "lines": 2977,
         "path": "README.zh.md"
       },
       {
-        "commits": 24,
-        "lines": 62,
+        "commits": 25,
+        "lines": 66,
         "path": "SCORECARD.md"
       },
       {
@@ -1003,13 +1003,13 @@
         "path": "SECURITY.md"
       },
       {
-        "commits": 48,
-        "lines": 120,
+        "commits": 49,
+        "lines": 122,
         "path": "SHIP_GATE.md"
       },
       {
-        "commits": 30,
-        "lines": 1102,
+        "commits": 31,
+        "lines": 1111,
         "path": "atlas/README.md"
       },
       {
@@ -1018,18 +1018,18 @@
         "path": "atlas/boundaries.yaml"
       },
       {
-        "commits": 30,
-        "lines": 7416,
+        "commits": 31,
+        "lines": 7443,
         "path": "atlas/page.json"
       },
       {
-        "commits": 30,
-        "lines": 57525,
+        "commits": 31,
+        "lines": 57675,
         "path": "atlas/statistics.json"
       },
       {
-        "commits": 30,
-        "lines": 168255,
+        "commits": 31,
+        "lines": 168555,
         "path": "atlas/structure.json"
       },
       {
@@ -1133,8 +1133,8 @@
         "path": "docs/examples/cross-world.ts"
       },
       {
-        "commits": 4,
-        "lines": 362,
+        "commits": 5,
+        "lines": 366,
         "path": "docs/examples/examples.test.ts"
       },
       {
@@ -1488,8 +1488,8 @@
         "path": "docs/handbook/appendix-d-cli-reference.md"
       },
       {
-        "commits": 16,
-        "lines": 91,
+        "commits": 17,
+        "lines": 93,
         "path": "docs/handbook/index.md"
       },
       {
@@ -1593,18 +1593,23 @@
         "path": "fixtures/verify_state_digest_vectors.gd"
       },
       {
-        "commits": 56,
-        "lines": 5272,
+        "commits": 57,
+        "lines": 5403,
         "path": "package-lock.json"
       },
       {
-        "commits": 45,
-        "lines": 100,
+        "commits": 46,
+        "lines": 102,
         "path": "package.json"
       },
       {
-        "commits": 41,
-        "lines": 95,
+        "commits": 1,
+        "lines": 14,
+        "path": "packages/asset-registry/README.md"
+      },
+      {
+        "commits": 42,
+        "lines": 97,
         "path": "packages/asset-registry/package.json"
       },
       {
@@ -1673,8 +1678,13 @@
         "path": "packages/asset-registry/src/types.ts"
       },
       {
-        "commits": 41,
-        "lines": 107,
+        "commits": 1,
+        "lines": 8,
+        "path": "packages/audio-director/README.md"
+      },
+      {
+        "commits": 42,
+        "lines": 109,
         "path": "packages/audio-director/package.json"
       },
       {
@@ -1708,8 +1718,8 @@
         "path": "packages/campaign-memory/README.md"
       },
       {
-        "commits": 43,
-        "lines": 93,
+        "commits": 44,
+        "lines": 95,
         "path": "packages/campaign-memory/package.json"
       },
       {
@@ -1818,8 +1828,8 @@
         "path": "packages/character-creation/README.zh.md"
       },
       {
-        "commits": 42,
-        "lines": 117,
+        "commits": 43,
+        "lines": 119,
         "path": "packages/character-creation/package.json"
       },
       {
@@ -1928,8 +1938,8 @@
         "path": "packages/character-profile/README.zh.md"
       },
       {
-        "commits": 44,
-        "lines": 141,
+        "commits": 45,
+        "lines": 143,
         "path": "packages/character-profile/package.json"
       },
       {
@@ -2013,8 +2023,8 @@
         "path": "packages/cli/README.md"
       },
       {
-        "commits": 45,
-        "lines": 148,
+        "commits": 46,
+        "lines": 150,
         "path": "packages/cli/package.json"
       },
       {
@@ -2503,8 +2513,8 @@
         "path": "packages/content-schema/README.ja.md"
       },
       {
-        "commits": 4,
-        "lines": 62,
+        "commits": 5,
+        "lines": 63,
         "path": "packages/content-schema/README.md"
       },
       {
@@ -2518,8 +2528,8 @@
         "path": "packages/content-schema/README.zh.md"
       },
       {
-        "commits": 42,
-        "lines": 109,
+        "commits": 43,
+        "lines": 111,
         "path": "packages/content-schema/package.json"
       },
       {
@@ -2703,8 +2713,8 @@
         "path": "packages/core/README.zh.md"
       },
       {
-        "commits": 40,
-        "lines": 83,
+        "commits": 41,
+        "lines": 85,
         "path": "packages/core/package.json"
       },
       {
@@ -2938,8 +2948,8 @@
         "path": "packages/equipment/README.zh.md"
       },
       {
-        "commits": 42,
-        "lines": 95,
+        "commits": 43,
+        "lines": 97,
         "path": "packages/equipment/package.json"
       },
       {
@@ -3003,13 +3013,18 @@
         "path": "packages/equipment/tsconfig.test.json"
       },
       {
-        "commits": 6,
-        "lines": 56,
+        "commits": 7,
+        "lines": 78,
         "path": "packages/image-gen/README.md"
       },
       {
-        "commits": 42,
-        "lines": 94,
+        "commits": 1,
+        "lines": 7,
+        "path": "packages/image-gen/docs/placeholder-aldric.svg"
+      },
+      {
+        "commits": 43,
+        "lines": 96,
         "path": "packages/image-gen/package.json"
       },
       {
@@ -3103,8 +3118,8 @@
         "path": "packages/ledger-adapter/README.md"
       },
       {
-        "commits": 34,
-        "lines": 137,
+        "commits": 35,
+        "lines": 139,
         "path": "packages/ledger-adapter/package.json"
       },
       {
@@ -3343,8 +3358,8 @@
         "path": "packages/ledger-adapter/tsconfig.test.json"
       },
       {
-        "commits": 41,
-        "lines": 161,
+        "commits": 42,
+        "lines": 163,
         "path": "packages/modules/package.json"
       },
       {
@@ -4318,8 +4333,8 @@
         "path": "packages/ollama/README.zh.md"
       },
       {
-        "commits": 41,
-        "lines": 100,
+        "commits": 42,
+        "lines": 102,
         "path": "packages/ollama/package.json"
       },
       {
@@ -4898,8 +4913,8 @@
         "path": "packages/pack-registry/README.ja.md"
       },
       {
-        "commits": 9,
-        "lines": 56,
+        "commits": 10,
+        "lines": 91,
         "path": "packages/pack-registry/README.md"
       },
       {
@@ -4913,8 +4928,8 @@
         "path": "packages/pack-registry/README.zh.md"
       },
       {
-        "commits": 43,
-        "lines": 105,
+        "commits": 44,
+        "lines": 107,
         "path": "packages/pack-registry/package.json"
       },
       {
@@ -4993,13 +5008,13 @@
         "path": "packages/pack-registry/tsconfig.json"
       },
       {
-        "commits": 2,
-        "lines": 36,
+        "commits": 3,
+        "lines": 43,
         "path": "packages/presentation/README.md"
       },
       {
-        "commits": 40,
-        "lines": 83,
+        "commits": 41,
+        "lines": 85,
         "path": "packages/presentation/package.json"
       },
       {
@@ -5038,8 +5053,8 @@
         "path": "packages/rumor-system/README.md"
       },
       {
-        "commits": 40,
-        "lines": 83,
+        "commits": 41,
+        "lines": 85,
         "path": "packages/rumor-system/package.json"
       },
       {
@@ -5113,8 +5128,8 @@
         "path": "packages/sidecar/gdscript/sidecar_client.gd"
       },
       {
-        "commits": 19,
-        "lines": 142,
+        "commits": 20,
+        "lines": 144,
         "path": "packages/sidecar/package.json"
       },
       {
@@ -5223,13 +5238,13 @@
         "path": "packages/sidecar/tsconfig.json"
       },
       {
-        "commits": 5,
-        "lines": 74,
+        "commits": 6,
+        "lines": 106,
         "path": "packages/soundpack-core/README.md"
       },
       {
-        "commits": 41,
-        "lines": 95,
+        "commits": 42,
+        "lines": 97,
         "path": "packages/soundpack-core/package.json"
       },
       {
@@ -5343,8 +5358,8 @@
         "path": "packages/starter-bounty-hunter/README.ja.md"
       },
       {
-        "commits": 5,
-        "lines": 222,
+        "commits": 6,
+        "lines": 234,
         "path": "packages/starter-bounty-hunter/README.md"
       },
       {
@@ -5358,8 +5373,8 @@
         "path": "packages/starter-bounty-hunter/README.zh.md"
       },
       {
-        "commits": 17,
-        "lines": 139,
+        "commits": 18,
+        "lines": 141,
         "path": "packages/starter-bounty-hunter/package.json"
       },
       {
@@ -5373,8 +5388,8 @@
         "path": "packages/starter-bounty-hunter/src/content-truth.test.ts"
       },
       {
-        "commits": 22,
-        "lines": 2217,
+        "commits": 23,
+        "lines": 2221,
         "path": "packages/starter-bounty-hunter/src/content.ts"
       },
       {
@@ -5453,8 +5468,8 @@
         "path": "packages/starter-colony/README.ja.md"
       },
       {
-        "commits": 4,
-        "lines": 28,
+        "commits": 5,
+        "lines": 30,
         "path": "packages/starter-colony/README.md"
       },
       {
@@ -5468,8 +5483,8 @@
         "path": "packages/starter-colony/README.zh.md"
       },
       {
-        "commits": 41,
-        "lines": 96,
+        "commits": 42,
+        "lines": 98,
         "path": "packages/starter-colony/package.json"
       },
       {
@@ -5488,8 +5503,8 @@
         "path": "packages/starter-colony/src/content.test.ts"
       },
       {
-        "commits": 33,
-        "lines": 776,
+        "commits": 34,
+        "lines": 780,
         "path": "packages/starter-colony/src/content.ts"
       },
       {
@@ -5538,13 +5553,13 @@
         "path": "packages/starter-cyberpunk/README.hi.md"
       },
       {
-        "commits": 2,
-        "lines": 4,
+        "commits": 3,
+        "lines": 6,
         "path": "packages/starter-cyberpunk/README.md"
       },
       {
-        "commits": 41,
-        "lines": 103,
+        "commits": 42,
+        "lines": 105,
         "path": "packages/starter-cyberpunk/package.json"
       },
       {
@@ -5558,8 +5573,8 @@
         "path": "packages/starter-cyberpunk/src/content.test.ts"
       },
       {
-        "commits": 31,
-        "lines": 678,
+        "commits": 32,
+        "lines": 682,
         "path": "packages/starter-cyberpunk/src/content.ts"
       },
       {
@@ -5643,8 +5658,8 @@
         "path": "packages/starter-detective/README.ja.md"
       },
       {
-        "commits": 4,
-        "lines": 8,
+        "commits": 5,
+        "lines": 10,
         "path": "packages/starter-detective/README.md"
       },
       {
@@ -5658,8 +5673,8 @@
         "path": "packages/starter-detective/README.zh.md"
       },
       {
-        "commits": 41,
-        "lines": 95,
+        "commits": 42,
+        "lines": 97,
         "path": "packages/starter-detective/package.json"
       },
       {
@@ -5678,8 +5693,8 @@
         "path": "packages/starter-detective/src/content.test.ts"
       },
       {
-        "commits": 33,
-        "lines": 770,
+        "commits": 34,
+        "lines": 774,
         "path": "packages/starter-detective/src/content.ts"
       },
       {
@@ -5728,13 +5743,13 @@
         "path": "packages/starter-detective/src/setup.ts"
       },
       {
-        "commits": 2,
-        "lines": 4,
+        "commits": 3,
+        "lines": 6,
         "path": "packages/starter-fantasy/README.md"
       },
       {
-        "commits": 46,
-        "lines": 115,
+        "commits": 47,
+        "lines": 117,
         "path": "packages/starter-fantasy/package.json"
       },
       {
@@ -5753,8 +5768,8 @@
         "path": "packages/starter-fantasy/src/content-truth.test.ts"
       },
       {
-        "commits": 19,
-        "lines": 1644,
+        "commits": 20,
+        "lines": 1648,
         "path": "packages/starter-fantasy/src/content.json"
       },
       {
@@ -5763,8 +5778,8 @@
         "path": "packages/starter-fantasy/src/content.test.ts"
       },
       {
-        "commits": 39,
-        "lines": 959,
+        "commits": 40,
+        "lines": 963,
         "path": "packages/starter-fantasy/src/content.ts"
       },
       {
@@ -5843,8 +5858,8 @@
         "path": "packages/starter-gladiator/README.ja.md"
       },
       {
-        "commits": 4,
-        "lines": 8,
+        "commits": 5,
+        "lines": 10,
         "path": "packages/starter-gladiator/README.md"
       },
       {
@@ -5858,8 +5873,8 @@
         "path": "packages/starter-gladiator/README.zh.md"
       },
       {
-        "commits": 41,
-        "lines": 96,
+        "commits": 42,
+        "lines": 98,
         "path": "packages/starter-gladiator/package.json"
       },
       {
@@ -5878,8 +5893,8 @@
         "path": "packages/starter-gladiator/src/content.test.ts"
       },
       {
-        "commits": 32,
-        "lines": 719,
+        "commits": 33,
+        "lines": 723,
         "path": "packages/starter-gladiator/src/content.ts"
       },
       {
@@ -5968,8 +5983,8 @@
         "path": "packages/starter-merchant/README.ja.md"
       },
       {
-        "commits": 4,
-        "lines": 220,
+        "commits": 5,
+        "lines": 224,
         "path": "packages/starter-merchant/README.md"
       },
       {
@@ -5983,8 +5998,8 @@
         "path": "packages/starter-merchant/README.zh.md"
       },
       {
-        "commits": 23,
-        "lines": 153,
+        "commits": 24,
+        "lines": 155,
         "path": "packages/starter-merchant/package.json"
       },
       {
@@ -6003,8 +6018,8 @@
         "path": "packages/starter-merchant/src/content.test.ts"
       },
       {
-        "commits": 28,
-        "lines": 2513,
+        "commits": 29,
+        "lines": 2517,
         "path": "packages/starter-merchant/src/content.ts"
       },
       {
@@ -6078,13 +6093,13 @@
         "path": "packages/starter-merchant/tsconfig.json"
       },
       {
-        "commits": 2,
-        "lines": 4,
+        "commits": 3,
+        "lines": 6,
         "path": "packages/starter-pirate/README.md"
       },
       {
-        "commits": 41,
-        "lines": 95,
+        "commits": 42,
+        "lines": 97,
         "path": "packages/starter-pirate/package.json"
       },
       {
@@ -6103,8 +6118,8 @@
         "path": "packages/starter-pirate/src/content.test.ts"
       },
       {
-        "commits": 35,
-        "lines": 908,
+        "commits": 36,
+        "lines": 912,
         "path": "packages/starter-pirate/src/content.ts"
       },
       {
@@ -6178,8 +6193,8 @@
         "path": "packages/starter-ronin/README.ja.md"
       },
       {
-        "commits": 4,
-        "lines": 8,
+        "commits": 5,
+        "lines": 10,
         "path": "packages/starter-ronin/README.md"
       },
       {
@@ -6193,8 +6208,8 @@
         "path": "packages/starter-ronin/README.zh.md"
       },
       {
-        "commits": 41,
-        "lines": 96,
+        "commits": 42,
+        "lines": 98,
         "path": "packages/starter-ronin/package.json"
       },
       {
@@ -6213,8 +6228,8 @@
         "path": "packages/starter-ronin/src/content.test.ts"
       },
       {
-        "commits": 31,
-        "lines": 747,
+        "commits": 32,
+        "lines": 751,
         "path": "packages/starter-ronin/src/content.ts"
       },
       {
@@ -6288,8 +6303,8 @@
         "path": "packages/starter-vampire/README.ja.md"
       },
       {
-        "commits": 4,
-        "lines": 8,
+        "commits": 5,
+        "lines": 10,
         "path": "packages/starter-vampire/README.md"
       },
       {
@@ -6303,8 +6318,8 @@
         "path": "packages/starter-vampire/README.zh.md"
       },
       {
-        "commits": 41,
-        "lines": 96,
+        "commits": 42,
+        "lines": 98,
         "path": "packages/starter-vampire/package.json"
       },
       {
@@ -6323,8 +6338,8 @@
         "path": "packages/starter-vampire/src/content.test.ts"
       },
       {
-        "commits": 31,
-        "lines": 708,
+        "commits": 32,
+        "lines": 712,
         "path": "packages/starter-vampire/src/content.ts"
       },
       {
@@ -6398,8 +6413,8 @@
         "path": "packages/starter-weird-west/README.ja.md"
       },
       {
-        "commits": 4,
-        "lines": 28,
+        "commits": 5,
+        "lines": 30,
         "path": "packages/starter-weird-west/README.md"
       },
       {
@@ -6413,8 +6428,8 @@
         "path": "packages/starter-weird-west/README.zh.md"
       },
       {
-        "commits": 41,
-        "lines": 96,
+        "commits": 42,
+        "lines": 98,
         "path": "packages/starter-weird-west/package.json"
       },
       {
@@ -6428,8 +6443,8 @@
         "path": "packages/starter-weird-west/src/content.test.ts"
       },
       {
-        "commits": 33,
-        "lines": 826,
+        "commits": 34,
+        "lines": 830,
         "path": "packages/starter-weird-west/src/content.ts"
       },
       {
@@ -6478,13 +6493,13 @@
         "path": "packages/starter-weird-west/src/setup.ts"
       },
       {
-        "commits": 2,
-        "lines": 4,
+        "commits": 3,
+        "lines": 6,
         "path": "packages/starter-zombie/README.md"
       },
       {
-        "commits": 41,
-        "lines": 95,
+        "commits": 42,
+        "lines": 97,
         "path": "packages/starter-zombie/package.json"
       },
       {
@@ -6503,8 +6518,8 @@
         "path": "packages/starter-zombie/src/content.test.ts"
       },
       {
-        "commits": 34,
-        "lines": 753,
+        "commits": 35,
+        "lines": 757,
         "path": "packages/starter-zombie/src/content.ts"
       },
       {
@@ -6563,8 +6578,8 @@
         "path": "packages/terminal-ui/README.md"
       },
       {
-        "commits": 42,
-        "lines": 106,
+        "commits": 43,
+        "lines": 108,
         "path": "packages/terminal-ui/package.json"
       },
       {
@@ -6648,13 +6663,13 @@
         "path": "site/astro.config.mjs"
       },
       {
-        "commits": 3,
-        "lines": 6730,
+        "commits": 4,
+        "lines": 6841,
         "path": "site/package-lock.json"
       },
       {
-        "commits": 1,
-        "lines": 4,
+        "commits": 2,
+        "lines": 8,
         "path": "site/package.json"
       },
       {
@@ -6993,13 +7008,13 @@
         "path": "site/src/content/docs/handbook/beginners.md"
       },
       {
-        "commits": 23,
-        "lines": 545,
+        "commits": 24,
+        "lines": 547,
         "path": "site/src/content/docs/handbook/index.md"
       },
       {
-        "commits": 22,
-        "lines": 153,
+        "commits": 23,
+        "lines": 155,
         "path": "site/src/site-config.ts"
       },
       {
@@ -7023,8 +7038,8 @@
         "path": "templates/starter/SCAFFOLD.md"
       },
       {
-        "commits": 42,
-        "lines": 187,
+        "commits": 43,
+        "lines": 201,
         "path": "templates/starter/package.json"
       },
       {
@@ -7083,9 +7098,9 @@
     "level": "full",
     "reason": "at least 30 qualifying commits, and at least 20 source files reach 10 revisions"
   },
-  "generatedAt": "2026-12-26T05:45:47.805Z",
+  "generatedAt": "2026-12-26T06:00:17.170Z",
   "generatedFrom": {
-    "commit": "80b3b63b7361e5d97285d3f04a91204c046ab2a8"
+    "commit": "df29ff6234bd9dbe8ef9fa5626ca714d2f542c4d"
   },
   "packageImports": {
     "filesWithLeftOutImports": 0,
@@ -7099,197 +7114,148 @@
     {
       "a": "README.es.md",
       "b": "README.fr.md",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "README.es.md",
       "b": "README.hi.md",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "README.es.md",
       "b": "README.it.md",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "README.es.md",
       "b": "README.ja.md",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "README.es.md",
-      "b": "README.md",
-      "either": 24,
-      "shared": 12,
-      "strength": 0.5
-    },
-    {
-      "a": "README.es.md",
       "b": "README.pt-BR.md",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "README.es.md",
       "b": "README.zh.md",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "README.fr.md",
       "b": "README.hi.md",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "README.fr.md",
       "b": "README.it.md",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "README.fr.md",
       "b": "README.ja.md",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "README.fr.md",
-      "b": "README.md",
-      "either": 24,
-      "shared": 12,
-      "strength": 0.5
-    },
-    {
-      "a": "README.fr.md",
       "b": "README.pt-BR.md",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "README.fr.md",
       "b": "README.zh.md",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "README.hi.md",
       "b": "README.it.md",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "README.hi.md",
       "b": "README.ja.md",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "README.hi.md",
-      "b": "README.md",
-      "either": 24,
-      "shared": 12,
-      "strength": 0.5
-    },
-    {
-      "a": "README.hi.md",
       "b": "README.pt-BR.md",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "README.hi.md",
       "b": "README.zh.md",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "README.it.md",
       "b": "README.ja.md",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "README.it.md",
-      "b": "README.md",
-      "either": 24,
-      "shared": 12,
-      "strength": 0.5
-    },
-    {
-      "a": "README.it.md",
       "b": "README.pt-BR.md",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "README.it.md",
       "b": "README.zh.md",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "README.ja.md",
-      "b": "README.md",
-      "either": 24,
-      "shared": 12,
-      "strength": 0.5
-    },
-    {
-      "a": "README.ja.md",
       "b": "README.pt-BR.md",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "README.ja.md",
       "b": "README.zh.md",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
-    },
-    {
-      "a": "README.md",
-      "b": "README.pt-BR.md",
-      "either": 24,
-      "shared": 12,
-      "strength": 0.5
-    },
-    {
-      "a": "README.md",
-      "b": "README.zh.md",
-      "either": 24,
-      "shared": 12,
-      "strength": 0.5
     },
     {
       "a": "README.pt-BR.md",
       "b": "README.zh.md",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
@@ -10509,16 +10475,16 @@
     "floor": "strong",
     "floorHeld": false,
     "floorTrigger": null,
-    "headDate": "2026-12-26T00:30:09-05:00",
+    "headDate": "2026-12-26T00:50:48-05:00",
     "inScopeFiles": 1506,
     "pinnedStart": null,
     "priorFloor": "strong",
-    "qualifyingCommits": 454,
+    "qualifyingCommits": 455,
     "qualifyingMinimum": 30,
     "revisions": 5,
     "shared": 10,
     "sharedFloorUsed": 10,
-    "since": "2026-06-29T05:30:09.000Z",
+    "since": "2026-06-29T05:50:48.000Z",
     "sourceExtensions": [
       ".js",
       ".mjs",

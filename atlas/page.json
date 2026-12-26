@@ -208,24 +208,24 @@
   ],
   "changes": {
     "fileCounts": {
-      "added": 1,
+      "added": 0,
       "assigned": 0,
-      "changed": 75,
+      "changed": 16,
       "moved": 0,
-      "parts": 35,
+      "parts": 8,
       "removed": 0,
       "unassigned": 0
     },
     "items": [
       {
         "kind": "counts",
-        "sentence": "Nothing structural changed since 2026-12-26; 1 file added and 75 changed content.",
+        "sentence": "Nothing structural changed since 2026-12-26; 16 files changed content.",
         "subjects": []
       }
     ],
     "since": {
-      "commit": "6405e8157338ba507eb4a1ab4e236b225775ab22",
-      "generatedAt": "2026-12-26T05:29:57.391Z"
+      "commit": "80b3b63b7361e5d97285d3f04a91204c046ab2a8",
+      "generatedAt": "2026-12-26T05:45:47.805Z"
     },
     "unchanged": true
   },
@@ -311,7 +311,7 @@
     "Window: 180 days; a pair counts from 10 shared commits, since 63 source files reach 10 revisions; the floor falls to 3 when fewer than 20 do."
   ],
   "changesTogetherWithTests": 12,
-  "commit": "80b3b63b7361e5d97285d3f04a91204c046ab2a8",
+  "commit": "df29ff6234bd9dbe8ef9fa5626ca714d2f542c4d",
   "defaultBranch": "main",
   "derived": "40 parts, mostly TypeScript (898 files), JavaScript (14), GDScript (3), CSS (2) and Astro (1). Work enters through 7 doors; CI and Release each reach 35 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.",
   "doors": [
@@ -1617,7 +1617,7 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-26T05:45:47.805Z",
+  "generatedAt": "2026-12-26T06:00:17.170Z",
   "limits": [
     "6 imports could not be resolved: `fixtures/verify_state_digest_vectors.gd` imports `res://framing.gd`; `fixtures/verify_state_digest_vectors.gd` imports `res://sidecar_client.gd`; `packages/cli/src/external-pack.ts` imports a path built at run time; and 3 more.",
     "7 writes and 45 reads use paths built at run time and are not named here.",

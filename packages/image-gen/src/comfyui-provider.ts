@@ -125,8 +125,8 @@ function validateBaseUrl(raw: string): { baseUrl: string; safeBaseUrl: string } 
       'Invalid ComfyUI baseUrl: query strings and fragments are not allowed (redacted). Remove any "?..." or "#..." suffix from baseUrl.',
     );
   }
-  const baseUrl = raw.replace(/\/+$/, '');
-  const safePath = parsed.pathname.replace(/\/+$/, '');
+  const baseUrl = trimTrailingSlashes(raw);
+  const safePath = trimTrailingSlashes(parsed.pathname);
   const safeBaseUrl = `${parsed.origin}${safePath}`;
   return { baseUrl, safeBaseUrl };
 }
@@ -135,6 +135,12 @@ function scrubErrorUrlSecrets(message: string): string {
   return message
     .replace(/(https?:\/\/)[^@\s/]+@/gi, '$1***@')
     .replace(/([?&][^\s&"'=]+)=[^\s&"']*/g, '$1=***');
+}
+
+function trimTrailingSlashes(s: string): string {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 47) end--;
+  return end === s.length ? s : s.slice(0, end);
 }
 
 function sanitizeUrlForLog(raw: string): string {

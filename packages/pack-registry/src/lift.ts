@@ -340,7 +340,10 @@ export type JsonPackLiftOptions = {
 };
 
 function stemFromSource(source: string): string {
-  const withoutQuery = source.replace(/[?#].*$/, '');
+  const qIdx = source.indexOf('?');
+  const hIdx = source.indexOf('#');
+  const cutIdx = qIdx === -1 ? hIdx : hIdx === -1 ? qIdx : Math.min(qIdx, hIdx);
+  const withoutQuery = cutIdx === -1 ? source : source.slice(0, cutIdx);
   const segments = withoutQuery.split(/[\\/]+/).filter((s) => s.length > 0);
   const last = segments[segments.length - 1] ?? 'json-pack';
   let decoded = last;

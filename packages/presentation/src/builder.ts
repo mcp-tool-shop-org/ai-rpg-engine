@@ -359,6 +359,14 @@ function selectActiveDialogueEvent(
   return undefined;
 }
 
+function trimHyphens(s: string): string {
+  let start = 0;
+  let end = s.length;
+  while (start < end && s.charCodeAt(start) === 45) start++;
+  while (end > start && s.charCodeAt(end - 1) === 45) end--;
+  return start === 0 && end === s.length ? s : s.slice(start, end);
+}
+
 /**
  * Derive a SpeakerCue from an already-selected active dialogue node.
  */
@@ -370,10 +378,7 @@ function speakerFromDialogueEvent(event: NarrationSourceEvent): SpeakerCue {
   // embedder maps voice ids to actual voices; the terminal ignores them.
   const trimmedSpeaker = typeof rawSpeaker === 'string' ? rawSpeaker.trim() : '';
   const name = trimmedSpeaker.length > 0 ? trimmedSpeaker : 'narrator';
-  const voiceSlug = name
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, '-')
-    .replace(/^-+|-+$/g, '');
+  const voiceSlug = trimHyphens(name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-'));
   // dialogueHint is a manner/delivery fragment ("evasive, deflecting,
   // changing subject") — exactly what SpeakerCue.emotion wants, and it is
   // already a freeform string, so this is a zero-schema-change read: use

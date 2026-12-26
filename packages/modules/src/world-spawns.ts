@@ -254,9 +254,17 @@ export function registerConditionalSpawns(
       addedEntities++;
     }
     // Ensure pre-merge applyContentPack didn't prematurely place the conditional entity
-    const entity = world.entities[rec.entityId];
-    if (entity && !rec.spawned && entity.zoneId === rec.zoneId) {
-      delete (entity as { zoneId?: string }).zoneId;
+    const entId = rec.entityId;
+    if (
+      entId !== '__proto__' &&
+      entId !== 'constructor' &&
+      entId !== 'prototype' &&
+      Object.hasOwn(world.entities, entId)
+    ) {
+      const entity = world.entities[entId];
+      if (entity && !rec.spawned && entity.zoneId === rec.zoneId) {
+        delete (entity as { zoneId?: string }).zoneId;
+      }
     }
   }
 
@@ -641,9 +649,17 @@ function ingestWorldSpawnsState(
       existingEntityKeys.add(key);
       applied++;
     }
-    const entity = world.entities[rec.entityId];
-    if (entity && !rec.spawned && entity.zoneId === rec.zoneId) {
-      delete (entity as { zoneId?: string }).zoneId;
+    const entId = rec.entityId;
+    if (
+      entId !== '__proto__' &&
+      entId !== 'constructor' &&
+      entId !== 'prototype' &&
+      Object.hasOwn(world.entities, entId)
+    ) {
+      const entity = world.entities[entId];
+      if (entity && !rec.spawned && entity.zoneId === rec.zoneId) {
+        delete (entity as { zoneId?: string }).zoneId;
+      }
     }
   }
 

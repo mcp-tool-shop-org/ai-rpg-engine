@@ -138,8 +138,8 @@ func push_bytes(chunk: PackedByteArray) -> void:
 
 
 func initialize(capabilities: Dictionary = { "notifications": true, "hashes": true, "canonicalHashes": true, "audio": true }) -> int:
-	var requested_canonical := bool(capabilities.get("canonicalHashes", false))
-	var requested_writes := capabilities.get("writes", true) != false
+	var requested_canonical: bool = bool(capabilities.get("canonicalHashes", false))
+	var requested_writes: bool = capabilities.get("writes", true) != false
 	if str(capabilities.get("role", "")) == "observer":
 		requested_writes = false
 	return _request(
