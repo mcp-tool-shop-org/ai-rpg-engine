@@ -32,6 +32,7 @@ import type {
   AggregateMetrics,
   VarianceFinding,
   ExperimentComparison,
+  ExperimentProvenance,
   ParameterSweepSpec,
   ParameterSweepResult,
   ExperimentPlan,
@@ -1252,6 +1253,59 @@ describe('Formatting', () => {
       };
       const text = formatParameterSweepResult(result);
       expect(text).toContain('Recommended');
+    });
+
+    it('emits Source line and synthetic-fallback WARNING when points use synthetic provenance (F-b84c38fe)', () => {
+      const synthProv: ExperimentProvenance = {
+        source: 'synthetic',
+        provenance: 'synthetic',
+        syntheticFallback: true,
+        packSource: 'none',
+        sources: ['synthetic'],
+      };
+      const result: ParameterSweepResult = {
+        param: 'rumorClarity',
+        points: [
+          { value: 0.4, summary: makeSummary({ provenance: synthProv }) },
+          { value: 0.6, summary: makeSummary({ provenance: synthProv }) },
+        ],
+        recommendation: 'Inspect results',
+      };
+      const text = formatParameterSweepResult(result);
+      expect(text).toContain('Source: synthetic (synthetic fallback)');
+      expect(text).toContain('WARNING: Synthetic fallback ticks were used');
+      expect(text).not.toContain('[synthetic (synthetic fallback)]');
+    });
+
+    it('marks per-point provenance when sweep points have mixed provenance (F-b84c38fe)', () => {
+      const simProv: ExperimentProvenance = {
+        source: 'simulation',
+        provenance: 'simulation',
+        simulationMode: 'full-round',
+        packId: 'flag-pack',
+        syntheticFallback: false,
+        sources: ['simulation'],
+      };
+      const synthProv: ExperimentProvenance = {
+        source: 'synthetic',
+        provenance: 'synthetic',
+        syntheticFallback: true,
+        packSource: 'none',
+        sources: ['synthetic'],
+      };
+      const result: ParameterSweepResult = {
+        param: 'rumorClarity',
+        points: [
+          { value: 0.4, summary: makeSummary({ provenance: simProv }) },
+          { value: 0.6, summary: makeSummary({ provenance: synthProv }) },
+        ],
+        recommendation: 'Mixed run',
+      };
+      const text = formatParameterSweepResult(result);
+      expect(text).toContain('Source: simulation (full-round, pack: flag-pack); synthetic (synthetic fallback)');
+      expect(text).toContain('WARNING: Synthetic fallback ticks were used');
+      expect(text).toContain('[simulation (full-round, pack: flag-pack)]');
+      expect(text).toContain('[synthetic (synthetic fallback)]');
     });
   });
 

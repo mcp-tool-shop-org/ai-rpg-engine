@@ -157,7 +157,7 @@
       "confidence": "full",
       "highWater": 0.796067,
       "name": "cli",
-      "qualifyingSourceCommits": 123,
+      "qualifyingSourceCommits": 124,
       "rebaseline": null
     },
     {
@@ -390,7 +390,7 @@
       "confidence": "full",
       "highWater": 0.8125,
       "name": "modules",
-      "qualifyingSourceCommits": 116,
+      "qualifyingSourceCommits": 117,
       "rebaseline": null
     },
     {
@@ -526,7 +526,7 @@
       "confidence": "full",
       "highWater": 1,
       "name": "sidecar",
-      "qualifyingSourceCommits": 31,
+      "qualifyingSourceCommits": 32,
       "rebaseline": null
     },
     {
@@ -698,7 +698,7 @@
       "confidence": "full",
       "highWater": 0,
       "name": "starter-fantasy",
-      "qualifyingSourceCommits": 32,
+      "qualifyingSourceCommits": 33,
       "rebaseline": null
     },
     {
@@ -1008,8 +1008,8 @@
         "path": "SHIP_GATE.md"
       },
       {
-        "commits": 28,
-        "lines": 1073,
+        "commits": 29,
+        "lines": 1091,
         "path": "atlas/README.md"
       },
       {
@@ -1018,18 +1018,18 @@
         "path": "atlas/boundaries.yaml"
       },
       {
-        "commits": 28,
-        "lines": 7298,
+        "commits": 29,
+        "lines": 7385,
         "path": "atlas/page.json"
       },
       {
-        "commits": 28,
-        "lines": 56714,
+        "commits": 29,
+        "lines": 57431,
         "path": "atlas/statistics.json"
       },
       {
-        "commits": 28,
-        "lines": 167988,
+        "commits": 29,
+        "lines": 168008,
         "path": "atlas/structure.json"
       },
       {
@@ -1113,8 +1113,8 @@
         "path": "docs/contract-v1/e2e-transcript.md"
       },
       {
-        "commits": 9,
-        "lines": 330,
+        "commits": 10,
+        "lines": 332,
         "path": "docs/contract-v1/rng-audit.json"
       },
       {
@@ -2398,8 +2398,8 @@
         "path": "packages/cli/src/sidecar-pack-intake.test.ts"
       },
       {
-        "commits": 1,
-        "lines": 411,
+        "commits": 2,
+        "lines": 413,
         "path": "packages/cli/src/simulate.test.ts"
       },
       {
@@ -3568,8 +3568,8 @@
         "path": "packages/modules/src/combat-tactics.ts"
       },
       {
-        "commits": 1,
-        "lines": 122,
+        "commits": 2,
+        "lines": 124,
         "path": "packages/modules/src/combat-timeline.test.ts"
       },
       {
@@ -3678,8 +3678,8 @@
         "path": "packages/modules/src/district-core.ts"
       },
       {
-        "commits": 1,
-        "lines": 210,
+        "commits": 2,
+        "lines": 240,
         "path": "packages/modules/src/district-dynamics-v2.test.ts"
       },
       {
@@ -3788,8 +3788,8 @@
         "path": "packages/modules/src/hazard-interpreter.ts"
       },
       {
-        "commits": 1,
-        "lines": 212,
+        "commits": 2,
+        "lines": 230,
         "path": "packages/modules/src/host.test.ts"
       },
       {
@@ -3873,8 +3873,8 @@
         "path": "packages/modules/src/move-advisor.ts"
       },
       {
-        "commits": 1,
-        "lines": 253,
+        "commits": 2,
+        "lines": 255,
         "path": "packages/modules/src/movement-gate.test.ts"
       },
       {
@@ -5128,8 +5128,8 @@
         "path": "packages/sidecar/src/client.ts"
       },
       {
-        "commits": 1,
-        "lines": 349,
+        "commits": 2,
+        "lines": 354,
         "path": "packages/sidecar/src/combat-timeline.test.ts"
       },
       {
@@ -5743,8 +5743,8 @@
         "path": "packages/starter-fantasy/src/boot-host-e2e.test.ts"
       },
       {
-        "commits": 1,
-        "lines": 151,
+        "commits": 2,
+        "lines": 157,
         "path": "packages/starter-fantasy/src/c2-combat-slice.test.ts"
       },
       {
@@ -5768,8 +5768,8 @@
         "path": "packages/starter-fantasy/src/content.ts"
       },
       {
-        "commits": 1,
-        "lines": 179,
+        "commits": 2,
+        "lines": 183,
         "path": "packages/starter-fantasy/src/district-hysteresis.test.ts"
       },
       {
@@ -7083,9 +7083,9 @@
     "level": "full",
     "reason": "at least 30 qualifying commits, and at least 20 source files reach 10 revisions"
   },
-  "generatedAt": "2026-12-26T05:10:31.479Z",
+  "generatedAt": "2026-12-26T05:29:57.391Z",
   "generatedFrom": {
-    "commit": "a3ab86b460f87515dabc35ad0e52bf63990694c2"
+    "commit": "6405e8157338ba507eb4a1ab4e236b225775ab22"
   },
   "packageImports": {
     "filesWithLeftOutImports": 0,
@@ -7456,43 +7456,43 @@
     {
       "a": "atlas/README.md",
       "b": "atlas/page.json",
-      "either": 14,
-      "shared": 14,
+      "either": 15,
+      "shared": 15,
       "strength": 1
     },
     {
       "a": "atlas/README.md",
       "b": "atlas/statistics.json",
-      "either": 14,
-      "shared": 14,
+      "either": 15,
+      "shared": 15,
       "strength": 1
     },
     {
       "a": "atlas/README.md",
       "b": "atlas/structure.json",
-      "either": 14,
-      "shared": 14,
+      "either": 15,
+      "shared": 15,
       "strength": 1
     },
     {
       "a": "atlas/page.json",
       "b": "atlas/statistics.json",
-      "either": 14,
-      "shared": 14,
+      "either": 15,
+      "shared": 15,
       "strength": 1
     },
     {
       "a": "atlas/page.json",
       "b": "atlas/structure.json",
-      "either": 14,
-      "shared": 14,
+      "either": 15,
+      "shared": 15,
       "strength": 1
     },
     {
       "a": "atlas/statistics.json",
       "b": "atlas/structure.json",
-      "either": 14,
-      "shared": 14,
+      "either": 15,
+      "shared": 15,
       "strength": 1
     },
     {
@@ -10509,16 +10509,16 @@
     "floor": "strong",
     "floorHeld": false,
     "floorTrigger": null,
-    "headDate": "2026-12-26T00:01:42-05:00",
+    "headDate": "2026-12-26T00:10:46-05:00",
     "inScopeFiles": 1505,
     "pinnedStart": null,
     "priorFloor": "strong",
-    "qualifyingCommits": 452,
+    "qualifyingCommits": 453,
     "qualifyingMinimum": 30,
     "revisions": 5,
     "shared": 10,
     "sharedFloorUsed": 10,
-    "since": "2026-06-29T05:01:42.000Z",
+    "since": "2026-06-29T05:10:46.000Z",
     "sourceExtensions": [
       ".js",
       ".mjs",

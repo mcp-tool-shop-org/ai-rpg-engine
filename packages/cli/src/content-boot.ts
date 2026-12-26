@@ -11,6 +11,7 @@ import type { Engine } from '@ai-rpg-engine/core';
 import {
   applyContentPack,
   loadContent,
+  runLoadGate,
   type ApplyContentPackResult,
   type ContentPack,
   type GateContext,
@@ -293,14 +294,42 @@ export function bootJsonContentPackFile(
     }
   }
 
+  const rawEmbeddedManifest = (loaded.pack as { manifest?: unknown }).manifest;
+  const effectiveManifest =
+    gateManifest !== undefined
+      ? gateManifest
+      : rawEmbeddedManifest !== undefined
+        ? (rawEmbeddedManifest as NonNullable<GateContext['manifest']>)
+        : undefined;
+
+  if (effectiveManifest === undefined) {
+    // Match `validate`'s "no manifest supplied" semantics: run key-allowlist
+    // while skipping engine-version/module-ids/content-hash, and bypass host.ts's
+    // synthesized HOST_ENGINE_VERSION fallback manifest.
+    const preGate = runLoadGate(loaded.pack, { engineVersion: ENGINE_VERSION });
+    if (!preGate.ok) {
+      return {
+        ok: false,
+        code: 'CONTENT_REFUSED',
+        message: 'the content pack was refused.',
+        hint: 'Review the gate report and validation errors above.',
+        errors: preGate.errors,
+        gateReport: preGate.report,
+      };
+    }
+  }
+
   const baseBootOptions: Omit<BootContentPackOptions, 'seed'> = {
     ...(opts.startZoneId !== undefined ? { startZoneId: opts.startZoneId } : {}),
     ...(hostPack?.ruleset ? { ruleset: hostPack.ruleset } : {}),
     unresolvedAiProfile: opts.unresolvedAiProfile ?? 'fail',
-    gate: {
-      engineVersion: ENGINE_VERSION,
-      ...(gateManifest !== undefined ? { manifest: gateManifest } : {}),
-    },
+    gate:
+      effectiveManifest !== undefined
+        ? {
+            engineVersion: ENGINE_VERSION,
+            manifest: effectiveManifest,
+          }
+        : false,
     ...(opts.emitInitialZoneEntry !== undefined ? { emitInitialZoneEntry: opts.emitInitialZoneEntry } : {}),
   };
 

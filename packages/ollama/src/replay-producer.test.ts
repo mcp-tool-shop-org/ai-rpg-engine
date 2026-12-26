@@ -535,4 +535,35 @@ describe('createDefaultReplayProducer (F-fc88ce5e)', () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  // F-b1a7ef0b: explicit contentPath must fail closed instead of falling back to PACK_CANDIDATES
+  it('fails closed when explicit contentPath is missing or invalid even if content/pack.json exists (F-b1a7ef0b)', () => {
+    const root = mkdtempSync(join(tmpdir(), 'replay-explicit-path-'));
+    try {
+      mkdirSync(join(root, 'content'));
+      writeFileSync(join(root, 'content', 'pack.json'), JSON.stringify({
+        meta: { id: 'real-disk-pack', name: 'Real Disk Pack' },
+        zones: [{ id: 'square', name: 'Square', tags: [], neighbors: [], light: 0.8 }],
+      }));
+
+      // Missing file must not fall back to content/pack.json
+      expect(() => loadProjectPack(root, 'missing-typo.json')).toThrow(/not found/i);
+      const missingProducer = createDefaultReplayProducer({
+        projectRoot: root,
+        contentPath: 'missing-typo.json',
+        allowSyntheticFallback: true,
+      });
+      expect(() => missingProducer(1, undefined, 3)).toThrow(/not found/i);
+
+      // Invalid JSON must fail closed
+      writeFileSync(join(root, 'broken.json'), '{not-json');
+      expect(() => loadProjectPack(root, 'broken.json')).toThrow(/Failed to load explicit contentPath/i);
+
+      // Non-object JSON must fail closed
+      writeFileSync(join(root, 'array.json'), '[]');
+      expect(() => loadProjectPack(root, 'array.json')).toThrow(/expected JSON object/i);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

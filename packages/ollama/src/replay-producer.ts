@@ -383,18 +383,44 @@ function resolvePackWithPath(
       packId: extractPackId(inMemoryPack),
     };
   }
-  const paths: string[] = [];
   if (contentPath) {
-    if (projectRoot) {
-      const resolved = resolve(projectRoot, contentPath);
-      if (!withinRootRealSync(resolved, projectRoot)) {
-        throw new Error(`Refusing contentPath outside project root: ${contentPath}`);
-      }
-      paths.push(resolved);
-    } else {
-      paths.push(contentPath);
+    const target = projectRoot ? resolve(projectRoot, contentPath) : contentPath;
+    if (projectRoot && !withinRootRealSync(target, projectRoot)) {
+      throw new Error(`Refusing contentPath outside project root: ${contentPath}`);
     }
+    let stat;
+    try {
+      stat = lstatSync(target);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException | null)?.code;
+      if (code === 'ENOENT' || code === 'ENOTDIR') {
+        throw new Error(`Explicit contentPath not found: ${contentPath}`);
+      }
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new Error(`Failed to load explicit contentPath (${contentPath}): ${msg}`);
+    }
+    if (stat.isSymbolicLink()) {
+      throw new Error(`Refusing symlink contentPath: ${contentPath}`);
+    }
+    let parsed: unknown;
+    try {
+      const raw = readFileSync(target, 'utf-8');
+      parsed = JSON.parse(raw);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new Error(`Failed to load explicit contentPath (${contentPath}): ${msg}`);
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error(`Invalid explicit contentPath (${contentPath}): expected JSON object`);
+    }
+    return {
+      pack: parsed,
+      packSource: 'disk',
+      packPath: target,
+      packId: extractPackId(parsed),
+    };
   }
+  const paths: string[] = [];
   if (projectRoot) {
     for (const rel of PACK_CANDIDATES) paths.push(join(projectRoot, rel));
   }

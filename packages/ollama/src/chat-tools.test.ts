@@ -704,6 +704,57 @@ describe('experiment-run tool (F-fc88ce5e)', () => {
     expect(parsed.spec?.runs).toBe(3);
     expect(parsed.completedRuns).toBe(3);
   });
+
+  it('rejects non-integer, NaN, and out-of-range runs/seed/ticks (F-e44d36be)', async () => {
+    const tool = findToolForIntent('experiment_run')!;
+    const producer = () => JSON.stringify([{ tick: 0, alertPressure: 0.1 }]);
+
+    for (const badRuns of ['abc', '3.5', '12x', '-1', '0', '1001', '']) {
+      const res = await tool.execute(makeParams({ params: { runs: badRuns }, replayProducer: producer }));
+      expect(res.ok, `expected runs="${badRuns}" to fail`).toBe(false);
+    }
+    for (const badSeed of ['abc', '-1', '1.5', '']) {
+      const res = await tool.execute(makeParams({ params: { runs: '2', seedStart: badSeed }, replayProducer: producer }));
+      expect(res.ok, `expected seedStart="${badSeed}" to fail`).toBe(false);
+    }
+    for (const badTicks of ['abc', '0', '-5', '1001', '3.2', '']) {
+      const res = await tool.execute(makeParams({ params: { runs: '2', ticks: badTicks }, replayProducer: producer }));
+      expect(res.ok, `expected ticks="${badTicks}" to fail`).toBe(false);
+    }
+  });
+
+  it('supports contentPath/content, tickLimit/ticks, seed, and allowSynthetic parity (F-e44d36be)', async () => {
+    const tool = findToolForIntent('experiment_run')!;
+    const root = await mkdtemp(join(tmpdir(), 'exp-run-tool-'));
+    try {
+      const { mkdir } = await import('node:fs/promises');
+      await mkdir(join(root, 'content'), { recursive: true });
+      await writeFile(join(root, 'content', 'pack.json'), JSON.stringify({
+        meta: { id: 'tool-flag-pack', name: 'Tool Flag Pack' },
+        zones: [{ id: 'square', name: 'Square', tags: [], neighbors: [], light: 0.8 }],
+        entities: [{ id: 'player', type: 'player', name: 'Hero', tags: ['player'], baseStats: { vigor: 5 }, baseResources: { hp: 20, maxHp: 20 } }],
+        placements: [{ entityId: 'player', zoneId: 'square' }],
+      }), 'utf-8');
+
+      const res = await tool.execute(makeParams({
+        projectRoot: root,
+        params: { runs: '2', label: 'parity', content: 'content/pack.json', ticks: '5', seed: '7', allowSynthetic: 'false' },
+      }));
+      expect(res.ok).toBe(true);
+      const parsed = JSON.parse(res.output!) as {
+        spec: { runs: number; seedStart: number; tickLimit?: number };
+        completedRuns: number;
+        provenance?: { packId?: string };
+      };
+      expect(parsed.spec.runs).toBe(2);
+      expect(parsed.spec.seedStart).toBe(7);
+      expect(parsed.spec.tickLimit).toBe(5);
+      expect(parsed.completedRuns).toBe(2);
+      expect(parsed.provenance?.packId).toBe('tool-flag-pack');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('experiment-sweep tool (F-d3a8b565)', () => {

@@ -119,4 +119,60 @@ describe('Pillar 6 — single-slice opt-in C2 combat on buildCombatStack', () =>
     expect(getCombatC2State(engine.store.state)?.shieldStates['knight']?.current).toBe(2);
     expect(hasStatus(engine.store.state.entities['knight']!, COMBAT_BROKEN_STATUS)).toBe(false);
   });
+
+  it('advances activeTelegraphs countdown on action.resolved without same-tick or double-decrement (F-feeef765)', () => {
+    const stack = buildCombatStack({
+      statMapping: { attack: 'vigor', precision: 'instinct', resolve: 'will' },
+      playerId: 'hero',
+      formulaOverrides: { hitChance: () => 100, damage: () => 4 },
+      c2: true,
+    });
+    const engine = new Engine({
+      manifest: MANIFEST,
+      seed: 31,
+      modules: [statusCore, ...stack.modules],
+    });
+    engine.store.addZone({ id: 'arena', roomId: 'arena', name: 'Arena', tags: ['combat'], neighbors: [] });
+    engine.store.addEntity(makeCombatant('hero', 'Hero', 'player', 10, ['player']));
+    engine.store.addEntity(makeCombatant('boss', 'Boss', 'npc', 6, ['npc', 'enemy']));
+    engine.store.state.playerId = 'hero';
+    engine.store.state.locationId = 'arena';
+
+    // Queue via telegraph-intent verb (createdAtTick === tick at submit time)
+    engine.submitActionAs('boss', 'telegraph-intent', {
+      targetIds: ['hero'],
+      parameters: { intentId: 'slam-1', label: 'Overhead Slam', countdown: 2, interruptTag: 'stun' },
+    });
+    expect(getCombatC2State(engine.store.state)?.activeTelegraphs['boss']?.countdown).toBe(2);
+
+    // Next boss action on a later tick decrements countdown 2 -> 1
+    engine.submitActionAs('boss', 'guard');
+    expect(getCombatC2State(engine.store.state)?.activeTelegraphs['boss']?.countdown).toBe(1);
+
+    // Calling advanceCombatC2Turn on the same tick advances 1 -> 0 and clears telegraph
+    const adv = advanceCombatC2Turn(engine, 'boss');
+    expect(adv.resolvedTelegraph?.intentId).toBe('slam-1');
+    expect(getCombatC2State(engine.store.state)?.activeTelegraphs['boss']).toBeUndefined();
+
+    // Verify no double-decrement when advanceCombatC2Turn ran on the same tick as action.resolved
+    queueTelegraphedIntent(engine, {
+      intentId: 'slam-2',
+      actorId: 'boss',
+      label: 'Second Slam',
+      targetIds: ['hero'],
+      countdown: 3,
+      interruptTags: ['stun'],
+    });
+    engine.store.state.meta.tick += 1;
+    advanceCombatC2Turn(engine, 'boss'); // 3 -> 2 at current tick
+    expect(getCombatC2State(engine.store.state)?.activeTelegraphs['boss']?.countdown).toBe(2);
+    // A guard submitted on that exact same tick must NOT double-decrement (submitAction advances tick after action.resolved)
+    engine.submitActionAs('boss', 'guard');
+    expect(getCombatC2State(engine.store.state)?.activeTelegraphs['boss']?.countdown).toBe(2);
+    // Next boss guard on a later tick decrements 2 -> 1, then 1 -> 0 and clears telegraph
+    engine.submitActionAs('boss', 'guard');
+    expect(getCombatC2State(engine.store.state)?.activeTelegraphs['boss']?.countdown).toBe(1);
+    engine.submitActionAs('boss', 'guard');
+    expect(getCombatC2State(engine.store.state)?.activeTelegraphs['boss']).toBeUndefined();
+  });
 });

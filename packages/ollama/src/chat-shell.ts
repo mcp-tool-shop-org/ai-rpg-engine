@@ -839,8 +839,16 @@ export async function handleSlashCommand(
       }
 
       if (!replay) {
-        let hasPack = Boolean(contentPath);
-        if (!hasPack) {
+        let hasPack = false;
+        if (contentPath) {
+          try {
+            hasPack = loadProjectPack(projectRoot, contentPath) !== null;
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            sink.log(`Balance simulation failed: ${msg}`);
+            return 'handled';
+          }
+        } else {
           try {
             hasPack = loadProjectPack(projectRoot) !== null;
           } catch {

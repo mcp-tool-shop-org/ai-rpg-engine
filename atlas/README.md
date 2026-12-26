@@ -1,14 +1,15 @@
 # ai-rpg-engine: how it works
 
-Mapped at 2026-12-26 from commit a3ab86b by Atlas 1.29.0.
+Mapped at 2026-12-26 from commit 6405e81 by Atlas 1.29.0.
 
 ## What this is
 
 40 parts, mostly TypeScript (898 files), JavaScript (14), GDScript (3), CSS (2) and Astro (1). Work enters through 7 doors; CI and Release each reach 35 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.
 
-## What changed since 2026-12-26 (d5338e0)
+## What changed since 2026-12-26 (a3ab86b)
 
-Nothing structural changed since 2026-12-26; 9 files changed content.
+- In packages/cli/src/content-boot.ts, `bootJsonContentPackFile` gained a step, `runLoadGate`, before `bootContentPack`.
+- 22 files changed content, across 6 parts.
 
 ## What comes in
 
@@ -28,7 +29,7 @@ Nothing structural changed since 2026-12-26; 9 files changed content.
    3. Or, when `wantsHelp && !COMMANDS_WITH_OWN_HELP.has(command)`, `main` does `glyphsFor` (terminal-ui) and `closeReadline` instead.
    4. Or, when `raw === undefined || raw.trim() === '' || raw.startsWith('-…`, `main` does `map` and `map` instead.
    5. `main` returns early 5 more ways.
-   6. **`bootJsonContentPackFile`** runs, in order: `readBoundedRegularFileSync`, `loadContent` (content-schema), `readBoundedRegularFileSync`, `find` and `bootContentPack` (modules).
+   6. **`bootJsonContentPackFile`** runs, in order: `readBoundedRegularFileSync`, `loadContent` (content-schema), `readBoundedRegularFileSync`, `find`, `runLoadGate` and `bootContentPack` (modules).
 2. It writes to docs/c0-alignment/intake-table.json, docs/c0-alignment/reverse-table.json, docs/c0-alignment/version-skew.json and docs/contract-v1/rng-audit.json.
 3. It uploads coverage to Codecov.
 
@@ -123,7 +124,7 @@ Read those in order to follow one pull request end to end.
 - 6 imports could not be resolved: `fixtures/verify_state_digest_vectors.gd` imports `res://framing.gd`; `fixtures/verify_state_digest_vectors.gd` imports `res://sidecar_client.gd`; `packages/cli/src/external-pack.ts` imports a path built at run time; and 3 more.
 - 7 writes and 45 reads use paths built at run time and are not named here.
 - 1 write goes to places this repository does not track, so it is not listed as generated.
-- 13 writes and 140 reads go to a path their caller passes, not to this repository.
+- 13 writes and 141 reads go to a path their caller passes, not to this repository.
 - 10 writes and 13 reads go to the directory the command is run in or a path their caller passes, not to this repository.
 - 13 writes and 9 reads go to the directory the command is run in, not to this repository.
 - 8 writes and 3 reads go to a temporary directory, not to this repository.

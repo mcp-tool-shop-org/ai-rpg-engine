@@ -210,24 +210,31 @@
     "fileCounts": {
       "added": 0,
       "assigned": 0,
-      "changed": 9,
+      "changed": 22,
       "moved": 0,
-      "parts": 5,
+      "parts": 6,
       "removed": 0,
       "unassigned": 0
     },
     "items": [
       {
+        "kind": "sequence",
+        "sentence": "In packages/cli/src/content-boot.ts, `bootJsonContentPackFile` gained a step, `runLoadGate`, before `bootContentPack`.",
+        "subjects": [
+          "packages/cli/src/content-boot.ts"
+        ]
+      },
+      {
         "kind": "counts",
-        "sentence": "Nothing structural changed since 2026-12-26; 9 files changed content.",
+        "sentence": "22 files changed content, across 6 parts.",
         "subjects": []
       }
     ],
     "since": {
-      "commit": "d5338e03f2eff9c2638f55bb8c86ab3e200ec3aa",
-      "generatedAt": "2026-12-26T05:01:28.031Z"
+      "commit": "a3ab86b460f87515dabc35ad0e52bf63990694c2",
+      "generatedAt": "2026-12-26T05:10:31.479Z"
     },
-    "unchanged": true
+    "unchanged": false
   },
   "changesTogether": [
     {
@@ -311,7 +318,7 @@
     "Window: 180 days; a pair counts from 10 shared commits, since 62 source files reach 10 revisions; the floor falls to 3 when fewer than 20 do."
   ],
   "changesTogetherWithTests": 12,
-  "commit": "a3ab86b460f87515dabc35ad0e52bf63990694c2",
+  "commit": "6405e8157338ba507eb4a1ab4e236b225775ab22",
   "defaultBranch": "main",
   "derived": "40 parts, mostly TypeScript (898 files), JavaScript (14), GDScript (3), CSS (2) and Astro (1). Work enters through 7 doors; CI and Release each reach 35 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.",
   "doors": [
@@ -1617,12 +1624,12 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-26T05:10:31.479Z",
+  "generatedAt": "2026-12-26T05:29:57.391Z",
   "limits": [
     "6 imports could not be resolved: `fixtures/verify_state_digest_vectors.gd` imports `res://framing.gd`; `fixtures/verify_state_digest_vectors.gd` imports `res://sidecar_client.gd`; `packages/cli/src/external-pack.ts` imports a path built at run time; and 3 more.",
     "7 writes and 45 reads use paths built at run time and are not named here.",
     "1 write goes to places this repository does not track, so it is not listed as generated.",
-    "13 writes and 140 reads go to a path their caller passes, not to this repository.",
+    "13 writes and 141 reads go to a path their caller passes, not to this repository.",
     "10 writes and 13 reads go to the directory the command is run in or a path their caller passes, not to this repository.",
     "13 writes and 9 reads go to the directory the command is run in, not to this repository.",
     "8 writes and 3 reads go to a temporary directory, not to this repository.",
@@ -1866,6 +1873,12 @@
               "part": "cli",
               "partLabel": "cli",
               "phrase": "`find`"
+            },
+            {
+              "name": "runLoadGate",
+              "part": "content-schema",
+              "partLabel": "content-schema",
+              "phrase": "`runLoadGate`"
             },
             {
               "name": "bootContentPack",

@@ -1327,6 +1327,35 @@ export function formatParameterSweepResult(result: ParameterSweepResult): string
   lines.push(`Parameter Sweep: ${result.param}`);
   lines.push(`Points: ${result.points.length}`);
 
+  const uniqueProvenanceLines: string[] = [];
+  const seenProvenance = new Set<string>();
+  let hasSynthetic = false;
+  let hasMissingProvenance = false;
+  for (const point of result.points) {
+    const prov = point.summary.provenance;
+    if (!prov) {
+      hasMissingProvenance = true;
+      continue;
+    }
+    if (prov.syntheticFallback || prov.source === 'synthetic') {
+      hasSynthetic = true;
+    }
+    const formatted = formatProvenanceLine(prov);
+    if (!seenProvenance.has(formatted)) {
+      seenProvenance.add(formatted);
+      uniqueProvenanceLines.push(formatted);
+    }
+  }
+  const hasMixedProvenance =
+    uniqueProvenanceLines.length > 1 || (uniqueProvenanceLines.length > 0 && hasMissingProvenance);
+
+  if (uniqueProvenanceLines.length > 0) {
+    lines.push(`Source: ${uniqueProvenanceLines.join('; ')}`);
+    if (hasSynthetic) {
+      lines.push('WARNING: Synthetic fallback ticks were used — results do not reflect live engine simulation.');
+    }
+  }
+
   for (const point of result.points) {
     const s = point.summary;
     const varFindings = s.varianceFindings.length;
@@ -1334,7 +1363,10 @@ export function formatParameterSweepResult(result: ParameterSweepResult): string
       .slice(0, 3)
       .map(([k, v]) => `${k}=${v.toFixed(2)}`)
       .join(', ');
-    lines.push(`  ${result.param}=${point.value}: ${s.completedRuns}/${s.spec.runs} runs, ${varFindings} variance findings, ${meansStr}`);
+    const provMarker = hasMixedProvenance
+      ? (s.provenance ? ` [${formatProvenanceLine(s.provenance)}]` : ' [unknown source]')
+      : '';
+    lines.push(`  ${result.param}=${point.value}: ${s.completedRuns}/${s.spec.runs} runs, ${varFindings} variance findings, ${meansStr}${provMarker}`);
   }
 
   if (result.recommendation) {

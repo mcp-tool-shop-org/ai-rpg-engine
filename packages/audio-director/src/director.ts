@@ -357,8 +357,11 @@ export class AudioDirector {
    * (F-b4f0d758 / F-6d29e174 / F-eff561e0).
    *
    * When `opts.duck` is supplied and valid (and the sting is not suppressed by
-   * cooldown), also appends a `timing: 0` transient `duck` command targeting
-   * `opts.duck.target ?? 'music'` before sorting with
+   * cooldown), merges a `timing: 0` transient `duck` command targeting
+   * `opts.duck.target ?? 'music'` into any existing `timing: 0` duck command
+   * for the same domain (retaining the minimum `duckLevel`, matching `fadeMs`,
+   * and max `priority`, mirroring {@link buildDuckingCommands}, F-a538a9b6),
+   * or appends it when none exists, before sorting with
    * {@link compareAudioCommands}.
    */
   scheduleStingInto(
@@ -369,9 +372,53 @@ export class AudioDirector {
     const scheduled = this.scheduleStingInternal(resourceId, opts);
     if (!scheduled) return commands;
     commands.push(scheduled.sting);
-    if (scheduled.duckCmd) commands.push(scheduled.duckCmd);
+    if (scheduled.duckCmd) {
+      this.mergeTimingZeroDuck(commands, scheduled.duckCmd);
+    }
     commands.sort(compareAudioCommands);
     return commands;
+  }
+
+  /**
+   * Coalesce a transient `timing: 0` duck command into an existing `timing: 0`
+   * duck command targeting the same domain (F-a538a9b6), mirroring
+   * {@link buildDuckingCommands}: deeper (minimum) `duckLevel` wins with its
+   * matching `fadeMs`; ties break by higher `priority`; final `priority` is
+   * `Math.max`.
+   */
+  private mergeTimingZeroDuck(commands: AudioCommand[], incoming: AudioCommand): void {
+    const existingIdx = commands.findIndex(
+      (cmd) => cmd.action === 'duck' && cmd.timing === 0 && cmd.domain === incoming.domain,
+    );
+    if (existingIdx === -1) {
+      commands.push(incoming);
+      return;
+    }
+    const existing = commands[existingIdx];
+    const existingLevel =
+      typeof existing.params.duckLevel === 'number' && Number.isFinite(existing.params.duckLevel)
+        ? existing.params.duckLevel
+        : Number.POSITIVE_INFINITY;
+    const incomingLevel = incoming.params.duckLevel as number;
+    const nextPriority = Math.max(existing.priority, incoming.priority);
+    if (
+      incomingLevel < existingLevel ||
+      (incomingLevel === existingLevel && incoming.priority > existing.priority)
+    ) {
+      commands[existingIdx] = {
+        ...existing,
+        priority: nextPriority,
+        params: {
+          ...existing.params,
+          ...incoming.params,
+        },
+      };
+    } else {
+      commands[existingIdx] = {
+        ...existing,
+        priority: nextPriority,
+      };
+    }
   }
 
   private normalizeStingDuck(

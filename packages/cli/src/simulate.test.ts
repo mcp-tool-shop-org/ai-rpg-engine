@@ -207,6 +207,21 @@ describe('CLI simulate subcommand (F-a7472011)', () => {
     expect(report.runs).toHaveLength(1);
   });
 
+  it('boots and simulates a manifest-less raw .json ContentPack without hitting HOST_ENGINE_VERSION skew (F-978ed738)', async () => {
+    const packFile = path.join(tmpDir, 'no-manifest-pack.json');
+    fs.writeFileSync(packFile, JSON.stringify(MINIMAL_PLAYABLE_PACK), 'utf-8');
+
+    const cap = capture();
+    const code = await runSimulate(
+      [packFile, '--seeds', '1', '--rounds', '3', '--json'],
+      cap.deps,
+    );
+    expect(code, cap.errText()).toBe(0);
+    const report = JSON.parse(cap.outText()) as SimulationBatchReport;
+    expect(report.packId).toBe('sim-json-pack');
+    expect(report.runs).toHaveLength(1);
+  });
+
   it('fails closed on invalid flags, conflicting --seeds/--runs, invalid policy, dangerous sweep keys, and missing targets', async () => {
     const cases: Array<{ args: string[]; codeMatch: string }> = [
       { args: [], codeMatch: 'SIMULATE_TARGET_MISSING' },
@@ -282,6 +297,36 @@ describe('CLI analyze and compare subcommands (F-05b311f6)', () => {
     );
     expect(liveCode, liveCap.errText()).toBe(0);
     expect(JSON.parse(liveCap.outText()).packId).toBe('chapel-threshold');
+  });
+
+  it('analyze accepts a manifest-less .json ContentPack and rejects a saved --sweep JSON report with ANALYZE_INVALID_REPORT (F-978ed738)', async () => {
+    const packFile = path.join(tmpDir, 'no-manifest-pack.json');
+    fs.writeFileSync(packFile, JSON.stringify(MINIMAL_PLAYABLE_PACK), 'utf-8');
+
+    const packCap = capture();
+    const packCode = await runAnalyze(
+      [packFile, '--seeds', '1', '--rounds', '3', '--min-survival', '0', '--max-defeat', '1', '--json'],
+      packCap.deps,
+    );
+    expect(packCode, packCap.errText()).toBe(0);
+    expect(JSON.parse(packCap.outText()).packId).toBe('sim-json-pack');
+
+    const sweepPath = path.join(tmpDir, 'sweep.json');
+    fs.writeFileSync(
+      sweepPath,
+      JSON.stringify({
+        schemaVersion: '1.0.0',
+        packId: 'chapel-threshold',
+        policy: 'explore',
+        cells: [{ overrides: { difficulty: 1 }, report: makeReport() }],
+      }),
+      'utf-8',
+    );
+    const sweepCap = capture();
+    const sweepCode = await runAnalyze([sweepPath], sweepCap.deps);
+    expect(sweepCode).toBe(1);
+    expect(sweepCap.errText()).toContain('ANALYZE_INVALID_REPORT');
+    expect(sweepCap.errText()).toContain('single batch report');
   });
 
   it('compare diffs baseline vs. candidate reports and trips fail-closed on regression or custom --threshold', async () => {
@@ -407,5 +452,39 @@ describe('Pillar 1 CLI content-boot & parseRunArgs JSON ContentPack support (F-d
     const missingFile = bootJsonContentPackFile(path.join(tmpDir, 'missing.json'));
     expect(missingFile.ok).toBe(false);
     if (!missingFile.ok) expect(missingFile.code).toBe('CONTENT_INVALID');
+  });
+
+  it('bootJsonContentPackFile accepts manifest-less JSON packs while still enforcing key-allowlist and embedded manifests (F-978ed738)', () => {
+    const cleanFile = path.join(tmpDir, 'clean-no-manifest.json');
+    fs.writeFileSync(cleanFile, JSON.stringify(MINIMAL_PLAYABLE_PACK), 'utf-8');
+
+    const cleanRes = bootJsonContentPackFile(cleanFile, { seed: 3 });
+    expect(cleanRes.ok, cleanRes.ok ? '' : `${cleanRes.code}: ${cleanRes.gateReport ?? cleanRes.message}`).toBe(true);
+    if (cleanRes.ok) {
+      expect(cleanRes.loadedPack.meta.id).toBe('sim-json-pack');
+      cleanRes.booted.dispose();
+    }
+
+    const unknownKeyFile = path.join(tmpDir, 'unknown-key.json');
+    fs.writeFileSync(unknownKeyFile, JSON.stringify({ ...MINIMAL_PLAYABLE_PACK, bogusKey: true }), 'utf-8');
+    const unknownRes = bootJsonContentPackFile(unknownKeyFile);
+    expect(unknownRes.ok).toBe(false);
+    if (!unknownRes.ok) {
+      expect(unknownRes.code).toBe('CONTENT_REFUSED');
+      expect(unknownRes.gateReport).toContain('key-allowlist');
+    }
+
+    const badManifestFile = path.join(tmpDir, 'bad-embedded-manifest.json');
+    fs.writeFileSync(
+      badManifestFile,
+      JSON.stringify({ ...MINIMAL_PLAYABLE_PACK, manifest: { engineVersion: '>=99.0.0' } }),
+      'utf-8',
+    );
+    const badManifestRes = bootJsonContentPackFile(badManifestFile);
+    expect(badManifestRes.ok).toBe(false);
+    if (!badManifestRes.ok) {
+      expect(badManifestRes.code).toBe('CONTENT_REFUSED');
+      expect(badManifestRes.gateReport).toContain('engine-version');
+    }
   });
 });

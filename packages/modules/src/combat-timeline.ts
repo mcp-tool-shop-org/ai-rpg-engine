@@ -32,6 +32,10 @@ export type TelegraphedIntentRecord = {
   interruptTags: string[];
   /** q1e6 integer damage multiplier, e.g. 1_500_000 = 1.5x. */
   damageMultiplierQ?: number;
+  /** Tick at which this telegraph was created (guards against same-tick decrement on action.resolved). */
+  createdAtTick?: number;
+  /** Tick at which this telegraph countdown was last decremented (prevents double-decrement with advanceCombatC2Turn). */
+  lastAdvancedAtTick?: number;
 };
 
 export type EntityShieldState = {
@@ -174,6 +178,10 @@ export function queueTelegraphedIntent(
     ...(intent.damageMultiplierQ !== undefined
       ? { damageMultiplierQ: Math.trunc(intent.damageMultiplierQ) }
       : {}),
+    createdAtTick: intent.createdAtTick ?? world.meta.tick,
+    ...(intent.lastAdvancedAtTick !== undefined
+      ? { lastAdvancedAtTick: intent.lastAdvancedAtTick }
+      : {}),
   };
   state.activeTelegraphs[record.actorId] = record;
 
@@ -250,6 +258,7 @@ export function advanceCombatC2Turn(
   const telegraph = state.activeTelegraphs[entityId];
   if (telegraph) {
     telegraph.countdown -= 1;
+    telegraph.lastAdvancedAtTick = world.meta.tick;
     if (telegraph.countdown <= 0) {
       delete state.activeTelegraphs[entityId];
       return { recovered: false, resolvedTelegraph: telegraph };
@@ -424,6 +433,7 @@ export function createCombatC2(config?: CombatC2Config): EngineModule {
           targetIds,
           countdown,
           interruptTags,
+          createdAtTick: world.meta.tick,
         };
 
         return [
@@ -589,7 +599,7 @@ export function createCombatC2(config?: CombatC2Config): EngineModule {
       ctx.events.on('combat.contact.hit', handleHitLikeEvent);
       ctx.events.on('ability.damage.applied', handleHitLikeEvent);
 
-      // Automatic break recovery when a broken entity's turn resolves
+      // Automatic break recovery and telegraph countdown progression when an actor's turn resolves
       ctx.events.on('action.resolved', (event, world) => {
         const actorId = event.actorId;
         if (!actorId) return;
@@ -597,31 +607,47 @@ export function createCombatC2(config?: CombatC2Config): EngineModule {
         if (!state) return;
 
         const broken = state.brokenEntities[actorId];
-        if (broken && event.tick > broken.brokenAtTick) {
-          broken.stunTurnsRemaining -= 1;
-          if (broken.stunTurnsRemaining <= 0) {
-            const restoredShield = broken.restoreShieldTo;
-            delete state.brokenEntities[actorId];
-            const shield = state.shieldStates[actorId];
-            if (shield) shield.current = restoredShield;
-            const entity = world.entities[actorId];
-            if (entity) {
-              const rem = removeStatus(entity, COMBAT_BROKEN_STATUS, event.tick);
-              if (rem) ctx.events.emit(rem);
+        if (broken) {
+          if (event.tick > broken.brokenAtTick) {
+            broken.stunTurnsRemaining -= 1;
+            if (broken.stunTurnsRemaining <= 0) {
+              const restoredShield = broken.restoreShieldTo;
+              delete state.brokenEntities[actorId];
+              const shield = state.shieldStates[actorId];
+              if (shield) shield.current = restoredShield;
+              const entity = world.entities[actorId];
+              if (entity) {
+                const rem = removeStatus(entity, COMBAT_BROKEN_STATUS, event.tick);
+                if (rem) ctx.events.emit(rem);
+              }
+              ctx.events.emit({
+                id: '',
+                tick: event.tick,
+                type: 'combat.entity.break_recovered',
+                actorId,
+                payload: {
+                  entityId: actorId,
+                  ...(entity?.name ? { entityName: entity.name } : {}),
+                  restoredShield,
+                },
+                visibility: 'public',
+                presentation: { channels: ['objective', 'narrator'], priority: 'normal' },
+              });
             }
-            ctx.events.emit({
-              id: '',
-              tick: event.tick,
-              type: 'combat.entity.break_recovered',
-              actorId,
-              payload: {
-                entityId: actorId,
-                ...(entity?.name ? { entityName: entity.name } : {}),
-                restoredShield,
-              },
-              visibility: 'public',
-              presentation: { channels: ['objective', 'narrator'], priority: 'normal' },
-            });
+          }
+          return;
+        }
+
+        const telegraph = state.activeTelegraphs[actorId];
+        if (
+          telegraph &&
+          (telegraph.createdAtTick === undefined || event.tick > telegraph.createdAtTick) &&
+          telegraph.lastAdvancedAtTick !== event.tick
+        ) {
+          telegraph.countdown -= 1;
+          telegraph.lastAdvancedAtTick = event.tick;
+          if (telegraph.countdown <= 0) {
+            delete state.activeTelegraphs[actorId];
           }
         }
       });

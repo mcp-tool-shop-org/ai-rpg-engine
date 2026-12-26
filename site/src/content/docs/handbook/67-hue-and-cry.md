@@ -5,7 +5,7 @@ sidebar:
   order: 67
 ---
 
-> Part VI — Starter Walkthroughs
+> Part VI — Starter Examples
 
 The twelfth starter (`@ai-rpg-engine/starter-bounty-hunter`) drops you into an early-modern city with no police force and no wage. You play a **thief-taker** paid by the head by whoever wants that head — the Bounty Office on one side of the ward and the underworld on the other. The boss, **Jonathan Quill** (who calls himself Thief-Taker General), is not a monster: he is you, four years further down the same road, running both books at once.
 

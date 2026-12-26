@@ -1272,6 +1272,24 @@ describe('chat-shell Wave 17 Stage D regressions', () => {
       expect(engine.lastExperiment!.completedRuns).toBe(2);
       expect(engine.lastExperiment!.provenance?.packId).toBe('flag-pack');
       expSpy.mockRestore();
+
+      // F-b1a7ef0b: missing explicit --content fails closed even when content/pack.json exists and --allow-synthetic is set
+      const missingEngine = makeEngine(root);
+      const missingSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      await handleSlashCommand('/analyze-balance --content missing-typo.json', missingEngine, createTranscript(null), root, false);
+      const missingOut = missingSpy.mock.calls.flat().join('\n');
+      expect(missingOut).toContain('Balance simulation failed:');
+      expect(missingOut).toContain('not found');
+      expect(missingEngine.lastAnalysis).toBeNull();
+      missingSpy.mockRestore();
+
+      const missingSynthEngine = makeEngine(root);
+      const missingSynthSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      await handleSlashCommand('/analyze-balance --content missing-typo.json --allow-synthetic', missingSynthEngine, createTranscript(null), root, false);
+      const missingSynthOut = missingSynthSpy.mock.calls.flat().join('\n');
+      expect(missingSynthOut).toContain('Balance simulation failed:');
+      expect(missingSynthEngine.lastAnalysis).toBeNull();
+      missingSynthSpy.mockRestore();
     } finally {
       await rm(root, { recursive: true, force: true });
     }

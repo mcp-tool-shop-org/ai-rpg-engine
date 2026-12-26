@@ -552,6 +552,14 @@ function probeSavedSimulationReport(filePath: string): SavedReportProbe {
   }
 
   const rec = parsed as Record<string, unknown>;
+  if (Array.isArray(rec.cells) && !('zones' in rec) && !('entities' in rec)) {
+    return {
+      kind: 'invalid',
+      message: `"${filePath}" is a parameter sweep report, not a single SimulationBatchReport.`,
+      hint: 'Pass a single batch report generated with `ai-rpg-engine simulate <target> --json --out report.json` (without `--sweep`).',
+    };
+  }
+
   const looksLikeSimReport =
     rec.provenance === 'simulation'
     || 'aggregate' in rec

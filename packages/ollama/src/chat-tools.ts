@@ -1138,22 +1138,51 @@ const experimentRunTool: ChatTool = {
   intents: ['experiment_run'],
   mutates: false,
   async execute(p: ChatToolParams): Promise<ChatToolResult> {
-    const runs = parseInt(p.params.runs ?? '20', 10);
+    const rawRuns = (p.params.runs ?? '20').trim();
+    const runs = /^\d+$/.test(rawRuns) ? parseInt(rawRuns, 10) : Number.NaN;
     const label = p.params.label ?? 'experiment';
-    const seedStart = parseInt(p.params.seedStart ?? '1', 10);
 
-    if (runs < 1 || runs > 1000) {
-      return { ok: false, summary: 'Run count must be between 1 and 1000.', actions: [] };
+    if (!Number.isSafeInteger(runs) || runs < 1 || runs > 1000) {
+      return { ok: false, summary: 'Run count must be an integer between 1 and 1000.', actions: [] };
+    }
+
+    let seedStart = 1;
+    if (p.params.seedStart !== undefined || p.params.seed !== undefined) {
+      const rawSeed = (p.params.seedStart ?? p.params.seed ?? '').trim();
+      const parsedSeed = /^\d+$/.test(rawSeed) ? parseInt(rawSeed, 10) : Number.NaN;
+      if (!Number.isSafeInteger(parsedSeed) || parsedSeed < 0) {
+        return { ok: false, summary: 'Seed must be a non-negative integer.', actions: [] };
+      }
+      seedStart = parsedSeed;
+    }
+
+    let tickLimit: number | undefined;
+    if (p.params.tickLimit !== undefined || p.params.ticks !== undefined) {
+      const rawTicks = (p.params.tickLimit ?? p.params.ticks ?? '').trim();
+      const parsedTicks = /^\d+$/.test(rawTicks) ? parseInt(rawTicks, 10) : Number.NaN;
+      if (!Number.isSafeInteger(parsedTicks) || parsedTicks < 1 || parsedTicks > 1000) {
+        return { ok: false, summary: 'Tick limit must be a positive integer between 1 and 1000.', actions: [] };
+      }
+      tickLimit = parsedTicks;
     }
 
     const a = action('experiment-run', `Run ${runs} experiment(s) as "${label}"`, false);
 
-    const producer = p.replayProducer ?? createDefaultReplayProducer({ projectRoot: p.projectRoot });
+    const contentPath = p.params.contentPath ?? p.params.content;
+    const allowSynthetic = p.params.allowSynthetic === 'true';
+    const producer = (contentPath || allowSynthetic)
+      ? createDefaultReplayProducer({
+        projectRoot: p.projectRoot,
+        ...(contentPath ? { contentPath } : {}),
+        ...(allowSynthetic ? { allowSyntheticFallback: true } : {}),
+      })
+      : (p.replayProducer ?? createDefaultReplayProducer({ projectRoot: p.projectRoot }));
     const spec: ExperimentSpec = {
       id: label,
       label,
       runs,
       seedStart,
+      ...(tickLimit !== undefined ? { tickLimit } : {}),
     };
     const summary = runExperiment(spec, producer);
     return {

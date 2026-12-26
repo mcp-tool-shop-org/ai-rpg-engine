@@ -209,4 +209,25 @@ describe('Pillar 1 — bootContentPack (@ai-rpg-engine/modules/host)', () => {
     expect(getRegisteredStatusIds()).not.toContain('pack-custom-chill');
     expect(getTypedHazardsForZone(res.engine.store.state, 'square')).toHaveLength(0);
   });
+
+  it('skips manifest-only gate checks when no manifest is authored (F-978ed738)', () => {
+    const packWithoutManifest = makePlayablePack();
+    const res = bootContentPack(packWithoutManifest, {
+      seed: 13,
+      gate: { engineVersion: '4.1.1' },
+    });
+    try {
+      expect(res.ok).toBe(true);
+      expect(res.playable).toBe(true);
+      expect(res.gateResult?.ok).toBe(true);
+      expect(
+        res.gateResult?.checks.find((c) => c.check === 'engine-version')?.skipped,
+      ).toBe('no manifest supplied to check against');
+      expect(
+        res.gateResult?.checks.find((c) => c.check === 'key-allowlist')?.ok,
+      ).toBe(true);
+    } finally {
+      res.dispose();
+    }
+  });
 });

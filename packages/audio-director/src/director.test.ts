@@ -1254,5 +1254,78 @@ describe('AudioDirector', () => {
       expect(direct!.params.duck).toBeUndefined();
       expect(warnings.some((w) => w.field === 'sting.duck.target')).toBe(true);
     });
+
+    it('coalesces timing: 0 duck commands on the same domain so a shallower sting never overwrites a deeper duck (F-a538a9b6)', () => {
+      const director = new AudioDirector();
+
+      // Case 1: voice->music (priority 100, duckLevel 0.4, fadeMs 300) + shallower sting (priority 50, duckLevel 0.8, fadeMs 120)
+      const shallowVoice = director.schedule(
+        makePlan({
+          speaker: { entityId: 'npc', voiceId: 'v1', emotion: 'calm', speed: 1, text: 'Listen.' },
+        }),
+        0,
+      );
+      director.scheduleStingInto(shallowVoice, 'music_soft_sting', {
+        duck: { duckLevel: 0.8, fadeMs: 120 },
+      });
+      const voiceMusicDucks = shallowVoice.filter((c) => c.action === 'duck' && c.domain === 'music');
+      expect(voiceMusicDucks).toHaveLength(1);
+      expect(voiceMusicDucks[0].priority).toBe(DEFAULT_DOMAIN_PRIORITIES.voice);
+      expect(voiceMusicDucks[0].params).toEqual({ duckLevel: 0.4, fadeMs: 300 });
+
+      // Case 2: voice->music (priority 100, duckLevel 0.4, fadeMs 300) + deeper sting (priority 50, duckLevel 0.35, fadeMs 120)
+      const deeperVoice = director.schedule(
+        makePlan({
+          speaker: { entityId: 'npc', voiceId: 'v1', emotion: 'calm', speed: 1, text: 'Break!' },
+        }),
+        0,
+      );
+      director.scheduleStingInto(deeperVoice, 'music_break_sting', {
+        duck: { duckLevel: 0.35, fadeMs: 120 },
+      });
+      const deeperDucks = deeperVoice.filter((c) => c.action === 'duck' && c.domain === 'music');
+      expect(deeperDucks).toHaveLength(1);
+      expect(deeperDucks[0].priority).toBe(DEFAULT_DOMAIN_PRIORITIES.voice);
+      expect(deeperDucks[0].params).toEqual({ duckLevel: 0.35, fadeMs: 120, reason: 'sting' });
+
+      // Case 3: sfx->ambient (priority 75, duckLevel 0.6, fadeMs 150) + shallower ambient sting (priority 50, duckLevel 0.85, fadeMs 90)
+      const sfxAmbient = director.schedule(
+        makePlan({ sfx: [{ effectId: 'boom', timing: 'immediate', intensity: 0.9 }] }),
+        0,
+      );
+      director.scheduleStingInto(sfxAmbient, 'ambient_sting', {
+        duck: { target: 'ambient', duckLevel: 0.85, fadeMs: 90 },
+      });
+      const ambientDucks = sfxAmbient.filter((c) => c.action === 'duck' && c.domain === 'ambient');
+      expect(ambientDucks).toHaveLength(1);
+      expect(ambientDucks[0].priority).toBe(DEFAULT_DOMAIN_PRIORITIES.sfx);
+      expect(ambientDucks[0].params).toEqual({ duckLevel: 0.6, fadeMs: 150 });
+
+      // Case 4: equal duckLevel with higher sting priority adopts sting priority + fadeMs (mirrors buildDuckingCommands)
+      const tieCommands: AudioCommand[] = [
+        {
+          domain: 'music',
+          action: 'duck',
+          resourceId: '__all__',
+          priority: 50,
+          timing: 0,
+          params: { duckLevel: 0.4, fadeMs: 300 },
+        },
+      ];
+      director.scheduleStingInto(tieCommands, 'music_tie_sting', {
+        priority: 90,
+        duck: { duckLevel: 0.4, fadeMs: 100 },
+      });
+      const tieDucks = tieCommands.filter((c) => c.action === 'duck' && c.domain === 'music');
+      expect(tieDucks).toHaveLength(1);
+      expect(tieDucks[0].priority).toBe(90);
+      expect(tieDucks[0].params).toEqual({ duckLevel: 0.4, fadeMs: 100, reason: 'sting' });
+
+      // Ordering contract preserved after merge
+      expect([...shallowVoice].sort(compareAudioCommands)).toEqual(shallowVoice);
+      expect([...deeperVoice].sort(compareAudioCommands)).toEqual(deeperVoice);
+      expect([...sfxAmbient].sort(compareAudioCommands)).toEqual(sfxAmbient);
+      expect([...tieCommands].sort(compareAudioCommands)).toEqual(tieCommands);
+    });
   });
 });

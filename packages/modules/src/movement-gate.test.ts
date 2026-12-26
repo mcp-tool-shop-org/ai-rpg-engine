@@ -15,6 +15,7 @@ import {
   registerConditionalSpawns,
   runWorldSpawnStep,
   getWorldSpawnsState,
+  worldSpawnsChannel,
   runWorldTick,
   createWorldTick,
   type ZoneStateWithEdgeGates,
@@ -249,5 +250,95 @@ describe('Pillar 2B — dynamic conditional spawns (world-spawns)', () => {
     const second = runWorldSpawnStep(engine);
     expect(second.spawnedEntities).toHaveLength(0);
     expect(second.revealedItems).toHaveLength(0);
+  });
+
+  it('worldSpawnsChannel().apply() ingests WorldSpawnsModuleState and ContentPack shapes while preserving SEED-0 (F-39a5f3e6)', () => {
+    const engine = new Engine({
+      manifest: MANIFEST,
+      seed: 23,
+      modules: [statusCore, createTraversalCore(), createWorldSpawns()],
+    });
+    engine.store.addZone({ id: 'camp', roomId: 'camp', name: 'Camp', tags: ['town'], neighbors: [] });
+    engine.store.addEntity(makeActor('player', 'player', 'camp'));
+    engine.store.addEntity(makeActor('scout', 'npc', 'camp'));
+    engine.store.state.playerId = 'player';
+    engine.store.state.locationId = 'camp';
+
+    const channel = worldSpawnsChannel();
+
+    // SEED-0: empty WorldSpawnsModuleState leaves namespace absent
+    const emptyReport = channel.apply(engine, { pendingEntities: [], pendingItems: [] });
+    expect(emptyReport.applied).toBe(0);
+    expect(emptyReport.errors).toBeUndefined();
+    expect(getWorldSpawnsState(engine.store.state)).toBeUndefined();
+
+    // Non-object input reports updated error text
+    const badReport = channel.apply(engine, 'invalid');
+    expect(badReport.applied).toBe(0);
+    expect(badReport.errors?.[0]?.message).toContain('WorldSpawnsModuleState');
+
+    // Valid WorldSpawnsModuleState merges pendingEntities & pendingItems
+    const stateReport = channel.apply(engine, {
+      pendingEntities: [
+        {
+          id: 'ent-1',
+          entityId: 'scout',
+          zoneId: 'camp',
+          spawnCondition: { type: 'has-flag', params: { id: 'signal_lit' } },
+          spawned: false,
+        },
+      ],
+      pendingItems: [
+        {
+          id: 'item-1',
+          itemId: 'flare',
+          entityId: 'player',
+          quantity: 2,
+          spawnCondition: { type: 'has-flag', params: { id: 'signal_lit' } },
+          revealed: false,
+        },
+      ],
+    });
+    expect(stateReport.applied).toBe(2);
+    expect(stateReport.errors).toBeUndefined();
+    expect(getWorldSpawnsState(engine.store.state)?.pendingEntities).toHaveLength(1);
+    expect(getWorldSpawnsState(engine.store.state)?.pendingItems).toHaveLength(1);
+    // Unspawned entity is removed from initial zone until condition holds
+    expect(engine.store.state.entities['scout']?.zoneId).toBeUndefined();
+
+    // Re-applying identical WorldSpawnsModuleState deduplicates cleanly
+    const dupReport = channel.apply(engine, {
+      pendingEntities: [
+        {
+          id: 'ent-1',
+          entityId: 'scout',
+          zoneId: 'camp',
+          spawnCondition: { type: 'has-flag', params: { id: 'signal_lit' } },
+          spawned: false,
+        },
+      ],
+    });
+    expect(dupReport.applied).toBe(0);
+
+    // ContentPack-like shape still works on the same channel
+    const packReport = channel.apply(engine, {
+      itemPlacements: [
+        {
+          itemId: 'pack-map',
+          zoneId: 'camp',
+          hidden: true,
+        },
+      ],
+    });
+    expect(packReport.applied).toBe(1);
+    expect(getWorldSpawnsState(engine.store.state)?.pendingItems).toHaveLength(2);
+
+    // Flip flag and runWorldSpawnStep -> scout spawns & flare is granted
+    engine.store.state.globals['signal_lit'] = true;
+    const step = runWorldSpawnStep(engine);
+    expect(step.spawnedEntities.map((r) => r.entityId)).toEqual(['scout']);
+    expect(step.revealedItems.map((r) => r.itemId)).toContain('flare');
+    expect(engine.store.state.entities['scout']?.zoneId).toBe('camp');
+    expect(engine.store.state.entities['player']?.inventory).toEqual(['flare', 'flare', 'pack-map']);
   });
 });

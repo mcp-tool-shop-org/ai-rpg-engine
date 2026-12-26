@@ -165,8 +165,13 @@ function countRecords(val: unknown): number {
   return val !== undefined ? 1 : 0;
 }
 
-function resolveManifest(pack: ContentPack, options?: BootContentPackOptions): GameManifest {
-  if (options?.manifest) return options.manifest;
+function resolveManifest(
+  pack: ContentPack,
+  options?: BootContentPackOptions,
+): { manifest: GameManifest; hasAuthoredManifest: boolean } {
+  if (options?.manifest !== undefined) {
+    return { manifest: options.manifest, hasAuthoredManifest: true };
+  }
   const raw = (pack as unknown as { manifest?: unknown }).manifest;
   if (
     isRecord(raw) &&
@@ -178,19 +183,22 @@ function resolveManifest(pack: ContentPack, options?: BootContentPackOptions): G
     typeof raw.ruleset === 'string' &&
     Array.isArray(raw.modules)
   ) {
-    return raw as unknown as GameManifest;
+    return { manifest: raw as unknown as GameManifest, hasAuthoredManifest: true };
   }
   const meta = (pack as unknown as { meta?: unknown }).meta;
   const id = isRecord(meta) && typeof meta.id === 'string' && meta.id.length > 0 ? meta.id : 'content-pack';
   const title = isRecord(meta) && typeof meta.name === 'string' && meta.name.length > 0 ? meta.name : id;
   return {
-    id,
-    title,
-    version: '1.0.0',
-    engineVersion: HOST_ENGINE_VERSION,
-    ruleset: typeof options?.ruleset?.id === 'string' ? options.ruleset.id : 'default',
-    modules: [],
-    contentPacks: [id],
+    manifest: {
+      id,
+      title,
+      version: '1.0.0',
+      engineVersion: '>=4.0.0 <5.0.0',
+      ruleset: typeof options?.ruleset?.id === 'string' ? options.ruleset.id : 'default',
+      modules: [],
+      contentPacks: [id],
+    },
+    hasAuthoredManifest: false,
   };
 }
 
@@ -475,7 +483,7 @@ export function bootContentPack(
   const warnings: string[] = [];
   const errors: ValidationError[] = [];
 
-  const manifest = resolveManifest(pack, options);
+  const { manifest, hasAuthoredManifest } = resolveManifest(pack, options);
   const session = extractSessionContent(pack);
   for (const adv of session.advisories) {
     warnings.push(`${adv.path}: ${adv.message}`);
@@ -641,11 +649,17 @@ export function bootContentPack(
 
   if (shouldRunGate) {
     const gateOverrides = isRecord(options?.gate) ? (options.gate as Partial<GateContext>) : {};
+    const resolvedGateManifest =
+      gateOverrides.manifest !== undefined
+        ? gateOverrides.manifest
+        : hasAuthoredManifest
+          ? (manifest as unknown as GateContext['manifest'])
+          : undefined;
     const gateCtx: GateContext = {
       engineVersion: gateOverrides.engineVersion ?? HOST_ENGINE_VERSION,
       registeredModuleIds:
         gateOverrides.registeredModuleIds ?? engine.moduleManager.getModules().map((m) => m.id),
-      manifest: gateOverrides.manifest ?? (manifest as unknown as GateContext['manifest']),
+      ...(resolvedGateManifest !== undefined ? { manifest: resolvedGateManifest } : {}),
     };
     gateResult = runLoadGate(pack, gateCtx);
     if (!gateResult.ok) {

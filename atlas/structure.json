@@ -758,7 +758,7 @@
           "path": "packages/audio-director/package.json"
         },
         {
-          "hash": "2f346212368e602be3eda446d4d11c94f46bdb60c68198a2e0ec71206b8a06b7",
+          "hash": "4e5ac695a07830f320ad6402a2600b789e1c976e0c8d52eb0e9e09d4c2ffc1a2",
           "importNames": [
             {
               "form": "import",
@@ -819,7 +819,7 @@
               "line": 117
             }
           ],
-          "hash": "492a6a401e9b43bbca4ab9db9e14452fe6fc8e322f439e33614c1ec0a0cb6510",
+          "hash": "a8a396ec505230d339427a4238b9f289974c3adadfb3e5df216e3b1d96f77924",
           "importNames": [
             {
               "form": "import",
@@ -4597,7 +4597,7 @@
                 {
                   "inner": [
                     {
-                      "line": 67,
+                      "line": 68,
                       "name": "readBoundedRegularFileSync",
                       "target": {
                         "file": "packages/cli/src/bounded-read.ts"
@@ -4605,7 +4605,7 @@
                       "via": "readBoundedContentPackFile"
                     },
                     {
-                      "line": 67,
+                      "line": 68,
                       "name": "CLI_JSON_FILE_MAX_BYTES",
                       "passed": true,
                       "target": {
@@ -4614,7 +4614,7 @@
                       "via": "readBoundedContentPackFile"
                     },
                     {
-                      "line": 91,
+                      "line": 92,
                       "name": "loadContent",
                       "target": {
                         "file": "packages/content-schema/src/index.ts"
@@ -4622,7 +4622,7 @@
                       "via": "readBoundedContentPackFile"
                     },
                     {
-                      "line": 119,
+                      "line": 120,
                       "name": "readBoundedRegularFileSync",
                       "target": {
                         "file": "packages/cli/src/bounded-read.ts"
@@ -4630,7 +4630,7 @@
                       "via": "readBoundedManifestFile"
                     },
                     {
-                      "line": 119,
+                      "line": 120,
                       "name": "MANIFEST_MAX_BYTES",
                       "passed": true,
                       "target": {
@@ -4639,7 +4639,7 @@
                       "via": "readBoundedManifestFile"
                     },
                     {
-                      "line": 285,
+                      "line": 286,
                       "name": "find",
                       "target": {
                         "file": "packages/cli/src/packs.ts"
@@ -4647,14 +4647,21 @@
                     },
                     {
                       "branch": "!hostPack",
-                      "line": 291,
+                      "line": 292,
                       "name": "map",
                       "target": {
                         "file": "packages/cli/src/packs.ts"
                       }
                     },
                     {
-                      "line": 307,
+                      "line": 309,
+                      "name": "runLoadGate",
+                      "target": {
+                        "file": "packages/content-schema/src/index.ts"
+                      }
+                    },
+                    {
+                      "line": 336,
                       "name": "bootContentPack",
                       "target": {
                         "file": "packages/modules/src/host.ts"
@@ -8921,30 +8928,30 @@
             {
               "in": "readBoundedContentPackFile",
               "kind": "catch",
-              "line": 68
+              "line": 69
             },
             {
               "in": "readBoundedContentPackFile",
               "kind": "catch",
-              "line": 81
+              "line": 82
             },
             {
               "in": "readBoundedManifestFile",
               "kind": "catch",
-              "line": 120
+              "line": 121
             },
             {
               "in": "readBoundedManifestFile",
               "kind": "catch",
-              "line": 128
+              "line": 129
             },
             {
               "in": "probeContentPackKeyLedger",
               "kind": "catch",
-              "line": 480
+              "line": 509
             }
           ],
-          "hash": "50e8cf5718572563a198d460c01793bc8ff3fdf1016f016b507c06cc211bdf45",
+          "hash": "444fefabe324f6ea318bc2b72f52a35aefc35eae24c77628203e3e3410d51c49",
           "importNames": [
             {
               "form": "import",
@@ -8968,6 +8975,9 @@
                 },
                 {
                   "name": "loadContent"
+                },
+                {
+                  "name": "runLoadGate"
                 },
                 {
                   "name": "ApplyContentPackResult",
@@ -8996,7 +9006,7 @@
             },
             {
               "form": "import",
-              "line": 20,
+              "line": 21,
               "names": [
                 {
                   "name": "createStandardChannels"
@@ -9011,7 +9021,7 @@
             },
             {
               "form": "import",
-              "line": 24,
+              "line": 25,
               "names": [
                 {
                   "name": "bootContentPack"
@@ -9035,7 +9045,7 @@
             },
             {
               "form": "import",
-              "line": 30,
+              "line": 31,
               "names": [
                 {
                   "name": "PackIntakeSummary",
@@ -9081,14 +9091,14 @@
             {
               "calls": [
                 {
-                  "line": 67,
+                  "line": 68,
                   "name": "readBoundedRegularFileSync",
                   "target": {
                     "file": "packages/cli/src/bounded-read.ts"
                   }
                 },
                 {
-                  "line": 67,
+                  "line": 68,
                   "name": "CLI_JSON_FILE_MAX_BYTES",
                   "passed": true,
                   "target": {
@@ -9096,7 +9106,7 @@
                   }
                 },
                 {
-                  "line": 91,
+                  "line": 92,
                   "name": "loadContent",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -9111,14 +9121,14 @@
             {
               "calls": [
                 {
-                  "line": 119,
+                  "line": 120,
                   "name": "readBoundedRegularFileSync",
                   "target": {
                     "file": "packages/cli/src/bounded-read.ts"
                   }
                 },
                 {
-                  "line": 119,
+                  "line": 120,
                   "name": "MANIFEST_MAX_BYTES",
                   "passed": true,
                   "target": {
@@ -9134,7 +9144,7 @@
             {
               "calls": [
                 {
-                  "line": 67,
+                  "line": 68,
                   "name": "readBoundedRegularFileSync",
                   "target": {
                     "file": "packages/cli/src/bounded-read.ts"
@@ -9142,7 +9152,7 @@
                   "via": "readBoundedContentPackFile"
                 },
                 {
-                  "line": 67,
+                  "line": 68,
                   "name": "CLI_JSON_FILE_MAX_BYTES",
                   "passed": true,
                   "target": {
@@ -9151,7 +9161,7 @@
                   "via": "readBoundedContentPackFile"
                 },
                 {
-                  "line": 91,
+                  "line": 92,
                   "name": "loadContent",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -9159,7 +9169,7 @@
                   "via": "readBoundedContentPackFile"
                 },
                 {
-                  "line": 119,
+                  "line": 120,
                   "name": "readBoundedRegularFileSync",
                   "target": {
                     "file": "packages/cli/src/bounded-read.ts"
@@ -9167,7 +9177,7 @@
                   "via": "readBoundedManifestFile"
                 },
                 {
-                  "line": 119,
+                  "line": 120,
                   "name": "MANIFEST_MAX_BYTES",
                   "passed": true,
                   "target": {
@@ -9176,7 +9186,7 @@
                   "via": "readBoundedManifestFile"
                 },
                 {
-                  "line": 285,
+                  "line": 286,
                   "name": "find",
                   "target": {
                     "file": "packages/cli/src/packs.ts"
@@ -9184,14 +9194,21 @@
                 },
                 {
                   "branch": "!hostPack",
-                  "line": 291,
+                  "line": 292,
                   "name": "map",
                   "target": {
                     "file": "packages/cli/src/packs.ts"
                   }
                 },
                 {
-                  "line": 307,
+                  "line": 309,
+                  "name": "runLoadGate",
+                  "target": {
+                    "file": "packages/content-schema/src/index.ts"
+                  }
+                },
+                {
+                  "line": 336,
                   "name": "bootContentPack",
                   "target": {
                     "file": "packages/modules/src/host.ts"
@@ -9206,7 +9223,7 @@
             {
               "calls": [
                 {
-                  "line": 67,
+                  "line": 68,
                   "name": "readBoundedRegularFileSync",
                   "target": {
                     "file": "packages/cli/src/bounded-read.ts"
@@ -9214,7 +9231,7 @@
                   "via": "readBoundedContentPackFile"
                 },
                 {
-                  "line": 67,
+                  "line": 68,
                   "name": "CLI_JSON_FILE_MAX_BYTES",
                   "passed": true,
                   "target": {
@@ -9223,7 +9240,7 @@
                   "via": "readBoundedContentPackFile"
                 },
                 {
-                  "line": 91,
+                  "line": 92,
                   "name": "loadContent",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -9231,7 +9248,7 @@
                   "via": "readBoundedContentPackFile"
                 },
                 {
-                  "line": 119,
+                  "line": 120,
                   "name": "readBoundedRegularFileSync",
                   "target": {
                     "file": "packages/cli/src/bounded-read.ts"
@@ -9239,7 +9256,7 @@
                   "via": "readBoundedManifestFile"
                 },
                 {
-                  "line": 119,
+                  "line": 120,
                   "name": "MANIFEST_MAX_BYTES",
                   "passed": true,
                   "target": {
@@ -9248,21 +9265,21 @@
                   "via": "readBoundedManifestFile"
                 },
                 {
-                  "line": 436,
+                  "line": 465,
                   "name": "createStandardChannels",
                   "target": {
                     "file": "packages/modules/src/index.ts"
                   }
                 },
                 {
-                  "line": 437,
+                  "line": 466,
                   "name": "getRegisteredIntentProfiles",
                   "target": {
                     "file": "packages/modules/src/index.ts"
                   }
                 },
                 {
-                  "line": 435,
+                  "line": 464,
                   "name": "applyContentPack",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -9277,7 +9294,7 @@
             {
               "calls": [
                 {
-                  "line": 472,
+                  "line": 501,
                   "name": "bootContentPack",
                   "target": {
                     "file": "packages/modules/src/host.ts"
@@ -15785,7 +15802,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "ec52d31a3cd5441bdab7b4778a45a146799354afecfa4395910a7b2823e08861",
+          "hash": "6d3682f337f26fe8cad76b05f1e306201c548100861db1b2516a42bfe7f8eaa1",
           "importNames": [
             {
               "form": "import",
@@ -15901,25 +15918,25 @@
             {
               "in": "runSimulate",
               "kind": "catch",
-              "line": 873
+              "line": 881
             },
             {
               "in": "runSimulate",
               "kind": "catch",
-              "line": 888
+              "line": 896
             },
             {
               "in": "runAnalyze",
               "kind": "catch",
-              "line": 1152
+              "line": 1160
             },
             {
               "in": "loadOrRunReport",
               "kind": "catch",
-              "line": 1282
+              "line": 1290
             }
           ],
-          "hash": "bc2f43e90208d3083b0276713465ec06c0f0ed6a3b3f9fcfa896adb4a8db60b1",
+          "hash": "e3c859d27ee7b779d5efa11f3942d8d91e8ba6cc7877821cfa6843a78a421ad2",
           "importNames": [
             {
               "form": "import",
@@ -20293,7 +20310,7 @@
           "path": "docs/c0-alignment/HANDBACK.md"
         },
         {
-          "hash": "01ddda25c67c939cd25932b87c74f6deee1a73818cbb2e08c12ec14b5434b690",
+          "hash": "023cdc11a72a1294dc626df9da4933e8635b70dea2f91d605a2593f7dbf51081",
           "path": "docs/c0-alignment/REPORT.md"
         },
         {
@@ -21252,7 +21269,7 @@
           "path": "docs/handbook/66-visual-clients.md"
         },
         {
-          "hash": "e08b57eba13f9c5dc3053f8b3a9f29aa3d9d5f5773f897682045c2afc74e9d28",
+          "hash": "3248158b611f6cc067aa1d81541861fd9dcdf8299aa1c36b7a4108e3aa8cd442",
           "path": "docs/handbook/67-hue-and-cry.md"
         },
         {
@@ -29642,7 +29659,7 @@
           "path": "packages/modules/src/combat-tactics.ts"
         },
         {
-          "hash": "533fdf9c2d0f6dedb82fbf3f2f2afd8bb21a5ea2dd61de8f93c02325bbb0f90b",
+          "hash": "85bc7dacc29889d9149d46f9c4b5d11d4d6dd06ad5b2b58b8984685a7a799536",
           "importNames": [
             {
               "form": "import",
@@ -29709,7 +29726,7 @@
             "previewCombatTimeline",
             "queueTelegraphedIntent"
           ],
-          "hash": "8fd152c2a63fad652e386ede7fc5eeab6fdc253747f06c862866acb14fffa243",
+          "hash": "2034396c66fb864baa23053da1b5a44ee2def3ff65c209942d84250530c6d4d8",
           "importNames": [
             {
               "form": "import",
@@ -33010,7 +33027,7 @@
           "path": "packages/modules/src/hazard-interpreter.ts"
         },
         {
-          "hash": "c036650acfb3f5000712fd2858d6a86ca12e1e9eed11c94e938177c1631b2c23",
+          "hash": "35ca545138be47b2e1b2e1d2c44c22034ce0ed327e4d5523f2af15e4b9277498",
           "importNames": [
             {
               "form": "import",
@@ -33068,7 +33085,7 @@
           "exports": [
             "bootContentPack"
           ],
-          "hash": "d77d7032899aaee09c44a3af3a10a00425d3c16b115a33a13fdd70429ad6c596",
+          "hash": "f02c1bb81a96727a4ff083f1305f286e3b7e68b2bf8d430908489f431737f213",
           "importNames": [
             {
               "form": "import",
@@ -34378,7 +34395,7 @@
           "path": "packages/modules/src/move-advisor.ts"
         },
         {
-          "hash": "d45a602b3146cb25bc447010f31f0c3cbdeb95f30f3cf144c72f963d925d2ab2",
+          "hash": "abd2ddbddc5a1700ceca9414c251f1a5f2b70ff5a4466f6e98ec70da6eaf8583",
           "importNames": [
             {
               "form": "import",
@@ -34420,7 +34437,7 @@
             },
             {
               "form": "import",
-              "line": 22,
+              "line": 23,
               "names": [
                 {
                   "name": "ContentPack",
@@ -40131,7 +40148,7 @@
             "runWorldSpawnStep",
             "worldSpawnsChannel"
           ],
-          "hash": "e69db0cf554d34d8f726e5193447145e293759dcaf2aa7536215e899f3bf6519",
+          "hash": "bff18a22b16e5369f7d5d2305efd52e47d084cde1f3f204fae6fdd96f343ab28",
           "importNames": [
             {
               "form": "import",
@@ -41574,7 +41591,7 @@
           "path": "packages/ollama/src/chat-engine.ts"
         },
         {
-          "hash": "1159b67e5925601bd7ba73fe29e5c35ff871b0acc3db12d8332fb4a33e6e45b8",
+          "hash": "078a7acd2ed34dd772845bfa120aca2bf7c50f92a74998e76c865c61d0c96f19",
           "importNames": [
             {
               "form": "import",
@@ -41693,7 +41710,7 @@
               "line": 1098
             }
           ],
-          "hash": "82bcfae6cf53286864e18c25ba915bc46c9d5fbae438ca4ae1ad4f85cd586139",
+          "hash": "6ea6feba5cb62235342f36fca767c936d8002f0a80a99ec577bf25a9363de4a1",
           "importOrder": [
             "packages/ollama/src/session.ts",
             "packages/ollama/src/chat-balance-analyzer.ts"
@@ -42175,7 +42192,7 @@
           "path": "packages/ollama/src/chat-router.ts"
         },
         {
-          "hash": "c4f74b3551e64369e8acbefefb2a4e7790a7f698ed8c0805d0ce87840c25e33a",
+          "hash": "2cab5c9ef1f3b29a94fcbea38a1eefa8de144fe755be9b6a3b141cf45a91e46e",
           "importNames": [
             {
               "form": "import",
@@ -42274,35 +42291,40 @@
             {
               "in": "handleSlashCommand",
               "kind": "catch",
-              "line": 865
+              "line": 854
             },
             {
               "in": "handleSlashCommand",
               "kind": "catch",
-              "line": 952
+              "line": 873
             },
             {
               "in": "handleSlashCommand",
               "kind": "catch",
-              "line": 1474
+              "line": 960
             },
             {
               "in": "handleSlashCommand",
               "kind": "catch",
-              "line": 1484
+              "line": 1482
             },
             {
               "in": "handleSlashCommand",
               "kind": "catch",
-              "line": 1497
+              "line": 1492
             },
             {
               "in": "handleSlashCommand",
               "kind": "catch",
-              "line": 1549
+              "line": 1505
+            },
+            {
+              "in": "handleSlashCommand",
+              "kind": "catch",
+              "line": 1557
             }
           ],
-          "hash": "f27c75e4b5579d3d815f009ee473b97e41dec001dcf1e5654c1fb96a3167678f",
+          "hash": "98f561f6cb05ac599d6c7bf5f9cfbdc8a0591e2bd6d56c6bb3c90e11df758060",
           "importOrder": [
             "packages/ollama/src/client.ts",
             "packages/ollama/src/chat-engine.ts",
@@ -42435,7 +42457,7 @@
           "path": "packages/ollama/src/chat-studio.ts"
         },
         {
-          "hash": "a517b9ecce16b6bad7f67d8a0c2259d131d4594b461bf1cc30d917b3ee58752d",
+          "hash": "51e783b4e445b038819084fec2391d6ac17aae55ee16512f51d57df9332c62bc",
           "importNames": [
             {
               "form": "import",
@@ -42512,10 +42534,10 @@
             {
               "in": "execute",
               "kind": "catch",
-              "line": 1300
+              "line": 1329
             }
           ],
-          "hash": "8073603ddc7561cd7a62dde51a3bed80be1b0965a8656af12d4ad2398bbd1c1e",
+          "hash": "acdb3d1dce91946439e27bf1104bc8d6810e204202ecdf524cf162abb75abd3b",
           "importOrder": [
             "packages/ollama/src/chat-types.ts",
             "packages/ollama/src/validators.ts",
@@ -45542,7 +45564,7 @@
           "path": "packages/ollama/src/replay-classifier.ts"
         },
         {
-          "hash": "d0088be4fb06274040e34d225f3c58964730879a4d919a95bdb61fa3d9e737c4",
+          "hash": "26cef2d7bac749ce2bd49d615d8567981c0118ef905d04e8700643731f3699a5",
           "importNames": [
             {
               "form": "import",
@@ -45669,100 +45691,135 @@
             {
               "in": "resolvePackWithPath",
               "kind": "throw",
-              "line": 391
+              "line": 389
             },
             {
               "in": "resolvePackWithPath",
               "kind": "catch",
-              "line": 416
+              "line": 394
+            },
+            {
+              "in": "resolvePackWithPath",
+              "kind": "throw",
+              "line": 397
+            },
+            {
+              "in": "resolvePackWithPath",
+              "kind": "throw",
+              "line": 400
+            },
+            {
+              "in": "resolvePackWithPath",
+              "kind": "throw",
+              "line": 403
+            },
+            {
+              "in": "resolvePackWithPath",
+              "kind": "catch",
+              "line": 409
+            },
+            {
+              "in": "resolvePackWithPath",
+              "kind": "throw",
+              "line": 411
+            },
+            {
+              "in": "resolvePackWithPath",
+              "kind": "throw",
+              "line": 414
+            },
+            {
+              "in": "resolvePackWithPath",
+              "kind": "catch",
+              "line": 442
             },
             {
               "in": "readDistrictAggregate",
               "kind": "catch",
-              "line": 550
+              "line": 576
             },
             {
               "in": "hasLiveEncounter",
               "kind": "catch",
-              "line": 564
+              "line": 590
             },
             {
               "in": "stepPlayerTurn",
               "kind": "catch",
-              "line": 695
+              "line": 721
             },
             {
               "in": "stepCompanionTurns",
               "kind": "catch",
-              "line": 720
+              "line": 746
             },
             {
               "in": "stepCompanionTurns",
               "kind": "catch",
-              "line": 738
+              "line": 764
             },
             {
               "in": "stepCompanionTurns",
               "kind": "catch",
-              "line": 745
+              "line": 771
             },
             {
               "in": "stepNpcTurns",
               "kind": "catch",
-              "line": 778
+              "line": 804
             },
             {
               "in": "runFullRoundReplay",
               "kind": "throw",
-              "line": 815
+              "line": 841
             },
             {
               "in": "runFullRoundReplay",
               "kind": "catch",
-              "line": 843
+              "line": 869
             },
             {
               "in": "runEngineReplay",
               "kind": "catch",
-              "line": 976
+              "line": 1002
             },
             {
               "in": "runSimulationPackBatch",
               "kind": "throw",
-              "line": 1042
+              "line": 1068
             },
             {
               "in": "createDefaultReplayProducer",
               "kind": "throw",
-              "line": 1084
+              "line": 1110
             },
             {
               "in": "createDefaultReplayProducer",
               "kind": "throw",
-              "line": 1094
+              "line": 1120
             },
             {
               "in": "createDefaultReplayProducer",
               "kind": "throw",
-              "line": 1102
+              "line": 1128
             },
             {
               "in": "createDefaultReplayProducer",
               "kind": "catch",
-              "line": 1108
+              "line": 1134
             },
             {
               "in": "createDefaultReplayProducer",
               "kind": "throw",
-              "line": 1114
+              "line": 1140
             },
             {
               "in": "preloadDefaultReplayProducer",
               "kind": "catch",
-              "line": 1133
+              "line": 1159
             }
           ],
-          "hash": "e1013bbfad34974ff8447724ae96b57bcc208f5c15ca625c8d333da0c4b60949",
+          "hash": "acfef0a0a239c9885105d0ddfd5bf7f0b242d7720381adcbc667dbaeff95830d",
           "importNames": [
             {
               "form": "import",
@@ -45919,7 +45976,7 @@
             },
             {
               "form": "dynamic",
-              "line": 1129,
+              "line": 1155,
               "names": [
                 {
                   "name": "*"
@@ -46640,7 +46697,7 @@
       "origin": "authored",
       "outsidePlaces": [
         {
-          "reads": 5,
+          "reads": 6,
           "where": [
             "caller"
           ],
@@ -46739,7 +46796,7 @@
           "writes": 0
         }
       ],
-      "outsideReads": 14,
+      "outsideReads": 15,
       "outsideWrites": 14,
       "role": "code",
       "testRunners": [
@@ -50533,7 +50590,7 @@
           "path": "site/src/content/docs/handbook/66-visual-clients.md"
         },
         {
-          "hash": "0631c91674a97edfffff0a432dd6bee9980d77f712e0f8a9a14df4cd1686b483",
+          "hash": "f420acaf5a2cb62b028a06a5081ba94dae809cf28c433bc74cde4fbd4dbd3798",
           "path": "site/src/content/docs/handbook/67-hue-and-cry.md"
         },
         {
@@ -73792,7 +73849,7 @@
   ],
   "engine": "1.29.0",
   "generatedFrom": {
-    "commit": "a3ab86b460f87515dabc35ad0e52bf63990694c2",
+    "commit": "6405e8157338ba507eb4a1ab4e236b225775ab22",
     "tracked": 1500
   },
   "landings": [

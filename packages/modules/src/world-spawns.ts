@@ -491,6 +491,179 @@ export function createWorldSpawns(): EngineModule {
   };
 }
 
+function ingestWorldSpawnsState(
+  engine: Engine,
+  data: Record<string, unknown>,
+): ChannelReport {
+  const errors: NonNullable<ChannelReport['errors']> = [];
+  const dropped: NonNullable<ChannelReport['dropped']> = [];
+  const validEntities: PendingEntitySpawnRecord[] = [];
+  const validItems: PendingItemSpawnRecord[] = [];
+
+  if (data.pendingEntities !== undefined) {
+    if (!Array.isArray(data.pendingEntities)) {
+      errors.push({
+        path: `pack.${WORLD_SPAWNS_NAMESPACE}.pendingEntities`,
+        message: 'must be an array of PendingEntitySpawnRecord objects.',
+      });
+    } else {
+      for (let i = 0; i < data.pendingEntities.length; i++) {
+        const raw = data.pendingEntities[i];
+        if (
+          !isRecord(raw) ||
+          typeof raw.id !== 'string' || raw.id.length === 0 ||
+          typeof raw.entityId !== 'string' || raw.entityId.length === 0 ||
+          typeof raw.zoneId !== 'string' || raw.zoneId.length === 0
+        ) {
+          errors.push({
+            path: `pack.${WORLD_SPAWNS_NAMESPACE}.pendingEntities[${i}]`,
+            message: 'must include non-empty string id, entityId, and zoneId.',
+          });
+          continue;
+        }
+        const cond = normalizeCondition(raw.spawnCondition);
+        if (!cond) {
+          dropped.push({
+            path: `pack.${WORLD_SPAWNS_NAMESPACE}.pendingEntities[${i}].spawnCondition`,
+            reason: 'needs-module-vocabulary',
+            detail: `pending entity spawn "${raw.id}" has a malformed spawnCondition and was skipped.`,
+          });
+          continue;
+        }
+        if (UNEVALUABLE_OPERANDS[cond.type] || GATE_REFUSED_OPERANDS[cond.type]) {
+          const why = UNEVALUABLE_OPERANDS[cond.type] ?? GATE_REFUSED_OPERANDS[cond.type];
+          dropped.push({
+            path: `pack.${WORLD_SPAWNS_NAMESPACE}.pendingEntities[${i}].spawnCondition`,
+            reason: 'needs-module-vocabulary',
+            detail: `pending entity spawn "${raw.id}" uses unsupported spawnCondition "${cond.type}": ${why}`,
+          });
+          continue;
+        }
+        validEntities.push({
+          id: raw.id,
+          entityId: raw.entityId,
+          zoneId: raw.zoneId,
+          spawnCondition: cond,
+          spawned: raw.spawned === true,
+        });
+      }
+    }
+  }
+
+  if (data.pendingItems !== undefined) {
+    if (!Array.isArray(data.pendingItems)) {
+      errors.push({
+        path: `pack.${WORLD_SPAWNS_NAMESPACE}.pendingItems`,
+        message: 'must be an array of PendingItemSpawnRecord objects.',
+      });
+    } else {
+      for (let i = 0; i < data.pendingItems.length; i++) {
+        const raw = data.pendingItems[i];
+        if (
+          !isRecord(raw) ||
+          typeof raw.id !== 'string' || raw.id.length === 0 ||
+          typeof raw.itemId !== 'string' || raw.itemId.length === 0
+        ) {
+          errors.push({
+            path: `pack.${WORLD_SPAWNS_NAMESPACE}.pendingItems[${i}]`,
+            message: 'must include non-empty string id and itemId.',
+          });
+          continue;
+        }
+        let cond: ConditionSpecLike | undefined;
+        if (raw.spawnCondition !== undefined) {
+          cond = normalizeCondition(raw.spawnCondition);
+          if (!cond) {
+            dropped.push({
+              path: `pack.${WORLD_SPAWNS_NAMESPACE}.pendingItems[${i}].spawnCondition`,
+              reason: 'needs-module-vocabulary',
+              detail: `pending item spawn "${raw.id}" has a malformed spawnCondition and was skipped.`,
+            });
+            continue;
+          }
+          if (UNEVALUABLE_OPERANDS[cond.type] || GATE_REFUSED_OPERANDS[cond.type]) {
+            const why = UNEVALUABLE_OPERANDS[cond.type] ?? GATE_REFUSED_OPERANDS[cond.type];
+            dropped.push({
+              path: `pack.${WORLD_SPAWNS_NAMESPACE}.pendingItems[${i}].spawnCondition`,
+              reason: 'needs-module-vocabulary',
+              detail: `pending item spawn "${raw.id}" uses unsupported spawnCondition "${cond.type}": ${why}`,
+            });
+            continue;
+          }
+        }
+        const quantity = typeof raw.quantity === 'number' && Number.isFinite(raw.quantity) && raw.quantity > 0
+          ? Math.floor(raw.quantity)
+          : 1;
+        const zoneId = typeof raw.zoneId === 'string' && raw.zoneId.length > 0 ? raw.zoneId : undefined;
+        const containerId = typeof raw.containerId === 'string' && raw.containerId.length > 0 ? raw.containerId : undefined;
+        const entityId = typeof raw.entityId === 'string' && raw.entityId.length > 0 ? raw.entityId : undefined;
+        const slot = typeof raw.slot === 'string' && raw.slot.length > 0 ? raw.slot : undefined;
+        validItems.push({
+          id: raw.id,
+          itemId: raw.itemId,
+          ...(zoneId ? { zoneId } : {}),
+          ...(containerId ? { containerId } : {}),
+          ...(entityId ? { entityId } : {}),
+          quantity,
+          ...(slot ? { slot } : {}),
+          ...(raw.hidden === true ? { hidden: true } : {}),
+          ...(cond ? { spawnCondition: cond } : {}),
+          revealed: raw.revealed === true,
+        });
+      }
+    }
+  }
+
+  // SEED-0 preservation: leave world.modules['world-spawns'] untouched when nothing valid is added.
+  if (validEntities.length === 0 && validItems.length === 0) {
+    return {
+      applied: 0,
+      ...(dropped.length > 0 ? { dropped } : {}),
+      ...(errors.length > 0 ? { errors } : {}),
+    };
+  }
+
+  const world = engine.store.state;
+  const state = ensureWorldSpawnsState(world);
+  const existingEntityIds = new Set(state.pendingEntities.map((r) => r.id));
+  const existingEntityKeys = new Set(state.pendingEntities.map((r) => `${r.entityId}@${r.zoneId}`));
+  const existingItemIds = new Set(state.pendingItems.map((r) => r.id));
+  const existingItemKeys = new Set(
+    state.pendingItems.map((r) => `${r.itemId}@${r.entityId ?? ''}:${r.zoneId ?? ''}:${r.containerId ?? ''}`),
+  );
+
+  let applied = 0;
+  for (const rec of validEntities) {
+    const key = `${rec.entityId}@${rec.zoneId}`;
+    if (!existingEntityIds.has(rec.id) && !existingEntityKeys.has(key)) {
+      state.pendingEntities.push(rec);
+      existingEntityIds.add(rec.id);
+      existingEntityKeys.add(key);
+      applied++;
+    }
+    const entity = world.entities[rec.entityId];
+    if (entity && !rec.spawned && entity.zoneId === rec.zoneId) {
+      delete (entity as { zoneId?: string }).zoneId;
+    }
+  }
+
+  for (const rec of validItems) {
+    const key = `${rec.itemId}@${rec.entityId ?? ''}:${rec.zoneId ?? ''}:${rec.containerId ?? ''}`;
+    if (!existingItemIds.has(rec.id) && !existingItemKeys.has(key)) {
+      state.pendingItems.push(rec);
+      existingItemIds.add(rec.id);
+      existingItemKeys.add(key);
+      applied++;
+    }
+  }
+
+  return {
+    applied,
+    ...(dropped.length > 0 ? { dropped } : {}),
+    ...(errors.length > 0 ? { errors } : {}),
+  };
+}
+
 /** Optional intake channel for packs routing conditional spawns via `applyContentPack`. */
 export function worldSpawnsChannel(): IntakeChannel {
   return {
@@ -499,13 +672,40 @@ export function worldSpawnsChannel(): IntakeChannel {
       if (!isRecord(data)) {
         return {
           applied: 0,
-          errors: [{ path: `pack.${WORLD_SPAWNS_NAMESPACE}`, message: 'must be a WorldSpawnsModuleState object.' }],
+          errors: [
+            {
+              path: `pack.${WORLD_SPAWNS_NAMESPACE}`,
+              message:
+                'must be a WorldSpawnsModuleState ({ pendingEntities, pendingItems }) or ContentPack-like ({ placements, itemPlacements }) object.',
+            },
+          ],
         };
       }
-      const report = registerConditionalSpawns(engine, data as unknown as ContentPack);
+
+      const hasStateShape = data.pendingEntities !== undefined || data.pendingItems !== undefined;
+      const hasPackShape = data.placements !== undefined || data.itemPlacements !== undefined;
+
+      let applied = 0;
+      const dropped: NonNullable<ChannelReport['dropped']> = [];
+      const errors: NonNullable<ChannelReport['errors']> = [];
+
+      if (hasStateShape) {
+        const stateReport = ingestWorldSpawnsState(engine, data);
+        applied += stateReport.applied;
+        if (stateReport.dropped) dropped.push(...stateReport.dropped);
+        if (stateReport.errors) errors.push(...stateReport.errors);
+      }
+
+      if (hasPackShape) {
+        const packReport = registerConditionalSpawns(engine, data as unknown as ContentPack);
+        applied += packReport.pendingEntities + packReport.pendingItems;
+        if (packReport.dropped.length > 0) dropped.push(...packReport.dropped);
+      }
+
       return {
-        applied: report.pendingEntities + report.pendingItems,
-        ...(report.dropped.length > 0 ? { dropped: report.dropped } : {}),
+        applied,
+        ...(dropped.length > 0 ? { dropped } : {}),
+        ...(errors.length > 0 ? { errors } : {}),
       };
     },
   };
