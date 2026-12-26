@@ -236,3 +236,15 @@ describe('external-io wave-4 regressions (image-gen)', () => {
     }
   });
 });
+
+describe('external-io wave-6 regressions (image-gen)', () => {
+  it('F-9f21b03f: validateBaseUrl drops raw URL TypeError cause so credentials cannot leak via err.cause.input', () => {
+    try {
+      new ComfyUIProvider({ baseUrl: 'http://user:secretpass@[bad' });
+      expect.unreachable('should throw');
+    } catch (err) {
+      expect((err as Error).message).not.toContain('secretpass');
+      expect((err as Error).cause).toBeUndefined();
+    }
+  });
+});

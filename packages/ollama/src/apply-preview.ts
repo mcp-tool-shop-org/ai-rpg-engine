@@ -3,7 +3,7 @@
 // OVERWRITE previews a unified diff against the existing file.
 // Writes only with explicit --confirm: sibling .bak then atomic tmp+rename.
 
-import { readFile, writeFile, mkdir, rename, copyFile, unlink, access, lstat, realpath } from 'node:fs/promises';
+import { readFile, mkdir, rename, copyFile, unlink, lstat, open, realpath } from 'node:fs/promises';
 import { lstatSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, join } from 'node:path';
 
@@ -311,25 +311,84 @@ async function atomicReplace(tmpPath: string, destPath: string): Promise<void> {
   }
 }
 
+async function assertSafeWritePath(path: string, root: string, label: string): Promise<void> {
+  if (!(await withinRootReal(path, root))) {
+    throw new Error(`Error: ${label} path escapes project root (${path})`);
+  }
+  try {
+    const info = await lstat(path);
+    if (info.isSymbolicLink() || !info.isFile()) {
+      throw new Error(`Error: refusing to write through symbolic link or non-regular file (${path})`);
+    }
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | null)?.code;
+    if (code === 'ENOENT') return;
+    throw err;
+  }
+}
+
+async function writeFileNoFollow(path: string, contents: string, root: string, label: string): Promise<void> {
+  await assertSafeWritePath(path, root, label);
+  try {
+    await unlink(path);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | null)?.code;
+    if (code !== 'ENOENT') throw err;
+  }
+  const fh = await open(path, 'wx');
+  try {
+    await fh.writeFile(contents, 'utf-8');
+  } finally {
+    await fh.close();
+  }
+}
+
 export async function applyConfirmed(input: ApplyPreviewInput): Promise<ApplyWriteResult> {
+  const root = input.projectRoot ?? process.cwd();
   const resolved = resolveUnderRoot(input.targetPath, input.projectRoot);
   if (!(await withinRootReal(resolved, input.projectRoot))) {
     return { ok: false, error: `Error: target path escapes project root (${resolved})` };
   }
   await mkdir(dirname(resolved), { recursive: true });
 
-  let backupPath: string | undefined;
+  const tmpPath = `${resolved}.tmp`;
   try {
-    await access(resolved);
-    const existing = await readFile(resolved, 'utf-8');
-    backupPath = `${resolved}.bak`;
-    await writeFile(backupPath, existing, 'utf-8');
-  } catch {
-    // no existing file — CREATE, no backup
+    await assertSafeWritePath(tmpPath, root, 'temp');
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
 
-  const tmpPath = `${resolved}.tmp`;
-  await writeFile(tmpPath, input.content, 'utf-8');
+  let existing: string | undefined;
+  try {
+    const info = await lstat(resolved);
+    if (info.isSymbolicLink() || !info.isFile()) {
+      return { ok: false, error: `Error: refusing to overwrite symbolic link or non-regular file (${resolved})` };
+    }
+    existing = await readFile(resolved, 'utf-8');
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | null)?.code;
+    if (code !== 'ENOENT') {
+      return { ok: false, error: `Error: cannot read existing target (${resolved})` };
+    }
+  }
+
+  let backupPath: string | undefined;
+  if (existing !== undefined) {
+    const candidateBackup = `${resolved}.bak`;
+    try {
+      await writeFileNoFollow(candidateBackup, existing, root, 'backup');
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+    backupPath = candidateBackup;
+  }
+
+  try {
+    await writeFileNoFollow(tmpPath, input.content, root, 'temp');
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+
   if (backupPath) {
     try { await unlink(resolved); } catch { /* dest already gone */ }
   }

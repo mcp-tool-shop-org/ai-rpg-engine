@@ -494,4 +494,35 @@ describe('discoverInstalledPacks', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('F-8213b0dd: rejects remote file: hosts and Windows UNC / network-share paths', async () => {
+    await expect(
+      discoverInstalledPacks({ from: { moduleUrls: ['file://evil.example/share/pack.mjs'] } }),
+    ).rejects.toThrow(/remote file: host/);
+    await expect(
+      discoverInstalledPacks({ from: { moduleUrls: ['FILE://EVIL.EXAMPLE/share/pack.json'] } }),
+    ).rejects.toThrow(/remote file: host/);
+    await expect(
+      discoverInstalledPacks({ from: { moduleUrls: ['file:////evil.example/share/pack.mjs'] } }),
+    ).rejects.toThrow(/UNC \/ network-share/);
+    await expect(
+      discoverInstalledPacks({ from: { moduleUrls: ['\\\\evil.example\\share\\pack.mjs'] } }),
+    ).rejects.toThrow(/UNC \/ network-share/);
+    await expect(
+      discoverInstalledPacks({ from: { moduleUrls: ['//evil.example/share/pack.mjs'] } }),
+    ).rejects.toThrow(/UNC \/ network-share/);
+
+    // Control: local file://localhost/... URL still loads a real JSON pack
+    const dir = mkdtempSync(join(tmpdir(), 'w6-localhost-url-'));
+    const file = join(dir, 'local-pack.json');
+    writeFileSync(file, JSON.stringify({ zones: [{ id: 'z', name: 'Z' }] }));
+    const { pathToFileURL } = await import('node:url');
+    const localhostUrl = pathToFileURL(file).href.replace(/^file:\/\/\//, 'file://localhost/');
+    try {
+      const [entry] = await discoverInstalledPacks({ from: { moduleUrls: [localhostUrl] } });
+      expect(entry.meta.id).toBe('local-pack');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

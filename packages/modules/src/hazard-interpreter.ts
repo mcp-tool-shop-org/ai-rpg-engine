@@ -123,6 +123,8 @@ type RegistryEntry = {
 const registry = new Map<string, RegistryEntry>();
 const worldRegistry = new WeakMap<WorldState, RegistryEntry>();
 const engineRegistry = new WeakMap<Engine, RegistryEntry>();
+const activeEngineRefs = new Set<WeakRef<Engine>>();
+const engineRefByEngine = new WeakMap<Engine, WeakRef<Engine>>();
 const deletedWorlds = new WeakSet<WorldState>();
 const deletedEngines = new WeakSet<Engine>();
 
@@ -132,6 +134,37 @@ function isEngineTarget(target: Engine | WorldState | string): target is Engine 
 
 function isWorldStateTarget(target: Engine | WorldState | string): target is WorldState {
   return typeof target === 'object' && target !== null && !isEngineTarget(target);
+}
+
+function getActiveModuleWorld(engine: Engine): WorldState | undefined {
+  const mm = engine.moduleManager as unknown as { activeStore?: { state?: WorldState } } | undefined;
+  return mm?.activeStore?.state;
+}
+
+function matchesLiveEngineWorld(engine: Engine, world: WorldState): boolean {
+  return engine.store?.state === world || getActiveModuleWorld(engine) === world;
+}
+
+function trackActiveEngine(engine: Engine): void {
+  if (activeEngineRefs.size > 32) {
+    for (const ref of activeEngineRefs) {
+      const live = ref.deref();
+      if (!live || deletedEngines.has(live)) activeEngineRefs.delete(ref);
+    }
+  }
+  if (!engineRefByEngine.has(engine)) {
+    const ref = new WeakRef(engine);
+    engineRefByEngine.set(engine, ref);
+    activeEngineRefs.add(ref);
+  }
+}
+
+function untrackActiveEngine(engine: Engine): void {
+  const ref = engineRefByEngine.get(engine);
+  if (ref) {
+    activeEngineRefs.delete(ref);
+    engineRefByEngine.delete(engine);
+  }
 }
 
 function getRegistryEntry(world: WorldState, engine?: Engine): RegistryEntry | undefined {
@@ -147,7 +180,28 @@ function getRegistryEntry(world: WorldState, engine?: Engine): RegistryEntry | u
     }
   }
   if (deletedWorlds.has(world)) return undefined;
-  return worldRegistry.get(world) ?? registry.get(world.meta.gameId);
+  const byWorld = worldRegistry.get(world);
+  if (byWorld) return byWorld;
+
+  // Resolve Engine-registered typed hazards for WorldState-only callers (such as
+  // hazardBlocksEntry) after Engine.deserialize(), rebindStore(), or Engine.preview()
+  // replaces the active WorldState (F-6c48c180).
+  for (const ref of activeEngineRefs) {
+    const liveEngine = ref.deref();
+    if (!liveEngine || deletedEngines.has(liveEngine)) {
+      activeEngineRefs.delete(ref);
+      continue;
+    }
+    if (matchesLiveEngineWorld(liveEngine, world)) {
+      const byEngine = engineRegistry.get(liveEngine);
+      if (byEngine) {
+        worldRegistry.set(world, byEngine);
+        return byEngine;
+      }
+    }
+  }
+
+  return registry.get(world.meta.gameId);
 }
 
 /** Exposed for tests: drop a pack's, engine's, or world's registered typed hazards. */
@@ -155,8 +209,14 @@ export function unregisterTypedHazards(target: Engine | WorldState | string): vo
   if (isEngineTarget(target)) {
     engineRegistry.delete(target);
     deletedEngines.add(target);
+    untrackActiveEngine(target);
     worldRegistry.delete(target.store.state);
     deletedWorlds.add(target.store.state);
+    const activeWorld = getActiveModuleWorld(target);
+    if (activeWorld && activeWorld !== target.store.state) {
+      worldRegistry.delete(activeWorld);
+      deletedWorlds.add(activeWorld);
+    }
   } else if (isWorldStateTarget(target)) {
     worldRegistry.delete(target);
     deletedWorlds.add(target);
@@ -209,6 +269,12 @@ export function registerTypedHazards(
     deletedWorlds.delete(target.store.state);
     engineRegistry.set(target, entry);
     worldRegistry.set(target.store.state, entry);
+    const activeWorld = getActiveModuleWorld(target);
+    if (activeWorld && activeWorld !== target.store.state) {
+      deletedWorlds.delete(activeWorld);
+      worldRegistry.set(activeWorld, entry);
+    }
+    trackActiveEngine(target);
   } else if (isWorldStateTarget(target)) {
     deletedWorlds.delete(target);
     worldRegistry.set(target, entry);

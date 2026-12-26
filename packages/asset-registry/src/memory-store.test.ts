@@ -391,4 +391,39 @@ describe('MemoryAssetStore accessedAt / evict-lru (F-caad5a4d)', () => {
     expect(second.keep).toBe(true);
     expect((await store.getMeta(first.hash))?.pinned).toBe(true);
   });
+
+  it('F-6b0db040: concurrent puts serialize under StoreQuota (reject and evict-oldest)', async () => {
+    const rejectStore = new MemoryAssetStore({ maxCount: 1, policy: 'reject' });
+    const results = await Promise.allSettled([
+      rejectStore.put(new Uint8Array([1]), testInput),
+      rejectStore.put(new Uint8Array([2]), testInput),
+    ]);
+    const fulfilled = results.filter((r) => r.status === 'fulfilled');
+    const rejected = results.filter((r) => r.status === 'rejected');
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0] as PromiseRejectedResult).reason).toBeInstanceOf(OverQuotaError);
+    expect(await rejectStore.count()).toBe(1);
+
+    const evictStore = new MemoryAssetStore({ maxBytes: 4, policy: 'evict-oldest' });
+    const evictResults = await Promise.allSettled([
+      evictStore.put(new Uint8Array([1, 2, 3]), testInput),
+      evictStore.put(new Uint8Array([4, 5, 6]), testInput),
+    ]);
+    expect(evictResults.every((r) => r.status === 'fulfilled')).toBe(true);
+    expect(await evictStore.count()).toBe(1);
+    expect(await evictStore.totalBytes()).toBe(3);
+
+    // Concurrent hash-hit tag unions preserve all tags
+    const sameBytes = new Uint8Array([99, 98, 97]);
+    const free = new MemoryAssetStore();
+    await Promise.all([
+      free.put(sameBytes, { ...testInput, tags: ['tag-a'] }),
+      free.put(sameBytes, { ...testInput, tags: ['tag-b'] }),
+      free.put(sameBytes, { ...testInput, tags: ['tag-c'] }),
+    ]);
+    const listed = await free.list({ tag: 'tag-a' });
+    expect(listed).toHaveLength(1);
+    expect(listed[0].tags).toEqual(expect.arrayContaining(['tag-a', 'tag-b', 'tag-c']));
+  });
 });

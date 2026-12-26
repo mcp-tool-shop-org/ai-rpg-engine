@@ -726,7 +726,9 @@ export function createQuestCore(config: QuestCoreConfig): EngineModule {
       const pending: Array<{ event: ResolvedEvent; world: WorldState }> = [];
       let draining = false;
       ctx.events.on('*', (event, world) => {
-        if (!worldBindings.has(world)) worldBindings.setWorld(world, questsById);
+        if (!worldBindings.isDeleted(world) && !worldBindings.has(world)) {
+          worldBindings.setWorld(world, questsById);
+        }
         pending.push({ event, world });
         if (draining) return;
         draining = true;

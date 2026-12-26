@@ -281,13 +281,23 @@ export function startSocketServer(
       }
       if (server.listening) server.close();
     };
-    const reader = new MessageReader(
+    let readerDetached = false;
+    let reader: MessageReader;
+    const onData = (chunk: Buffer): void => {
+      if (readerDetached || socket.destroyed || session.isClosed) return;
+      reader.push(chunk);
+    };
+    reader = new MessageReader(
       (msg) => {
+        // F-0c32debc: MessageReader.drain() can continue past an oversizeBody error
+        // in the same chunk and emit a trailing frame synchronously after socket.destroy().
+        if (readerDetached || socket.destroyed || session.isClosed) return;
         const method = msg.method;
         const isWrite =
           typeof method === 'string' && (WRITE_METHODS as readonly string[]).includes(method as MethodName);
         if (isWrite) {
           session.queueWrite(msg.id, () => {
+            if (readerDetached || socket.destroyed || session.isClosed) return;
             session.handle(msg);
             afterHandle();
           });
@@ -297,19 +307,24 @@ export function startSocketServer(
         afterHandle();
       },
       (err) => {
+        if (readerDetached) return;
         onFramingError(`${err.kind}: ${err.detail}`);
-        if ((err.kind === 'oversize' || err.oversizeBody) && !socket.destroyed) {
-          socket.destroy();
+        if (err.kind === 'oversize' || err.oversizeBody) {
+          readerDetached = true;
+          socket.off('data', onData);
+          if (!socket.destroyed) socket.destroy();
         }
       },
     );
 
-    socket.on('data', (chunk: Buffer) => reader.push(chunk));
+    socket.on('data', onData);
     sessions.push(session);
     liveSessions.set(socket, session);
     onConnection(index);
 
     socket.on('close', () => {
+      readerDetached = true;
+      socket.off('data', onData);
       clearHandshakeTimer();
       live.delete(socket);
       liveSessions.delete(socket);

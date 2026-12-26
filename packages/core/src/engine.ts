@@ -530,7 +530,14 @@ export class Engine {
   private trimActionLog(): void {
     const policy = this.actionLogRetention;
     if (!policy || policy.mode === 'keep-all') return;
-    const cap = Number.isFinite(policy.maxEntries) ? Math.max(0, Math.floor(policy.maxEntries)) : 0;
+    if (
+      typeof policy.maxEntries !== 'number' ||
+      !Number.isFinite(policy.maxEntries) ||
+      policy.maxEntries < 0
+    ) {
+      return;
+    }
+    const cap = Math.floor(policy.maxEntries);
     if (this.actionLog.length > cap) {
       this.actionLog.splice(0, this.actionLog.length - cap);
     }

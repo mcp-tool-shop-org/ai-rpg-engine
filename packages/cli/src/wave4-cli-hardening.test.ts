@@ -1,5 +1,6 @@
 // Targeted regression tests for Wave 4 CLI hardening findings:
 // F-2b863d90, F-db5ef84d, F-e574739f.
+// Also covers F-f7334bec (Wave 6 sidecar duplicate value-flag value-slot guard).
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -15,6 +16,7 @@ import {
 } from './bin.js';
 import { describeActionError } from './guard.js';
 import { allPacks } from './packs.js';
+import { runSidecar } from './sidecar-command.js';
 
 describe('F-2b863d90: multi-word in-session load rejects trailing tokens', () => {
   let tmpDir: string;
@@ -117,5 +119,60 @@ describe('F-e574739f: save loaders check isFile(), enforce SAVE_META_MAX_BYTES, 
     expect(errText).toContain('Could not read save file');
     expect(errText).toContain(`limit ${SAVE_META_MAX_BYTES}`);
     expect(errText).not.toContain('not valid JSON');
+  });
+});
+
+describe('F-f7334bec: duplicate value flags cannot smuggle boolean flags into runSidecar', () => {
+  it('treats duplicate --start and --seed value slots as values, not --allow-remote or --help', async () => {
+    const remoteErrs: string[] = [];
+    const remoteCode = await runSidecar(
+      ['chapel-threshold', '--listen', '0', '--host', '0.0.0.0', '--start', 'chapel-entry', '--start', '--allow-remote'],
+      { error: (m) => remoteErrs.push(m) },
+    );
+    const remoteOut = remoteErrs.join('\n');
+    expect(remoteCode).toBe(1);
+    expect(remoteOut).toContain('[SIDECAR_REMOTE_HOST_REFUSED]');
+    expect(remoteOut).not.toContain('WARNING: binding unauthenticated');
+
+    const helpErrs: string[] = [];
+    const helpCode = await runSidecar(
+      ['chapel-threshold', '--listen', '0', '--host', '0.0.0.0', '--start', 'chapel-entry', '--start', '--help'],
+      { error: (m) => helpErrs.push(m) },
+    );
+    const helpOut = helpErrs.join('\n');
+    expect(helpCode).toBe(1);
+    expect(helpOut).toContain('[SIDECAR_REMOTE_HOST_REFUSED]');
+    expect(helpOut).not.toContain('Usage: ai-rpg-engine sidecar');
+
+    const seedErrs: string[] = [];
+    const seedCode = await runSidecar(
+      ['chapel-threshold', '--listen', '0', '--host', '0.0.0.0', '--seed', '42', '--seed', '--allow-remote'],
+      { error: (m) => seedErrs.push(m) },
+    );
+    const seedOut = seedErrs.join('\n');
+    expect(seedCode).toBe(1);
+    expect(seedOut).toContain('[SIDECAR_REMOTE_HOST_REFUSED]');
+    expect(seedOut).not.toContain('WARNING: binding unauthenticated');
+  });
+
+  it('still honors a standalone --allow-remote following a complete duplicate value-flag pair', async () => {
+    const errs: string[] = [];
+    const code = await runSidecar(
+      [
+        'chapel-threshold',
+        '--listen', '0',
+        '--host', '0.0.0.0',
+        '--start', 'chapel-entry',
+        '--start', 'chapel-entry',
+        '--allow-remote',
+        '--unresolved-ai-profile', 'bogus',
+      ],
+      { error: (m) => errs.push(m) },
+    );
+    const out = errs.join('\n');
+    expect(code).toBe(1);
+    expect(out).toContain('WARNING: binding unauthenticated');
+    expect(out).toContain('[SIDECAR_INVALID_UNRESOLVED_AI_PROFILE]');
+    expect(out).not.toContain('[SIDECAR_REMOTE_HOST_REFUSED]');
   });
 });

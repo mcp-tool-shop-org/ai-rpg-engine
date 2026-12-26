@@ -765,4 +765,110 @@ describe('AudioDirector', () => {
       expect(director.isOnCooldown('sting_file', 750)).toBe(false);
     });
   });
+
+  describe('stopping hash/variant-resolved music and ambient cues by logical id (F-b82f6f77)', () => {
+    it('resolves explicit stop cues through soundRegistry so hash-keyed music and ambient state clear cleanly', () => {
+      const musicHash = '1'.repeat(64);
+      const ambientHash = '2'.repeat(64);
+      const director = new AudioDirector({
+        variantRoll: 0,
+        soundRegistry: {
+          get(id: string): ReturnType<SoundLookup['get']> {
+            if (id === 'theme_file') {
+              return { source: 'file', variants: ['theme.ogg'], hashes: { 'theme.ogg': musicHash } };
+            }
+            if (id === 'rain_file') {
+              return { source: 'file', variants: ['rain.ogg'], hashes: { 'rain.ogg': ambientHash } };
+            }
+            if (id === 'wind_variant') {
+              return { source: 'file', variants: ['wind_01.ogg'] };
+            }
+            return undefined;
+          },
+          pickVariant(id) {
+            if (id === 'theme_file') return 'theme.ogg';
+            if (id === 'rain_file') return 'rain.ogg';
+            if (id === 'wind_variant') return 'wind_01.ogg';
+            return undefined;
+          },
+        },
+      });
+
+      // Start music + hash-keyed ambient + variant-only ambient
+      director.schedule(makePlan({
+        musicCue: { action: 'play', trackId: 'theme_file', fadeMs: 300 },
+        ambientLayers: [
+          { layerId: 'rain_file', action: 'start', volume: 0.4, fadeMs: 200 },
+          { layerId: 'wind_variant', action: 'start', volume: 0.2, fadeMs: 200 },
+        ],
+      }), 0);
+      expect(director.getActiveMusic()).toBe(musicHash);
+      expect(director.getActiveLayers().has(musicHash)).toBe(true);
+      expect(director.getActiveLayers().has(ambientHash)).toBe(true);
+      expect(director.getActiveLayers().has('wind_01.ogg')).toBe(true);
+
+      // Stop all three using their logical ids
+      const stopCmds = director.schedule(makePlan({
+        musicCue: { action: 'stop', trackId: 'theme_file', fadeMs: 250 },
+        ambientLayers: [
+          { layerId: 'rain_file', action: 'stop', volume: 0, fadeMs: 150 },
+          { layerId: 'wind_variant', action: 'stop', volume: 0, fadeMs: 150 },
+        ],
+      }), 1000);
+
+      const musicStop = stopCmds.find((c) => c.domain === 'music' && c.action === 'stop');
+      const rainStop = stopCmds.find((c) => c.domain === 'ambient' && c.resourceId === ambientHash);
+      const windStop = stopCmds.find((c) => c.domain === 'ambient' && c.resourceId === 'wind_01.ogg');
+      expect(musicStop?.resourceId).toBe(musicHash);
+      expect(musicStop?.params.effectId).toBe('theme_file');
+      expect(rainStop?.params.effectId).toBe('rain_file');
+      expect(windStop?.params.effectId).toBe('wind_variant');
+
+      expect(director.getActiveMusic()).toBeNull();
+      expect(director.getActiveLayers().size).toBe(0);
+
+      // Next music play must not emit a bogus crossfade stop for the already-stopped track
+      const next = director.schedule(makePlan({
+        musicCue: { action: 'play', trackId: 'theme_plain', fadeMs: 100 },
+      }), 2000);
+      expect(next.filter((c) => c.domain === 'music' && c.action === 'stop')).toHaveLength(0);
+      expect(director.getActiveMusic()).toBe('theme_plain');
+    });
+
+    it('also clears hash-keyed state when stop passes the already-resolved hash directly', () => {
+      const musicHash = '3'.repeat(64);
+      const ambientHash = '4'.repeat(64);
+      const director = new AudioDirector({
+        variantRoll: 0,
+        soundRegistry: {
+          get(id: string): ReturnType<SoundLookup['get']> {
+            if (id === 'theme_file') {
+              return { source: 'file', variants: ['theme.ogg'], hashes: { 'theme.ogg': musicHash } };
+            }
+            if (id === 'rain_file') {
+              return { source: 'file', variants: ['rain.ogg'], hashes: { 'rain.ogg': ambientHash } };
+            }
+            return undefined;
+          },
+          pickVariant(id) {
+            if (id === 'theme_file') return 'theme.ogg';
+            if (id === 'rain_file') return 'rain.ogg';
+            return undefined;
+          },
+        },
+      });
+
+      director.schedule(makePlan({
+        musicCue: { action: 'play', trackId: 'theme_file', fadeMs: 100 },
+        ambientLayers: [{ layerId: 'rain_file', action: 'start', volume: 0.4, fadeMs: 100 }],
+      }), 0);
+      director.schedule(makePlan({
+        musicCue: { action: 'stop', trackId: musicHash, fadeMs: 100 },
+        ambientLayers: [{ layerId: ambientHash, action: 'stop', volume: 0, fadeMs: 100 }],
+      }), 500);
+
+      expect(director.getActiveMusic()).toBeNull();
+      expect(director.getActiveLayers().size).toBe(0);
+    });
+  });
 });

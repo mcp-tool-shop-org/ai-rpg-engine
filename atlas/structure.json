@@ -137,7 +137,7 @@
           "reexportsOnly": true
         },
         {
-          "hash": "b5b2b913b243ceb90b6df8b92c772f1cd3b9dcbdedda9d299bd9c89a71b8a470",
+          "hash": "b4b40566aa6c50fab88bb9613259db8bfd35c42afe10ff5f2f8006a1e441b694",
           "importNames": [
             {
               "form": "import",
@@ -280,65 +280,65 @@
             {
               "in": "listWithActualSizesUnlocked",
               "kind": "catch",
-              "line": 371
+              "line": 377
             },
             {
               "in": "listWithActualSizesUnlocked",
               "kind": "catch",
-              "line": 383
+              "line": 389
             },
             {
               "in": "listWithActualSizesUnlocked",
               "kind": "catch",
-              "line": 399
+              "line": 405
             },
             {
               "in": "deleteUnlocked",
               "kind": "catch",
-              "line": 443
+              "line": 449
             },
             {
               "in": "deleteUnlocked",
               "kind": "catch",
-              "line": 451
+              "line": 457
             },
             {
               "in": "deleteUnlocked",
               "kind": "catch",
-              "line": 460
+              "line": 466
             },
             {
               "in": "stampNowUnlocked",
               "kind": "catch",
-              "line": 568
+              "line": 574
             },
             {
               "in": "enforceQuotaUnlocked",
               "kind": "throw",
-              "line": 600
+              "line": 606
             },
             {
               "in": "enforceQuotaUnlocked",
               "kind": "throw",
-              "line": 609
+              "line": 615
             },
             {
               "in": "enforceQuotaUnlocked",
               "kind": "throw",
-              "line": 623
+              "line": 629
             },
             {
               "in": "enforceQuotaUnlocked",
               "kind": "throw",
-              "line": 640
+              "line": 646
             },
             {
               "in": "enforceQuotaUnlocked",
               "kind": "throw",
-              "line": 671
+              "line": 677
             }
           ],
-          "hash": "a3a2680e9dd82175a1f6a14b29acf589376ee85beaae6f91e4f3e745d793cad3",
+          "hash": "dfdaeb7734a41baa11752d8045f52ad7067e1af2067e3fcb01dd6cf96056395f",
           "importOrder": [
             "packages/asset-registry/src/types.ts",
             "packages/asset-registry/src/hash.ts",
@@ -424,7 +424,7 @@
           "reexportsOnly": true
         },
         {
-          "hash": "168deb87ad64fdcc79cee91fb9dcd4eb28bde392fc6bc073bfc8e0681db80906",
+          "hash": "8a40dc2b721e4426a7e75ffdd08b5df1e9e6a454039b167a6c83cecc031fb127",
           "importNames": [
             {
               "form": "import",
@@ -465,12 +465,12 @@
         {
           "failurePaths": [
             {
-              "in": "enforceQuota",
+              "in": "enforceQuotaUnlocked",
               "kind": "throw",
-              "line": 173
+              "line": 208
             }
           ],
-          "hash": "1b1bf7e19742f7f8e17791cc0707b837429ae8f449265ae4ca1da5073eb2a7d4",
+          "hash": "32782fcf7b2e03da9eeccc5e71da2deaeb855af396a5f25caa09a1edd650c87c",
           "importOrder": [
             "packages/asset-registry/src/types.ts",
             "packages/asset-registry/src/hash.ts",
@@ -619,7 +619,7 @@
           "path": "packages/audio-director/package.json"
         },
         {
-          "hash": "b241b324e7897a590bc6ce370edc7335e868e0ac6ba7e63b790bb51ac9c806d5",
+          "hash": "828b36a6c646284c8f629b0eed17b510308aaa254ecebe29d7a1cc803d6cbc9f",
           "importNames": [
             {
               "form": "import",
@@ -680,7 +680,7 @@
               "line": 84
             }
           ],
-          "hash": "912448586eb5533dc7c0651c07ac71cce0313416d79b6483f03782c2bf136381",
+          "hash": "67f2d5e93dc531e69edb5b1b4ab3029f9272d78068ed820dacb9b3015801d7cc",
           "importNames": [
             {
               "form": "import",
@@ -881,7 +881,7 @@
           "path": "packages/campaign-memory/package.json"
         },
         {
-          "hash": "5ccbb337fbd585e07b68680acc9ebc16e2843315e13b72f68b8c015497f049f3",
+          "hash": "2beec767c2f3742576d3559d9dc3e4cee721ba9d7264b4d42f192d7ebe721307",
           "importNames": [
             {
               "form": "import",
@@ -925,7 +925,7 @@
             "formatFinaleForDirector",
             "formatFinaleForTerminal"
           ],
-          "hash": "9bead0d95347a197dd795907fe28a9fec7e262845716893f98dc176b30832d50",
+          "hash": "e44a3af61700d5ee604d3279deb38d567a8285daec1f816f27cddecfd83d9386",
           "importOrder": [
             "packages/campaign-memory/src/types.ts",
             "packages/campaign-memory/src/journal.ts"
@@ -13345,20 +13345,20 @@
             {
               "in": "runSidecar",
               "kind": "catch",
-              "line": 381
+              "line": 392
             },
             {
               "in": "runSidecar",
               "kind": "throw",
-              "line": 389
+              "line": 400
             },
             {
               "in": "runSidecar",
               "kind": "catch",
-              "line": 452
+              "line": 463
             }
           ],
-          "hash": "4c1f2d7cd9af04ca85117a975919cf391babf4c78c78c813cec157557fb100fd",
+          "hash": "0028bbf5a1e0128437d8c8db517e67adeaa6a3e6aeb105fadc79057c13ad9b7f",
           "importNames": [
             {
               "form": "import",
@@ -14127,11 +14127,11 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "10503cf16ea5936077af961f47aeaaf5d0f6a327018996542e84b3834882d438",
+          "hash": "1c6006023b06186c356d173f185851f493bad222b44042d050694e443a54ad94",
           "importNames": [
             {
               "form": "import",
-              "line": 4,
+              "line": 5,
               "names": [
                 {
                   "name": "describe"
@@ -14158,7 +14158,7 @@
             },
             {
               "form": "import",
-              "line": 8,
+              "line": 9,
               "names": [
                 {
                   "name": "withGlyphs"
@@ -14173,12 +14173,14 @@
             "packages/terminal-ui/src/index.ts",
             "packages/cli/src/bin.ts",
             "packages/cli/src/guard.ts",
-            "packages/cli/src/packs.ts"
+            "packages/cli/src/packs.ts",
+            "packages/cli/src/sidecar-command.ts"
           ],
           "importsFiles": [
             "packages/cli/src/bin.ts",
             "packages/cli/src/guard.ts",
             "packages/cli/src/packs.ts",
+            "packages/cli/src/sidecar-command.ts",
             "packages/terminal-ui/src/index.ts"
           ],
           "packages": [
@@ -15784,12 +15786,7 @@
             {
               "in": "deserialize",
               "kind": "catch",
-              "line": 592
-            },
-            {
-              "in": "deserialize",
-              "kind": "throw",
-              "line": 593
+              "line": 599
             },
             {
               "in": "deserialize",
@@ -15799,30 +15796,35 @@
             {
               "in": "deserialize",
               "kind": "throw",
-              "line": 608
-            },
-            {
-              "in": "deserialize",
-              "kind": "catch",
-              "line": 668
+              "line": 607
             },
             {
               "in": "deserialize",
               "kind": "throw",
-              "line": 670
+              "line": 615
             },
             {
               "in": "deserialize",
               "kind": "catch",
-              "line": 682
+              "line": 675
             },
             {
               "in": "deserialize",
               "kind": "throw",
-              "line": 684
+              "line": 677
+            },
+            {
+              "in": "deserialize",
+              "kind": "catch",
+              "line": 689
+            },
+            {
+              "in": "deserialize",
+              "kind": "throw",
+              "line": 691
             }
           ],
-          "hash": "e8544e47d1e66cf3cd5bf5657679b57d4c964eaacd7434a42bd425a88237e40a",
+          "hash": "162daec7f0522a53b2af252f68c67ab35e800b05c8e071fc513bd97a3350874c",
           "importOrder": [
             "packages/core/src/types.ts",
             "packages/core/src/world.ts",
@@ -16710,7 +16712,7 @@
           "path": "packages/core/src/types.ts"
         },
         {
-          "hash": "c48cab0fd9d277f32c7c160a54c797343a2c12d361297695564340cb6a23d04c",
+          "hash": "09ad4c9bef54e8bc49aaa8fc59f9aef077fc6030d10d4aef923403b6a650e834",
           "importNames": [
             {
               "form": "import",
@@ -19271,14 +19273,14 @@
               "line": 883
             }
           ],
-          "hash": "5c473819cc439effb7e7985d303ffe5670f1e1cd3318fbdb0525a1c623b1756e",
+          "hash": "5832c146487a2ef3bbe2f1ce0b6f6acaa27c5d632720c410b0748d73857759e3",
           "importsFiles": [
             "packages/image-gen/src/types.ts"
           ],
           "path": "packages/image-gen/src/comfyui-provider.ts"
         },
         {
-          "hash": "c1e089613b67431f15789d1c5da1c2ff8873661945cab3a089a055b4450b77f6",
+          "hash": "541e7d5f3462bdf5eb093c592fc7924a359ad6214e547e61d18c4afacf9cc34e",
           "importNames": [
             {
               "form": "import",
@@ -20741,7 +20743,7 @@
           "path": "packages/ledger-adapter/src/engine/snapshot.ts"
         },
         {
-          "hash": "be58425b72abd39aea1b9e582e4406b47e9bdcbef96c581582c6a9b6676c752d",
+          "hash": "952aae34bd0a688e7519fd09b8045284cfdfe9c3650e316456a84b96154a4876",
           "importNames": [
             {
               "form": "import",
@@ -21279,37 +21281,38 @@
             {
               "in": "recoverNftId",
               "kind": "catch",
-              "line": 199
+              "line": 202
             },
             {
               "in": "recoverOfferIndex",
               "kind": "catch",
-              "line": 222
+              "line": 225
             },
             {
               "in": "nftHeldBy",
               "kind": "catch",
-              "line": 394
+              "line": 397
             },
             {
               "in": "settleEquipmentNFTs",
               "kind": "catch",
-              "line": 867
+              "line": 870
             },
             {
               "in": "settleEquipmentNFTs",
               "kind": "catch",
-              "line": 895
+              "line": 898
             },
             {
               "in": "settleEquipmentNFTs",
               "kind": "catch",
-              "line": 932
+              "line": 935
             }
           ],
-          "hash": "60c239ca38200bccb85999aee673d87ac83ce768ba8871a42a7004b6816e4acc",
+          "hash": "52620ade1d30ebd850bcf1b3669d1bf896bc5bd52ca567bdd3c261175ac23bc2",
           "importsFiles": [
-            "packages/ledger-adapter/src/contracts.ts"
+            "packages/ledger-adapter/src/contracts.ts",
+            "packages/ledger-adapter/src/security/index.ts"
           ],
           "path": "packages/ledger-adapter/src/settle/nft.ts"
         },
@@ -28364,7 +28367,7 @@
             "latestCompactedEventId",
             "syncCursorWithCompactions"
           ],
-          "hash": "9d54df4d6e409897227ce7f22d0239e8ba7bf3ea048df5e9d3ad520ec4678e56",
+          "hash": "ffcfad1dbbce78a06e97af23ad2f2363132b730720ccca26319649522254673d",
           "importNames": [
             {
               "form": "import",
@@ -29016,7 +29019,7 @@
             "runTypedHazardStep",
             "unregisterTypedHazards"
           ],
-          "hash": "af67dd6ed336c586001852d84ae5577a0b0671612becbab6e22960f5e9b7abba",
+          "hash": "23b695f9431af311d764f1e492fd833de006efa16c4e552374e4c0f32542ff7c",
           "importNames": [
             {
               "form": "import",
@@ -29234,7 +29237,7 @@
             "encounterAnchorsChannel",
             "hazardDefinitionsChannel"
           ],
-          "hash": "823483574c8106360d287877875807ad54a5adc9791175dd83751ec986d704d0",
+          "hash": "b1d859e8f21816908e13f157d2844974ee4b4342a890a5a4b4af03f5663fa0a7",
           "importNames": [
             {
               "form": "import",
@@ -32502,7 +32505,7 @@
               "line": 701
             }
           ],
-          "hash": "ec7246927a4df7e7303771bfb6d1a282f647677316adc6bc948768e00ecf5aee",
+          "hash": "500297ada3a829a93c75a7f18e7aae86a322850422da217a469796ec2833c8a8",
           "importNames": [
             {
               "form": "import",
@@ -34637,7 +34640,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "e16aa2008b610022aa22d082c881b6bee362d224a1e68dd15fba8b0fb50bbfcd",
+          "hash": "78de5d020e2bd3be312888d62658cafb2ca3d02036334ac5e892545fedadac04",
           "importNames": [
             {
               "form": "import",
@@ -34707,16 +34710,31 @@
               "purl": "pkg:npm/%40ai-rpg-engine/content-schema",
               "specifier": "@ai-rpg-engine/content-schema",
               "typeOnly": true
+            },
+            {
+              "form": "import",
+              "line": 65,
+              "names": [
+                {
+                  "name": "ResolvedEvent",
+                  "type": true
+                }
+              ],
+              "purl": "pkg:npm/%40ai-rpg-engine/core",
+              "specifier": "@ai-rpg-engine/core",
+              "typeOnly": true
             }
           ],
           "importOrder": [
             "packages/core/src/index.ts",
             "packages/content-schema/src/index.ts",
-            "packages/modules/src/index.ts"
+            "packages/modules/src/index.ts",
+            "packages/modules/src/event-cursor.ts"
           ],
           "importsFiles": [
             "packages/content-schema/src/index.ts",
             "packages/core/src/index.ts",
+            "packages/modules/src/event-cursor.ts",
             "packages/modules/src/index.ts"
           ],
           "packages": [
@@ -35456,14 +35474,14 @@
       "origin": "authored",
       "outsidePlaces": [
         {
-          "reads": 35,
+          "reads": 36,
           "where": [
             "caller"
           ],
           "writes": 0
         }
       ],
-      "outsideReads": 35,
+      "outsideReads": 36,
       "role": "code",
       "testRunners": [
         "vitest"
@@ -35629,27 +35647,72 @@
               "line": 310
             },
             {
-              "in": "applyConfirmed",
-              "kind": "catch",
-              "line": 327
+              "in": "assertSafeWritePath",
+              "kind": "throw",
+              "line": 316
             },
             {
-              "in": "applyConfirmed",
+              "in": "assertSafeWritePath",
+              "kind": "throw",
+              "line": 321
+            },
+            {
+              "in": "assertSafeWritePath",
+              "kind": "catch",
+              "line": 323
+            },
+            {
+              "in": "assertSafeWritePath",
+              "kind": "throw",
+              "line": 326
+            },
+            {
+              "in": "writeFileNoFollow",
               "kind": "catch",
               "line": 334
             },
             {
-              "in": "restoreFromBackup",
+              "in": "writeFileNoFollow",
+              "kind": "throw",
+              "line": 336
+            },
+            {
+              "in": "applyConfirmed",
               "kind": "catch",
-              "line": 374
+              "line": 357
+            },
+            {
+              "in": "applyConfirmed",
+              "kind": "catch",
+              "line": 368
+            },
+            {
+              "in": "applyConfirmed",
+              "kind": "catch",
+              "line": 380
+            },
+            {
+              "in": "applyConfirmed",
+              "kind": "catch",
+              "line": 388
+            },
+            {
+              "in": "applyConfirmed",
+              "kind": "catch",
+              "line": 393
             },
             {
               "in": "restoreFromBackup",
               "kind": "catch",
-              "line": 390
+              "line": 433
+            },
+            {
+              "in": "restoreFromBackup",
+              "kind": "catch",
+              "line": 449
             }
           ],
-          "hash": "bae2e5cf6789f054d8a38cc74b0159978ef565b4df59ed5206d58f1789e0e529",
+          "hash": "7660241ed290b500fa3f6795bea8c72e44b4de823897374c9fe3f3a6c0caf5bc",
           "path": "packages/ollama/src/apply-preview.ts"
         },
         {
@@ -38854,7 +38917,7 @@
               "line": 77
             }
           ],
-          "hash": "991cbcdf46ec14943a2b53a0828d8f18b509fb2f408df50f79059eb643922a74",
+          "hash": "935504c1782587bfc5d22f037b6b37d990c3d1ad3573b49fe414d81ced218e0e",
           "path": "packages/ollama/src/config.ts"
         },
         {
@@ -38942,7 +39005,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "37465a2384eb6de0e76eea7392089ab9b7153d1e756c51d607870db9ace9aa93",
+          "hash": "a9da3e593d30f09bd5074df889c9ec0a0ed4bae16f5a94e1f481f8c2bb6d181e",
           "importNames": [
             {
               "form": "import",
@@ -40520,112 +40583,167 @@
               "line": 599
             },
             {
+              "in": "assertSafeWritePath",
+              "kind": "throw",
+              "line": 614
+            },
+            {
+              "in": "assertSafeWritePath",
+              "kind": "throw",
+              "line": 619
+            },
+            {
+              "in": "assertSafeWritePath",
+              "kind": "catch",
+              "line": 621
+            },
+            {
+              "in": "assertSafeWritePath",
+              "kind": "throw",
+              "line": 624
+            },
+            {
+              "in": "writeFileNoFollow",
+              "kind": "catch",
+              "line": 632
+            },
+            {
+              "in": "writeFileNoFollow",
+              "kind": "throw",
+              "line": 634
+            },
+            {
               "in": "atomicWriteFile",
               "kind": "catch",
-              "line": 617
+              "line": 650
             },
             {
               "in": "atomicWriteFile",
               "kind": "throw",
-              "line": 623
+              "line": 656
             },
             {
               "in": "replaceExistingAtomic",
               "kind": "catch",
-              "line": 633
+              "line": 668
             },
             {
               "in": "replaceExistingAtomic",
               "kind": "catch",
-              "line": 635
+              "line": 670
             },
             {
               "in": "replaceExistingAtomic",
               "kind": "catch",
-              "line": 637
-            },
-            {
-              "in": "replaceExistingAtomic",
-              "kind": "catch",
-              "line": 641
-            },
-            {
-              "in": "replaceExistingAtomic",
-              "kind": "catch",
-              "line": 642
+              "line": 674
             },
             {
               "in": "replaceExistingAtomic",
               "kind": "throw",
-              "line": 643
+              "line": 676
+            },
+            {
+              "in": "replaceExistingAtomic",
+              "kind": "catch",
+              "line": 681
+            },
+            {
+              "in": "replaceExistingAtomic",
+              "kind": "catch",
+              "line": 682
+            },
+            {
+              "in": "replaceExistingAtomic",
+              "kind": "throw",
+              "line": 683
             },
             {
               "in": "loadUntitledNamedSlot",
               "kind": "catch",
-              "line": 687
+              "line": 727
             },
             {
               "in": "loadUntitledNamedSlot",
               "kind": "throw",
-              "line": 690
+              "line": 730
             },
             {
               "in": "persistInFlight",
               "kind": "catch",
-              "line": 718
+              "line": 758
             },
             {
               "in": "persistInFlight",
               "kind": "catch",
-              "line": 763
+              "line": 803
             },
             {
               "in": "deleteSession",
               "kind": "catch",
-              "line": 778
+              "line": 818
+            },
+            {
+              "in": "endSession",
+              "kind": "throw",
+              "line": 836
             },
             {
               "in": "endSession",
               "kind": "catch",
-              "line": 795
+              "line": 839
+            },
+            {
+              "in": "endSession",
+              "kind": "throw",
+              "line": 840
+            },
+            {
+              "in": "endSession",
+              "kind": "throw",
+              "line": 844
             },
             {
               "in": "endSession",
               "kind": "catch",
-              "line": 806
+              "line": 854
+            },
+            {
+              "in": "endSession",
+              "kind": "throw",
+              "line": 859
             },
             {
               "in": "listSessions",
               "kind": "catch",
-              "line": 826
+              "line": 877
             },
             {
               "in": "listSessions",
               "kind": "catch",
-              "line": 843
+              "line": 894
             },
             {
               "in": "resumeNamedSession",
               "kind": "catch",
-              "line": 902
+              "line": 953
             },
             {
               "in": "resumeNamedSession",
               "kind": "throw",
-              "line": 905
+              "line": 956
             },
             {
               "in": "exportSession",
               "kind": "throw",
-              "line": 915
+              "line": 966
             },
             {
               "in": "exportSession",
               "kind": "throw",
-              "line": 925
+              "line": 976
             }
           ],
-          "hash": "0d615e1fba5c57053f24ee5c8cc85a58b1b3e9c71fc0a8c537f868c62df41012",
+          "hash": "fa3663a71a989d05838d945a67ab779fab201563a130c22fd44e48abaf6e4bf5",
           "importOrder": [
             "packages/ollama/src/apply-preview.ts",
             "packages/ollama/src/parsers.ts",
@@ -40818,7 +40936,7 @@
           "where": [
             "caller"
           ],
-          "writes": 0
+          "writes": 2
         },
         {
           "reads": 0,
@@ -40826,7 +40944,7 @@
             "caller",
             "cwd"
           ],
-          "writes": 4
+          "writes": 5
         },
         {
           "reads": 0,
@@ -40852,7 +40970,7 @@
             "cwd:.ai-session.json/",
             "cwd:.ai-sessions/"
           ],
-          "writes": 4
+          "writes": 3
         },
         {
           "reads": 1,
@@ -40875,7 +40993,7 @@
           "where": [
             "cwd"
           ],
-          "writes": 5
+          "writes": 3
         },
         {
           "reads": 1,
@@ -40889,7 +41007,7 @@
           "where": [
             "cwd:.ai-sessions/"
           ],
-          "writes": 2
+          "writes": 1
         },
         {
           "reads": 1,
@@ -40914,7 +41032,7 @@
         }
       ],
       "outsideReads": 14,
-      "outsideWrites": 23,
+      "outsideWrites": 22,
       "role": "code",
       "testRunners": [
         "vitest"
@@ -41281,7 +41399,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "64a8039bd0b61dc9f4b397dc7572f321c341387743168404ab3053c8f443dac3",
+          "hash": "785b5ca11a9e7cbdc1483921f00c5457e900c143757a9974e0c22e0cbf566b54",
           "importNames": [
             {
               "form": "import",
@@ -41360,57 +41478,52 @@
             {
               "in": "canonicalizeIfExists",
               "kind": "catch",
-              "line": 91
+              "line": 94
             },
             {
               "in": "assertAllowedRoot",
               "kind": "throw",
-              "line": 104
+              "line": 107
             },
             {
               "in": "assertAllowedRoot",
               "kind": "throw",
-              "line": 111
+              "line": 114
             },
             {
               "in": "validateNodeResolutionSpec",
               "kind": "throw",
-              "line": 123
+              "line": 126
             },
             {
               "in": "validateNodeResolutionSpec",
               "kind": "throw",
-              "line": 129
+              "line": 132
             },
             {
               "in": "validateNodeResolutionSpec",
               "kind": "throw",
-              "line": 134
+              "line": 137
             },
             {
               "in": "validateNodeResolutionSpec",
               "kind": "throw",
-              "line": 140
+              "line": 143
             },
             {
               "in": "validateModuleUrlSpec",
               "kind": "throw",
-              "line": 155
-            },
-            {
-              "in": "validateModuleUrlSpec",
-              "kind": "catch",
-              "line": 163
-            },
-            {
-              "in": "validateModuleUrlSpec",
-              "kind": "throw",
-              "line": 165
+              "line": 158
             },
             {
               "in": "validateModuleUrlSpec",
               "kind": "catch",
-              "line": 170
+              "line": 166
+            },
+            {
+              "in": "validateModuleUrlSpec",
+              "kind": "throw",
+              "line": 168
             },
             {
               "in": "validateModuleUrlSpec",
@@ -41419,66 +41532,91 @@
             },
             {
               "in": "validateModuleUrlSpec",
-              "kind": "throw",
-              "line": 174
+              "kind": "catch",
+              "line": 179
             },
             {
               "in": "validateModuleUrlSpec",
               "kind": "throw",
-              "line": 184
+              "line": 180
             },
             {
-              "in": "collectSpecs",
+              "in": "validateModuleUrlSpec",
+              "kind": "throw",
+              "line": 183
+            },
+            {
+              "in": "validateModuleUrlSpec",
+              "kind": "throw",
+              "line": 189
+            },
+            {
+              "in": "validateModuleUrlSpec",
               "kind": "throw",
               "line": 195
             },
             {
-              "in": "collectSpecs",
+              "in": "validateModuleUrlSpec",
               "kind": "throw",
               "line": 205
             },
             {
+              "in": "validateModuleUrlSpec",
+              "kind": "throw",
+              "line": 211
+            },
+            {
               "in": "collectSpecs",
               "kind": "throw",
-              "line": 214
+              "line": 222
+            },
+            {
+              "in": "collectSpecs",
+              "kind": "throw",
+              "line": 232
+            },
+            {
+              "in": "collectSpecs",
+              "kind": "throw",
+              "line": 241
             },
             {
               "in": "jsonFilePath",
               "kind": "catch",
-              "line": 232
+              "line": 259
             },
             {
               "in": "jsonFilePath",
               "kind": "throw",
-              "line": 234
+              "line": 261
             },
             {
               "in": "enforceDiscoveryGate",
               "kind": "throw",
-              "line": 344
+              "line": 371
             },
             {
               "in": "packEntryFromJsonFile",
               "kind": "throw",
-              "line": 358
+              "line": 385
             },
             {
               "in": "discoverInstalledPacks",
               "kind": "catch",
-              "line": 412
+              "line": 439
             },
             {
               "in": "discoverInstalledPacks",
               "kind": "throw",
-              "line": 414
+              "line": 441
             },
             {
               "in": "discoverInstalledPacks",
               "kind": "throw",
-              "line": 422
+              "line": 449
             }
           ],
-          "hash": "0ba7352176316fb384b21f6dea05cf7f0d84241cb51ae0c98693f80e88e5ea8e",
+          "hash": "09a59f9be6e3b015d94663088a551bb91d7a16c394ba476502eb9304705eebc7",
           "importNames": [
             {
               "form": "import",
@@ -41511,7 +41649,7 @@
             },
             {
               "form": "dynamic",
-              "line": 355,
+              "line": 382,
               "names": [
                 {
                   "name": "loadContentFromFile"
@@ -43639,7 +43777,7 @@
           "path": "packages/sidecar/src/server.ts"
         },
         {
-          "hash": "b8df4dea4b8411273ab8d3403ee4f94aaf4c44c8bcf1255489d44a28fb835dcf",
+          "hash": "8291dc1f480ab58645d252b64a2d85ebfab292fe86483e21e0202131ac0a2956",
           "importNames": [
             {
               "form": "import",
@@ -43736,7 +43874,7 @@
               "line": 150
             }
           ],
-          "hash": "ecba7d9a6cba6d6334ef80786e663f536141bee5175f3a7da817b14d302b551e",
+          "hash": "8c84c58e9a33d5894716a1b56b2145cbad997e35a3d746546243e94e361958a0",
           "importOrder": [
             "packages/sidecar/src/framing.ts",
             "packages/sidecar/src/client.ts",
@@ -43880,7 +44018,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 17,
+      "testedBy": 18,
       "unresolvedSites": 0
     },
     {
@@ -67109,7 +67247,7 @@
   ],
   "engine": "1.29.0",
   "generatedFrom": {
-    "commit": "dc27e9062934bc5383241f71314be176a4675c1d",
+    "commit": "db99365fd703b61df741dcef5af8afee5c52d905",
     "tracked": 1445
   },
   "landings": [

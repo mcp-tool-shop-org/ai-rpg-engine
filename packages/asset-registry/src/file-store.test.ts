@@ -657,4 +657,21 @@ describe('FileAssetStore Wave 4 quota & actual size consistency', () => {
     expect(await store.list({ minSize: 4 })).toHaveLength(1);
     expect(await store.list({ maxSize: 2 })).toHaveLength(0);
   });
+
+  it('F-fb8ce52f: getMeta() overlays actual .bin sizeBytes matching list() and totalBytes()', async () => {
+    const meta = await store.put(new Uint8Array([1, 2, 3, 4, 5]), testInput);
+    const metaPath = path.join(tmpDir, meta.hash.slice(0, 2), `${meta.hash}.json`);
+    await fs.writeFile(metaPath, JSON.stringify({ ...meta, sizeBytes: 1 }));
+
+    const fetched = await store.getMeta(meta.hash);
+    expect(fetched).not.toBeNull();
+    expect(fetched!.sizeBytes).toBe(5);
+    expect((await store.list())[0].sizeBytes).toBe(5);
+    expect(await store.totalBytes()).toBe(5);
+
+    // Still returns null if the .bin is removed
+    const binPath = path.join(tmpDir, meta.hash.slice(0, 2), `${meta.hash}.bin`);
+    await fs.unlink(binPath);
+    expect(await store.getMeta(meta.hash)).toBeNull();
+  });
 });

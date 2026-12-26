@@ -12,12 +12,53 @@
 
 import type { ResolvedEvent } from '@ai-rpg-engine/core';
 
-/** Return the `id` of the latest `event.log.compacted` entry in `log`, if any. */
+const SYNTHETIC_COMPACT_RE = /^tick:(.+):idx:(\d+):drop:(.+)$/;
+
+function compactionEventId(ev: ResolvedEvent, index: number): string {
+  if (typeof ev.id === 'string' && ev.id.length > 0) return ev.id;
+  const dropped =
+    typeof ev.payload?.droppedCount === 'number' && ev.payload.droppedCount > 0
+      ? ev.payload.droppedCount
+      : 0;
+  return `tick:${ev.tick}:idx:${index}:drop:${dropped}`;
+}
+
+function findWatermarkIndex(
+  log: readonly ResolvedEvent[],
+  newestIdx: number,
+  lastCompactedEventId: string,
+): number {
+  for (let i = newestIdx; i >= 0; i--) {
+    const ev = log[i];
+    if (ev?.type === 'event.log.compacted' && compactionEventId(ev, i) === lastCompactedEventId) {
+      return i;
+    }
+  }
+  const match = SYNTHETIC_COMPACT_RE.exec(lastCompactedEventId);
+  if (!match) return -1;
+  const [, tickStr, idxStr, dropStr] = match;
+  const origIdx = Number(idxStr);
+  for (let i = Math.min(newestIdx, origIdx - 1); i >= 0; i--) {
+    const ev = log[i];
+    if (ev?.type !== 'event.log.compacted') continue;
+    if (typeof ev.id === 'string' && ev.id.length > 0) continue;
+    const dropped =
+      typeof ev.payload?.droppedCount === 'number' && ev.payload.droppedCount > 0
+        ? ev.payload.droppedCount
+        : 0;
+    if (String(ev.tick) === tickStr && String(dropped) === dropStr) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+/** Return the `id` (or stable fallback watermark) of the latest `event.log.compacted` entry in `log`, if any. */
 export function latestCompactedEventId(log: readonly ResolvedEvent[]): string | undefined {
   for (let i = log.length - 1; i >= 0; i--) {
     const ev = log[i];
-    if (ev?.type === 'event.log.compacted' && typeof ev.id === 'string' && ev.id.length > 0) {
-      return ev.id;
+    if (ev?.type === 'event.log.compacted') {
+      return compactionEventId(ev, i);
     }
   }
   return undefined;
@@ -71,7 +112,7 @@ export function syncCursorWithCompactions(
     const ev = log[i];
     if (ev?.type === 'event.log.compacted') {
       newestIdx = i;
-      if (typeof ev.id === 'string' && ev.id.length > 0) newestId = ev.id;
+      newestId = compactionEventId(ev, i);
       break;
     }
   }
@@ -92,16 +133,10 @@ export function syncCursorWithCompactions(
   }
 
   // Locate watermark position if still present in `log`.
-  let lastIdx = -1;
-  if (lastCompactedEventId !== undefined) {
-    for (let i = newestIdx; i >= 0; i--) {
-      const ev = log[i];
-      if (ev?.type === 'event.log.compacted' && ev.id === lastCompactedEventId) {
-        lastIdx = i;
-        break;
-      }
-    }
-  }
+  const lastIdx =
+    lastCompactedEventId !== undefined
+      ? findWatermarkIndex(log, newestIdx, lastCompactedEventId)
+      : -1;
 
   let scanStart: number;
   if (lastIdx !== -1) {
@@ -127,9 +162,7 @@ export function syncCursorWithCompactions(
       ev.payload.droppedCount > 0
     ) {
       unappliedDropped += ev.payload.droppedCount;
-      if (typeof ev.id === 'string' && ev.id.length > 0) {
-        appliedNewestId = ev.id;
-      }
+      appliedNewestId = compactionEventId(ev, i);
     }
   }
 

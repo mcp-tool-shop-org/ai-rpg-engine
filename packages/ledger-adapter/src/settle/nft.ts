@@ -39,6 +39,7 @@ import type {
   NFTTransport,
 } from '../contracts.js';
 import { buildItemNFTUri, ledgerNetworkLabel, nftExplorerUrl } from '../contracts.js';
+import { redactSeedsInText } from '../security/index.js';
 
 /**
  * The NFTokenTaxon (collection id) every unique-gear NFT this package mints
@@ -101,7 +102,8 @@ export type SettleEquipmentNftOpts = {
 };
 
 function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+  const raw = err instanceof Error ? err.message : String(err);
+  return redactSeedsInText(raw);
 }
 
 function transportNetworkName(transport: NFTTransport): string {
@@ -131,7 +133,8 @@ function composeNftMessage(opts: {
 }): string {
   const label = ledgerNetworkLabel(opts.network);
   if (!opts.success) {
-    return `NFT settlement on ${label} had ${opts.failures.length} failure(s): ${opts.failures.join('; ')}`;
+    const safeFailures = opts.failures.map((f) => redactSeedsInText(f));
+    return `NFT settlement on ${label} had ${opts.failures.length} failure(s): ${safeFailures.join('; ')}`;
   }
   const minted = opts.items.filter((i) => i.status === 'minted');
   const modified = opts.items.filter((i) => i.status === 'modified');

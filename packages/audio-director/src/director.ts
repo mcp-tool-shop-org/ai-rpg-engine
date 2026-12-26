@@ -364,13 +364,20 @@ export class AudioDirector {
   }
 
   /**
-   * Rewrite a play command's resourceId from a logical effectId to an ingested
-   * audio hash (or variant filename) when a file-source entry exists.
+   * Rewrite a play/crossfade/start/stop command's resourceId from a logical
+   * effectId to an ingested audio hash (or variant filename) when a file-source
+   * entry exists (F-b82f6f77).
    */
   private resolveCommand(cmd: AudioCommand): AudioCommand {
     const registry = this.soundRegistry;
     if (!registry) return cmd;
-    if (cmd.action !== 'play' && cmd.action !== 'crossfade' && cmd.action !== 'start') return cmd;
+    if (
+      cmd.action !== 'play' &&
+      cmd.action !== 'crossfade' &&
+      cmd.action !== 'start' &&
+      cmd.action !== 'stop'
+    ) return cmd;
+    if (!cmd.resourceId) return cmd;
     if (
       cmd.domain !== 'sfx' &&
       cmd.domain !== 'ambient' &&

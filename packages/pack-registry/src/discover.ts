@@ -54,6 +54,9 @@ const SAFE_PACKAGE_SPEC_RE = /^(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*(\/
 /** Explicit URL scheme prefix (RFC 3986), excluding single-letter Windows drive prefixes like `C:\`. */
 const URL_SCHEME_RE = /^([a-zA-Z][a-zA-Z0-9+.-]{1,}):/;
 
+/** Windows UNC / network-share prefix (`\\host\share` or `//host/share`). */
+const UNC_PATH_RE = /^(\\\\|\/\/)/;
+
 type TaggedSpec = {
   kind: 'moduleUrl' | 'nodeResolution';
   spec: string;
@@ -164,11 +167,23 @@ function validateModuleUrlSpec(
       const reason = err instanceof Error ? err.message : String(err);
       throw new Error(`discoverInstalledPacks: malformed file URL "${spec}": ${reason}`);
     }
+    if (parsedUrl.hostname !== '' && parsedUrl.hostname.toLowerCase() !== 'localhost') {
+      throw new Error(
+        `discoverInstalledPacks: moduleUrls specifier "${spec}" uses disallowed remote file: host "${parsedUrl.hostname}" — ` +
+          'only local paths and localhost file: URLs are permitted',
+      );
+    }
     let decodedPath: string;
     try {
       decodedPath = decodeURIComponent(parsedUrl.pathname);
     } catch {
       throw new Error(`discoverInstalledPacks: malformed percent-encoding in file URL "${spec}"`);
+    }
+    if (UNC_PATH_RE.test(decodedPath)) {
+      throw new Error(
+        `discoverInstalledPacks: moduleUrls specifier "${spec}" uses disallowed UNC / network-share path — ` +
+          'only local paths are permitted',
+      );
     }
     if (hasTraversalSegment(spec) || hasTraversalSegment(decodedPath)) {
       throw new Error(
@@ -176,10 +191,22 @@ function validateModuleUrlSpec(
       );
     }
     const filePath = jsonFilePath(spec);
+    if (UNC_PATH_RE.test(filePath)) {
+      throw new Error(
+        `discoverInstalledPacks: moduleUrls specifier "${spec}" resolves to disallowed UNC / network-share path — ` +
+          'only local paths are permitted',
+      );
+    }
     assertAllowedRoot(spec, filePath, allowedRoots);
     return { filePath };
   }
 
+  if (UNC_PATH_RE.test(spec)) {
+    throw new Error(
+      `discoverInstalledPacks: moduleUrls specifier "${spec}" uses disallowed UNC / network-share path — ` +
+        'only local paths are permitted',
+    );
+  }
   if (hasTraversalSegment(spec) || !isAbsolute(spec)) {
     throw new Error(
       `discoverInstalledPacks: moduleUrls specifier "${spec}" must be an absolute path or file: URL without ".." traversal`,

@@ -322,7 +322,8 @@ export function buildFinaleOutline(
     const diedRecord = npcRecords.find(
       (r) =>
         (r.category === 'death' && r.targetId === npc.npcId) ||
-        (r.category === 'companion-died' && (r.actorId === npc.npcId || r.targetId === npc.npcId)),
+        (r.category === 'companion-died' &&
+          (r.targetId !== undefined ? r.targetId === npc.npcId : r.actorId === npc.npcId)),
     );
     let lastJoinedIdx = -1;
     let lastDepartedIdx = -1;

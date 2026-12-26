@@ -78,8 +78,8 @@ function validateBaseUrl(raw: string): { baseUrl: string; safeBaseUrl: string } 
   let parsed: URL;
   try {
     parsed = new URL(raw);
-  } catch (cause) {
-    throw new Error(`Invalid ComfyUI baseUrl: expected http(s) URL`, { cause });
+  } catch {
+    throw new Error('Invalid ComfyUI baseUrl: expected http(s) URL');
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new Error(

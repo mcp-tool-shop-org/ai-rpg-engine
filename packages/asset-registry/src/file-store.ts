@@ -335,7 +335,13 @@ export class FileAssetStore implements AssetStore {
   async getMeta(hash: string): Promise<AssetMetadata | null> {
     const meta = await this.readSidecarUnlocked(hash);
     if (!meta) return null;
-    if (!(await this.hasUnlocked(hash))) return null;
+    const realRoot = await this.resolveRoot();
+    if (!realRoot) return null;
+    const shard = await this.verifyShardDir(realRoot, path.join(realRoot, hash.slice(0, 2)));
+    if (!shard) return null;
+    const blob = await this.verifyRegularFile(realRoot, path.join(shard, `${hash}.bin`));
+    if (!blob) return null;
+    meta.sizeBytes = blob.size;
     return meta;
   }
 

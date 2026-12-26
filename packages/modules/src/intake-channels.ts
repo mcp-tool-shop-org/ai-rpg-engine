@@ -24,12 +24,13 @@ import { getRegisteredStatusIds } from './status-semantics.js';
 import { COMPANION_HP_RECOVERY_STATUS } from './companion-core.js';
 import { COMBAT_STATES } from './combat-core.js';
 import { ENGAGEMENT_STATES } from './engagement-core.js';
-import { MORALE_AFTERMATH_STATUSES } from './combat-recovery.js';
+import { MORALE_AFTERMATH_STATUSES, WOUND_STATUSES } from './combat-recovery.js';
 
 const BUILTIN_ENGINE_STATUS_IDS: readonly string[] = [
   ...Object.values(COMBAT_STATES),
   ...Object.values(ENGAGEMENT_STATES),
   ...Object.values(MORALE_AFTERMATH_STATUSES),
+  ...Object.values(WOUND_STATUSES),
   COMPANION_HP_RECOVERY_STATUS,
 ];
 
@@ -95,6 +96,9 @@ export function districtsChannel(): IntakeChannel {
           ...(typeof d.controllingFaction === 'string' ? { controllingFaction: d.controllingFaction } : {}),
           ...(d.baseMetrics !== null && typeof d.baseMetrics === 'object' && !Array.isArray(d.baseMetrics)
             ? { baseMetrics: d.baseMetrics as DistrictDefinition['baseMetrics'] }
+            : {}),
+          ...(d.stabilityScale === 1 || d.stabilityScale === 10
+            ? { stabilityScale: d.stabilityScale }
             : {}),
         });
       }

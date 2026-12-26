@@ -8,11 +8,13 @@ import {
   statusCore,
   hasStatus,
   traversalCore,
+  createTraversalCore,
   createCombatCore,
   COMBAT_STATES,
   getReachableExits,
   ENGAGEMENT_STATES,
   MORALE_AFTERMATH_STATUSES,
+  WOUND_STATUSES,
   createCombatIntent,
   selectNpcCombatAction,
   getCombatIntentConfig,
@@ -30,6 +32,7 @@ import {
   runEnvironmentTickStep,
   createDistrictCore,
   getDistrictState,
+  getDistrictDefinition,
   modifyDistrictMetric,
   processDistrictTick,
   createFactionCognition,
@@ -49,13 +52,17 @@ import {
   unregisterQuestContent,
   registerTypedHazards,
   unregisterTypedHazards,
+  hazardBlocksEntry,
   applyTypedHazards,
   runTypedHazardEntryStep,
+  districtsChannel,
   hazardDefinitionsChannel,
   createStandardChannels,
   registerStatusDefinitions,
   clearStatusRegistry,
 } from './index.js';
+import { latestCompactedEventId, syncCursorWithCompactions } from './event-cursor.js';
+import type { ResolvedEvent } from '@ai-rpg-engine/core';
 
 const makeZones = (extra: Partial<ZoneState>[] = []): ZoneState[] => [
   { id: 'zone-a', roomId: 'r', name: 'Zone A', tags: [], neighbors: ['zone-b'] },
@@ -556,5 +563,194 @@ describe('Wave 4 modules amend regressions', () => {
     expect(swapSpawns[0]?.encounterId).toBe('enc-a');
     runTypedHazardEntryStep(engA);
     expect(engA.world.entities.player.resources.hp).toBe(hpBeforeSwapMove - 4);
+  });
+
+  it('F-6c48c180: hazardBlocksEntry resolves Engine-registered typed hazards across Engine.preview(), rebindStore(), and store swap', () => {
+    const engine = createTestEngine({
+      modules: [statusCore, createTraversalCore({ enforceHazardPassability: true }), createEnvironmentCore()],
+      entities: [makeEntity('player')],
+      zones: makeZones(),
+    });
+    registerTypedHazards(
+      engine,
+      [{ id: 'abyss', name: 'Abyss', trigger: 'on-enter', passable: 'never', effects: [], tags: [] }],
+      { 'zone-b': ['abyss'] },
+    );
+
+    expect(hazardBlocksEntry(engine.world, 'zone-b', engine.world.entities.player).blocked).toBe(true);
+
+    // Engine.preview runs against a cloned WorldStore via moduleManager.rebindStore(clone)
+    const previewEvents = engine.preview('move', { targetIds: ['zone-b'] });
+    expect(previewEvents.some((e) => e.type === 'world.zone.gate.refused')).toBe(true);
+    expect(engine.world.entities.player.zoneId).toBe('zone-a');
+
+    // Store swap + rebindStore (restoreSessionFromSave path)
+    const swappedStore = WorldStore.deserialize(engine.store.serialize(), engine.store.events);
+    (engine as { store: WorldStore }).store = swappedStore;
+    engine.moduleManager.rebindStore(swappedStore);
+
+    expect(hazardBlocksEntry(engine.world, 'zone-b', engine.world.entities.player).blocked).toBe(true);
+    const liveEvents = engine.submitAction('move', { targetIds: ['zone-b'] });
+    expect(liveEvents.some((e) => e.type === 'world.zone.gate.refused')).toBe(true);
+    expect(engine.world.entities.player.zoneId).toBe('zone-a');
+
+    // Explicit unregister clears both engine and live world resolution
+    unregisterTypedHazards(engine);
+    expect(hazardBlocksEntry(engine.world, 'zone-b', engine.world.entities.player).blocked).toBe(false);
+  });
+
+  it('F-755d01ad: unregisterQuestContent(world) stays cleared after subsequent events', () => {
+    const quest: QuestDefinition = {
+      id: 'q-unreg',
+      name: 'Unreg Quest',
+      triggers: [{ event: 'custom.ping', effect: { type: 'offer', params: {} } }],
+      stages: [{ id: 's1', name: 'S1' }],
+    };
+    const engine = createTestEngine({
+      modules: [createQuestCore({ gameId: 'w6-quest-unreg', quests: [quest] })],
+      entities: [makeEntity('player')],
+      zones: makeZones(),
+    });
+    expect(getQuestDefinitions(engine.world).map((q) => q.id)).toEqual(['q-unreg']);
+
+    unregisterQuestContent(engine.world);
+    expect(getQuestDefinitions(engine.world)).toEqual([]);
+
+    engine.store.emitEvent('custom.after-unregister', {});
+    expect(getQuestDefinitions(engine.world)).toEqual([]);
+  });
+
+  it('F-54e3e6f9: BUILTIN_ENGINE_STATUS_IDS includes WOUND_STATUSES and districtsChannel forwards stabilityScale', () => {
+    registerStatusDefinitions([{
+      id: 'pack-custom',
+      name: 'Pack Custom',
+      tags: ['test'],
+      stacking: 'refresh',
+      duration: { type: 'ticks', value: 2 },
+    }]);
+
+    const engine = createTestEngine({
+      modules: [
+        statusCore,
+        createEnvironmentCore(),
+        createDistrictCore({ districts: [] }),
+        zoneStateCore,
+      ],
+      entities: [makeEntity('player')],
+      zones: [
+        { id: 'zone-a', roomId: 'r', name: 'A', tags: [], neighbors: ['zone-b'], hazardRefs: ['wounds'] },
+        { id: 'zone-b', roomId: 'r', name: 'B', tags: [], neighbors: ['zone-a'] },
+      ],
+    });
+
+    hazardDefinitionsChannel().apply(engine, [{
+      id: 'wounds',
+      name: 'Wounding Hazard',
+      trigger: 'on-enter',
+      effects: [
+        { kind: 'status', statusId: WOUND_STATUSES.LIGHT, chance: 1, stacking: 'refresh' },
+        { kind: 'status', statusId: WOUND_STATUSES.SERIOUS, chance: 1, stacking: 'refresh' },
+        { kind: 'status', statusId: WOUND_STATUSES.CRITICAL, chance: 1, stacking: 'refresh' },
+      ],
+      tags: [],
+    }]);
+
+    const res = applyTypedHazards(engine, 'zone-a', engine.world.entities.player, 'on-enter');
+    expect(res.applications[0]?.applied).toEqual(['status', 'status', 'status']);
+    expect(hasStatus(engine.world.entities.player, WOUND_STATUSES.LIGHT)).toBe(true);
+    expect(hasStatus(engine.world.entities.player, WOUND_STATUSES.SERIOUS)).toBe(true);
+    expect(hasStatus(engine.world.entities.player, WOUND_STATUSES.CRITICAL)).toBe(true);
+
+    const districtReport = districtsChannel().apply(engine, [
+      { id: 'd-ten', name: 'Scale 10', zoneIds: ['zone-a'], tags: [], baseMetrics: { stability: 8 }, stabilityScale: 10 },
+      { id: 'd-one', name: 'Scale 1', zoneIds: ['zone-b'], tags: [], stabilityScale: 1 },
+      { id: 'd-bad', name: 'Invalid Scale', zoneIds: [], tags: [], stabilityScale: 5 },
+    ]);
+    expect(districtReport.applied).toBe(3);
+    expect(getDistrictDefinition(engine.world, 'd-ten')?.stabilityScale).toBe(10);
+    expect(getDistrictDefinition(engine.world, 'd-one')?.stabilityScale).toBe(1);
+    expect(getDistrictDefinition(engine.world, 'd-bad')?.stabilityScale).toBeUndefined();
+
+    runZoneStateStep(engine);
+    const baselines = getZoneStateModuleState(engine.world).baselines!;
+    expect(baselines['d-ten'].stabilityScale).toBe(10);
+    expect(baselines['d-one'].stabilityScale).toBe(1);
+  });
+
+  it('F-3935ae93: syncCursorWithCompactions handles id-less compaction events without repeatedly draining cursor', () => {
+    const mk = (tick: number, type: string, payload: Record<string, unknown> = {}, id?: string): ResolvedEvent => ({
+      ...(id !== undefined ? { id } : {}),
+      tick,
+      type,
+      payload,
+    } as ResolvedEvent);
+
+    const log: ResolvedEvent[] = [
+      mk(1, 'a', {}, 'e1'),
+      mk(2, 'b', {}, 'e2'),
+      mk(3, 'c', {}, 'e3'),
+      mk(4, 'd', {}, 'e4'),
+      mk(5, 'event.log.compacted', { droppedCount: 3 }),
+    ];
+
+    const baseline = latestCompactedEventId(log);
+    expect(typeof baseline).toBe('string');
+    expect(baseline!.length).toBeGreaterThan(0);
+    // Fresh baseline at log.length does not subtract immediately
+    expect(syncCursorWithCompactions(log, log.length, baseline)).toEqual({
+      cursor: log.length,
+      lastCompactedEventId: baseline,
+      changed: false,
+    });
+
+    // Unseen id-less compaction applies droppedCount ONCE across repeated calls and appended events
+    const first = syncCursorWithCompactions(log, 4, undefined);
+    expect(first.changed).toBe(true);
+    expect(first.cursor).toBe(1);
+    expect(first.lastCompactedEventId).toBeTruthy();
+
+    const second = syncCursorWithCompactions(log, first.cursor, first.lastCompactedEventId);
+    expect(second).toEqual({
+      cursor: 1,
+      lastCompactedEventId: first.lastCompactedEventId,
+      changed: false,
+    });
+
+    log.push(mk(6, 'e', {}, 'e6'));
+    const third = syncCursorWithCompactions(log, second.cursor, second.lastCompactedEventId);
+    expect(third).toEqual({
+      cursor: 1,
+      lastCompactedEventId: first.lastCompactedEventId,
+      changed: false,
+    });
+
+    // Empty-string id also receives a stable watermark and does not drain cursor
+    const emptyIdLog: ResolvedEvent[] = [
+      mk(1, 'a', {}, 'e1'),
+      mk(2, 'b', {}, 'e2'),
+      mk(3, 'event.log.compacted', { droppedCount: 2 }, ''),
+    ];
+    const e1 = syncCursorWithCompactions(emptyIdLog, 2, undefined);
+    expect(e1.cursor).toBe(0);
+    expect(e1.lastCompactedEventId).toBeTruthy();
+    const e2 = syncCursorWithCompactions(emptyIdLog, 2, e1.lastCompactedEventId);
+    expect(e2).toEqual({
+      cursor: 2,
+      lastCompactedEventId: e1.lastCompactedEventId,
+      changed: false,
+    });
+
+    // Shifting an already-applied id-less compaction left due to a newer id-bearing compaction
+    // does not double-subtract the earlier id-less droppedCount.
+    const shiftedLog: ResolvedEvent[] = [
+      mk(4, 'd', {}, 'e4'),
+      mk(5, 'event.log.compacted', { droppedCount: 3 }),
+      mk(6, 'e', {}, 'e6'),
+      mk(7, 'event.log.compacted', { droppedCount: 3 }, 'c-real-2'),
+    ];
+    const shifted = syncCursorWithCompactions(shiftedLog, 5, first.lastCompactedEventId);
+    expect(shifted.changed).toBe(true);
+    expect(shifted.cursor).toBe(2);
+    expect(shifted.lastCompactedEventId).toBe('c-real-2');
   });
 });

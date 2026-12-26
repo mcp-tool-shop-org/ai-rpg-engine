@@ -210,9 +210,20 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
   const shock = readFlag(args, '--shock');
   const manifest = readFlag(args, '--manifest');
   const unresolvedAiProfile = readFlag(args, '--unresolved-ai-profile');
+  // Scan left-to-right so every occurrence of any flag in SIDECAR_VALUE_FLAGS
+  // records its space-form value slot — duplicate flags cannot leak a value
+  // token into boolean/unknown/positional scans (F-f7334bec).
   const valueIndices = new Set<number>();
-  for (const read of [seed, listen, host, content, start, shock, manifest, unresolvedAiProfile]) {
-    if (read.valueSlot >= 0) valueIndices.add(read.valueSlot);
+  for (let i = 0; i < args.length; i++) {
+    if (valueIndices.has(i)) continue;
+    if (SIDECAR_VALUE_FLAGS.has(args[i]) && i + 1 < args.length) {
+      const next = args[i + 1];
+      const eqIdx = next.indexOf('=');
+      const nextFlag = eqIdx >= 0 ? next.slice(0, eqIdx) : next;
+      if (!SIDECAR_VALUE_FLAGS.has(nextFlag)) {
+        valueIndices.add(i + 1);
+      }
+    }
   }
   const hasBooleanFlag = (flag: string): boolean =>
     args.some((arg, i) => !valueIndices.has(i) && arg === flag);

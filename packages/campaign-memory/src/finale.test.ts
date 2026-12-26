@@ -352,5 +352,32 @@ describe('finale', () => {
       expect(outlineByTarget.npcFates[0].outcome).toBe('dead');
       expect(outlineByTarget.companionFates[0].outcome).toBe('dead');
     });
+
+    it('F-dc3d66b5: buildFinaleOutline does not mark killer actorId dead when companion-died specifies targetId', () => {
+      const journal = new CampaignJournal();
+      journal.record({
+        tick: 15,
+        category: 'companion-died',
+        actorId: 'bandit_1',
+        targetId: 'sara',
+        description: 'Bandit struck down Sara',
+        significance: 0.9,
+        witnesses: ['player'],
+        data: {},
+      });
+      const npcsWithKiller: FinaleNpcInput[] = [
+        { npcId: 'sara', name: 'Sara', breakpoint: 'favorable', isCompanion: true },
+        { npcId: 'bandit_1', name: 'Bandit', breakpoint: 'hostile', isCompanion: false },
+      ];
+
+      const outline = buildFinaleOutline(
+        'victory', null, journal, npcsWithKiller, [], [], 20,
+      );
+      const saraFate = outline.npcFates.find((f) => f.npcId === 'sara');
+      const banditFate = outline.npcFates.find((f) => f.npcId === 'bandit_1');
+      expect(saraFate?.outcome).toBe('dead');
+      expect(banditFate?.outcome).not.toBe('dead');
+      expect(outline.companionFates.find((f) => f.npcId === 'sara')?.outcome).toBe('dead');
+    });
   });
 });

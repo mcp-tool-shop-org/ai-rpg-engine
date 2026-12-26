@@ -556,6 +556,30 @@ describe('Stage A regressions — eventLogRetention, advanceRound, serialize, de
       expect(store.state.eventLog[0].type).toBe('keep.old');
     }
   });
+
+  it('F-29777215: trimActionLog ignores non-number, non-finite, or negative maxEntries without wiping actionLog', () => {
+    for (const bad of [
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+      -1,
+      '2' as unknown as number,
+    ]) {
+      const engine = new Engine({
+        manifest: { ...manifest, modules: ['echo'] },
+        seed: 3,
+        modules: [echoModule()],
+        actionLogRetention: { mode: 'keep-last', maxEntries: bad },
+      });
+      withPlayer(engine);
+      engine.submitAction('echo');
+      engine.submitAction('nudge');
+      expect(engine.getActionLog()).toHaveLength(2);
+      expect(engine.getActionLog().map((a) => a.verb)).toEqual(['echo', 'nudge']);
+      engine.setActionLogRetention({ mode: 'keep-last', maxEntries: bad });
+      expect(engine.getActionLog()).toHaveLength(2);
+    }
+  });
 });
 
 describe('Stage A regressions — deserialize initAll, namespace migration, preview EventBus', () => {

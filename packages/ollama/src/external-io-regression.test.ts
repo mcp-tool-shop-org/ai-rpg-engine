@@ -1,14 +1,14 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { createServer } from 'node:http';
 import https from 'node:https';
-import { existsSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { withinRoot, withinRootReal, withinRootRealSync } from './apply-preview.js';
+import { applyConfirmed, withinRoot, withinRootReal, withinRootRealSync } from './apply-preview.js';
 import { resolveConfig } from './config.js';
 import { createClient } from './client.js';
 import { isAllowedUrl, pinnedHttpFetch } from './chat-webfetch.js';
-import { exportSession, loadSession, saveSession, createSession } from './session.js';
+import { endSession, exportSession, loadSession, saveSession, createSession } from './session.js';
 import { resolveImportTarget } from './session-import.js';
 import { assembleContentPack } from './commands/emit-pack.js';
 import { loadProjectPack } from './replay-producer.js';
@@ -387,6 +387,78 @@ describe('external-io wave-4 regressions (ollama)', () => {
       }
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
+
+describe('external-io wave-6 regressions (ollama)', () => {
+  it('F-9f21b03f: validateOllamaBaseUrl drops raw URL TypeError cause so credentials cannot leak via err.cause.input', () => {
+    try {
+      resolveConfig({ baseUrl: 'http://user:secretpass@[bad' });
+      expect.unreachable('should throw');
+    } catch (err) {
+      expect((err as Error).message).not.toContain('secretpass');
+      expect((err as Error).cause).toBeUndefined();
+    }
+  });
+
+  it('F-c4495d17: applyConfirmed refuses symlinked .bak and .tmp sibling paths', async () => {
+    const root = makeTemp();
+    const outside = makeTemp();
+    const victimBak = join(outside, 'victim-bak.txt');
+    const victimTmp = join(outside, 'victim-tmp.txt');
+    writeFileSync(victimBak, 'ORIGINAL-BAK', 'utf-8');
+    writeFileSync(victimTmp, 'ORIGINAL-TMP', 'utf-8');
+
+    const target = join(root, 'item.yaml');
+    writeFileSync(target, 'id: old\n', 'utf-8');
+
+    if (trySymlink(victimBak, `${target}.bak`, 'file')) {
+      const bakRes = await applyConfirmed({ content: 'id: new\n', targetPath: target, projectRoot: root });
+      expect(bakRes.ok).toBe(false);
+      expect(readFileSync(victimBak, 'utf-8')).toBe('ORIGINAL-BAK');
+      expect(readFileSync(target, 'utf-8')).toBe('id: old\n');
+      rmSync(`${target}.bak`, { force: true });
+    }
+
+    if (trySymlink(victimTmp, `${target}.tmp`, 'file')) {
+      const tmpRes = await applyConfirmed({ content: 'id: new\n', targetPath: target, projectRoot: root });
+      expect(tmpRes.ok).toBe(false);
+      expect(readFileSync(victimTmp, 'utf-8')).toBe('ORIGINAL-TMP');
+      expect(readFileSync(target, 'utf-8')).toBe('id: old\n');
+      rmSync(`${target}.tmp`, { force: true });
+    }
+
+    // Dangling symlink pointing outside root on CREATE path
+    const danglingTmp = join(outside, 'dangling-tmp.txt');
+    const freshTarget = join(root, 'fresh.yaml');
+    if (trySymlink(danglingTmp, `${freshTarget}.tmp`, 'file')) {
+      const createRes = await applyConfirmed({ content: 'id: fresh\n', targetPath: freshTarget, projectRoot: root });
+      expect(createRes.ok).toBe(false);
+      expect(existsSync(danglingTmp)).toBe(false);
+      expect(existsSync(freshTarget)).toBe(false);
+      rmSync(`${freshTarget}.tmp`, { force: true });
+    }
+  });
+
+  it('F-c4495d17: saveSession refuses symlinked .tmp/.bak/.new paths and endSession refuses symlinked active session', async () => {
+    const root = makeTemp();
+    const outside = makeTemp();
+    const victim = join(outside, 'victim-session.txt');
+    writeFileSync(victim, 'UNTOUCHED', 'utf-8');
+
+    const activeTmp = join(root, '.ai-session.json.tmp');
+    if (trySymlink(victim, activeTmp, 'file')) {
+      await expect(saveSession(root, createSession('blocked'))).rejects.toThrow(/escapes project root|symlink/i);
+      expect(readFileSync(victim, 'utf-8')).toBe('UNTOUCHED');
+      rmSync(activeTmp, { force: true });
+    }
+
+    const activeLink = join(root, '.ai-session.json');
+    if (trySymlink(victim, activeLink, 'file')) {
+      await expect(endSession(root)).rejects.toThrow(/symlink|non-regular/i);
+      expect(readFileSync(victim, 'utf-8')).toBe('UNTOUCHED');
+      rmSync(activeLink, { force: true });
     }
   });
 });

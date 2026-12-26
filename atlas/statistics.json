@@ -913,8 +913,8 @@
         "path": ".github/workflows/pages.yml"
       },
       {
-        "commits": 16,
-        "lines": 853,
+        "commits": 17,
+        "lines": 977,
         "path": ".github/workflows/release.yml"
       },
       {
@@ -1008,8 +1008,8 @@
         "path": "SHIP_GATE.md"
       },
       {
-        "commits": 18,
-        "lines": 742,
+        "commits": 19,
+        "lines": 778,
         "path": "atlas/README.md"
       },
       {
@@ -1018,18 +1018,18 @@
         "path": "atlas/boundaries.yaml"
       },
       {
-        "commits": 18,
-        "lines": 5869,
+        "commits": 19,
+        "lines": 6007,
         "path": "atlas/page.json"
       },
       {
-        "commits": 18,
-        "lines": 53133,
+        "commits": 19,
+        "lines": 53203,
         "path": "atlas/statistics.json"
       },
       {
-        "commits": 18,
-        "lines": 150716,
+        "commits": 19,
+        "lines": 152101,
         "path": "atlas/structure.json"
       },
       {
@@ -1443,13 +1443,13 @@
         "path": "packages/asset-registry/src/browser.ts"
       },
       {
-        "commits": 17,
-        "lines": 824,
+        "commits": 18,
+        "lines": 877,
         "path": "packages/asset-registry/src/file-store.test.ts"
       },
       {
-        "commits": 17,
-        "lines": 1095,
+        "commits": 18,
+        "lines": 1202,
         "path": "packages/asset-registry/src/file-store.ts"
       },
       {
@@ -1503,13 +1503,13 @@
         "path": "packages/audio-director/package.json"
       },
       {
-        "commits": 13,
-        "lines": 867,
+        "commits": 14,
+        "lines": 915,
         "path": "packages/audio-director/src/director.test.ts"
       },
       {
-        "commits": 11,
-        "lines": 485,
+        "commits": 12,
+        "lines": 513,
         "path": "packages/audio-director/src/director.ts"
       },
       {
@@ -1538,13 +1538,13 @@
         "path": "packages/campaign-memory/package.json"
       },
       {
-        "commits": 7,
-        "lines": 265,
+        "commits": 8,
+        "lines": 304,
         "path": "packages/campaign-memory/src/finale.test.ts"
       },
       {
-        "commits": 10,
-        "lines": 349,
+        "commits": 11,
+        "lines": 355,
         "path": "packages/campaign-memory/src/finale.ts"
       },
       {
@@ -1553,8 +1553,8 @@
         "path": "packages/campaign-memory/src/index.ts"
       },
       {
-        "commits": 7,
-        "lines": 365,
+        "commits": 8,
+        "lines": 375,
         "path": "packages/campaign-memory/src/journal.test.ts"
       },
       {
@@ -1593,8 +1593,8 @@
         "path": "packages/campaign-memory/src/types.ts"
       },
       {
-        "commits": 3,
-        "lines": 166,
+        "commits": 4,
+        "lines": 175,
         "path": "packages/campaign-memory/src/validate.ts"
       },
       {
@@ -1873,13 +1873,13 @@
         "path": "packages/cli/src/__fixtures__/forge-passive-roles-pack.json"
       },
       {
-        "commits": 7,
-        "lines": 1192,
+        "commits": 8,
+        "lines": 1220,
         "path": "packages/cli/src/audit-content.test.ts"
       },
       {
-        "commits": 8,
-        "lines": 1800,
+        "commits": 9,
+        "lines": 1842,
         "path": "packages/cli/src/audit-content.ts"
       },
       {
@@ -1888,8 +1888,8 @@
         "path": "packages/cli/src/bin.test.ts"
       },
       {
-        "commits": 50,
-        "lines": 6173,
+        "commits": 51,
+        "lines": 6245,
         "path": "packages/cli/src/bin.ts"
       },
       {
@@ -1963,8 +1963,8 @@
         "path": "packages/cli/src/c3/open-gates.ts"
       },
       {
-        "commits": 15,
-        "lines": 1441,
+        "commits": 16,
+        "lines": 1478,
         "path": "packages/cli/src/c4-content-intake.test.ts"
       },
       {
@@ -2043,8 +2043,8 @@
         "path": "packages/cli/src/external-pack.ts"
       },
       {
-        "commits": 2,
-        "lines": 116,
+        "commits": 3,
+        "lines": 121,
         "path": "packages/cli/src/guard.ts"
       },
       {
@@ -2183,8 +2183,8 @@
         "path": "packages/cli/src/session-narration.test.ts"
       },
       {
-        "commits": 23,
-        "lines": 1685,
+        "commits": 24,
+        "lines": 1719,
         "path": "packages/cli/src/sidecar-command.ts"
       },
       {
@@ -2221,6 +2221,11 @@
         "commits": 1,
         "lines": 358,
         "path": "packages/cli/src/wave2-cli-hardening.test.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 121,
+        "path": "packages/cli/src/wave4-cli-hardening.test.ts"
       },
       {
         "commits": 2,
@@ -2318,13 +2323,13 @@
         "path": "packages/content-schema/src/diagnostic.ts"
       },
       {
-        "commits": 2,
-        "lines": 116,
+        "commits": 3,
+        "lines": 147,
         "path": "packages/content-schema/src/gate-next-major.test.ts"
       },
       {
-        "commits": 24,
-        "lines": 1281,
+        "commits": 25,
+        "lines": 1293,
         "path": "packages/content-schema/src/gate.ts"
       },
       {
@@ -2333,13 +2338,13 @@
         "path": "packages/content-schema/src/index.ts"
       },
       {
-        "commits": 29,
-        "lines": 3781,
+        "commits": 30,
+        "lines": 3811,
         "path": "packages/content-schema/src/intake.test.ts"
       },
       {
-        "commits": 34,
-        "lines": 4342,
+        "commits": 35,
+        "lines": 4372,
         "path": "packages/content-schema/src/intake.ts"
       },
       {
@@ -2363,13 +2368,13 @@
         "path": "packages/content-schema/src/loader-node.ts"
       },
       {
-        "commits": 16,
-        "lines": 533,
+        "commits": 17,
+        "lines": 543,
         "path": "packages/content-schema/src/loader.test.ts"
       },
       {
-        "commits": 20,
-        "lines": 680,
+        "commits": 21,
+        "lines": 691,
         "path": "packages/content-schema/src/loader.ts"
       },
       {
@@ -2383,13 +2388,13 @@
         "path": "packages/content-schema/src/readme-usage.test.ts"
       },
       {
-        "commits": 13,
-        "lines": 1170,
+        "commits": 14,
+        "lines": 1245,
         "path": "packages/content-schema/src/refs.test.ts"
       },
       {
-        "commits": 32,
-        "lines": 1843,
+        "commits": 33,
+        "lines": 1914,
         "path": "packages/content-schema/src/refs.ts"
       },
       {
@@ -2413,13 +2418,13 @@
         "path": "packages/content-schema/src/starter-faction-registry.test.ts"
       },
       {
-        "commits": 14,
-        "lines": 772,
+        "commits": 15,
+        "lines": 815,
         "path": "packages/content-schema/src/validate.test.ts"
       },
       {
-        "commits": 23,
-        "lines": 958,
+        "commits": 24,
+        "lines": 994,
         "path": "packages/content-schema/src/validate.ts"
       },
       {
@@ -2518,8 +2523,8 @@
         "path": "packages/core/src/event-vocabulary.ts"
       },
       {
-        "commits": 3,
-        "lines": 58,
+        "commits": 4,
+        "lines": 63,
         "path": "packages/core/src/events.ts"
       },
       {
@@ -2558,8 +2563,8 @@
         "path": "packages/core/src/modules.test.ts"
       },
       {
-        "commits": 11,
-        "lines": 546,
+        "commits": 12,
+        "lines": 550,
         "path": "packages/core/src/modules.ts"
       },
       {
@@ -2623,8 +2628,8 @@
         "path": "packages/core/src/types.ts"
       },
       {
-        "commits": 3,
-        "lines": 737,
+        "commits": 4,
+        "lines": 805,
         "path": "packages/core/src/wave27-capabilities.test.ts"
       },
       {
@@ -2638,8 +2643,8 @@
         "path": "packages/core/src/world.test.ts"
       },
       {
-        "commits": 16,
-        "lines": 1030,
+        "commits": 17,
+        "lines": 1043,
         "path": "packages/core/src/world.ts"
       },
       {
@@ -2698,13 +2703,13 @@
         "path": "packages/equipment/src/chronicle-core.ts"
       },
       {
-        "commits": 17,
-        "lines": 1699,
+        "commits": 18,
+        "lines": 1752,
         "path": "packages/equipment/src/equipment-core.test.ts"
       },
       {
-        "commits": 18,
-        "lines": 1816,
+        "commits": 19,
+        "lines": 1850,
         "path": "packages/equipment/src/equipment-core.ts"
       },
       {
@@ -2773,13 +2778,13 @@
         "path": "packages/image-gen/src/comfyui-provider.test.ts"
       },
       {
-        "commits": 24,
-        "lines": 1355,
+        "commits": 25,
+        "lines": 1382,
         "path": "packages/image-gen/src/comfyui-provider.ts"
       },
       {
-        "commits": 1,
-        "lines": 156,
+        "commits": 2,
+        "lines": 240,
         "path": "packages/image-gen/src/external-io-regression.test.ts"
       },
       {
@@ -2803,8 +2808,8 @@
         "path": "packages/image-gen/src/placeholder-provider.test.ts"
       },
       {
-        "commits": 9,
-        "lines": 369,
+        "commits": 10,
+        "lines": 408,
         "path": "packages/image-gen/src/placeholder-provider.ts"
       },
       {
@@ -2953,8 +2958,8 @@
         "path": "packages/ledger-adapter/src/engine/snapshot.ts"
       },
       {
-        "commits": 1,
-        "lines": 256,
+        "commits": 2,
+        "lines": 317,
         "path": "packages/ledger-adapter/src/external-io-regression.test.ts"
       },
       {
@@ -2983,8 +2988,8 @@
         "path": "packages/ledger-adapter/src/security/secrets.test.ts"
       },
       {
-        "commits": 8,
-        "lines": 523,
+        "commits": 9,
+        "lines": 525,
         "path": "packages/ledger-adapter/src/security/secrets.ts"
       },
       {
@@ -3058,7 +3063,7 @@
         "path": "packages/ledger-adapter/src/transport/dry-run.test.ts"
       },
       {
-        "commits": 12,
+        "commits": 13,
         "lines": 0,
         "path": "packages/ledger-adapter/src/transport/dry-run.ts"
       },
@@ -3073,8 +3078,8 @@
         "path": "packages/ledger-adapter/src/transport/testnet.test.ts"
       },
       {
-        "commits": 20,
-        "lines": 773,
+        "commits": 21,
+        "lines": 788,
         "path": "packages/ledger-adapter/src/transport/testnet.ts"
       },
       {
@@ -3188,8 +3193,8 @@
         "path": "packages/modules/src/cognition-core.test.ts"
       },
       {
-        "commits": 11,
-        "lines": 894,
+        "commits": 12,
+        "lines": 910,
         "path": "packages/modules/src/cognition-core.ts"
       },
       {
@@ -3208,8 +3213,8 @@
         "path": "packages/modules/src/combat-core.test.ts"
       },
       {
-        "commits": 17,
-        "lines": 1020,
+        "commits": 18,
+        "lines": 1044,
         "path": "packages/modules/src/combat-core.ts"
       },
       {
@@ -3218,8 +3223,8 @@
         "path": "packages/modules/src/combat-intent.test.ts"
       },
       {
-        "commits": 8,
-        "lines": 304,
+        "commits": 9,
+        "lines": 356,
         "path": "packages/modules/src/combat-intent.ts"
       },
       {
@@ -3368,8 +3373,8 @@
         "path": "packages/modules/src/dialogue-core.ts"
       },
       {
-        "commits": 4,
-        "lines": 199,
+        "commits": 5,
+        "lines": 217,
         "path": "packages/modules/src/district-core.ts"
       },
       {
@@ -3398,8 +3403,8 @@
         "path": "packages/modules/src/encounter-spawn.test.ts"
       },
       {
-        "commits": 12,
-        "lines": 1658,
+        "commits": 13,
+        "lines": 1760,
         "path": "packages/modules/src/encounter-spawn.ts"
       },
       {
@@ -3418,9 +3423,14 @@
         "path": "packages/modules/src/engagement-core.ts"
       },
       {
-        "commits": 7,
-        "lines": 155,
+        "commits": 8,
+        "lines": 192,
         "path": "packages/modules/src/environment-core.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 153,
+        "path": "packages/modules/src/event-cursor.ts"
       },
       {
         "commits": 4,
@@ -3458,18 +3468,18 @@
         "path": "packages/modules/src/hazard-interpreter.test.ts"
       },
       {
-        "commits": 14,
-        "lines": 1540,
+        "commits": 15,
+        "lines": 1678,
         "path": "packages/modules/src/hazard-interpreter.ts"
       },
       {
-        "commits": 69,
-        "lines": 676,
+        "commits": 70,
+        "lines": 678,
         "path": "packages/modules/src/index.ts"
       },
       {
-        "commits": 6,
-        "lines": 1010,
+        "commits": 7,
+        "lines": 1058,
         "path": "packages/modules/src/intake-channels.ts"
       },
       {
@@ -3548,8 +3558,8 @@
         "path": "packages/modules/src/observer-presentation.test.ts"
       },
       {
-        "commits": 5,
-        "lines": 154,
+        "commits": 6,
+        "lines": 179,
         "path": "packages/modules/src/observer-presentation.ts"
       },
       {
@@ -3668,8 +3678,8 @@
         "path": "packages/modules/src/quest-core.test.ts"
       },
       {
-        "commits": 5,
-        "lines": 1415,
+        "commits": 6,
+        "lines": 1450,
         "path": "packages/modules/src/quest-core.ts"
       },
       {
@@ -3788,6 +3798,16 @@
         "path": "packages/modules/src/wave2-modules-amend.test.ts"
       },
       {
+        "commits": 1,
+        "lines": 560,
+        "path": "packages/modules/src/wave4-modules-amend.test.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 94,
+        "path": "packages/modules/src/world-binding.ts"
+      },
+      {
         "commits": 25,
         "lines": 2143,
         "path": "packages/modules/src/world-stack.test.ts"
@@ -3803,13 +3823,13 @@
         "path": "packages/modules/src/world-tick.test.ts"
       },
       {
-        "commits": 50,
-        "lines": 7294,
+        "commits": 51,
+        "lines": 7359,
         "path": "packages/modules/src/world-tick.ts"
       },
       {
-        "commits": 3,
-        "lines": 732,
+        "commits": 4,
+        "lines": 760,
         "path": "packages/modules/src/zone-state.ts"
       },
       {
@@ -3868,8 +3888,8 @@
         "path": "packages/ollama/src/apply-preview.test.ts"
       },
       {
-        "commits": 11,
-        "lines": 793,
+        "commits": 12,
+        "lines": 845,
         "path": "packages/ollama/src/apply-preview.ts"
       },
       {
@@ -3983,8 +4003,8 @@
         "path": "packages/ollama/src/chat-shell.test.ts"
       },
       {
-        "commits": 26,
-        "lines": 1394,
+        "commits": 27,
+        "lines": 1398,
         "path": "packages/ollama/src/chat-shell.ts"
       },
       {
@@ -4013,8 +4033,8 @@
         "path": "packages/ollama/src/chat-transcript.test.ts"
       },
       {
-        "commits": 4,
-        "lines": 136,
+        "commits": 5,
+        "lines": 142,
         "path": "packages/ollama/src/chat-transcript.ts"
       },
       {
@@ -4038,8 +4058,8 @@
         "path": "packages/ollama/src/chat-webfetch.test.ts"
       },
       {
-        "commits": 16,
-        "lines": 1209,
+        "commits": 17,
+        "lines": 1212,
         "path": "packages/ollama/src/chat-webfetch.ts"
       },
       {
@@ -4063,8 +4083,8 @@
         "path": "packages/ollama/src/client.test.ts"
       },
       {
-        "commits": 14,
-        "lines": 1350,
+        "commits": 15,
+        "lines": 1380,
         "path": "packages/ollama/src/client.ts"
       },
       {
@@ -4198,8 +4218,8 @@
         "path": "packages/ollama/src/config.test.ts"
       },
       {
-        "commits": 7,
-        "lines": 222,
+        "commits": 8,
+        "lines": 233,
         "path": "packages/ollama/src/config.ts"
       },
       {
@@ -4213,8 +4233,8 @@
         "path": "packages/ollama/src/emit-pack.test.ts"
       },
       {
-        "commits": 1,
-        "lines": 148,
+        "commits": 2,
+        "lines": 400,
         "path": "packages/ollama/src/external-io-regression.test.ts"
       },
       {
@@ -4238,8 +4258,8 @@
         "path": "packages/ollama/src/macros.test.ts"
       },
       {
-        "commits": 8,
-        "lines": 237,
+        "commits": 9,
+        "lines": 246,
         "path": "packages/ollama/src/macros.ts"
       },
       {
@@ -4393,8 +4413,8 @@
         "path": "packages/ollama/src/session.test.ts"
       },
       {
-        "commits": 20,
-        "lines": 2046,
+        "commits": 21,
+        "lines": 2055,
         "path": "packages/ollama/src/session.ts"
       },
       {
@@ -4463,13 +4483,13 @@
         "path": "packages/pack-registry/src/catalog.test.ts"
       },
       {
-        "commits": 9,
-        "lines": 701,
+        "commits": 10,
+        "lines": 736,
         "path": "packages/pack-registry/src/discover.test.ts"
       },
       {
-        "commits": 7,
-        "lines": 1445,
+        "commits": 8,
+        "lines": 1459,
         "path": "packages/pack-registry/src/discover.ts"
       },
       {
@@ -4493,13 +4513,13 @@
         "path": "packages/pack-registry/src/readme-usage.test.ts"
       },
       {
-        "commits": 5,
-        "lines": 160,
+        "commits": 6,
+        "lines": 170,
         "path": "packages/pack-registry/src/registry.test.ts"
       },
       {
-        "commits": 7,
-        "lines": 152,
+        "commits": 8,
+        "lines": 156,
         "path": "packages/pack-registry/src/registry.ts"
       },
       {
@@ -4588,13 +4608,13 @@
         "path": "packages/rumor-system/src/engine.ts"
       },
       {
-        "commits": 7,
-        "lines": 378,
+        "commits": 8,
+        "lines": 390,
         "path": "packages/rumor-system/src/format.test.ts"
       },
       {
-        "commits": 7,
-        "lines": 479,
+        "commits": 8,
+        "lines": 481,
         "path": "packages/rumor-system/src/format.ts"
       },
       {
@@ -4603,13 +4623,13 @@
         "path": "packages/rumor-system/src/index.ts"
       },
       {
-        "commits": 4,
-        "lines": 194,
+        "commits": 5,
+        "lines": 205,
         "path": "packages/rumor-system/src/mutations.test.ts"
       },
       {
-        "commits": 4,
-        "lines": 46,
+        "commits": 5,
+        "lines": 48,
         "path": "packages/rumor-system/src/mutations.ts"
       },
       {
@@ -4638,13 +4658,13 @@
         "path": "packages/sidecar/gdscript/fixtures/split-frames.json"
       },
       {
-        "commits": 3,
-        "lines": 417,
+        "commits": 4,
+        "lines": 419,
         "path": "packages/sidecar/gdscript/framing.gd"
       },
       {
-        "commits": 9,
-        "lines": 1264,
+        "commits": 10,
+        "lines": 1301,
         "path": "packages/sidecar/gdscript/sidecar_client.gd"
       },
       {
@@ -4653,13 +4673,13 @@
         "path": "packages/sidecar/package.json"
       },
       {
-        "commits": 8,
-        "lines": 789,
+        "commits": 9,
+        "lines": 811,
         "path": "packages/sidecar/src/client.test.ts"
       },
       {
-        "commits": 13,
-        "lines": 1057,
+        "commits": 14,
+        "lines": 1074,
         "path": "packages/sidecar/src/client.ts"
       },
       {
@@ -4673,18 +4693,18 @@
         "path": "packages/sidecar/src/felt.ts"
       },
       {
-        "commits": 5,
-        "lines": 415,
+        "commits": 6,
+        "lines": 451,
         "path": "packages/sidecar/src/framing.test.ts"
       },
       {
-        "commits": 9,
-        "lines": 681,
+        "commits": 10,
+        "lines": 699,
         "path": "packages/sidecar/src/framing.ts"
       },
       {
-        "commits": 6,
-        "lines": 193,
+        "commits": 7,
+        "lines": 196,
         "path": "packages/sidecar/src/gdscript-kit.test.ts"
       },
       {
@@ -4708,23 +4728,23 @@
         "path": "packages/sidecar/src/serializer.ts"
       },
       {
-        "commits": 30,
-        "lines": 3773,
+        "commits": 31,
+        "lines": 3794,
         "path": "packages/sidecar/src/server.test.ts"
       },
       {
-        "commits": 31,
-        "lines": 3230,
+        "commits": 32,
+        "lines": 3245,
         "path": "packages/sidecar/src/server.ts"
       },
       {
-        "commits": 14,
-        "lines": 1372,
+        "commits": 15,
+        "lines": 1435,
         "path": "packages/sidecar/src/socket.test.ts"
       },
       {
-        "commits": 17,
-        "lines": 871,
+        "commits": 18,
+        "lines": 878,
         "path": "packages/sidecar/src/socket.ts"
       },
       {
@@ -4798,13 +4818,13 @@
         "path": "packages/soundpack-core/src/index.ts"
       },
       {
-        "commits": 3,
-        "lines": 381,
+        "commits": 4,
+        "lines": 410,
         "path": "packages/soundpack-core/src/ingest.test.ts"
       },
       {
-        "commits": 3,
-        "lines": 592,
+        "commits": 4,
+        "lines": 612,
         "path": "packages/soundpack-core/src/ingest.ts"
       },
       {
@@ -4888,8 +4908,8 @@
         "path": "packages/starter-bounty-hunter/package.json"
       },
       {
-        "commits": 5,
-        "lines": 661,
+        "commits": 6,
+        "lines": 674,
         "path": "packages/starter-bounty-hunter/src/anti-inert.test.ts"
       },
       {
@@ -4943,8 +4963,8 @@
         "path": "packages/starter-bounty-hunter/src/setup.test.ts"
       },
       {
-        "commits": 5,
-        "lines": 730,
+        "commits": 6,
+        "lines": 734,
         "path": "packages/starter-bounty-hunter/src/setup.ts"
       },
       {
@@ -5518,13 +5538,13 @@
         "path": "packages/starter-merchant/src/content.ts"
       },
       {
-        "commits": 3,
-        "lines": 911,
+        "commits": 4,
+        "lines": 971,
         "path": "packages/starter-merchant/src/contract-core.test.ts"
       },
       {
-        "commits": 7,
-        "lines": 1791,
+        "commits": 8,
+        "lines": 1827,
         "path": "packages/starter-merchant/src/contract-core.ts"
       },
       {
@@ -6123,19 +6143,24 @@
         "path": "packages/terminal-ui/tsconfig.json"
       },
       {
-        "commits": 10,
-        "lines": 561,
+        "commits": 11,
+        "lines": 761,
         "path": "scripts/check-packaging.mjs"
       },
       {
-        "commits": 15,
-        "lines": 1325,
+        "commits": 16,
+        "lines": 1570,
         "path": "scripts/gates.test.ts"
       },
       {
         "commits": 2,
         "lines": 28,
         "path": "scripts/mixed-game-viability-proof.tsconfig.json"
+      },
+      {
+        "commits": 1,
+        "lines": 104,
+        "path": "scripts/topo-publish-order.mjs"
       },
       {
         "commits": 5,
@@ -6403,9 +6428,9 @@
     "level": "full",
     "reason": "at least 30 qualifying commits, and at least 20 source files reach 10 revisions"
   },
-  "generatedAt": "2026-12-26T01:39:51.937Z",
+  "generatedAt": "2026-12-26T01:52:48.886Z",
   "generatedFrom": {
-    "commit": "dc27e9062934bc5383241f71314be176a4675c1d"
+    "commit": "db99365fd703b61df741dcef5af8afee5c52d905"
   },
   "packageImports": {
     "filesWithLeftOutImports": 0,
@@ -9829,7 +9854,7 @@
     "floor": "strong",
     "floorHeld": false,
     "floorTrigger": null,
-    "headDate": "2026-12-25T20:14:55-05:00",
+    "headDate": "2026-12-25T20:40:01-05:00",
     "inScopeFiles": 1450,
     "pinnedStart": null,
     "priorFloor": "strong",
@@ -9838,7 +9863,7 @@
     "revisions": 5,
     "shared": 10,
     "sharedFloorUsed": 10,
-    "since": "2026-06-29T01:14:55.000Z",
+    "since": "2026-06-29T01:40:01.000Z",
     "sourceExtensions": [
       ".js",
       ".mjs",

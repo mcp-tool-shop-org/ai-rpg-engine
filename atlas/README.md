@@ -1,20 +1,14 @@
 # ai-rpg-engine: how it works
 
-Mapped at 2026-12-26 from commit dc27e90 by Atlas 1.29.0.
+Mapped at 2026-12-26 from commit db99365 by Atlas 1.29.0.
 
 ## What this is
 
 40 parts, mostly TypeScript (845 files), JavaScript (14), GDScript (3), CSS (2) and Astro (1). Work enters through 7 doors; CI and Release each reach 35 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.
 
-## What changed since 2026-12-26 (4825106)
+## What changed since 2026-12-26 (dc27e90)
 
-- CI runs 2 more files than before.
-- Release runs 3 more files than before.
-- packages/ledger-adapter/src/transport/dry-run.ts is now read by packages/ledger-adapter/src/external-io-regression.test.ts.
-- packages/ledger-adapter/src/transport/testnet.ts is now read by packages/ledger-adapter/src/external-io-regression.test.ts.
-- packages/pack-registry/package.json is now read by packages/pack-registry/src/discover.test.ts and packages/pack-registry/src/discover.ts.
-- And 1 more new writer or reader of a place.
-- 5 files added and 87 changed content, across 19 parts.
+Nothing structural changed since 2026-12-26; 29 files changed content.
 
 ## What comes in
 
@@ -138,9 +132,9 @@ Read those in order to follow one pull request end to end.
 - 6 imports could not be resolved: `fixtures/verify_state_digest_vectors.gd` imports `res://framing.gd`; `fixtures/verify_state_digest_vectors.gd` imports `res://sidecar_client.gd`; `packages/cli/src/external-pack.ts` imports a path built at run time; and 3 more.
 - 12 writes and 45 reads use paths built at run time and are not named here.
 - 1 write goes to places this repository does not track, so it is not listed as generated.
-- 9 writes and 128 reads go to a path their caller passes, not to this repository.
+- 11 writes and 129 reads go to a path their caller passes, not to this repository.
 - 16 writes and 13 reads go to the directory the command is run in or a path their caller passes, not to this repository.
-- 16 writes and 13 reads go to the directory the command is run in, not to this repository.
+- 13 writes and 13 reads go to the directory the command is run in, not to this repository.
 - 6 writes and 3 reads go to a temporary directory, not to this repository.
 - 5 commands are built at run time and not followed, 4 of them in tests.
 - CI runs or checks 464 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 464.

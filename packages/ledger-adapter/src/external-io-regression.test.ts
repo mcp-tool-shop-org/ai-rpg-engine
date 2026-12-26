@@ -313,3 +313,51 @@ describe('external-io wave-4 regressions (ledger-adapter)', () => {
     }
   });
 });
+
+describe('external-io wave-6 regressions (ledger-adapter)', () => {
+  it('F-3ff1f4fe: settleEquipmentNFTs redacts XRPL seeds from thrown errors and transport failure strings', async () => {
+    const throwingTransport: NFTTransport = {
+      nftMint: vi.fn().mockRejectedValue(new Error(`mint boom for ${SAMPLE_SEED}`)),
+      nftBurn: vi.fn(),
+      nftModify: vi.fn(),
+      nftCreateSellOffer: vi.fn(),
+      nftAcceptSellOffer: vi.fn(),
+      nftSellOffers: vi.fn().mockResolvedValue([]),
+      accountNfts: vi.fn().mockResolvedValue([]),
+    };
+    const state1 = createInitialState({ mode: 'ledger', issuerMode: 'per-run', settlement: 'token-escrow', network: 'testnet' });
+    state1.issuerAddress = 'rIssuer';
+    state1.playerAddress = 'rPlayer';
+    const res1 = await settleEquipmentNFTs(
+      throwingTransport,
+      state1,
+      { items: [{ itemId: 'sword', name: 'Sword', slot: 'weapon', rarity: 'rare', equipped: true, relicTier: 0, relicVersion: 0 }] },
+      { gameId: 'g', issuerAddress: 'rIssuer', playerAddress: 'rPlayer', issuerSeed: SAMPLE_SEED, playerSeed: SAMPLE_FAMILY_SEED },
+    );
+    expect(res1.success).toBe(false);
+    expect(res1.message).not.toContain(SAMPLE_SEED);
+    expect(res1.message).toContain('...');
+
+    const codeLeakTransport: NFTTransport = {
+      nftMint: vi.fn().mockResolvedValue({ ok: false, hash: '', code: `tecFAIL ${SAMPLE_FAMILY_SEED}` }),
+      nftBurn: vi.fn(),
+      nftModify: vi.fn(),
+      nftCreateSellOffer: vi.fn(),
+      nftAcceptSellOffer: vi.fn(),
+      nftSellOffers: vi.fn().mockResolvedValue([]),
+      accountNfts: vi.fn().mockResolvedValue([]),
+    };
+    const state2 = createInitialState({ mode: 'ledger', issuerMode: 'per-run', settlement: 'token-escrow', network: 'testnet' });
+    state2.issuerAddress = 'rIssuer';
+    state2.playerAddress = 'rPlayer';
+    const res2 = await settleEquipmentNFTs(
+      codeLeakTransport,
+      state2,
+      { items: [{ itemId: 'shield', name: 'Shield', slot: 'armor', rarity: 'rare', equipped: true, relicTier: 0, relicVersion: 0 }] },
+      { gameId: 'g', issuerAddress: 'rIssuer', playerAddress: 'rPlayer', issuerSeed: SAMPLE_SEED, playerSeed: SAMPLE_FAMILY_SEED },
+    );
+    expect(res2.success).toBe(false);
+    expect(res2.message).not.toContain(SAMPLE_FAMILY_SEED);
+    expect(res2.message).toContain('...');
+  });
+});

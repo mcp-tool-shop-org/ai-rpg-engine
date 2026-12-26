@@ -813,5 +813,41 @@ describe('Security & transport hardening (F-a54b2d42, F-7817da65, F-0114f42c, F-
       writeSpy.mockRestore();
     }
   }, 12000);
+
+  it('does not dispatch trailing frames in the same TCP chunk after an oversize Content-Length header destroys the socket (F-0c32debc)', async () => {
+    const framingErrors: string[] = [];
+    const disconnects: number[] = [];
+    const h = startSocketServer(
+      { engine: stubEngine() as never, engineVersion: '4.1.1-test', port: 0, maxConnections: 1 },
+      {
+        onFramingError: (d) => framingErrors.push(d),
+        onDisconnect: (idx) => disconnects.push(idx),
+      },
+    );
+    opened.push(h);
+    const port = await ready(h);
+
+    const c = await connect(port);
+    await c.request(METHODS.INITIALIZE, { clientName: 'hostile', clientVersion: '1', capabilities: {} });
+
+    const session = h.sessions[0] as unknown as {
+      handle: (msg: RpcMessage) => void;
+      queueWrite: (id: unknown, fn: () => void) => void;
+    };
+    const handleSpy = vi.spyOn(session, 'handle');
+    const queueWriteSpy = vi.spyOn(session, 'queueWrite');
+
+    const trailingRead = encodeMessage({ jsonrpc: '2.0', id: 777, method: METHODS.SNAPSHOT, params: {} });
+    const trailingWrite = encodeMessage({ jsonrpc: '2.0', id: 778, method: METHODS.ADVANCE, params: {} });
+    c.socket.write(`Content-Length: 999999999999999\r\n\r\n${trailingRead}${trailingWrite}`);
+
+    await waitUntil(() => disconnects.includes(1), 'socket destroyed after oversize header');
+    expect(framingErrors.some((d) => d.includes('bad-length'))).toBe(true);
+    expect(handleSpy).not.toHaveBeenCalled();
+    expect(queueWriteSpy).not.toHaveBeenCalled();
+
+    handleSpy.mockRestore();
+    queueWriteSpy.mockRestore();
+  }, 12000);
 });
 

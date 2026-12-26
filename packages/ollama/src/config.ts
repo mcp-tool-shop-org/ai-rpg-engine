@@ -50,8 +50,8 @@ export function validateOllamaBaseUrl(raw: string): string {
   let parsed: URL;
   try {
     parsed = new URL(raw);
-  } catch (cause) {
-    throw new Error('Invalid Ollama baseUrl: expected an http:// or https:// URL', { cause });
+  } catch {
+    throw new Error('Invalid Ollama baseUrl: expected an http:// or https:// URL');
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new Error(
