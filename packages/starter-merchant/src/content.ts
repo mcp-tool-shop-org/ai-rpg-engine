@@ -21,7 +21,7 @@ import { merchantMinimalRuleset } from './ruleset.js';
 export const manifest: GameManifest = {
   id: 'salt-road-ledger',
   title: 'Salt Road Ledger',
-  version: '4.1.1',
+  version: '4.2.0',
   engineVersion: '>=4.0.0 <5.0.0',
   ruleset: 'merchant-minimal',
   modules: ['traversal-core', 'status-core', 'combat-core', 'inventory-core', 'dialogue-core'],
@@ -916,7 +916,7 @@ export const packMeta: PackMetadata = {
   tones: ['comedic', 'tense'],
   tags: ['trade', 'debt', 'obligation', 'ledger', 'escrow', 'audio-coin-count'],
   engineVersion: '>=4.0.0 <5.0.0',
-  version: '4.1.1',
+  version: '4.2.0',
   description: 'Trade on someone else’s capital along the Salt Road. Appraise, haggle, and consign goods you do not own — then keep the liens from closing over you before the Crown audits your books.',
   narratorTone: 'mercantile, wry, precise about money, quietly ruinous',
 };

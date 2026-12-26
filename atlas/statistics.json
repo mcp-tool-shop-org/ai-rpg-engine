@@ -71,7 +71,7 @@
       "confidence": "low",
       "highWater": null,
       "name": "audio-director",
-      "qualifyingSourceCommits": 8,
+      "qualifyingSourceCommits": 9,
       "rebaseline": null
     },
     {
@@ -157,7 +157,7 @@
       "confidence": "full",
       "highWater": 0.796067,
       "name": "cli",
-      "qualifyingSourceCommits": 124,
+      "qualifyingSourceCommits": 125,
       "rebaseline": null
     },
     {
@@ -390,7 +390,7 @@
       "confidence": "full",
       "highWater": 0.8125,
       "name": "modules",
-      "qualifyingSourceCommits": 117,
+      "qualifyingSourceCommits": 118,
       "rebaseline": null
     },
     {
@@ -406,7 +406,7 @@
       "confidence": "full",
       "highWater": 1,
       "name": "ollama",
-      "qualifyingSourceCommits": 50,
+      "qualifyingSourceCommits": 51,
       "rebaseline": null
     },
     {
@@ -1008,8 +1008,8 @@
         "path": "SHIP_GATE.md"
       },
       {
-        "commits": 29,
-        "lines": 1091,
+        "commits": 30,
+        "lines": 1102,
         "path": "atlas/README.md"
       },
       {
@@ -1018,18 +1018,18 @@
         "path": "atlas/boundaries.yaml"
       },
       {
-        "commits": 29,
-        "lines": 7385,
+        "commits": 30,
+        "lines": 7416,
         "path": "atlas/page.json"
       },
       {
-        "commits": 29,
-        "lines": 57431,
+        "commits": 30,
+        "lines": 57525,
         "path": "atlas/statistics.json"
       },
       {
-        "commits": 29,
-        "lines": 168008,
+        "commits": 30,
+        "lines": 168255,
         "path": "atlas/structure.json"
       },
       {
@@ -1048,8 +1048,8 @@
         "path": "docs/c0-alignment/HANDBACK.md"
       },
       {
-        "commits": 10,
-        "lines": 1256,
+        "commits": 11,
+        "lines": 1267,
         "path": "docs/c0-alignment/REPORT.md"
       },
       {
@@ -1468,8 +1468,8 @@
         "path": "docs/handbook/66-visual-clients.md"
       },
       {
-        "commits": 1,
-        "lines": 113,
+        "commits": 2,
+        "lines": 115,
         "path": "docs/handbook/67-hue-and-cry.md"
       },
       {
@@ -1678,13 +1678,13 @@
         "path": "packages/audio-director/package.json"
       },
       {
-        "commits": 20,
-        "lines": 1407,
+        "commits": 21,
+        "lines": 1480,
         "path": "packages/audio-director/src/director.test.ts"
       },
       {
-        "commits": 18,
-        "lines": 956,
+        "commits": 19,
+        "lines": 1009,
         "path": "packages/audio-director/src/director.ts"
       },
       {
@@ -2188,8 +2188,8 @@
         "path": "packages/cli/src/consumer-surface-seen.test.ts"
       },
       {
-        "commits": 1,
-        "lines": 483,
+        "commits": 2,
+        "lines": 520,
         "path": "packages/cli/src/content-boot.ts"
       },
       {
@@ -2398,13 +2398,13 @@
         "path": "packages/cli/src/sidecar-pack-intake.test.ts"
       },
       {
-        "commits": 2,
-        "lines": 413,
+        "commits": 3,
+        "lines": 492,
         "path": "packages/cli/src/simulate.test.ts"
       },
       {
-        "commits": 1,
-        "lines": 1448,
+        "commits": 2,
+        "lines": 1456,
         "path": "packages/cli/src/simulate.ts"
       },
       {
@@ -3568,13 +3568,13 @@
         "path": "packages/modules/src/combat-tactics.ts"
       },
       {
-        "commits": 2,
-        "lines": 124,
+        "commits": 3,
+        "lines": 180,
         "path": "packages/modules/src/combat-timeline.test.ts"
       },
       {
-        "commits": 1,
-        "lines": 630,
+        "commits": 2,
+        "lines": 706,
         "path": "packages/modules/src/combat-timeline.ts"
       },
       {
@@ -3788,13 +3788,13 @@
         "path": "packages/modules/src/hazard-interpreter.ts"
       },
       {
-        "commits": 2,
-        "lines": 230,
+        "commits": 3,
+        "lines": 251,
         "path": "packages/modules/src/host.test.ts"
       },
       {
-        "commits": 1,
-        "lines": 794,
+        "commits": 2,
+        "lines": 832,
         "path": "packages/modules/src/host.ts"
       },
       {
@@ -3873,8 +3873,8 @@
         "path": "packages/modules/src/move-advisor.ts"
       },
       {
-        "commits": 2,
-        "lines": 255,
+        "commits": 3,
+        "lines": 346,
         "path": "packages/modules/src/movement-gate.test.ts"
       },
       {
@@ -4243,8 +4243,8 @@
         "path": "packages/modules/src/world-binding.ts"
       },
       {
-        "commits": 1,
-        "lines": 512,
+        "commits": 2,
+        "lines": 720,
         "path": "packages/modules/src/world-spawns.ts"
       },
       {
@@ -4373,13 +4373,13 @@
         "path": "packages/ollama/src/chat-engine.ts"
       },
       {
-        "commits": 14,
-        "lines": 457,
+        "commits": 15,
+        "lines": 511,
         "path": "packages/ollama/src/chat-experiments.test.ts"
       },
       {
-        "commits": 9,
-        "lines": 704,
+        "commits": 10,
+        "lines": 738,
         "path": "packages/ollama/src/chat-experiments.ts"
       },
       {
@@ -4443,13 +4443,13 @@
         "path": "packages/ollama/src/chat-router.ts"
       },
       {
-        "commits": 21,
-        "lines": 2466,
+        "commits": 22,
+        "lines": 2484,
         "path": "packages/ollama/src/chat-shell.test.ts"
       },
       {
-        "commits": 31,
-        "lines": 2285,
+        "commits": 32,
+        "lines": 2297,
         "path": "packages/ollama/src/chat-shell.ts"
       },
       {
@@ -4463,13 +4463,13 @@
         "path": "packages/ollama/src/chat-studio.ts"
       },
       {
-        "commits": 9,
-        "lines": 610,
+        "commits": 10,
+        "lines": 661,
         "path": "packages/ollama/src/chat-tools.test.ts"
       },
       {
-        "commits": 15,
-        "lines": 735,
+        "commits": 16,
+        "lines": 774,
         "path": "packages/ollama/src/chat-tools.ts"
       },
       {
@@ -4818,13 +4818,13 @@
         "path": "packages/ollama/src/prompts/suggest-next.ts"
       },
       {
-        "commits": 13,
-        "lines": 990,
+        "commits": 14,
+        "lines": 1021,
         "path": "packages/ollama/src/replay-producer.test.ts"
       },
       {
-        "commits": 14,
-        "lines": 2055,
+        "commits": 15,
+        "lines": 2097,
         "path": "packages/ollama/src/replay-producer.ts"
       },
       {
@@ -6963,8 +6963,8 @@
         "path": "site/src/content/docs/handbook/66-visual-clients.md"
       },
       {
-        "commits": 1,
-        "lines": 118,
+        "commits": 2,
+        "lines": 120,
         "path": "site/src/content/docs/handbook/67-hue-and-cry.md"
       },
       {
@@ -7083,9 +7083,9 @@
     "level": "full",
     "reason": "at least 30 qualifying commits, and at least 20 source files reach 10 revisions"
   },
-  "generatedAt": "2026-12-26T05:29:57.391Z",
+  "generatedAt": "2026-12-26T05:45:47.805Z",
   "generatedFrom": {
-    "commit": "6405e8157338ba507eb4a1ab4e236b225775ab22"
+    "commit": "80b3b63b7361e5d97285d3f04a91204c046ab2a8"
   },
   "packageImports": {
     "filesWithLeftOutImports": 0,
@@ -7456,43 +7456,43 @@
     {
       "a": "atlas/README.md",
       "b": "atlas/page.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "atlas/README.md",
       "b": "atlas/statistics.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "atlas/README.md",
       "b": "atlas/structure.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "atlas/page.json",
       "b": "atlas/statistics.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "atlas/page.json",
       "b": "atlas/structure.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
       "a": "atlas/statistics.json",
       "b": "atlas/structure.json",
-      "either": 15,
-      "shared": 15,
+      "either": 16,
+      "shared": 16,
       "strength": 1
     },
     {
@@ -10509,16 +10509,16 @@
     "floor": "strong",
     "floorHeld": false,
     "floorTrigger": null,
-    "headDate": "2026-12-26T00:10:46-05:00",
-    "inScopeFiles": 1505,
+    "headDate": "2026-12-26T00:30:09-05:00",
+    "inScopeFiles": 1506,
     "pinnedStart": null,
     "priorFloor": "strong",
-    "qualifyingCommits": 453,
+    "qualifyingCommits": 454,
     "qualifyingMinimum": 30,
     "revisions": 5,
     "shared": 10,
     "sharedFloorUsed": 10,
-    "since": "2026-06-29T05:10:46.000Z",
+    "since": "2026-06-29T05:30:09.000Z",
     "sourceExtensions": [
       ".js",
       ".mjs",
@@ -10534,7 +10534,7 @@
     ],
     "sourceFileReach": 20,
     "sourceFileRise": 25,
-    "sourceFilesReachingStrongFloor": 62,
+    "sourceFilesReachingStrongFloor": 63,
     "strength": 0.5,
     "windowDays": 180
   },

@@ -7,7 +7,7 @@ sidebar:
 
 A guide to building simulation-driven RPG worlds — from first room to experiment-driven balancing.
 
-Current release: **v4.1.1** (`digest_spec_version: 2` integer-scaled canonical state digest, six built-in intent profiles including `passive` and `follower`, negotiated sidecar `felt` audio payloads, and browser-pure SHA-256). See the [CHANGELOG](https://github.com/mcp-tool-shop-org/ai-rpg-engine/blob/main/CHANGELOG.md) for upgrade notes.
+Current release: **v4.2.0** (one-call `bootContentPack` host, directed `ZoneState.edgeGates` & dynamic `world-spawns`, fixed-point v2 district dynamics, 18 tree-shakable `@ai-rpg-engine/modules/*` subpaths + scoped RNG & browser snapshot retention, headless `simulate`/`analyze`/`compare`, and opt-in `C2` combat timeline, telegraphs & shield/Break). See the [CHANGELOG](https://github.com/mcp-tool-shop-org/ai-rpg-engine/blob/main/CHANGELOG.md) for upgrade notes.
 
 ---
 

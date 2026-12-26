@@ -87,7 +87,9 @@ describe('docs/examples — from-scratch combat actually resolves', () => {
 
     const events = engine.submitAction('attack', { targetIds: ['rat'] });
     const rejected = events.find((e) => e.type === 'action.rejected');
-    expect(rejected?.payload?.reason).toBe('target not in same zone');
+    expect(rejected?.payload?.reason).toBe(
+      'target not in same zone (attacker in arena, target in somewhere-else)',
+    );
   });
 });
 

@@ -102,7 +102,7 @@
           "path": "packages/asset-registry/README.ja.md"
         },
         {
-          "hash": "e784d37d2ee1de9c8ac4c06fe4002ccb6251a80b71a09a9890499ec2132f558e",
+          "hash": "c12e197f1157573fa3a950d00c8862dca8a4078bf0f7bb5ff70d202217522f85",
           "path": "packages/asset-registry/README.md"
         },
         {
@@ -114,7 +114,7 @@
           "path": "packages/asset-registry/README.zh.md"
         },
         {
-          "hash": "82044ea478f40d3ad767ad5690004124b8a38fdffd2433b76d2794ab1d6c4bd4",
+          "hash": "af210ecf50dd67afe4077feee9a774b6a7adb94df2737c8bfbabfefdfcfabb31",
           "path": "packages/asset-registry/package.json"
         },
         {
@@ -742,7 +742,7 @@
           "path": "packages/audio-director/README.ja.md"
         },
         {
-          "hash": "cfc8f2ba1b8702be4f229ec77f9a78e0ccbf515169f75dbc31d5d4ac076857cc",
+          "hash": "734d17f3c202370f68fa284d1388fe987e9ffadcfc37651f480f22e395343f44",
           "path": "packages/audio-director/README.md"
         },
         {
@@ -754,7 +754,7 @@
           "path": "packages/audio-director/README.zh.md"
         },
         {
-          "hash": "0591b34915efbe2ff36a8b99992f07fd7c107f52ad6b1c68d708acd1dfd625df",
+          "hash": "99522374f4d1069b089982fd986bc32c7e7f55b9bb2f830220f8436d89aeba23",
           "path": "packages/audio-director/package.json"
         },
         {
@@ -1016,7 +1016,7 @@
           "path": "packages/campaign-memory/README.zh.md"
         },
         {
-          "hash": "f95b49003e3ba1948614f9d97f825d4f2dd7306bb090f2cb2673ae607433a441",
+          "hash": "55c01c3ccbea9a2bdb66748d4bb77a588022ba4a66e31e59af2d138e34648911",
           "path": "packages/campaign-memory/package.json"
         },
         {
@@ -1569,7 +1569,7 @@
           "path": "packages/character-creation/README.zh.md"
         },
         {
-          "hash": "8ce3da506c0069ee973aca6d15053f151362cdd644114ce4ca0cb7e3a793a7fe",
+          "hash": "74ada4238c16b8f2127314141c9f2d6846c7abc680a8437a344350d67464b84d",
           "path": "packages/character-creation/package.json"
         },
         {
@@ -2476,7 +2476,7 @@
           "path": "packages/character-profile/README.zh.md"
         },
         {
-          "hash": "7cf00f1a5c2bcab56b2485740e50b8e43eedd15bfc2b549e24925c9360888b5d",
+          "hash": "5b6647eb04758b2b8a4d5aef5fe3c0292329bab9af0d0930eadcf87e38c07b92",
           "path": "packages/character-profile/package.json"
         },
         {
@@ -3492,7 +3492,7 @@
           "path": "packages/cli/README.zh.md"
         },
         {
-          "hash": "14c26f85d036d13b0d9937f94c81aae174d3076c0b2573f0082c579291b05d92",
+          "hash": "fe0cb666fc0461f90fde4d5f0eccf3d7ad91837214e821f04a729308590fbb2c",
           "path": "packages/cli/package.json"
         },
         {
@@ -17284,7 +17284,7 @@
           "path": "packages/content-schema/README.ja.md"
         },
         {
-          "hash": "1a35ddabd6e1624ba9ce32cecb9bbce1889b13e79920d8078142b17a822b0173",
+          "hash": "91bd2b2300764b42f10088a4b86535853449b8699f8f9f7c7c6197b635dd47bd",
           "path": "packages/content-schema/README.md"
         },
         {
@@ -17296,7 +17296,7 @@
           "path": "packages/content-schema/README.zh.md"
         },
         {
-          "hash": "3d362d980fc8759f4e436b57a7e62a298e24ba2a25a7be34983ff60f6a0990a2",
+          "hash": "baf8e537afc6dfc0b3f0a71af415c48ab8a99dd822c98a4a13c137bfde1b443c",
           "path": "packages/content-schema/package.json"
         },
         {
@@ -18547,7 +18547,7 @@
           "path": "packages/core/README.zh.md"
         },
         {
-          "hash": "a9a51043e9b00b811091b2c1e057d8d4eeeb2ef33bc7b88d42393f43a39e02f3",
+          "hash": "22623d874da38872904aceb76d3b0571d3bc7d52c470eabbe8563e45574344fc",
           "path": "packages/core/package.json"
         },
         {
@@ -20507,7 +20507,7 @@
           "path": "docs/examples/cross-world.ts"
         },
         {
-          "hash": "0b13ee8ecea349eca346756fe0136fe7076886910ed6bef81c649a7dd6a892bf",
+          "hash": "c66a30ed473fc07dbe052bbed652f22f9ff33ef2bc64e255f6e278b3c81f3c22",
           "importNames": [
             {
               "form": "import",
@@ -21289,7 +21289,7 @@
           "path": "docs/handbook/appendix-d-cli-reference.md"
         },
         {
-          "hash": "d64f1d72606daed8fe97cb1a45aa25cdb6a0898658a9d1ac72cdc5b80bfbdf3f",
+          "hash": "c29e5c7917a5fef09118bb559403ea73608793f677ef15ead8db5f17f2a6585c",
           "path": "docs/handbook/index.md"
         },
         {
@@ -21596,7 +21596,7 @@
           "path": "packages/equipment/README.zh.md"
         },
         {
-          "hash": "f6bbc47c44c7931d96f78b902450bf29d0589941d915227b7ad8e9d5427d71fd",
+          "hash": "f0b155e425983e7b260d48034800d6b569a00ecdec72ebf8eba4685f43d50f68",
           "path": "packages/equipment/package.json"
         },
         {
@@ -22371,7 +22371,7 @@
           "path": "packages/image-gen/README.ja.md"
         },
         {
-          "hash": "4ae213b04d3dff965c175114553622694e343383c41b0b65786ea9d4b2a8116d",
+          "hash": "a9607f187699c8e5069b6f947de1729f7f758320fa42199946c20cbeb42d0bd9",
           "path": "packages/image-gen/README.md"
         },
         {
@@ -22383,7 +22383,11 @@
           "path": "packages/image-gen/README.zh.md"
         },
         {
-          "hash": "c931f50369bfdd471391c52f0ef5192b6b86b51b8e1ccf39f2a7b894827e41cf",
+          "hash": "cf6dfba472421ae1a3a84a463ba5b7dd7a0575369ace56bc5ed031c24ff3b120",
+          "path": "packages/image-gen/docs/placeholder-aldric.svg"
+        },
+        {
+          "hash": "71f60adb11bf344f732596cc35e370c39ff1f62698115a13c29fb134e346f8a5",
           "path": "packages/image-gen/package.json"
         },
         {
@@ -23107,7 +23111,7 @@
           "path": "packages/ledger-adapter/README.md"
         },
         {
-          "hash": "c57c52c6434adbfe967eff3d7c3b34d665aedbd044c25cfc140e7071cf5e943b",
+          "hash": "8f67c8b2e096d5ccad406c56595e60d1153d1c66f2a2bc7e4b96073dd529919e",
           "path": "packages/ledger-adapter/package.json"
         },
         {
@@ -25587,7 +25591,7 @@
           "path": "packages/modules/README.zh.md"
         },
         {
-          "hash": "b0ca583af72fdc464cf8b2d47bcb255153588207e157777303db79ea0e6272b1",
+          "hash": "cd95735045fe5f46861f943e529433287fd6fbf86a3b66db2c8a7984728b30a7",
           "path": "packages/modules/package.json"
         },
         {
@@ -40974,7 +40978,7 @@
           "path": "packages/ollama/README.zh.md"
         },
         {
-          "hash": "d0cb433f3dffe9b52ceaf796c7f0148ddec19ac344fd301cffb45fa630c29df4",
+          "hash": "f76c7b751ce1a8045c2d7c7502ce9b677cb2114a9f7184145333cb7fc4e6535a",
           "path": "packages/ollama/package.json"
         },
         {
@@ -46841,7 +46845,7 @@
           "path": "packages/pack-registry/README.ja.md"
         },
         {
-          "hash": "7fd22e99f27e7b16e46c83feaf9bae3d87c60723bf31d8b39777a597bc811568",
+          "hash": "0189bf9a7f2d34da9b5e071030b932a57539b6938b7f6b200a6ca7d058551e44",
           "path": "packages/pack-registry/README.md"
         },
         {
@@ -46853,7 +46857,7 @@
           "path": "packages/pack-registry/README.zh.md"
         },
         {
-          "hash": "825c0eb9c2c5834e4b9c682c836b174a05fbeb1721d9b2490a8def473be8a7ce",
+          "hash": "a65811069d54c6c9395822a8b85163e732f7397980bbec5580581c4d482395ee",
           "path": "packages/pack-registry/package.json"
         },
         {
@@ -48081,7 +48085,7 @@
           "path": "packages/presentation/README.ja.md"
         },
         {
-          "hash": "134064f9d93293d4618786dab787fae79226d97ff2c4d7fe7d74bc54910b401d",
+          "hash": "a0fb9449e3a7fd7cc1036880fe09d63c903293f8d3e0fbcd89aeccffaeab17c5",
           "path": "packages/presentation/README.md"
         },
         {
@@ -48093,7 +48097,7 @@
           "path": "packages/presentation/README.zh.md"
         },
         {
-          "hash": "d5a7c4064c88923ae80f836b1dac69a2ce98c6d4915299f64bd433479a178e0f",
+          "hash": "fee57c80c7034e7de52b8ad0a502de55d7ccee8dd2d354fc7d7829a8c6cac2e8",
           "path": "packages/presentation/package.json"
         },
         {
@@ -48252,7 +48256,7 @@
           "path": ".polyglot-pins.json"
         },
         {
-          "hash": "68884243b7cc99d914a3261c26b075bf82c8798156a87837d302f364931a04f1",
+          "hash": "e9e7a27f93a1ffae8cc0bfab6c93ebee821a06bd3bd056148cfe3ad8aed537f0",
           "path": "CHANGELOG.md"
         },
         {
@@ -48308,7 +48312,7 @@
           "path": "README.zh.md"
         },
         {
-          "hash": "dfde16ed35be7b5802e6e288f85ece1461a1b8d6bbd95c26dd512efd471ea0ee",
+          "hash": "e98288e75144dd401af734e442cc2ada74dcff3d5d0d86f1830ae3c124a80aba",
           "path": "SCORECARD.md"
         },
         {
@@ -48316,7 +48320,7 @@
           "path": "SECURITY.md"
         },
         {
-          "hash": "e385702b26c1f8481f2ef399dcc3115b540416b7c514217d3f69b818ad0c8607",
+          "hash": "ed3782e60629562eb5eb140fa4188d6d1e2d45a1d268713638abdaa9ad413ec5",
           "path": "SHIP_GATE.md"
         },
         {
@@ -48348,11 +48352,11 @@
           "path": "eslint.config.js"
         },
         {
-          "hash": "0577f9d2a252107344d6aeb8a5563a0757437216d977ba83b2b617b064a1d9ec",
+          "hash": "14e5d2848797fd4d04745bfa166303b76bff06e22f930e3fb59138014cb678b0",
           "path": "package-lock.json"
         },
         {
-          "hash": "cd1fe97fec8f5219b14b88718a2cc09072992fd3b2c20e20187222e708ec7601",
+          "hash": "3e191b56528197b37f5d73f77ecaec403ce963e26f6bc37c6c01e68fc551026a",
           "path": "package.json"
         },
         {
@@ -48448,7 +48452,7 @@
           "path": "packages/rumor-system/README.zh.md"
         },
         {
-          "hash": "d6e2e49c1b8f97aafd4dc193e1c80e0cabc9ff0184e2ed41980bf476796f64b7",
+          "hash": "88686e9bd5c19540feef80a93da10488c5ee53fa12812ed9867e2643ee0d611a",
           "path": "packages/rumor-system/package.json"
         },
         {
@@ -48996,7 +49000,7 @@
           "path": "packages/sidecar/gdscript/sidecar_client.gd"
         },
         {
-          "hash": "c71c68981a6b50ee148980205f2c325a2b5e58158a1b2237121e26bcc51b98f8",
+          "hash": "0ff1e65f2783bff2ec951f86a74e327a76ab4a2aecba3a0d84b04b91e09d2bcf",
           "path": "packages/sidecar/package.json"
         },
         {
@@ -50273,11 +50277,11 @@
           "path": "site/astro.config.mjs"
         },
         {
-          "hash": "49c4ed41ac3ad014cb660fab2c8e04e1220b4ce4bf5511f337b6073af8a108e0",
+          "hash": "2e3cb50c39ecb1bfc2386a6d012f6d94ca2f5cf2179e11987e4edbb2b9759c3c",
           "path": "site/package-lock.json"
         },
         {
-          "hash": "b354b9a630991e4f86afad93d84f8513e725804b73603c8e8bd483182cbba052",
+          "hash": "98232750d54d6ba129b89b6741bd3a55a53acf24da26e063b6474371993f8ac1",
           "path": "site/package.json"
         },
         {
@@ -50614,7 +50618,7 @@
           "path": "site/src/content/docs/handbook/beginners.md"
         },
         {
-          "hash": "38680f869576e1acd01c7d01fba97541cd3c2cbcf9ba99725d0b2d323b24b1e9",
+          "hash": "0aff4b491c2f04d7b73d176ade54f2227b22951f7f49d7591fc2f270381afa6a",
           "path": "site/src/content/docs/handbook/index.md"
         },
         {
@@ -50723,7 +50727,7 @@
         },
         {
           "constantOnly": true,
-          "hash": "97e25bac1ffdde1d9729abe5e715da8c0cc6727c50ce18a1b7611d2442145059",
+          "hash": "0e0c9eb74303abb44340d96198fd0c851062fff58199294ac3c46d5a9244f94d",
           "importNames": [
             {
               "form": "import",
@@ -50806,7 +50810,7 @@
           "path": "packages/soundpack-core/README.ja.md"
         },
         {
-          "hash": "042f14ba83c7f1c0a1c2bbf19db4bda7449bdcb75c1640762869870fc2632b6a",
+          "hash": "aa054f901deeb1846783c4ca1eae877baed569bea75fbfc5d20504e5ee6a1506",
           "path": "packages/soundpack-core/README.md"
         },
         {
@@ -50818,7 +50822,7 @@
           "path": "packages/soundpack-core/README.zh.md"
         },
         {
-          "hash": "64b36f91cc80e3b8477a7c6a89780e59664a54db4770585c1ad09ed27dc532a1",
+          "hash": "4bac1e1df8a79b0f9ca1eea66095c69012aaebde8f4088ca32d04f01adf7c156",
           "path": "packages/soundpack-core/package.json"
         },
         {
@@ -51337,7 +51341,7 @@
           "path": "templates/starter/SCAFFOLD.md"
         },
         {
-          "hash": "588c97f7adb7c8bad3b2ce2b8e49b8716628b60d10d4c13595b5b320203437b3",
+          "hash": "9128e716e515cbd32b43acde661593f16f4fd38143bacf9b1c40f457e053fed5",
           "path": "templates/starter/package.json"
         },
         {
@@ -51827,7 +51831,7 @@
           "path": "packages/starter-bounty-hunter/README.ja.md"
         },
         {
-          "hash": "1912822cee017633b205a9908d846f21bf35c3720b34862ffe5ee2bcf81846bd",
+          "hash": "7d5e61523ae23e081a6173d81c14ab541af65d2bda4af3c78f050eff6fdc3c82",
           "path": "packages/starter-bounty-hunter/README.md"
         },
         {
@@ -51839,7 +51843,7 @@
           "path": "packages/starter-bounty-hunter/README.zh.md"
         },
         {
-          "hash": "47e5d9f28083c0666798fde1df860c9b4a2be76c5aa70da7549d5c1d7cd6977b",
+          "hash": "3f4f7c355001744ee12399337c23500a5fce606451add1b238127fd40f3a6f72",
           "path": "packages/starter-bounty-hunter/package.json"
         },
         {
@@ -52006,7 +52010,7 @@
           "exports": [
             "toContentPack"
           ],
-          "hash": "ed7f54f8fd127eee85d753c33e52213b192ac5e94d93c1dccf68ee4882ed41fe",
+          "hash": "52344412bc33dd5daa7e22d05e23651545b6f6e32133a7eb80a51069fe95bb0e",
           "importNames": [
             {
               "form": "import",
@@ -52848,7 +52852,7 @@
           "path": "packages/starter-colony/README.ja.md"
         },
         {
-          "hash": "2df0ced081b112c124f9b35b36529d8725044c750d663229a2eb815ea0161347",
+          "hash": "6b7c98875303a73cf473d127d851a0b3979ae5aed07f3dd1ab424c789874e941",
           "path": "packages/starter-colony/README.md"
         },
         {
@@ -52860,7 +52864,7 @@
           "path": "packages/starter-colony/README.zh.md"
         },
         {
-          "hash": "88a834efc0e5f34b379b54b7e28a5afedeaee3396b7a711e52adc72f183e4339",
+          "hash": "1f7c7bb3454e929b5102c77418d10fc52fa48bc4ddf9b89510adb5c3ef810b0f",
           "path": "packages/starter-colony/package.json"
         },
         {
@@ -53192,7 +53196,7 @@
           "exports": [
             "toContentPack"
           ],
-          "hash": "81f36bb969f6a00be38705406ed58cebaa35b9d3b94a8fba0e9cb3ea356bce0a",
+          "hash": "136712375db28454417dba73eccc99954607bc2002963b89b4ed16c4e3277d43",
           "importNames": [
             {
               "form": "import",
@@ -54059,7 +54063,7 @@
           "path": "packages/starter-cyberpunk/README.ja.md"
         },
         {
-          "hash": "1553d49eac85a5d6d03dba8d2f2334aaaa0055adc0dd54b75e56c76176a8e1c9",
+          "hash": "6d5b74fe42d86c0865e574de69cbbc2ac5fc0eb163c4643b31df43dcf25f681b",
           "path": "packages/starter-cyberpunk/README.md"
         },
         {
@@ -54071,7 +54075,7 @@
           "path": "packages/starter-cyberpunk/README.zh.md"
         },
         {
-          "hash": "5cb7748490121a937dc4e76e3b547e414096010bb7afc1cb7a2b5b12a8cb79f8",
+          "hash": "a9a6648b46d24da79389ce4b81123d2fe7cd0602687413d00fecf795b3ac5da9",
           "path": "packages/starter-cyberpunk/package.json"
         },
         {
@@ -54274,7 +54278,7 @@
           "exports": [
             "toContentPack"
           ],
-          "hash": "174571ef5fefbe2669069d5fbdf1ce6d830d8044fcff0af8f83555c9b39108ad",
+          "hash": "6690a7e0ba565436db864e44b6e203fe91a073669d958454b77e66f1f0d6574a",
           "importNames": [
             {
               "form": "import",
@@ -55575,7 +55579,7 @@
           "path": "packages/starter-detective/README.ja.md"
         },
         {
-          "hash": "0e5520fdc771768e07ffae3c6a1c1f0dc68c15a7715c1dd26645f2fde1cf76c8",
+          "hash": "02f49f30693e17e9f9cd8ec6a55820bccf135626e901a1d043591b3619594def",
           "path": "packages/starter-detective/README.md"
         },
         {
@@ -55587,7 +55591,7 @@
           "path": "packages/starter-detective/README.zh.md"
         },
         {
-          "hash": "bebbd02cc212bb1bbe2ad051a4e4b53522445f0ebcc53b7b98cb730d9617a2ac",
+          "hash": "277cf147e6ee3764b109d3869ced82ef04fabf0e4a28d46983f88bb2c0eb36e6",
           "path": "packages/starter-detective/package.json"
         },
         {
@@ -55984,7 +55988,7 @@
           "exports": [
             "toContentPack"
           ],
-          "hash": "576fd84fd7d056828606cfafb96651588ea6be883e0bea9a2086ec3066431c90",
+          "hash": "1d50c1befeb0c99aae13b4bb41a9f58be833f1a3217b6a03aeb054f26cb5a6d0",
           "importNames": [
             {
               "form": "import",
@@ -56874,7 +56878,7 @@
           "path": "packages/starter-fantasy/README.ja.md"
         },
         {
-          "hash": "496e21ab5b8332f0786379b7d2062da1492ec2f3c5a1a1c6c2e7659535f1e9f1",
+          "hash": "4130b78f13a9c91ae6bb811cdd708abab1ad98d483586eaeac1307e280ab4550",
           "path": "packages/starter-fantasy/README.md"
         },
         {
@@ -56886,7 +56890,7 @@
           "path": "packages/starter-fantasy/README.zh.md"
         },
         {
-          "hash": "7bbed6a02debce5236e1fafdfdfa9d364a41584b0ed7679cde0e9a970e129e51",
+          "hash": "e695cc74e1178796f598a15f47d30d4e9969388160e75525ff13b8abab974bc9",
           "path": "packages/starter-fantasy/package.json"
         },
         {
@@ -57199,7 +57203,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "76f5c16a247fa4eecd79b81ba8d110a79b27df31d2c1536acd063211297ed447",
+          "hash": "ce16ae5ffe67e1f0577d661bfee792ecf1dddc99077a560d41cb12ce1f14a839",
           "path": "packages/starter-fantasy/src/content.json"
         },
         {
@@ -57292,7 +57296,7 @@
           "exports": [
             "toContentPack"
           ],
-          "hash": "279019538ee9a893216aac028c383eeb02e53e190c3a2e47683e18d306d921f5",
+          "hash": "56afb7176cca27bff3ba3b0a94b7b52606fffd33974e37eeb4c577cffc1d05ff",
           "importNames": [
             {
               "form": "import",
@@ -58487,7 +58491,7 @@
           "path": "packages/starter-gladiator/README.ja.md"
         },
         {
-          "hash": "d3820e5502160b7e46befc30f2d59a5a31a970733e703aedb33fbe35a685cea1",
+          "hash": "bb30f8ffd137e6a82d95a99704e29301c9b4538efdc1b966e28d0cb61b1f28be",
           "path": "packages/starter-gladiator/README.md"
         },
         {
@@ -58499,7 +58503,7 @@
           "path": "packages/starter-gladiator/README.zh.md"
         },
         {
-          "hash": "96d2b60d7eaf8441360c64f6f41b03e82be9fd8a69392cf881df659c9a2ca68e",
+          "hash": "ba715fb93c9874c67a435283e731c49d8c2f5e5b642933b03d2d60ee6db1a934",
           "path": "packages/starter-gladiator/package.json"
         },
         {
@@ -58841,7 +58845,7 @@
           "exports": [
             "toContentPack"
           ],
-          "hash": "0cf575991fa2b4766917c1e8a66aaa8826eac73b849544511c001609ba3701cd",
+          "hash": "9ea3acc5ec3555535242e9146493a263a195fc07e50fb640bbc6027f88ee6e25",
           "importNames": [
             {
               "form": "import",
@@ -59974,7 +59978,7 @@
           "path": "packages/starter-merchant/README.ja.md"
         },
         {
-          "hash": "8fdcdb4eb1823158b785f1b8b0d9785d336aa3bf2f0ec69e4141f31d167b7ce9",
+          "hash": "8c9cc4c5f4b22509bc109d8b80941c28e9085ca7d7661a1374ce13aa6bb3eef3",
           "path": "packages/starter-merchant/README.md"
         },
         {
@@ -59986,7 +59990,7 @@
           "path": "packages/starter-merchant/README.zh.md"
         },
         {
-          "hash": "8b912b7d3a27422a454d3576b3f047db7e25519fa538088fc9d5fcaf4ba0a38f",
+          "hash": "7da135424dfbfc1069200165e92181e856a24c9d696cb8c8196fdcb6901a5b9f",
           "path": "packages/starter-merchant/package.json"
         },
         {
@@ -60232,7 +60236,7 @@
           "exports": [
             "toContentPack"
           ],
-          "hash": "6c39acbc55f49402b281e2f26a0450800060af3dc0621898e9dedc5bf14d33e7",
+          "hash": "562d72d6278bcd094c1371cd241841fa4ba0131b7a78c5481a9579bcca04d424",
           "importNames": [
             {
               "form": "import",
@@ -61466,7 +61470,7 @@
           "path": "packages/starter-pirate/README.ja.md"
         },
         {
-          "hash": "6c44b860fc913bd0e29e69035cd8a2cba5bd1819efa8d6e094bc098a6d558473",
+          "hash": "9003e1836438f9c46e786d48d9f7654da1e4b99fc21b1eea1ac1df6aa08f2819",
           "path": "packages/starter-pirate/README.md"
         },
         {
@@ -61478,7 +61482,7 @@
           "path": "packages/starter-pirate/README.zh.md"
         },
         {
-          "hash": "ea36ca97f34794264484f64706f933aa08b7837c8b004c0a530dea3668abe8d4",
+          "hash": "0c2a4096e158786d18ba003b52dc55092d2c9421a2e97ff6897af336d6741b4f",
           "path": "packages/starter-pirate/package.json"
         },
         {
@@ -61838,7 +61842,7 @@
           "exports": [
             "toContentPack"
           ],
-          "hash": "e2da1d2f3f347a9cf2f72cce042ecc23a3d36165a127084e4b3ec5fd9af58e96",
+          "hash": "9e600852c5643219df241159fe3102cc6c27218c5ab3d1cfb624071b9aa0e879",
           "importNames": [
             {
               "form": "import",
@@ -62701,7 +62705,7 @@
           "path": "packages/starter-ronin/README.ja.md"
         },
         {
-          "hash": "6388507c1ae8bae8e618d1dcaa4586522b1f0209a6260b70aaf32297891b0a09",
+          "hash": "a9020848dd5340cee9b72131f6634b1e951b64faff668cfc07c9639edf08e801",
           "path": "packages/starter-ronin/README.md"
         },
         {
@@ -62713,7 +62717,7 @@
           "path": "packages/starter-ronin/README.zh.md"
         },
         {
-          "hash": "dad1140bd3be89ebb7b13113eb3628d77712b3b985f6d1751def6b5d70e98afa",
+          "hash": "80f1a9b395c4b232be82f999384dc54ec8271302c774e5775cb596f1cfc2939c",
           "path": "packages/starter-ronin/package.json"
         },
         {
@@ -63055,7 +63059,7 @@
           "exports": [
             "toContentPack"
           ],
-          "hash": "100ddf79a8efe62751bdfaf4099b1735bc1d3854077e09cb78df9419e90bd00d",
+          "hash": "a2bb1635f4605f97dd2b7ea32dc7a8f98b05ac00e2beb075ce6f4ae0fa9cacb2",
           "importNames": [
             {
               "form": "import",
@@ -63963,7 +63967,7 @@
           "path": "packages/starter-vampire/README.ja.md"
         },
         {
-          "hash": "d798bd87321a8bf04c4b89112999d3d213e53405c2e425850ae2d945ede04871",
+          "hash": "e7e707ae2ade949cc693fd1e3d046747d35349012eda87f0a1606c9978ff711c",
           "path": "packages/starter-vampire/README.md"
         },
         {
@@ -63975,7 +63979,7 @@
           "path": "packages/starter-vampire/README.zh.md"
         },
         {
-          "hash": "c4353c40b766d713f9a85d4202554913995e418f6291f94c2afd88ff9f58f12b",
+          "hash": "965a8ee919f13c96964921067e4b16e9e975fc36c664375a9091856e41bedd4a",
           "path": "packages/starter-vampire/package.json"
         },
         {
@@ -64283,7 +64287,7 @@
           "exports": [
             "toContentPack"
           ],
-          "hash": "287a31f686addcd50a35308aa4a739007dfac2f6dac2ce15606dddd64d7a1e59",
+          "hash": "53be939429ca4e8108cf3e61ed2112b6d092235673d8a51900343063b90b3e63",
           "importNames": [
             {
               "form": "import",
@@ -65188,7 +65192,7 @@
           "path": "packages/starter-weird-west/README.ja.md"
         },
         {
-          "hash": "3fa011b22f6ef5eb5109427e1f8b61834d76f1eda5f859a41e6d4b275be90425",
+          "hash": "4ed5af9ae8aaa67d5fb5a88392c26af4db698d2b63b20d44528b48b5b54a4e7f",
           "path": "packages/starter-weird-west/README.md"
         },
         {
@@ -65200,7 +65204,7 @@
           "path": "packages/starter-weird-west/README.zh.md"
         },
         {
-          "hash": "35d0516748d29d408ed21949177b2920390b08024fc574e0bf77fbe224e6d77c",
+          "hash": "4c807ae258e83d23093eb369b54cadacaa66ea48857ed36a20e51ce3d3ad076f",
           "path": "packages/starter-weird-west/package.json"
         },
         {
@@ -65403,7 +65407,7 @@
           "exports": [
             "toContentPack"
           ],
-          "hash": "e76828c070d88608f18d2ab09be5f59b0c0d469c4e1c57646232c8f31d917111",
+          "hash": "510e474930a50f13379481435a6b4997e4e5a33a2044871bdef411454a298cb4",
           "importNames": [
             {
               "form": "import",
@@ -66262,7 +66266,7 @@
           "path": "packages/starter-zombie/README.ja.md"
         },
         {
-          "hash": "41b50140a5a4d2f387e04ce7342a6cbb3e0e019695a3708d3def2f2d7907c96c",
+          "hash": "888a80e273ff24b7770f7d02a5bbdf8eca13843677001b69e1a563476c0c89c4",
           "path": "packages/starter-zombie/README.md"
         },
         {
@@ -66274,7 +66278,7 @@
           "path": "packages/starter-zombie/README.zh.md"
         },
         {
-          "hash": "31512b4dcece93176823fd78c1427b9fd0e876588b81925281f3ffb5864306a0",
+          "hash": "ba79cf1c04c70ef43aeb6cca2f1b527aadb3e575496f139bd1b21c7c5044f6c5",
           "path": "packages/starter-zombie/package.json"
         },
         {
@@ -66637,7 +66641,7 @@
           "exports": [
             "toContentPack"
           ],
-          "hash": "a18eda31ec9e4e26f58eadc75f243e1ed3e1d908f37943c9eca706a75dfa4293",
+          "hash": "d3a84e0bd43ce16b29cabf55e023278bcca31ee0ca2b5999ffbd4cfd4de19cc1",
           "importNames": [
             {
               "form": "import",
@@ -67605,7 +67609,7 @@
           "path": "packages/terminal-ui/README.zh.md"
         },
         {
-          "hash": "a2178c4cfaeee9cbae148240af1b3f8a6233ea1dec1781a592758d5bb6734621",
+          "hash": "30e689ba45116914cc711c6526440a2620a8c6d3241394af810075da0d4cc687",
           "path": "packages/terminal-ui/package.json"
         },
         {
@@ -73849,8 +73853,8 @@
   ],
   "engine": "1.29.0",
   "generatedFrom": {
-    "commit": "6405e8157338ba507eb4a1ab4e236b225775ab22",
-    "tracked": 1500
+    "commit": "80b3b63b7361e5d97285d3f04a91204c046ab2a8",
+    "tracked": 1501
   },
   "landings": [
     {
@@ -77868,49 +77872,49 @@
       "private": true,
       "role": "root",
       "roleFrom": "the root manifest",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "@ai-rpg-engine/asset-registry",
       "path": "packages/asset-registry/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "@ai-rpg-engine/audio-director",
       "path": "packages/audio-director/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "@ai-rpg-engine/campaign-memory",
       "path": "packages/campaign-memory/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "@ai-rpg-engine/character-creation",
       "path": "packages/character-creation/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "@ai-rpg-engine/character-profile",
       "path": "packages/character-profile/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "@ai-rpg-engine/cli",
       "path": "packages/cli/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "mini-pack-fixture",
@@ -77924,175 +77928,175 @@
       "path": "packages/content-schema/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "@ai-rpg-engine/core",
       "path": "packages/core/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "@ai-rpg-engine/equipment",
       "path": "packages/equipment/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "@ai-rpg-engine/image-gen",
       "path": "packages/image-gen/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "@ai-rpg-engine/ledger-adapter",
       "path": "packages/ledger-adapter/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "@ai-rpg-engine/modules",
       "path": "packages/modules/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "@ai-rpg-engine/ollama",
       "path": "packages/ollama/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "@ai-rpg-engine/pack-registry",
       "path": "packages/pack-registry/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "@ai-rpg-engine/presentation",
       "path": "packages/presentation/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "@ai-rpg-engine/rumor-system",
       "path": "packages/rumor-system/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "@ai-rpg-engine/sidecar",
       "path": "packages/sidecar/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "@ai-rpg-engine/soundpack-core",
       "path": "packages/soundpack-core/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "@ai-rpg-engine/starter-bounty-hunter",
       "path": "packages/starter-bounty-hunter/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "@ai-rpg-engine/starter-colony",
       "path": "packages/starter-colony/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "@ai-rpg-engine/starter-cyberpunk",
       "path": "packages/starter-cyberpunk/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "@ai-rpg-engine/starter-detective",
       "path": "packages/starter-detective/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "@ai-rpg-engine/starter-fantasy",
       "path": "packages/starter-fantasy/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "@ai-rpg-engine/starter-gladiator",
       "path": "packages/starter-gladiator/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "@ai-rpg-engine/starter-merchant",
       "path": "packages/starter-merchant/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "@ai-rpg-engine/starter-pirate",
       "path": "packages/starter-pirate/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "@ai-rpg-engine/starter-ronin",
       "path": "packages/starter-ronin/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "@ai-rpg-engine/starter-vampire",
       "path": "packages/starter-vampire/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "@ai-rpg-engine/starter-weird-west",
       "path": "packages/starter-weird-west/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "@ai-rpg-engine/starter-zombie",
       "path": "packages/starter-zombie/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "@ai-rpg-engine/terminal-ui",
       "path": "packages/terminal-ui/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "name": "site",
@@ -78107,7 +78111,7 @@
       "path": "templates/starter/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.1.1"
+      "version": "4.2.0"
     }
   ],
   "overlaps": [],
@@ -79732,7 +79736,7 @@
       "manifest": "templates/starter/package.json",
       "name": "@ai-rpg-engine/character-creation",
       "purl": "pkg:npm/%40ai-rpg-engine/character-creation",
-      "range": "^4.1.1",
+      "range": "^4.2.0",
       "unknown": "package-lock.json links @ai-rpg-engine/character-creation from packages/character-creation",
       "version": null
     },
@@ -79743,7 +79747,7 @@
       "manifest": "templates/starter/package.json",
       "name": "@ai-rpg-engine/content-schema",
       "purl": "pkg:npm/%40ai-rpg-engine/content-schema",
-      "range": "^4.1.1",
+      "range": "^4.2.0",
       "unknown": "package-lock.json links @ai-rpg-engine/content-schema from packages/content-schema",
       "version": null
     },
@@ -79754,7 +79758,7 @@
       "manifest": "templates/starter/package.json",
       "name": "@ai-rpg-engine/core",
       "purl": "pkg:npm/%40ai-rpg-engine/core",
-      "range": "^4.1.1",
+      "range": "^4.2.0",
       "unknown": "package-lock.json links @ai-rpg-engine/core from packages/core",
       "version": null
     },
@@ -79765,7 +79769,7 @@
       "manifest": "templates/starter/package.json",
       "name": "@ai-rpg-engine/equipment",
       "purl": "pkg:npm/%40ai-rpg-engine/equipment",
-      "range": "^4.1.1",
+      "range": "^4.2.0",
       "unknown": "package-lock.json links @ai-rpg-engine/equipment from packages/equipment",
       "version": null
     },
@@ -79776,7 +79780,7 @@
       "manifest": "templates/starter/package.json",
       "name": "@ai-rpg-engine/modules",
       "purl": "pkg:npm/%40ai-rpg-engine/modules",
-      "range": "^4.1.1",
+      "range": "^4.2.0",
       "unknown": "package-lock.json links @ai-rpg-engine/modules from packages/modules",
       "version": null
     },
@@ -79787,7 +79791,7 @@
       "manifest": "templates/starter/package.json",
       "name": "@ai-rpg-engine/pack-registry",
       "purl": "pkg:npm/%40ai-rpg-engine/pack-registry",
-      "range": "^4.1.1",
+      "range": "^4.2.0",
       "unknown": "package-lock.json links @ai-rpg-engine/pack-registry from packages/pack-registry",
       "version": null
     },
@@ -79823,7 +79827,7 @@
       "name": "@ai-rpg-engine/asset-registry",
       "purl": "pkg:npm/%40ai-rpg-engine/asset-registry",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "doors": [
@@ -79834,7 +79838,7 @@
       "name": "@ai-rpg-engine/audio-director",
       "purl": "pkg:npm/%40ai-rpg-engine/audio-director",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "doors": [
@@ -79845,7 +79849,7 @@
       "name": "@ai-rpg-engine/campaign-memory",
       "purl": "pkg:npm/%40ai-rpg-engine/campaign-memory",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "doors": [
@@ -79856,7 +79860,7 @@
       "name": "@ai-rpg-engine/character-creation",
       "purl": "pkg:npm/%40ai-rpg-engine/character-creation",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "doors": [
@@ -79867,7 +79871,7 @@
       "name": "@ai-rpg-engine/character-profile",
       "purl": "pkg:npm/%40ai-rpg-engine/character-profile",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "doors": [
@@ -79878,7 +79882,7 @@
       "name": "@ai-rpg-engine/cli",
       "purl": "pkg:npm/%40ai-rpg-engine/cli",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "doors": [
@@ -79889,7 +79893,7 @@
       "name": "@ai-rpg-engine/content-schema",
       "purl": "pkg:npm/%40ai-rpg-engine/content-schema",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "doors": [
@@ -79900,7 +79904,7 @@
       "name": "@ai-rpg-engine/core",
       "purl": "pkg:npm/%40ai-rpg-engine/core",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "doors": [
@@ -79911,7 +79915,7 @@
       "name": "@ai-rpg-engine/equipment",
       "purl": "pkg:npm/%40ai-rpg-engine/equipment",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "doors": [
@@ -79922,7 +79926,7 @@
       "name": "@ai-rpg-engine/image-gen",
       "purl": "pkg:npm/%40ai-rpg-engine/image-gen",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "doors": [
@@ -79933,7 +79937,7 @@
       "name": "@ai-rpg-engine/ledger-adapter",
       "purl": "pkg:npm/%40ai-rpg-engine/ledger-adapter",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "doors": [
@@ -79944,7 +79948,7 @@
       "name": "@ai-rpg-engine/modules",
       "purl": "pkg:npm/%40ai-rpg-engine/modules",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "doors": [
@@ -79955,7 +79959,7 @@
       "name": "@ai-rpg-engine/ollama",
       "purl": "pkg:npm/%40ai-rpg-engine/ollama",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "doors": [
@@ -79966,7 +79970,7 @@
       "name": "@ai-rpg-engine/pack-registry",
       "purl": "pkg:npm/%40ai-rpg-engine/pack-registry",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "doors": [
@@ -79977,7 +79981,7 @@
       "name": "@ai-rpg-engine/presentation",
       "purl": "pkg:npm/%40ai-rpg-engine/presentation",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "doors": [
@@ -79988,7 +79992,7 @@
       "name": "@ai-rpg-engine/rumor-system",
       "purl": "pkg:npm/%40ai-rpg-engine/rumor-system",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "doors": [
@@ -79999,7 +80003,7 @@
       "name": "@ai-rpg-engine/sidecar",
       "purl": "pkg:npm/%40ai-rpg-engine/sidecar",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "doors": [
@@ -80010,7 +80014,7 @@
       "name": "@ai-rpg-engine/soundpack-core",
       "purl": "pkg:npm/%40ai-rpg-engine/soundpack-core",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "doors": [
@@ -80021,7 +80025,7 @@
       "name": "@ai-rpg-engine/starter-bounty-hunter",
       "purl": "pkg:npm/%40ai-rpg-engine/starter-bounty-hunter",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "doors": [
@@ -80032,7 +80036,7 @@
       "name": "@ai-rpg-engine/starter-colony",
       "purl": "pkg:npm/%40ai-rpg-engine/starter-colony",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "doors": [
@@ -80043,7 +80047,7 @@
       "name": "@ai-rpg-engine/starter-cyberpunk",
       "purl": "pkg:npm/%40ai-rpg-engine/starter-cyberpunk",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "doors": [
@@ -80054,7 +80058,7 @@
       "name": "@ai-rpg-engine/starter-detective",
       "purl": "pkg:npm/%40ai-rpg-engine/starter-detective",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "doors": [
@@ -80065,7 +80069,7 @@
       "name": "@ai-rpg-engine/starter-fantasy",
       "purl": "pkg:npm/%40ai-rpg-engine/starter-fantasy",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "doors": [
@@ -80076,7 +80080,7 @@
       "name": "@ai-rpg-engine/starter-gladiator",
       "purl": "pkg:npm/%40ai-rpg-engine/starter-gladiator",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "doors": [
@@ -80087,7 +80091,7 @@
       "name": "@ai-rpg-engine/starter-merchant",
       "purl": "pkg:npm/%40ai-rpg-engine/starter-merchant",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "doors": [
@@ -80098,7 +80102,7 @@
       "name": "@ai-rpg-engine/starter-pirate",
       "purl": "pkg:npm/%40ai-rpg-engine/starter-pirate",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "doors": [
@@ -80109,7 +80113,7 @@
       "name": "@ai-rpg-engine/starter-ronin",
       "purl": "pkg:npm/%40ai-rpg-engine/starter-ronin",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "doors": [
@@ -80120,7 +80124,7 @@
       "name": "@ai-rpg-engine/starter-vampire",
       "purl": "pkg:npm/%40ai-rpg-engine/starter-vampire",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "doors": [
@@ -80131,7 +80135,7 @@
       "name": "@ai-rpg-engine/starter-weird-west",
       "purl": "pkg:npm/%40ai-rpg-engine/starter-weird-west",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "doors": [
@@ -80142,7 +80146,7 @@
       "name": "@ai-rpg-engine/starter-zombie",
       "purl": "pkg:npm/%40ai-rpg-engine/starter-zombie",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "doors": [
@@ -80153,7 +80157,7 @@
       "name": "@ai-rpg-engine/terminal-ui",
       "purl": "pkg:npm/%40ai-rpg-engine/terminal-ui",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     },
     {
       "doors": [
@@ -80164,7 +80168,7 @@
       "name": "@ai-rpg-engine/starter-template",
       "purl": "pkg:npm/%40ai-rpg-engine/starter-template",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.1.1"
+      "version": "4.2.0"
     }
   ],
   "submodules": [],

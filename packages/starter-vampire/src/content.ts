@@ -12,7 +12,7 @@ import { vampireMinimalRuleset } from './ruleset.js';
 export const manifest: GameManifest = {
   id: 'crimson-court',
   title: 'Crimson Court',
-  version: '4.1.1',
+  version: '4.2.0',
   engineVersion: '>=4.0.0 <5.0.0',
   ruleset: 'vampire-minimal',
   modules: ['traversal-core', 'status-core', 'combat-core', 'inventory-core', 'dialogue-core'],
@@ -716,7 +716,7 @@ export const packMeta: PackMetadata = {
   tones: ['dark', 'noir'],
   tags: ['vampire', 'aristocracy', 'hunger', 'politics', 'gothic'],
   engineVersion: '>=4.0.0 <5.0.0',
-  version: '4.1.1',
+  version: '4.2.0',
   description: 'Navigate vampire court politics during a decadent masked ball. Feed sparingly, enthrall carefully, and survive the night without losing your humanity.',
   narratorTone: 'gothic horror, intimate, decadent, predatory',
 };

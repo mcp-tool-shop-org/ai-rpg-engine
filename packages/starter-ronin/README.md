@@ -14,7 +14,7 @@
 
 # @ai-rpg-engine/starter-ronin
 
-> **Composition Example** — This starter demonstrates how to wire the engine for feudal mystery. It is an example to learn from, not a template to copy. See the [Composition Guide](../../docs/handbook/57-composition-guide.md) to build your own game.
+> **Composition Example** — This starter demonstrates how to wire the engine for feudal mystery. It is an example to learn from, not a template to copy. See the [Composition Guide](https://mcp-tool-shop-org.github.io/ai-rpg-engine/handbook/57-composition-guide/) to build your own game.
 
 **Jade Veil** — Every accusation costs honor. Every silence costs lives.
 

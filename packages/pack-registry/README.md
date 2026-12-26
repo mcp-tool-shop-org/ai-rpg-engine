@@ -6,10 +6,14 @@
   <img src="https://raw.githubusercontent.com/mcp-tool-shop-org/brand/main/logos/ai-rpg-engine/readme.png" width="400" alt="AI RPG Engine">
 </p>
 
-# @ai-rpg-engine/pack-registry
+<p align="center">
+  <a href="https://www.npmjs.com/package/@ai-rpg-engine/pack-registry"><img src="https://img.shields.io/npm/v/@ai-rpg-engine/pack-registry.svg" alt="npm"></a>
+  <a href="https://github.com/mcp-tool-shop-org/ai-rpg-engine/actions/workflows/ci.yml"><img src="https://github.com/mcp-tool-shop-org/ai-rpg-engine/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/mcp-tool-shop-org/ai-rpg-engine/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
+  <a href="https://mcp-tool-shop-org.github.io/ai-rpg-engine/"><img src="https://img.shields.io/badge/Landing_Page-live-blue" alt="Landing Page"></a>
+</p>
 
-[![npm](https://img.shields.io/npm/v/@ai-rpg-engine/pack-registry)](https://www.npmjs.com/package/@ai-rpg-engine/pack-registry)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/mcp-tool-shop-org/ai-rpg-engine/blob/main/LICENSE)
+# @ai-rpg-engine/pack-registry
 
 Starter pack catalog, discovery, filtering, and quality rubric for [AI RPG Engine](https://github.com/mcp-tool-shop-org/ai-rpg-engine).
 
@@ -73,28 +77,29 @@ Each starter pack exports a `packMeta: PackMetadata` with structured fields:
 
 ### Quality Rubric
 
-Validate packs against 7 dimensions of distinctiveness:
+Validate packs against 7 dimensions of distinctiveness (6 hard dimensions plus 1 soft audio check):
 
 ```typescript
 import { validatePackRubric, getAllPacks } from '@ai-rpg-engine/pack-registry';
 
 const result = validatePackRubric(packEntry, getAllPacks());
-// result.ok === true (score >= 5/7)
+// result.ok === true (hardScore >= 4/6 and no structuralGap on verbs/resources)
+// result.hardScore === 6
 // result.score === 7
 // result.checks === [{ dimension: 'distinct-verbs', passed: true, detail: '...' }, ...]
 ```
 
 | Dimension | What It Checks |
 |-----------|---------------|
-| distinct-verbs | Pack has unique verbs beyond the base set |
-| distinct-resource-pressure | Resource mechanics create meaningful tension |
-| distinct-faction-topology | Faction structure differs from other packs |
-| distinct-presentation-rule | Perception/narration has a unique twist |
-| distinct-audio-palette | Sound design supports the genre |
-| distinct-failure-mode | Failure feels different from other packs |
-| distinct-narrative-fantasy | The core fantasy is unique |
+| distinct-verbs | Pack declares at least one non-base verb unique across the catalog |
+| distinct-resource-pressure | Pack defines at least one resource beyond `hp` |
+| distinct-faction-topology | At least one declared district has a `controllingFaction` |
+| distinct-presentation-rule | Declared `meta.tones` set is distinct across the catalog |
+| distinct-audio-palette | Soft check (`soft: true`, excluded from `hardScore`) — records whether an audio profile/tag is present |
+| distinct-failure-mode | Resource set differs from other packs in the catalog |
+| distinct-narrative-fantasy | Genre + tone combination differs from other packs in the catalog |
 
-Score >= 5/7 to qualify as a starter pack.
+Pass condition: `hardScore >= 4` across the 6 non-soft dimensions and both `ruleset.verbs` and `ruleset.resources` arrays present (`!structuralGap`). Browser hosts without Node filesystem resolution can lift JSON `ContentPack` objects directly via `@ai-rpg-engine/pack-registry/browser` (`metaFromJsonPack`, `packEntryFromJsonPack`, `registerFromJsonPack`).
 
 ### Available Types
 
@@ -118,3 +123,7 @@ This package is part of the [AI RPG Engine](https://github.com/mcp-tool-shop-org
 ## License
 
 MIT
+
+---
+
+Built by <a href="https://mcp-tool-shop.github.io/">MCP Tool Shop</a>
