@@ -27,7 +27,7 @@ function capture() {
   };
 }
 
-function makeReport(overrides: Partial<SimulationBatchReport> & {
+function makeReport(overrides: Omit<Partial<SimulationBatchReport>, 'aggregate'> & {
   aggregate?: Partial<SimulationBatchReport['aggregate']>;
 } = {}): SimulationBatchReport {
   const base: SimulationBatchReport = {

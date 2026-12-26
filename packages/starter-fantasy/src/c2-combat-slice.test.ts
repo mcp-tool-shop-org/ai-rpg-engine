@@ -82,11 +82,11 @@ describe('F-ceb49062 — opt-in C2 combat slice on starter-fantasy', () => {
     const engineA = createC2FantasyEngine(42);
     const engineB = createC2FantasyEngine(42);
 
-    const hashBefore = engineA.stateHash;
+    const hashBefore = engineA.hash();
     const timelineA = previewCombatTimeline(engineA.world, { horizon: 6 });
     const timelineB = previewCombatTimeline(engineB.world, { horizon: 6 });
 
-    expect(engineA.stateHash).toBe(hashBefore);
+    expect(engineA.hash()).toBe(hashBefore);
     expect(timelineA.length).toBeGreaterThan(0);
     expect(timelineA.length).toBeLessThanOrEqual(6);
     for (const slot of timelineA) {
@@ -134,7 +134,7 @@ describe('F-ceb49062 — opt-in C2 combat slice on starter-fantasy', () => {
       engine.submitActionAs('crypt-warden', 'attack', { targetIds: ['player'] });
 
       return {
-        stateHash: engine.stateHash,
+        stateHash: engine.hash(),
         c2State: structuredClone(getCombatC2State(engine.world)),
         eventTypes: engine.world.eventLog.map((e) => e.type),
       };

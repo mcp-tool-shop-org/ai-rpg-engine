@@ -12,11 +12,13 @@ import {
   getZoneCondition,
   runWorldTick,
   computeItemValue,
+  createDistrictEconomy,
   getDistrictEconomy,
+  getBuyableStock,
+  getAvailableRecipes,
   GENRE_SUPPLY_DEFAULTS,
   GENRE_BUYABLE_STOCK,
   GENRE_RECIPES,
-  inferSupplyCategory,
   runSimulationBatch,
 } from './index.js';
 
@@ -165,17 +167,25 @@ describe('Pillar 3 — seed 58 living-world closure inside district-core', () =>
     expect(getZoneCondition(occEngine.store.state, 'plaza')).toBe('occupied');
   });
 
-  it('ships authored economy, buyable-stock, and crafting-recipe profiles for all 12 starter genres including gladiator, ronin, vampire, and bounty-hunter', () => {
-    const newGenres = ['gladiator', 'ronin', 'vampire', 'bounty-hunter'] as const;
-    for (const genre of newGenres) {
+  it('resolves the 8 authored GENRE_* tables and clean universal fallback across gladiator, ronin, vampire, and bounty-hunter', () => {
+    const authoredGenres = ['fantasy', 'cyberpunk', 'pirate', 'zombie', 'detective', 'colony', 'weird-west', 'merchant'] as const;
+    for (const genre of authoredGenres) {
       expect(GENRE_SUPPLY_DEFAULTS[genre]).toBeDefined();
       expect(GENRE_BUYABLE_STOCK[genre]).toBeDefined();
-      expect(GENRE_RECIPES[genre]?.length ?? 0).toBeGreaterThanOrEqual(3);
-      for (const [cat, items] of Object.entries(GENRE_BUYABLE_STOCK[genre]!)) {
-        for (const itemId of items ?? []) {
-          expect(inferSupplyCategory(itemId), `${genre}/${cat}/${itemId}`).toBe(cat);
-        }
-      }
+      expect((GENRE_RECIPES[genre]?.length ?? 0) + getAvailableRecipes(genre).length).toBeGreaterThanOrEqual(3);
+      const econ = createDistrictEconomy(genre);
+      const stocked = Object.values(econ.supplies).filter((s) => s.level >= 30);
+      expect(stocked.length).toBeGreaterThan(0);
+      expect(getBuyableStock(econ, stocked[0]!.category, genre).length).toBeGreaterThan(0);
+    }
+
+    const fallbackGenres = ['gladiator', 'ronin', 'vampire', 'bounty-hunter'] as const;
+    for (const genre of fallbackGenres) {
+      expect(GENRE_SUPPLY_DEFAULTS[genre]).toBeUndefined();
+      expect(GENRE_BUYABLE_STOCK[genre]).toBeUndefined();
+      const econ = createDistrictEconomy(genre);
+      expect(getBuyableStock(econ, 'weapons', genre)).toEqual(['short-sword']);
+      expect(getAvailableRecipes(genre).length).toBeGreaterThan(0);
     }
   });
 

@@ -109,7 +109,7 @@ describe('Pillar 6 — single-slice opt-in C2 combat on buildCombatStack', () =>
     expect(knightSlot === undefined || knightSlot.actionTimeQ > knightBefore.actionTimeQ).toBe(true);
 
     // Verify WorldStore serialize/deserialize round-trip preserves C2 state
-    const restored = Engine.deserialize(engine.serialize(), [statusCore, ...stack.modules]);
+    const restored = Engine.deserialize(engine.serialize(), { modules: [statusCore, ...stack.modules] });
     expect(getCombatC2State(restored.store.state)?.brokenEntities['knight']?.stunTurnsRemaining).toBe(2);
 
     // Recovery after 2 stun turns emits combat.entity.break_recovered and restores shield

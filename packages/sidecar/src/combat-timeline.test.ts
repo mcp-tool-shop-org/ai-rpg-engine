@@ -308,8 +308,9 @@ describe('sidecar capabilities.combatTimeline & SidecarServerOptions.felt (F-9b5
       params: { capabilities: { combatTimeline: 'yes' } },
     });
     const reply = sent.find((m) => m.id === 1);
-    expect(reply?.error?.code).toBe(-32602);
-    expect(reply?.error?.message).toContain('capabilities.combatTimeline');
+    const err = reply?.error as { code?: number; message?: string } | undefined;
+    expect(err?.code).toBe(-32602);
+    expect(err?.message).toContain('capabilities.combatTimeline');
     server.detach();
   });
 

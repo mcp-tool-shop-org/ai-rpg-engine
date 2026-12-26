@@ -1,24 +1,14 @@
 # ai-rpg-engine: how it works
 
-Mapped at 2026-12-26 from commit d5338e0 by Atlas 1.29.0.
+Mapped at 2026-12-26 from commit a3ab86b by Atlas 1.29.0.
 
 ## What this is
 
 40 parts, mostly TypeScript (898 files), JavaScript (14), GDScript (3), CSS (2) and Astro (1). Work enters through 7 doors; CI and Release each reach 35 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.
 
-## What changed since 2026-12-26 (6069a9b)
+## What changed since 2026-12-26 (d5338e0)
 
-- CI runs 12 more files than before.
-- Release runs 12 more files than before.
-- packages/ is now also read by packages/starter-fantasy/src/boot-host-e2e.test.ts.
-- packages/asset-registry/package.json is now read by packages/content-schema/src/browser-purity.test.ts.
-- packages/asset-registry/src/browser.ts is now read by packages/content-schema/src/browser-purity.test.ts.
-- And 29 more new writers and readers of places.
-- In packages/cli/src/bin.ts, `main` gained a step, `isJsonPackPath`, before `some`.
-- In packages/cli/src/bin.ts, `main` gained a step, `map`, before `some`.
-- In packages/cli/src/bin.ts, `main` gained a step, `some`, before `map`.
-- And 9 more changes to the order of work.
-- 41 files added and 122 changed content, across 21 parts.
+Nothing structural changed since 2026-12-26; 9 files changed content.
 
 ## What comes in
 

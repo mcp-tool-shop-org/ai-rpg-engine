@@ -158,7 +158,7 @@ describe('Pillar 2A — unified movement-gate across all 4 movement sites', () =
     // npc-agency flee chooses courtyard, never hard-gated vault
     bandit.zoneId = 'hub';
     const fleeRes = resolveNpcAction(
-      { npcId: 'bandit', verb: 'flee', priority: 1, reason: 'scared' },
+      { npcId: 'bandit', verb: 'flee', description: 'scared' },
       world,
     );
     const zoneChange = fleeRes.effects.find((ef) => ef.type === 'zone-change');

@@ -49,7 +49,7 @@ function runSeed58PlayedSession() {
   const cryptDef = getDistrictDefinition(engine.world, 'crypt-depths');
 
   return {
-    stateHash: engine.stateHash,
+    stateHash: engine.hash(),
     chapelState: structuredClone(chapelState),
     cryptState: structuredClone(cryptState),
     chapelMood: chapelState && chapelDef ? computeDistrictMood(chapelState, chapelDef.tags) : undefined,
@@ -143,7 +143,7 @@ describe('F-b0607f01 — seed 58 played-session district hysteresis', () => {
       );
 
       return {
-        stateHash: engine.stateHash,
+        stateHash: engine.hash(),
         districtSlice: structuredClone(engine.world.modules['district-core']),
         cryptState: structuredClone(getDistrictState(engine.world, 'crypt-depths')!),
         beforeDescriptor,

@@ -15785,7 +15785,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "99cbdea0ab3de3b80ce98c2c1c0cebac284fdb4090b29137989dcd4c0d5649c2",
+          "hash": "ec52d31a3cd5441bdab7b4778a45a146799354afecfa4395910a7b2823e08861",
           "importNames": [
             {
               "form": "import",
@@ -20373,7 +20373,7 @@
           "path": "docs/contract-v1/e2e-transcript.md"
         },
         {
-          "hash": "c39a38f8795f347ff4e681dec20999def4ff3a2d6a40dfaa1b91af4e5af116d0",
+          "hash": "0e51a789a572a152c00fa7bdcf71c63b3ea7811e05805f1238644d61cc472007",
           "path": "docs/contract-v1/rng-audit.json"
         },
         {
@@ -29642,7 +29642,7 @@
           "path": "packages/modules/src/combat-tactics.ts"
         },
         {
-          "hash": "cdf506395ab1c9b0b5da956fa87fcd1c004af2bdd75058068803efc59e96c817",
+          "hash": "533fdf9c2d0f6dedb82fbf3f2f2afd8bb21a5ea2dd61de8f93c02325bbb0f90b",
           "importNames": [
             {
               "form": "import",
@@ -31304,7 +31304,7 @@
           "path": "packages/modules/src/district-core.ts"
         },
         {
-          "hash": "727a06d6b477ea62b0ae9e302bfa19b6ab066a873fcad8ec515046ec6926c0fd",
+          "hash": "5932d451987ae21b1548ccbfeec6609d2f0dea481e2d5b550cd58f94bd2e42ff",
           "importNames": [
             {
               "form": "import",
@@ -33010,7 +33010,7 @@
           "path": "packages/modules/src/hazard-interpreter.ts"
         },
         {
-          "hash": "1c929e5ae5fad927e2a1a0960b1e1601556a8f32a39e8c2cb611024b4c345cb9",
+          "hash": "c036650acfb3f5000712fd2858d6a86ca12e1e9eed11c94e938177c1631b2c23",
           "importNames": [
             {
               "form": "import",
@@ -34378,7 +34378,7 @@
           "path": "packages/modules/src/move-advisor.ts"
         },
         {
-          "hash": "5697f5ee1c93ef1fe822bff70e4f79f911490f062758346fd380331b360d8878",
+          "hash": "d45a602b3146cb25bc447010f31f0c3cbdeb95f30f3cf144c72f963d925d2ab2",
           "importNames": [
             {
               "form": "import",
@@ -49066,7 +49066,7 @@
           "path": "packages/sidecar/src/client.ts"
         },
         {
-          "hash": "b81939ed4735f51513e376480f6f56bfa79e55c559c333003daa06c98c63fb2f",
+          "hash": "57bafdfde59d6500514318d990bcc43555a1c084ca5ff2b411df74a3f322c03c",
           "importNames": [
             {
               "form": "import",
@@ -56914,7 +56914,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "e1cab6b2533203edd99de009881474b5ef0b72cf0d1cc959e212a33efef7bf1b",
+          "hash": "c22514554db5812a196981b0e27bbb3e861f59ede378f67ee0e45594e27fc62b",
           "importNames": [
             {
               "form": "import",
@@ -57458,7 +57458,7 @@
           "path": "packages/starter-fantasy/src/content.ts"
         },
         {
-          "hash": "f82a46f1781f2720e7f74e469dd0686f8066cd331856e8e572246272369235d5",
+          "hash": "094568e4c38fd925f1bbc5d0da1546dac6ab4e24a0a9a9c417ac46219331ea6e",
           "importNames": [
             {
               "form": "import",
@@ -73792,7 +73792,7 @@
   ],
   "engine": "1.29.0",
   "generatedFrom": {
-    "commit": "d5338e03f2eff9c2638f55bb8c86ab3e200ec3aa",
+    "commit": "a3ab86b460f87515dabc35ad0e52bf63990694c2",
     "tracked": 1500
   },
   "landings": [
