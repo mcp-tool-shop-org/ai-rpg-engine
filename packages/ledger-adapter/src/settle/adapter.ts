@@ -40,6 +40,7 @@ import {
   ledgerNetworkQualifier,
   txExplorerUrl,
 } from '../contracts.js';
+import { redactSeedsInText } from '../security/index.js';
 import { assignTokenCode } from '../state/index.js';
 import { settleEquipmentNFTs } from './nft.js';
 import type { NFTSettlementResult } from './nft.js';
@@ -153,7 +154,7 @@ function amountsOf(snapshot: TradeableSnapshot): Record<string, number> {
 }
 
 function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+  return redactSeedsInText(err instanceof Error ? err.message : String(err));
 }
 
 function networkOf(transport: LedgerTransport): string {
@@ -344,6 +345,7 @@ export function createLedgerAdapter(
       let best: number | undefined;
       for (const entry of entries) {
         if (entry.type !== 'EscrowCreate' || typeof entry.sequence !== 'number') continue;
+        if (entry.result !== 'tesSUCCESS') continue;
         const hashHit = Boolean(opts.hash) && entry.hash === opts.hash;
         const spendHit =
           entry.destination === opts.destination &&

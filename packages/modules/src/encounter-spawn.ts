@@ -190,20 +190,45 @@ type RegistryEntry = {
 // ---------------------------------------------------------------------------
 
 const registry = new Map<string, RegistryEntry>();
+const worldRegistry = new WeakMap<WorldState, RegistryEntry>();
 
-/** Exposed for tests: drop a pack's registered spawn content. */
-export function unregisterEncounterSpawnContent(gameId: string): void {
-  registry.delete(gameId);
+function isWorldStateTarget(target: WorldState | string): target is WorldState {
+  return typeof target === 'object' && target !== null;
+}
+
+function cloneRegistryEntry(entry: RegistryEntry): RegistryEntry {
+  return {
+    encountersById: new Map(entry.encountersById),
+    templatesById: new Map(entry.templatesById),
+    zoneTables: Object.fromEntries(
+      Object.entries(entry.zoneTables).map(([z, list]) => [z, [...list]]),
+    ),
+    baseChance: entry.baseChance,
+    safetyStep: entry.safetyStep,
+    ...(entry.zoneChance ? { zoneChance: { ...entry.zoneChance } } : {}),
+    ...(entry.zoneCooldown ? { zoneCooldown: { ...entry.zoneCooldown } } : {}),
+  };
+}
+
+function getRegistryEntry(world: WorldState): RegistryEntry | undefined {
+  return worldRegistry.get(world) ?? registry.get(world.meta.gameId);
+}
+
+/** Exposed for tests: drop a pack's or world's registered spawn content. */
+export function unregisterEncounterSpawnContent(target: WorldState | string): void {
+  if (isWorldStateTarget(target)) {
+    worldRegistry.delete(target);
+  } else {
+    registry.delete(target);
+  }
 }
 
 /**
- * C3/P1 — MERGE authored spawn-set content into an already-registered pack.
+ * C3/P1 — MERGE authored spawn-set content into an already-registered pack or world.
  *
- * The content-intake seam's entry point. `createEncounterSpawn` registers at
- * module construction, from code; an exported pack's `encounterAnchors` arrive
- * AFTER boot, and this is how they join the same registry the tick already
- * reads. There is deliberately no second registry and no second roll: this
- * module is the engine's spawn system, and C3 extends it.
+ * Accepts either a `WorldState` (preferred — strictly isolated per engine
+ * instance, never cross-contaminating sibling worlds sharing a `gameId`) or a
+ * legacy `gameId` string.
  *
  * Merge semantics, chosen to make code and data composable rather than rivals:
  * - encounters and templates are ADDED; an id already registered by pack code
@@ -218,7 +243,7 @@ export function unregisterEncounterSpawnContent(gameId: string): void {
  * caller can report rather than guess.
  */
 export function mergeEncounterSpawnContent(
-  gameId: string,
+  target: WorldState | string,
   content: {
     encounters?: EncounterDefinition[];
     entityTemplates?: EntityState[];
@@ -227,14 +252,32 @@ export function mergeEncounterSpawnContent(
     zoneCooldown?: Record<string, number>;
   },
 ): { skippedEncounterIds: string[]; skippedTemplateIds: string[] } {
-  const existing = registry.get(gameId);
-  const entry: RegistryEntry = existing ?? {
-    encountersById: new Map(),
-    templatesById: new Map(),
-    zoneTables: {},
-    baseChance: BASE_SPAWN_CHANCE,
-    safetyStep: SAFETY_CHANCE_STEP,
-  };
+  let entry: RegistryEntry;
+  if (isWorldStateTarget(target)) {
+    const existingWorld = worldRegistry.get(target);
+    if (existingWorld) {
+      entry = existingWorld;
+    } else {
+      const legacy = registry.get(target.meta.gameId);
+      entry = legacy
+        ? cloneRegistryEntry(legacy)
+        : {
+            encountersById: new Map(),
+            templatesById: new Map(),
+            zoneTables: {},
+            baseChance: BASE_SPAWN_CHANCE,
+            safetyStep: SAFETY_CHANCE_STEP,
+          };
+    }
+  } else {
+    entry = registry.get(target) ?? {
+      encountersById: new Map(),
+      templatesById: new Map(),
+      zoneTables: {},
+      baseChance: BASE_SPAWN_CHANCE,
+      safetyStep: SAFETY_CHANCE_STEP,
+    };
+  }
 
   const skippedEncounterIds: string[] = [];
   const skippedTemplateIds: string[] = [];
@@ -263,7 +306,11 @@ export function mergeEncounterSpawnContent(
     entry.zoneCooldown = { ...(entry.zoneCooldown ?? {}), ...content.zoneCooldown };
   }
 
-  registry.set(gameId, entry);
+  if (isWorldStateTarget(target)) {
+    worldRegistry.set(target, entry);
+  } else {
+    registry.set(target, entry);
+  }
   return { skippedEncounterIds, skippedTemplateIds };
 }
 
@@ -449,22 +496,39 @@ export function createEncounterSpawn(config: EncounterSpawnConfig): EngineModule
     version: '1.0.0',
 
     register(ctx) {
+      const moduleEntry: RegistryEntry = {
+        encountersById: new Map(config.encounters.map((e) => [e.id, e])),
+        templatesById: new Map(config.entityTemplates.map((t) => [t.id, t])),
+        zoneTables: Object.fromEntries(
+          Object.entries(config.zoneTables).map(([z, list]) => [z, [...list]]),
+        ),
+        baseChance: config.baseChance ?? BASE_SPAWN_CHANCE,
+        safetyStep: config.safetyStep ?? SAFETY_CHANCE_STEP,
+      };
+
       // Factory default (NamespaceDefaultsFactory), not static data: the
       // cursor must baseline to the log length of the world the namespace
       // joins — 0 at fresh construction, the full historical length when a
       // legacy save without the namespace is restored and initialized
       // (P8-WL-006; a static `cursor: 0` planted by namespace-init over an
       // old log re-armed the spawn burst on every migration-seam load path).
-      ctx.persistence.registerNamespace(STATE_KEY, (world: WorldState) =>
-        freshEncounterSpawnState(world),
-      );
+      // Also binds per-world registry isolation (F-f4c55572).
+      ctx.persistence.registerNamespace(STATE_KEY, (world: WorldState) => {
+        worldRegistry.set(world, cloneRegistryEntry(moduleEntry));
+        return freshEncounterSpawnState(world);
+      });
 
-      registry.set(config.gameId, {
-        encountersById: new Map(config.encounters.map((e) => [e.id, e])),
-        templatesById: new Map(config.entityTemplates.map((t) => [t.id, t])),
-        zoneTables: config.zoneTables,
-        baseChance: config.baseChance ?? BASE_SPAWN_CHANCE,
-        safetyStep: config.safetyStep ?? SAFETY_CHANCE_STEP,
+      // Legacy fallback for callers without WeakMap binding (e.g. deserialized snapshots).
+      registry.set(config.gameId, cloneRegistryEntry(moduleEntry));
+
+      // F-01a0af2b: rebase cursor on eventLog compaction so subsequent
+      // zone-entry spawn scans never stall past log.length.
+      ctx.events.on('event.log.compacted', (event, world) => {
+        const dropped = typeof event.payload.droppedCount === 'number' ? event.payload.droppedCount : 0;
+        if (dropped <= 0) return;
+        const existing = world.modules[STATE_KEY] as EncounterSpawnState | undefined;
+        if (!existing) return;
+        existing.cursor = Math.max(0, existing.cursor - dropped);
       });
 
       // F-33099b8e / F-a7e22505: proactive liveByZone cleanup + default
@@ -708,7 +772,19 @@ export function runEncounterSpawnStep(engine: Engine): SpawnedEncounterReport[] 
   const state = getEncounterSpawnState(world);
   const log = world.eventLog;
 
-  const entry = registry.get(world.meta.gameId);
+  if (state.cursor > log.length) {
+    let totalDropped = 0;
+    for (const ev of log) {
+      if (ev.type === 'event.log.compacted' && typeof ev.payload?.droppedCount === 'number') {
+        totalDropped += ev.payload.droppedCount;
+      }
+    }
+    state.cursor = totalDropped > 0
+      ? Math.min(log.length, Math.max(0, state.cursor - totalDropped))
+      : 0;
+  }
+
+  const entry = getRegistryEntry(world);
   if (!entry) {
     state.cursor = log.length;
     return [];

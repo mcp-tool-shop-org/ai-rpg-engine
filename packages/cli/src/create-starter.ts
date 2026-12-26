@@ -292,13 +292,13 @@ function printCreateStarterHelp(): void {
     console.log('and includes a marked starter-owned systems section.');
 }
 
-/** CLI entry point */
-export function runCreateStarter(args: string[]): void {
+/** CLI entry point — returns numeric exit code (0 = success, 1 = error). */
+export function runCreateStarter(args: string[]): number {
     // CLI-011: `create-starter --help` is an explicit help request — print this
     // command's own help and exit 0 (help is not an error).
     if (args.includes('--help') || args.includes('-h')) {
         printCreateStarterHelp();
-        return;
+        return 0;
     }
 
     const force = args.includes('--force');
@@ -314,18 +314,35 @@ export function runCreateStarter(args: string[]): void {
         if (rawValue === undefined || rawValue.trim().length === 0 || rawValue.startsWith('-')) {
             console.error('✗ [CLI_OUT_EMPTY] --out was given but its value is empty.');
             console.error('  Hint: pass a target directory, e.g. --out ./my-project or --out=./my-project — or omit --out to scaffold into packages/.');
-            process.exit(1);
-            return; // unreachable in production; lets tests that stub process.exit stop here
+            return 1;
         }
         outDir = rawValue;
     }
 
-    const name = args.find((a, i) => !a.startsWith('-') && i !== out.valueSlot);
+    // Reject unknown flags (F-a03e7911)
+    for (let i = 0; i < args.length; i++) {
+        if (i === out.valueSlot) continue;
+        const arg = args[i];
+        if (!arg.startsWith('-')) continue;
+        if (arg === '--force' || arg === '--out' || arg.startsWith('--out=') || arg === '--ascii' || arg === '--plain') {
+            continue;
+        }
+        console.error(`✗ [CREATE_STARTER_UNKNOWN_FLAG] Unknown flag "${arg}".`);
+        printCreateStarterHelp();
+        return 1;
+    }
+
+    const positionals = args.filter((a, i) => !a.startsWith('-') && i !== out.valueSlot);
+    const name = positionals[0];
 
     if (!name) {
         printCreateStarterHelp();
-        process.exit(1);
-        return; // unreachable in production; guards tests that stub process.exit
+        return 1;
+    }
+    if (positionals.length > 1) {
+        console.error(`✗ [CREATE_STARTER_UNEXPECTED_ARG] Unexpected extra argument "${positionals[1]}".`);
+        printCreateStarterHelp();
+        return 1;
     }
 
     try {
@@ -347,8 +364,9 @@ export function runCreateStarter(args: string[]): void {
         console.log('  4. Edit src/setup.ts — wire your custom modules');
         console.log('  5. npm install && npx tsc --noEmit');
         console.log('  6. npx vitest run');
+        return 0;
     } catch (err) {
         console.error(`✗ ${(err as Error).message}`);
-        process.exit(1);
+        return 1;
     }
 }

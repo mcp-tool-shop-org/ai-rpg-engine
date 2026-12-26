@@ -142,4 +142,38 @@ describe('loadContentFromFile', () => {
     expect(JSON.stringify(a.advisories)).toBe(JSON.stringify(b.advisories));
     expect(a.summary).toBe(b.summary);
   });
+
+  it('F-4dd861cb: rejects non-regular files (directories) and oversized files via lstatSync', () => {
+    const dirResult = loadContentFromFile(tmpDir);
+    expect(dirResult.ok).toBe(false);
+    expect(dirResult.errors.some((e) => e.path === 'file' && e.message.includes('not a regular file'))).toBe(true);
+
+    const file = writePack('big.json', JSON.stringify({ zones: [{ id: 'z', name: 'Z' }] }));
+    const tooBig = loadContentFromFile(file, { maxBytes: 10 });
+    expect(tooBig.ok).toBe(false);
+    expect(tooBig.errors.some((e) => e.path === 'file' && e.message.includes('exceeds maximum allowed file size'))).toBe(true);
+  });
+
+  it('F-8213f39e: forwards structural dialogue advisories in loadContentFromFile', () => {
+    const file = writePack(
+      'orphan-dialogue.json',
+      JSON.stringify({
+        entities: [{ id: 'npc', type: 'npc', name: 'NPC' }],
+        dialogues: [
+          {
+            id: 'd1',
+            speakers: ['npc'],
+            entryNodeId: 'start',
+            nodes: {
+              start: { id: 'start', text: 'Hi.' },
+              orphan: { id: 'orphan', text: 'Lost.' },
+            },
+          },
+        ],
+      }),
+    );
+    const r = loadContentFromFile(file);
+    expect(r.ok).toBe(true);
+    expect(r.advisories.some((a) => a.message.includes('unreachable'))).toBe(true);
+  });
 });

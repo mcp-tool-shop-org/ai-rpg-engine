@@ -108,6 +108,22 @@ try {
   }
   console.log(`      Done — ${toPack.length} tarballs packed`);
 
+  // Discover all starter packages and subpath exports dynamically from packed workspaces
+  const starterPkgs = toPack
+    .filter((p) => p.name.startsWith('@ai-rpg-engine/starter-'))
+    .map((p) => p.name)
+    .sort();
+  const subpathChecks = [];
+  for (const p of toPack) {
+    const pkg = JSON.parse(readFileSync(join(ROOT, p.rel, 'package.json'), 'utf8'));
+    if (!pkg.exports || typeof pkg.exports !== 'object') continue;
+    for (const key of Object.keys(pkg.exports)) {
+      if (key.startsWith('./') && key !== './package.json') {
+        subpathChecks.push({ name: p.name, subpath: key.slice(2), specifier: `${p.name}/${key.slice(2)}`, isJson: key.endsWith('.json') });
+      }
+    }
+  }
+
   // 3. Init fresh project
   console.log('[2/6] Creating fresh project...');
   run('npm init -y', { cwd: appDir });
@@ -141,13 +157,30 @@ try {
 
   mkdirSync(join(appDir, 'src'));
 
+  const starterImports = starterPkgs
+    .map((name, i) => `import { createGame as createStarterGame_${i} } from '${name}';`)
+    .join('\n');
+  const starterChecks = starterPkgs
+    .map((name, i) => `  { name: '${name}', createGame: createStarterGame_${i} },`)
+    .join('\n');
+  const jsSubpathChecks = subpathChecks
+    .filter((s) => !s.isJson)
+    .map((s) => `  '${s.specifier}',`)
+    .join('\n');
+  const jsonSubpathChecks = subpathChecks
+    .filter((s) => s.isJson)
+    .map((s) => `  { name: '${s.name}', subpath: '${s.subpath}' },`)
+    .join('\n');
+
   writeFileSync(join(appDir, 'src', 'proof.ts'), `
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { Engine } from '@ai-rpg-engine/core';
 import type { GameManifest, EntityState, ZoneState, RuleProfile } from '@ai-rpg-engine/core';
 import { buildCombatStack, traversalCore, statusCore, createDialogueCore, buildProfile, validateProfileSet } from '@ai-rpg-engine/modules';
 import type { Profile } from '@ai-rpg-engine/modules';
 import { ALL_METHODS } from '@ai-rpg-engine/sidecar';
-import { createGame } from '@ai-rpg-engine/starter-fantasy';
+${starterImports}
 
 const manifest: GameManifest = {
   id: 'isolated-proof',
@@ -299,15 +332,48 @@ if (!profileSet.ok) failures.push('validateProfileSet rejected a coherent set: '
 if (!Array.isArray(ALL_METHODS) || ALL_METHODS.length === 0) {
   failures.push('sidecar ALL_METHODS missing from packed artifact');
 }
-if (typeof createGame !== 'function') {
-  failures.push('starter-fantasy createGame missing from packed artifact');
+
+const starters: Array<{ name: string; createGame: (seed?: number) => Engine }> = [
+${starterChecks}
+];
+for (const s of starters) {
+  if (typeof s.createGame !== 'function') {
+    failures.push(s.name + ' createGame missing from packed artifact');
+    continue;
+  }
+  const game = s.createGame(1);
+  if (!game?.store?.state?.playerId) {
+    failures.push(s.name + ' createGame(1) did not initialize playerId');
+  }
+}
+
+const jsSubpaths: string[] = [
+${jsSubpathChecks}
+];
+for (const spec of jsSubpaths) {
+  const mod = await import(spec);
+  if (!mod || Object.keys(mod).length === 0) {
+    failures.push('subpath export ' + spec + ' resolved empty module');
+  }
+}
+
+const jsonSubpaths: Array<{ name: string; subpath: string }> = [
+${jsonSubpathChecks}
+];
+for (const s of jsonSubpaths) {
+  const p = join(process.cwd(), 'node_modules', ...s.name.split('/'), s.subpath);
+  if (!existsSync(p)) {
+    failures.push('json subpath ' + s.name + '/' + s.subpath + ' missing from packed artifact');
+  } else {
+    JSON.parse(readFileSync(p, 'utf8'));
+  }
 }
 
 if (failures.length > 0) {
   console.error('FAILED:', failures.join(', '));
   process.exit(1);
 }
-console.log('PASSED');
+console.log('PASSED (' + starters.length + ' starters, ' + (jsSubpaths.length + jsonSubpaths.length) + ' subpaths)');
 `);
 
   // 6. Compile (type-check)

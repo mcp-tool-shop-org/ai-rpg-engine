@@ -6,8 +6,8 @@ name: Release
 # retag `latest`). workflow_dispatch offers a dry-run to validate the pipeline
 # first.
 #
-# Kept separate from ci.yml/pages.yml (dogfood-swarm F-a160dfa6, one of 4
-# workflow files vs the org's 2-file guideline): this is the only workflow
+# Kept separate from ci.yml/pages.yml (dogfood-swarm F-a160dfa6, one of 5
+# workflow files vs the org's 2-file guideline, including scorecard.yml): this is the only workflow
 # triggered by `release: published`. npm OIDC and GHCR credentials are
 # job-scoped — a compromised docker/* action cannot mint the npm provenance
 # token, and the docker job cannot push when npm is red (`needs: [npm]`).
@@ -46,7 +46,7 @@ jobs:
       contents: read
       id-token: write # npm Trusted Publishing (OIDC). GHCR push stays on docker.
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -98,10 +98,59 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.dry_run
         run: |
           set -euo pipefail
-          for dir in packages/* templates/*; do
-            [ -f "$dir/package.json" ] || continue
-            priv=$(node -p "require('./$dir/package.json').private === true")
-            [ "$priv" = "true" ] && { echo "skip private $dir"; continue; }
+          mapfile -t ORDERED_DIRS < <(node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const entries = [];
+            for (const base of ["packages", "templates"]) {
+              if (!fs.existsSync(base)) continue;
+              for (const ent of fs.readdirSync(base, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+                if (!ent.isDirectory()) continue;
+                const dir = path.posix.join(base, ent.name);
+                const pkgPath = path.join(dir, "package.json");
+                if (!fs.existsSync(pkgPath)) continue;
+                const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+                if (pkg.private === true) continue;
+                const deps = new Set([
+                  ...Object.keys(pkg.dependencies || {}),
+                  ...Object.keys(pkg.peerDependencies || {}),
+                ]);
+                entries.push({ dir, name: pkg.name, deps });
+              }
+            }
+            const byName = new Map(entries.map((e) => [e.name, e]));
+            const indeg = new Map(entries.map((e) => [e.name, 0]));
+            const rev = new Map(entries.map((e) => [e.name, []]));
+            for (const e of entries) {
+              for (const d of e.deps) {
+                if (byName.has(d) && d !== e.name) {
+                  indeg.set(e.name, indeg.get(e.name) + 1);
+                  rev.get(d).push(e.name);
+                }
+              }
+            }
+            const ready = entries.filter((e) => indeg.get(e.name) === 0).map((e) => e.name).sort();
+            const order = [];
+            while (ready.length > 0) {
+              const name = ready.shift();
+              order.push(byName.get(name).dir);
+              for (const dep of rev.get(name)) {
+                const next = indeg.get(dep) - 1;
+                indeg.set(dep, next);
+                if (next === 0) {
+                  ready.push(dep);
+                  ready.sort();
+                }
+              }
+            }
+            if (order.length !== entries.length) {
+              const stuck = entries.filter((e) => !order.includes(e.dir)).map((e) => e.name);
+              console.error("Circular workspace dependency detected: " + stuck.join(", "));
+              process.exit(1);
+            }
+            for (const d of order) console.log(d);
+          ')
+          for dir in "${ORDERED_DIRS[@]}"; do
             name=$(node -p "require('./$dir/package.json').name")
             echo "::group::dry-run $name"
             npm publish -w "$name" --access public --provenance --dry-run
@@ -114,10 +163,59 @@ jobs:
           RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
         run: |
           set -euo pipefail
-          for dir in packages/* templates/*; do
-            [ -f "$dir/package.json" ] || continue
-            priv=$(node -p "require('./$dir/package.json').private === true")
-            [ "$priv" = "true" ] && { echo "skip private $dir"; continue; }
+          mapfile -t ORDERED_DIRS < <(node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const entries = [];
+            for (const base of ["packages", "templates"]) {
+              if (!fs.existsSync(base)) continue;
+              for (const ent of fs.readdirSync(base, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+                if (!ent.isDirectory()) continue;
+                const dir = path.posix.join(base, ent.name);
+                const pkgPath = path.join(dir, "package.json");
+                if (!fs.existsSync(pkgPath)) continue;
+                const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+                if (pkg.private === true) continue;
+                const deps = new Set([
+                  ...Object.keys(pkg.dependencies || {}),
+                  ...Object.keys(pkg.peerDependencies || {}),
+                ]);
+                entries.push({ dir, name: pkg.name, deps });
+              }
+            }
+            const byName = new Map(entries.map((e) => [e.name, e]));
+            const indeg = new Map(entries.map((e) => [e.name, 0]));
+            const rev = new Map(entries.map((e) => [e.name, []]));
+            for (const e of entries) {
+              for (const d of e.deps) {
+                if (byName.has(d) && d !== e.name) {
+                  indeg.set(e.name, indeg.get(e.name) + 1);
+                  rev.get(d).push(e.name);
+                }
+              }
+            }
+            const ready = entries.filter((e) => indeg.get(e.name) === 0).map((e) => e.name).sort();
+            const order = [];
+            while (ready.length > 0) {
+              const name = ready.shift();
+              order.push(byName.get(name).dir);
+              for (const dep of rev.get(name)) {
+                const next = indeg.get(dep) - 1;
+                indeg.set(dep, next);
+                if (next === 0) {
+                  ready.push(dep);
+                  ready.sort();
+                }
+              }
+            }
+            if (order.length !== entries.length) {
+              const stuck = entries.filter((e) => !order.includes(e.dir)).map((e) => e.name);
+              console.error("Circular workspace dependency detected: " + stuck.join(", "));
+              process.exit(1);
+            }
+            for (const d of order) console.log(d);
+          ')
+          for dir in "${ORDERED_DIRS[@]}"; do
             name=$(node -p "require('./$dir/package.json').name")
             ver=$(node -p "require('./$dir/package.json').version")
             ver_core="${ver%%+*}"
@@ -368,7 +466,7 @@ jobs:
       contents: read
       packages: write # GHCR docker push. npm OIDC stays on the npm job.
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 

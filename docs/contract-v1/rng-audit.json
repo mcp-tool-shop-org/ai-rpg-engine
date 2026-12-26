@@ -20,7 +20,7 @@
         "int": 0,
         "pick": 0
       },
-      "sessionEvents": 252
+      "sessionEvents": 237
     },
     {
       "packId": "neon-lockbox",
@@ -38,7 +38,7 @@
         "int": 0,
         "pick": 0
       },
-      "sessionEvents": 379
+      "sessionEvents": 237
     },
     {
       "packId": "black-flag-requiem",
@@ -47,7 +47,7 @@
         "int": 0,
         "pick": 0
       },
-      "sessionEvents": 265
+      "sessionEvents": 272
     },
     {
       "packId": "ashfall-dead",
@@ -56,7 +56,7 @@
         "int": 0,
         "pick": 0
       },
-      "sessionEvents": 417
+      "sessionEvents": 360
     },
     {
       "packId": "dust-devils-bargain",
@@ -65,7 +65,7 @@
         "int": 0,
         "pick": 0
       },
-      "sessionEvents": 256
+      "sessionEvents": 241
     },
     {
       "packId": "signal-loss",
@@ -74,7 +74,7 @@
         "int": 0,
         "pick": 0
       },
-      "sessionEvents": 384
+      "sessionEvents": 371
     },
     {
       "packId": "crimson-court",
@@ -83,7 +83,7 @@
         "int": 0,
         "pick": 0
       },
-      "sessionEvents": 384
+      "sessionEvents": 402
     },
     {
       "packId": "iron-colosseum",
@@ -92,7 +92,7 @@
         "int": 0,
         "pick": 0
       },
-      "sessionEvents": 240
+      "sessionEvents": 252
     },
     {
       "packId": "jade-veil",
@@ -101,7 +101,7 @@
         "int": 0,
         "pick": 0
       },
-      "sessionEvents": 291
+      "sessionEvents": 305
     },
     {
       "packId": "salt-road-ledger",
@@ -110,7 +110,7 @@
         "int": 0,
         "pick": 0
       },
-      "sessionEvents": 265
+      "sessionEvents": 288
     },
     {
       "packId": "hue-and-cry",
@@ -119,7 +119,7 @@
         "int": 0,
         "pick": 0
       },
-      "sessionEvents": 273
+      "sessionEvents": 251
     }
   ]
 }

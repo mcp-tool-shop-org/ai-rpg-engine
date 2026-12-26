@@ -1,6 +1,7 @@
 // Game setup — wire content into engine
 
-import { Engine } from '@ai-rpg-engine/core';
+import {
+  Engine } from '@ai-rpg-engine/core';
 import {
   traversalCore,
   statusCore,
@@ -19,23 +20,18 @@ import {
   removeStatus,
   buildCombatStack,
   buildWorldStack,
-  aggressiveProfile,
   evaluateItemRecognition,
-} from '@ai-rpg-engine/modules';
-import { createEquipmentCore, createItemChronicleCore } from '@ai-rpg-engine/equipment';
-import * as engineModules from '@ai-rpg-engine/modules';
-import type { PresentationRule, CombatResourceProfile, IntentProfile } from '@ai-rpg-engine/modules';
+  BUILTIN_INTENT_PROFILES,
+  getRegisteredIntentProfiles,
+  } from '@ai-rpg-engine/modules';
+import { createEquipmentCore,
+  createItemChronicleCore } from '@ai-rpg-engine/equipment';
+import type { PresentationRule,
+  CombatResourceProfile,
+  IntentProfile } from '@ai-rpg-engine/modules';
 import {
   manifest,
-  player,
-  lanistaBrutus,
-  dominaValeria,
-  nerva,
-  arenaChampion,
-  warBeast,
-  arenaOverlord,
   arenaOverlordBoss,
-  zones,
   districts,
   patronDialogue,
   patronTokenEffect,
@@ -46,9 +42,12 @@ import {
   itemCatalog,
   encounterSpawnContent,
   gladiatorQuests,
+  pack,
 } from './content.js';
 import { gladiatorMinimalRuleset } from './ruleset.js';
-import { seedWorldFactionsFromMembership } from '@ai-rpg-engine/content-schema';
+import { seedWorldFactionsFromMembership,
+  applyContentPack,
+} from '@ai-rpg-engine/content-schema';
 
 // Gladiator-specific presentation rule: patrons see gladiators as investments
 const patronPerception: PresentationRule = {
@@ -101,28 +100,13 @@ const gladiatorCombatProfile: CombatResourceProfile = {
 // `territorial` is a newer built-in; resolve it from the installed modules
 // build when present, otherwise back the same id with the closest established
 // behavior so every declared id still resolves.
-function resolveBuiltinProfile(
-  id: 'territorial' | 'calculating',
-  fallbackEvaluate: IntentProfile['evaluate'],
-): IntentProfile {
-  const candidate = (engineModules as unknown as Record<string, unknown>)[`${id}Profile`] as
-    | IntentProfile
-    | undefined;
-  if (candidate && candidate.id === id && typeof candidate.evaluate === 'function') {
-    return candidate;
-  }
-  return { id, evaluate: fallbackEvaluate };
-}
 
 /**
  * Intent profiles wired into this pack's cognition config:
  * - arena-champion / war-beast → aggressive (title defender, feral beast)
  * - arena-overlord → territorial (the arena is his ground and he keeps it)
  */
-export const gladiatorIntentProfiles: IntentProfile[] = [
-  aggressiveProfile,
-  resolveBuiltinProfile('territorial', aggressiveProfile.evaluate),
-];
+export const gladiatorIntentProfiles: IntentProfile[] = [...BUILTIN_INTENT_PROFILES];
 
 export function createGame(seed?: number): Engine {
   registerStatusDefinitions(gladiatorStatusDefinitions);
@@ -265,24 +249,12 @@ export function createGame(seed?: number): Engine {
     ],
   });
 
-  // Add zones
-  for (const zone of zones) {
-    engine.store.addZone(zone);
+    const applied = applyContentPack(engine, pack, { profiles: getRegisteredIntentProfiles(engine), unresolvedAiProfile: 'fail' });
+  if (!applied.ok) {
+    const detail = applied.errors.map((e) => `${e.path}: ${e.message}`).join('\n');
+    throw new Error(`applyContentPack failed:\n${detail}`);
   }
-
-  // Add entities
-  engine.store.addEntity(player);
-  engine.store.addEntity(lanistaBrutus);
-  engine.store.addEntity(dominaValeria);
-  engine.store.addEntity(nerva);
-  engine.store.addEntity(arenaChampion);
-  engine.store.addEntity(warBeast);
-  engine.store.addEntity(arenaOverlord);
-
-  // Set player
-  engine.store.state.playerId = 'player';
-  engine.store.state.locationId = 'holding-cells';
-  seedWorldFactionsFromMembership(engine.store.state, factions);
+    seedWorldFactionsFromMembership(engine.store.state, factions);
 
   // Listen for patron gift — give patron token after dialogue
   engine.store.events.on('dialogue.ended', (event) => {

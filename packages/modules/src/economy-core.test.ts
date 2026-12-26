@@ -141,17 +141,20 @@ describe('tickDistrictEconomy', () => {
     expect(getSupplyLevel(ticked, 'food')).toBeLessThan(50);
   });
 
-  it('low stability accelerates negative drift', () => {
+  it('low stability and low commerce slow scarcity recovery toward baseline (F-b2db8dbc)', () => {
     let e = createDistrictEconomy();
     e = applyEconomyShift(e, { districtId: 'd1', category: 'food', delta: -20, cause: 'raid' });
 
     const stableTick = tickDistrictEconomy(e, 50, 50, 1);
     const unstableTick = tickDistrictEconomy(e, 50, 10, 1);
+    const lowCommerceTick = tickDistrictEconomy(e, 20, 50, 1);
 
-    // Unstable should recover faster (larger move toward baseline)
+    // Unstable and low-commerce districts recover SLOWER from scarcity than stable districts
     const stableDelta = getSupplyLevel(stableTick, 'food') - getSupplyLevel(e, 'food');
     const unstableDelta = getSupplyLevel(unstableTick, 'food') - getSupplyLevel(e, 'food');
-    expect(unstableDelta).toBeGreaterThan(stableDelta);
+    const lowCommerceDelta = getSupplyLevel(lowCommerceTick, 'food') - getSupplyLevel(e, 'food');
+    expect(unstableDelta).toBeLessThan(stableDelta);
+    expect(lowCommerceDelta).toBeLessThan(stableDelta);
   });
 
   it('does not move supply at exactly baseline', () => {
@@ -202,28 +205,34 @@ describe('deriveEconomyDescriptor', () => {
 });
 
 describe('isBlackMarketCondition', () => {
-  it('returns false when contraband <= 30 and no supply < 20', () => {
+  it('returns false when contraband <= 30 and no non-contraband supply < 20 (F-42da63da)', () => {
     let e = createDistrictEconomy();
-    // Baseline contraband is 50, drop to 25 (below threshold)
-    e = applyEconomyShift(e, { districtId: 'd1', category: 'contraband', delta: -25, cause: 'crackdown' });
+    e = applyEconomyShift(e, { districtId: 'd1', category: 'contraband', delta: -25, cause: 'patrol' });
     expect(e.supplies.contraband.level).toBe(25);
     expect(isBlackMarketCondition(e)).toBe(false);
+
+    const politicalMerchant = createDistrictEconomy('merchant', ['political']);
+    expect(politicalMerchant.blackMarketActive).toBe(false);
   });
 
   it('returns true when contraband > 30', () => {
     const e = createDistrictEconomy();
-    // Baseline contraband is 50, already above 30
     expect(e.supplies.contraband.level).toBe(50);
     expect(isBlackMarketCondition(e)).toBe(true);
   });
 
-  it('returns true when any supply < 20', () => {
+  it('returns true when any non-contraband supply < 20', () => {
     let e = createDistrictEconomy();
-    // First drop contraband below threshold so we isolate the supply check
-    e = applyEconomyShift(e, { districtId: 'd1', category: 'contraband', delta: -25, cause: 'crackdown' });
     e = applyEconomyShift(e, { districtId: 'd1', category: 'medicine', delta: -35, cause: 'crisis' });
     expect(e.supplies.medicine.level).toBe(15);
     expect(isBlackMarketCondition(e)).toBe(true);
+  });
+
+  it('does not activate black market when contraband itself is cracked down below 20', () => {
+    let e = createDistrictEconomy();
+    e = applyEconomyShift(e, { districtId: 'd1', category: 'contraband', delta: -40, cause: 'crackdown' });
+    expect(e.supplies.contraband.level).toBe(10);
+    expect(isBlackMarketCondition(e)).toBe(false);
   });
 });
 

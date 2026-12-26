@@ -276,7 +276,7 @@ engine.store.events.on('world.zone.entered', (event) => {
 });
 ```
 
-All 10 starters use this exact pattern. It's polish, not architecture — your game works without it.
+All 12 starters use this exact pattern. It's polish, not architecture — your game works without it.
 
 ---
 
@@ -334,7 +334,7 @@ No combat modules at all. The engine runs faction beliefs, rumor spreading, NPC 
 
 ### Full simulation — everything
 
-Wire `buildCombatStack` + all social/world modules + abilities + boss phases + progression + environment. This is what the 10 starters do. See the [Starter Decomposition Audit](../starter-decomposition-audit.md) for the full module list each uses.
+Wire `buildCombatStack` + all social/world modules + abilities + boss phases + progression + environment. This is what the 12 starters do. See the [Starter Decomposition Audit](../starter-decomposition-audit.md) for the full module list each uses.
 
 ---
 

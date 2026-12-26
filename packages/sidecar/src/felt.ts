@@ -32,6 +32,23 @@ function corePackCooldowns(): Record<string, number> {
   return out;
 }
 
+function deriveSceneText(events: readonly ResolvedEvent[]): string {
+  const parts: string[] = [];
+  for (const event of events) {
+    if (event.presentation === undefined) continue;
+    const payload = event.payload;
+    if (!payload || typeof payload !== 'object') continue;
+    for (const key of ['text', 'message', 'description'] as const) {
+      const value = payload[key];
+      if (typeof value === 'string' && value.trim().length > 0) {
+        parts.push(value.trim());
+        break;
+      }
+    }
+  }
+  return parts.length > 0 ? parts.join(' ') : '…';
+}
+
 /**
  * One composer per sidecar session so SFX cooldowns and ambient tracking
  * survive across turns the way TurnPresenter does for the CLI.
@@ -47,14 +64,15 @@ export class FeltPresenter {
   present(world: WorldState, events: readonly ResolvedEvent[]): FeltPayload {
     const playerId = world.playerId;
     const plan = buildNarrationPlan({
-      sceneText: '…',
+      sceneText: deriveSceneText(events),
       events: [...events],
       resolveSoundCue,
       ...(typeof playerId === 'string' ? { playerId } : {}),
       resolveZoneMood: this.resolveZoneMood,
     });
 
-    const tick = typeof world.meta?.tick === 'number' ? world.meta.tick : 0;
+    const rawTick = world.meta?.tick;
+    const tick = typeof rawTick === 'number' && Number.isFinite(rawTick) ? rawTick : 0;
     const now = tick * FELT_TICK_MS;
     const audioCommands = this.director.schedule(plan, now);
 

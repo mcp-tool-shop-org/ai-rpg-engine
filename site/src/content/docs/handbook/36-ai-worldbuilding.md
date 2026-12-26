@@ -27,8 +27,8 @@ ai create-room --help
 
 `ai` and the game CLI (`ai-rpg-engine`, from `@ai-rpg-engine/cli`) are separate
 binaries and coexist if you install both. The AI layer is entirely optional —
-the engine and the `run` loop need no network. Every command defaults to stdout;
-nothing is persisted until you pass `--write`.
+the engine and the `run` loop need no network. Every command is documented
+below and defaults to stdout; nothing is persisted until you pass `--write`.
 
 ## Philosophy
 

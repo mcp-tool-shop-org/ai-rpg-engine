@@ -20,10 +20,10 @@
   },
   "dependencies": {
     "@ai-rpg-engine/character-creation": "^4.0.0",
+    "@ai-rpg-engine/core": "^4.0.0",
     "@ai-rpg-engine/equipment": "^4.0.0"
   },
   "devDependencies": {
-    "@ai-rpg-engine/core": "*",
     "@ai-rpg-engine/modules": "*"
   },
   "license": "MIT",

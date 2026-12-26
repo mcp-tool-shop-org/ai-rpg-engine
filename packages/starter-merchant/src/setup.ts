@@ -1,6 +1,7 @@
 // Game setup — wire Salt Road Ledger content into the engine.
 
-import { Engine } from '@ai-rpg-engine/core';
+import {
+  Engine } from '@ai-rpg-engine/core';
 import {
   traversalCore,
   statusCore,
@@ -18,27 +19,19 @@ import {
   removeStatus,
   buildCombatStack,
   buildWorldStack,
-  aggressiveProfile,
   evaluateItemRecognition,
-} from '@ai-rpg-engine/modules';
-import { createEquipmentCore, createItemChronicleCore } from '@ai-rpg-engine/equipment';
-import * as engineModules from '@ai-rpg-engine/modules';
-import type { PresentationRule, CombatResourceProfile, IntentProfile } from '@ai-rpg-engine/modules';
+  BUILTIN_INTENT_PROFILES,
+  getRegisteredIntentProfiles,
+  } from '@ai-rpg-engine/modules';
+import { createEquipmentCore,
+  createItemChronicleCore } from '@ai-rpg-engine/equipment';
+import type { PresentationRule,
+  CombatResourceProfile,
+  IntentProfile } from '@ai-rpg-engine/modules';
 import {
   manifest,
-  player,
-  assayMasterCorvane,
-  harbourmasterDrell,
-  brokerInaya,
-  tallyClerkVessa,
-  exchequerNull,
   apothecaryTinctureEffect,
-  collectionsEnforcer,
-  warrenCutpurse,
-  bondedClerkThrall,
-  theStandingAccount,
   theStandingAccountBoss,
-  zones,
   districts,
   guildRegistrationDialogue,
   warrensTermsDialogue,
@@ -49,9 +42,12 @@ import {
   encounterSpawnContent,
   itemCatalog,
   merchantQuests,
+  pack,
 } from './content.js';
 import { merchantMinimalRuleset } from './ruleset.js';
-import { seedWorldFactionsFromMembership } from '@ai-rpg-engine/content-schema';
+import { seedWorldFactionsFromMembership,
+  applyContentPack,
+} from '@ai-rpg-engine/content-schema';
 import { createContractCore, consignedLotsAreNotTransferable } from './contract-core.js';
 
 // Merchant-specific: an unbonded broker sees a bonded factor as a mark, not a
@@ -108,18 +104,6 @@ const merchantCombatProfile: CombatResourceProfile = {
 // `calculating` are newer built-ins; resolve them from the installed modules
 // build when present, otherwise back the same id with the closest established
 // behavior so every declared id still resolves.
-function resolveBuiltinProfile(
-  id: 'territorial' | 'calculating',
-  fallbackEvaluate: IntentProfile['evaluate'],
-): IntentProfile {
-  const candidate = (engineModules as unknown as Record<string, unknown>)[`${id}Profile`] as
-    | IntentProfile
-    | undefined;
-  if (candidate && candidate.id === id && typeof candidate.evaluate === 'function') {
-    return candidate;
-  }
-  return { id, evaluate: fallbackEvaluate };
-}
 
 /**
  * Intent profiles wired into this pack's cognition config:
@@ -127,11 +111,7 @@ function resolveBuiltinProfile(
  * - bonded-clerk-thrall → territorial (the warehouse seals are his ground)
  * - the-standing-account → calculating (it does arithmetic, not violence)
  */
-export const merchantIntentProfiles: IntentProfile[] = [
-  aggressiveProfile,
-  resolveBuiltinProfile('territorial', aggressiveProfile.evaluate),
-  resolveBuiltinProfile('calculating', aggressiveProfile.evaluate),
-];
+export const merchantIntentProfiles: IntentProfile[] = [...BUILTIN_INTENT_PROFILES];
 
 export function createGame(seed?: number): Engine {
   registerStatusDefinitions(merchantStatusDefinitions);
@@ -267,24 +247,12 @@ export function createGame(seed?: number): Engine {
     ],
   });
 
-  for (const zone of zones) {
-    engine.store.addZone(zone);
+    const applied = applyContentPack(engine, pack, { profiles: getRegisteredIntentProfiles(engine), unresolvedAiProfile: 'fail' });
+  if (!applied.ok) {
+    const detail = applied.errors.map((e) => `${e.path}: ${e.message}`).join('\n');
+    throw new Error(`applyContentPack failed:\n${detail}`);
   }
-
-  engine.store.addEntity(player);
-  engine.store.addEntity(assayMasterCorvane);
-  engine.store.addEntity(harbourmasterDrell);
-  engine.store.addEntity(brokerInaya);
-  engine.store.addEntity(tallyClerkVessa);
-  engine.store.addEntity(exchequerNull);
-  engine.store.addEntity(collectionsEnforcer);
-  engine.store.addEntity(warrenCutpurse);
-  engine.store.addEntity(bondedClerkThrall);
-  engine.store.addEntity(theStandingAccount);
-
-  engine.store.state.playerId = 'factor';
-  engine.store.state.locationId = 'counting-house';
-  seedWorldFactionsFromMembership(engine.store.state, factions);
+    seedWorldFactionsFromMembership(engine.store.state, factions);
 
   // Registration issues the seal. This is the pack's checkpoint 0: the moment a
   // factor can consign at all, and the moment a ledger driver listening for

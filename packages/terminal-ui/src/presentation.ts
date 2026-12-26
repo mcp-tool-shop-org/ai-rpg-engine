@@ -235,7 +235,10 @@ export class TurnPresenter {
     events: readonly ResolvedEvent[],
     opts?: PresentTurnOptions,
   ): PresentedTurn {
-    const narrationText = narrationTextFromEvents(events, { playerId: world.playerId });
+    const narrationText = narrationTextFromEvents(events, {
+      playerId: world.playerId,
+      ...(opts?.ascii !== undefined ? { ascii: opts.ascii } : {}),
+    });
     const plan = buildNarrationPlan({
       sceneText: narrationText,
       events: [...events],

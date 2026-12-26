@@ -19,9 +19,10 @@
 //
 // THREE DECISIONS, each a refusal with a reason:
 //
-//   1. LOOPBACK BY DEFAULT. Binds `127.0.0.1`. An authoritative game simulation
-//      accepting commands is not a thing to expose to a LAN because a default was
-//      convenient. A non-loopback bind must be asked for by name.
+//   1. LOOPBACK BY DEFAULT. Binds `127.0.0.1` and refuses non-loopback binds
+//      unless `allowRemote: true` is explicitly passed. An authoritative game
+//      simulation accepting commands over plaintext unauthenticated TCP must
+//      not expose itself to a LAN by accident.
 //
 //   2. ONE WRITER AT A TIME, by default. The protocol's topology is one server
 //      to N clients, and this transport could trivially accept N — but two WRITERS
@@ -40,26 +41,45 @@
 //      its neighbour. The rule is unconditional (`stdio.ts:11-14`).
 
 import * as net from 'node:net';
-import type { ByteReadable, ByteWritable, RpcMessage } from './framing.js';
+import type { ByteWritable, RpcMessage } from './framing.js';
 import { MessageReader, encodeMessage } from './framing.js';
 import { SidecarClient, type SidecarClientOptions } from './client.js';
 import { SidecarServer, type SidecarServerOptions } from './server.js';
 import { WRITE_METHODS, type MethodName } from './protocol.js';
 
+export const DEFAULT_HANDSHAKE_TIMEOUT_MS = 30_000;
+export const DEFAULT_IDLE_TIMEOUT_MS = 300_000;
+
 export type SocketServerOptions = {
   /** TCP port. `0` binds an ephemeral port; read the real one from `address()`. */
   port: number;
   /**
-   * Interface to bind. Defaults to loopback and should stay there. Anything else
-   * accepts simulation commands from another machine.
+   * Interface to bind. Defaults to loopback (`127.0.0.1`). Non-loopback hosts
+   * are refused unless {@link allowRemote} is explicitly set to `true`.
    */
   host?: string;
+  /**
+   * Explicit opt-in required to bind a non-loopback host (`0.0.0.0`, `::`, LAN IP).
+   * Default `false`. Sidecar TCP has no TLS or built-in auth; terminate both
+   * externally when enabling remote binds (F-7817da65).
+   */
+  allowRemote?: boolean;
   /**
    * How many clients may be connected at once. Defaults to 1 — see decision 2.
    * Raise this for observer overlays (`capabilities.writes: false`) or two
    * writers. N writers serialize through SidecarServer.queueWrite.
    */
   maxConnections?: number;
+  /**
+   * Destroy an accepted socket that does not complete `initialize` within this
+   * many milliseconds. Default 30_000. Pass `0` to disable (F-96705ff4).
+   */
+  handshakeTimeoutMs?: number;
+  /**
+   * Destroy an idle socket after this many milliseconds of inactivity.
+   * Default 300_000. Pass `0` to disable (F-96705ff4).
+   */
+  idleTimeoutMs?: number;
 };
 
 export type SocketServerHooks = {
@@ -88,14 +108,6 @@ export type SocketServerHandles = {
   close: () => Promise<void>;
 };
 
-/**
- * Bind a listening socket and serve a {@link SidecarServer} per connection.
- *
- * Every session shares the ONE `options.engine`. That is the point of the
- * topology — there is a single authoritative world — and it is also why the
- * connection cap matters: sharing a world between two writers whose commands
- * arrive in network order is not the same world twice.
- */
 function logStderr(line: string): void {
   process.stderr.write(`[sidecar] ${line}\n`);
 }
@@ -105,12 +117,51 @@ function resolveLoopbackHost(host: string | undefined): string {
   return trimmed ? trimmed : '127.0.0.1';
 }
 
+/** True when `host` resolves exclusively to a loopback interface. */
+export function isLoopbackHost(host: string): boolean {
+  const normalized = host.trim().toLowerCase();
+  if (normalized === 'localhost' || normalized === '127.0.0.1' || normalized === '::1') {
+    return true;
+  }
+  if (net.isIPv4(normalized) && normalized.startsWith('127.')) {
+    return true;
+  }
+  if (normalized.startsWith('::ffff:127.') && net.isIPv4(normalized.slice(7))) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Bind a listening socket and serve a {@link SidecarServer} per connection.
+ *
+ * Every session shares the ONE `options.engine`. That is the point of the
+ * topology — there is a single authoritative world — and it is also why the
+ * connection cap matters: sharing a world between two writers whose commands
+ * arrive in network order is not the same world twice.
+ */
 export function startSocketServer(
   options: SidecarServerOptions & SocketServerOptions,
   hooks: SocketServerHooks = {},
 ): SocketServerHandles {
   const host = resolveLoopbackHost(options.host);
+  if (!isLoopbackHost(host)) {
+    if (options.allowRemote !== true) {
+      throw new Error(
+        `[sidecar] refusing to bind non-loopback host "${host}" without explicit allowRemote: true. ` +
+          'Sidecar TCP is plaintext and unauthenticated; bind loopback (127.0.0.1, ::1, localhost) ' +
+          'or pass allowRemote: true behind an external TLS/auth boundary.',
+      );
+    }
+    logStderr(
+      `WARNING: binding plaintext unauthenticated sidecar to non-loopback host "${host}" (allowRemote: true). ` +
+        'Terminate TLS and authentication externally.',
+    );
+  }
+
   const maxConnections = options.maxConnections ?? 1;
+  const handshakeTimeoutMs = options.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
+  const idleTimeoutMs = options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
   const sessions: SidecarServer[] = [];
   const live = new Set<net.Socket>();
   const liveSessions = new Map<net.Socket, SidecarServer>();
@@ -126,6 +177,11 @@ export function startSocketServer(
   const onError = hooks.onError ?? ((err: Error) => logStderr(err.message));
 
   const server = net.createServer((socket) => {
+    // F-a54b2d42: attach 'error' IMMEDIATELY before maxConnections or any write
+    // so a refused peer disconnecting with TCP RST never throws an unhandled
+    // socket error and crashes the simulation process.
+    socket.on('error', (err) => onError(err));
+
     if (live.size >= maxConnections) {
       // Refused, with the reason on the wire rather than a silent hangup. A client
       // that cannot tell "refused" from "crashed" will retry forever.
@@ -146,12 +202,40 @@ export function startSocketServer(
 
     // Small frames, sent immediately. Nagle would coalesce a command with whatever
     // came next and add latency no interactive client wants.
+    // F-0114f42c: DO NOT call socket.setEncoding('utf-8') — MessageReader consumes
+    // raw Buffer bytes directly so split/invalid UTF-8 sequences cannot shift byte
+    // counts relative to wire Content-Length headers.
     socket.setNoDelay(true);
-    socket.setEncoding('utf-8');
 
     live.add(socket);
     accepted += 1;
     const index = accepted;
+
+    let handshakeTimer: ReturnType<typeof setTimeout> | undefined;
+    const clearHandshakeTimer = (): void => {
+      if (handshakeTimer !== undefined) {
+        clearTimeout(handshakeTimer);
+        handshakeTimer = undefined;
+      }
+    };
+
+    if (handshakeTimeoutMs > 0) {
+      handshakeTimer = setTimeout(() => {
+        handshakeTimer = undefined;
+        if (socket.destroyed) return;
+        onError(new Error(`handshake timed out after ${handshakeTimeoutMs}ms without initialize`));
+        socket.destroy();
+      }, handshakeTimeoutMs);
+      handshakeTimer.unref?.();
+    }
+
+    if (idleTimeoutMs > 0) {
+      socket.setTimeout(idleTimeoutMs, () => {
+        if (socket.destroyed) return;
+        onError(new Error(`socket idle timeout after ${idleTimeoutMs}ms`));
+        socket.destroy();
+      });
+    }
 
     const send = (msg: RpcMessage): void => {
       // A client can vanish between the sim deciding something and the write. That
@@ -182,6 +266,9 @@ export function startSocketServer(
       send,
     );
     const afterHandle = (): void => {
+      if (session.isInitialized) {
+        clearHandshakeTimer();
+      }
       if (!session.isClosed) return;
       // Reply + sim/closing are already written. End the connection and drop
       // the listener so a second attach cannot initialize on a stopped sim.
@@ -206,16 +293,21 @@ export function startSocketServer(
         session.handle(msg);
         afterHandle();
       },
-      (err) => onFramingError(`${err.kind}: ${err.detail}`),
+      (err) => {
+        onFramingError(`${err.kind}: ${err.detail}`);
+        if (err.kind === 'oversize' && !socket.destroyed) {
+          socket.destroy();
+        }
+      },
     );
 
-    (socket as unknown as ByteReadable).on('data', (chunk) => reader.push(chunk));
+    socket.on('data', (chunk: Buffer) => reader.push(chunk));
     sessions.push(session);
     liveSessions.set(socket, session);
     onConnection(index);
 
-    socket.on('error', (err) => onError(err));
     socket.on('close', () => {
+      clearHandshakeTimer();
       live.delete(socket);
       liveSessions.delete(socket);
       session.detach();
@@ -254,6 +346,11 @@ export function startSocketServer(
  */
 export type SocketAsWritable = ByteWritable;
 
+export type SocketClientOptions = SidecarClientOptions & {
+  /** Per-connection framing fault callback. Defaults to logging to stderr (F-cce0d8c9). */
+  onFramingError?: (detail: string) => void;
+};
+
 export type SocketClientHandles = {
   client: SidecarClient;
   socket: net.Socket;
@@ -268,18 +365,21 @@ export type SocketClientHandles = {
 export function connectSocketClient(
   port: number,
   host = '127.0.0.1',
-  options?: SidecarClientOptions,
+  options?: SocketClientOptions,
 ): Promise<SocketClientHandles> {
   const targetHost = resolveLoopbackHost(host);
+  const onFramingError =
+    options?.onFramingError ?? ((detail: string) => logStderr(`framing error: ${detail}`));
   return new Promise((resolve, reject) => {
     const socket = net.createConnection({ port, host: targetHost }, () => {
+      socket.setNoDelay(true);
       const client = new SidecarClient((msg) => {
         if (socket.destroyed || socket.writableEnded) return;
         socket.write(encodeMessage(msg));
       }, options);
       const reader = new MessageReader(
         (msg) => client.handle(msg),
-        () => undefined,
+        (err) => onFramingError(`${err.kind}: ${err.detail}`),
       );
       socket.on('data', (c: Buffer) => reader.push(c));
       socket.on('close', () => client.disconnect());

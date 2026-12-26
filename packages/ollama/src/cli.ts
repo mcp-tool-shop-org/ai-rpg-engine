@@ -51,7 +51,7 @@ import {
   type MacroProgress, type ScaffoldKind,
 } from './macros.js';
 import {
-  generatePreview, applyConfirmed, undoLastApply, withinRoot, resolveUnderRoot,
+  generatePreview, applyConfirmed, undoLastApply, withinRoot, withinRootReal, resolveUnderRoot,
   formatContentAppliedDetail, formatUndoResultDetail,
 } from './apply-preview.js';
 import {
@@ -210,7 +210,7 @@ export async function emit(
 ): Promise<void> {
   if (writePath) {
     const resolved = resolveUnderRoot(writePath, projectRoot);
-    if (!withinRoot(resolved, projectRoot)) {
+    if (!(await withinRootReal(resolved, projectRoot))) {
       console.error(`Error: --write target escapes the project root (${resolved})`);
       console.error(`Writes are sandboxed to ${resolve(projectRoot)}. Choose a path inside the project.`);
       process.exit(1);
@@ -728,7 +728,7 @@ async function runCliInner(args: string[]): Promise<void> {
         console.error(result.error);
         process.exit(1);
       }
-      await emit(result.text, flags.write);
+      await emit(result.text, flags.write, projectRoot);
       break;
     }
 
@@ -761,7 +761,7 @@ async function runCliInner(args: string[]): Promise<void> {
         console.error(result.error);
         process.exit(1);
       }
-      await emit(result.text, flags.write);
+      await emit(result.text, flags.write, projectRoot);
       break;
     }
 
@@ -787,7 +787,7 @@ async function runCliInner(args: string[]): Promise<void> {
 
       printGenerationNotes(result);
       enforceValidationGate('room', result.validation, flags.validate);
-      await emit(result.yaml, flags.write);
+      await emit(result.yaml, flags.write, projectRoot);
       printValidationWarnings(result.validation);
       if (session) {
         const idMatch = result.yaml.match(/^id:\s*(\S+)/m);
@@ -820,7 +820,7 @@ async function runCliInner(args: string[]): Promise<void> {
 
       printGenerationNotes(result);
       enforceValidationGate('faction', result.validation, flags.validate);
-      await emit(result.yaml, flags.write);
+      await emit(result.yaml, flags.write, projectRoot);
       printValidationWarnings(result.validation);
       if (session) {
         const idMatch = result.yaml.match(/^id:\s*(\S+)/m);
@@ -853,7 +853,7 @@ async function runCliInner(args: string[]): Promise<void> {
 
       printGenerationNotes(result);
       enforceValidationGate('quest', result.validation, flags.validate);
-      await emit(result.yaml, flags.write);
+      await emit(result.yaml, flags.write, projectRoot);
       printValidationWarnings(result.validation);
       if (session) {
         const idMatch = result.yaml.match(/^id:\s*(\S+)/m);
@@ -886,7 +886,7 @@ async function runCliInner(args: string[]): Promise<void> {
         console.error(result.error);
         process.exit(1);
       }
-      await emit(result.text, flags.write);
+      await emit(result.text, flags.write, projectRoot);
       break;
     }
 
@@ -914,7 +914,7 @@ async function runCliInner(args: string[]): Promise<void> {
 
       printGenerationNotes(result);
       enforceValidationGate('district', result.validation, flags.validate);
-      await emit(result.yaml, flags.write);
+      await emit(result.yaml, flags.write, projectRoot);
       printValidationWarnings(result.validation);
       if (session) {
         const idMatch = result.yaml.match(/^id:\s*(\S+)/m);
@@ -953,7 +953,7 @@ async function runCliInner(args: string[]): Promise<void> {
         console.error(result.error);
         process.exit(1);
       }
-      await emit(result.text, flags.write);
+      await emit(result.text, flags.write, projectRoot);
       break;
     }
 
@@ -980,7 +980,7 @@ async function runCliInner(args: string[]): Promise<void> {
 
       printGenerationNotes(result);
       enforceValidationGate('location pack', result.validation, flags.validate);
-      await emit(result.yaml, flags.write);
+      await emit(result.yaml, flags.write, projectRoot);
       printValidationWarnings(result.validation);
       if (session) {
         const idMatch = result.yaml.match(/^id:\s*(\S+)/m);
@@ -1015,7 +1015,7 @@ async function runCliInner(args: string[]): Promise<void> {
 
       printGenerationNotes(result);
       enforceValidationGate('encounter pack', result.validation, flags.validate);
-      await emit(result.yaml, flags.write);
+      await emit(result.yaml, flags.write, projectRoot);
       printValidationWarnings(result.validation);
       if (session) {
         const idMatch = result.yaml.match(/^id:\s*(\S+)/m);
@@ -1083,7 +1083,7 @@ async function runCliInner(args: string[]): Promise<void> {
       }
       printGenerationNotes(result);
       enforceValidationGate(kind, result.validation, flags.validate);
-      await emit(result.yaml, flags.write);
+      await emit(result.yaml, flags.write, projectRoot);
       printValidationWarnings(result.validation);
       if (session) {
         const entityIdMatch = result.yaml.match(/^entityId:\s*(\S+)/m);
@@ -1105,7 +1105,7 @@ async function runCliInner(args: string[]): Promise<void> {
           addArtifact(session, 'placements', recId);
           if (flags.write) {
             const placePath = flags.write.replace(/(\.ya?ml)?$/i, '.placement.yaml');
-            await emit(placementYaml(idMatch[1], flags.placeIn), placePath);
+            await emit(placementYaml(idMatch[1], flags.placeIn), placePath, projectRoot);
           } else {
             console.error(`Placement: entityId=${idMatch[1]} zoneId=${flags.placeIn}`);
           }
@@ -1143,7 +1143,7 @@ async function runCliInner(args: string[]): Promise<void> {
         console.error(result.error);
         process.exit(1);
       }
-      await emit(result.text, flags.write);
+      await emit(result.text, flags.write, projectRoot);
       break;
     }
 
@@ -1170,7 +1170,7 @@ async function runCliInner(args: string[]): Promise<void> {
         console.error(result.error);
         process.exit(1);
       }
-      await emit(result.text, flags.write);
+      await emit(result.text, flags.write, projectRoot);
       break;
     }
 
@@ -1199,7 +1199,7 @@ async function runCliInner(args: string[]): Promise<void> {
         console.error(result.error);
         process.exit(1);
       }
-      await emit(result.yaml, flags.write);
+      await emit(result.yaml, flags.write, projectRoot);
       break;
     }
 
@@ -1228,7 +1228,7 @@ async function runCliInner(args: string[]): Promise<void> {
         console.error(result.error);
         process.exit(1);
       }
-      await emit(result.yaml, flags.write);
+      await emit(result.yaml, flags.write, projectRoot);
       break;
     }
 
@@ -1253,7 +1253,7 @@ async function runCliInner(args: string[]): Promise<void> {
       }
 
       // Prose critique to stdout/write
-      await emit(result.text, flags.write);
+      await emit(result.text, flags.write, projectRoot);
 
       // Structured findings to stderr for visibility
       if (result.issues.length > 0) {
@@ -1295,7 +1295,7 @@ async function runCliInner(args: string[]): Promise<void> {
         console.error(result.error);
         process.exit(1);
       }
-      await emit(result.yaml, flags.write);
+      await emit(result.yaml, flags.write, projectRoot);
       break;
     }
 
@@ -1330,7 +1330,7 @@ async function runCliInner(args: string[]): Promise<void> {
         console.error(result.error);
         process.exit(1);
       }
-      await emit(result.text, flags.write);
+      await emit(result.text, flags.write, projectRoot);
       break;
     }
 
@@ -1355,7 +1355,7 @@ async function runCliInner(args: string[]): Promise<void> {
       }
 
       // Prose analysis to stdout/write
-      await emit(result.text, flags.write);
+      await emit(result.text, flags.write, projectRoot);
 
       // Structured findings to stderr
       if (result.issues.length > 0) {
@@ -1408,7 +1408,7 @@ async function runCliInner(args: string[]): Promise<void> {
         console.error(result.error);
         process.exit(1);
       }
-      await emit(result.text, flags.write);
+      await emit(result.text, flags.write, projectRoot);
       break;
     }
 
@@ -1427,7 +1427,7 @@ async function runCliInner(args: string[]): Promise<void> {
         process.exit(1);
       }
 
-      await emit(result.text, flags.write);
+      await emit(result.text, flags.write, projectRoot);
 
       if (result.actions.length > 0) {
         console.error(`\n--- ${result.actions.length} recommendation(s) ---`);
@@ -1463,7 +1463,7 @@ async function runCliInner(args: string[]): Promise<void> {
         process.exit(1);
       }
 
-      await emit(result.text, flags.write);
+      await emit(result.text, flags.write, projectRoot);
 
       if (result.steps.length > 0) {
         console.error(`\n--- ${result.steps.length}-step design plan ---`);
@@ -1513,7 +1513,7 @@ async function runCliInner(args: string[]): Promise<void> {
         process.exit(1);
       }
 
-      await emit(result.text, flags.write);
+      await emit(result.text, flags.write, projectRoot);
 
       if (result.improvements.length > 0) {
         console.error(`\n--- ${result.improvements.length} improvement(s) ---`);
@@ -1561,7 +1561,7 @@ async function runCliInner(args: string[]): Promise<void> {
       let scaffoldWritePath: string | undefined;
       if (flags.write) {
         const resolved = resolveUnderRoot(flags.write, projectRoot);
-        if (!withinRoot(resolved, projectRoot)) {
+        if (!(await withinRootReal(resolved, projectRoot))) {
           console.error(`Error: --write target escapes the project root (${resolved})`);
           console.error(`Writes are sandboxed to ${resolve(projectRoot)}. Choose a path inside the project.`);
           process.exit(1);
@@ -1682,7 +1682,7 @@ async function runCliInner(args: string[]): Promise<void> {
           console.error(`\n--- ${step.label} ---`);
           // Only emit YAML-looking output to stdout (from scaffold steps)
           if (step.output.includes('id:') && step.label.startsWith('Execute')) {
-            await emit(step.output, flags.write);
+            await emit(step.output, flags.write, projectRoot);
           } else {
             console.error(step.output);
           }
@@ -1775,7 +1775,7 @@ async function runCliInner(args: string[]): Promise<void> {
         version: version.ok ? version.version : undefined,
         error: models.ok ? undefined : models.error,
       });
-      await emit(report, flags.write);
+      await emit(report, flags.write, projectRoot);
       if (!models.ok) process.exit(1);
       break;
     }

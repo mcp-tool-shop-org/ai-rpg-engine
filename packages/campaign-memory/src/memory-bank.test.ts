@@ -356,3 +356,57 @@ describe('applyRelationshipEffect', () => {
     expect(rel.fear).toBe(0); // clamped to 0 (fear range: 0-1)
   });
 });
+
+describe('Stage A regressions — clone-on-read, finite guards, consolidate tick, category recall', () => {
+  test('F-0a380aca: recall and strongestMemory return clones so callers cannot mutate internal state', () => {
+    const bank = new NpcMemoryBank('guard_1');
+    bank.remember(makeRecord({ id: 'r1', actorId: 'player', targetId: 'guard_1' }), 0.8, -0.4);
+
+    const recalled = bank.recall({ aboutEntity: 'player' });
+    recalled[0].salience = 0.01;
+    expect(bank.recall({ aboutEntity: 'player' })[0].salience).toBe(0.8);
+
+    const strongest = bank.strongestMemory('player')!;
+    strongest.salience = 0.02;
+    expect(bank.strongestMemory('player')!.salience).toBe(0.8);
+  });
+
+  test('F-aaa09332: remember and adjustRelationship ignore non-finite inputs so serialize/deserialize stays valid', () => {
+    const bank = new NpcMemoryBank('guard_1');
+    bank.remember(makeRecord({ id: 'bad1', tick: 5 }), Number.NaN, 0.5);
+    bank.remember(makeRecord({ id: 'bad2', tick: 5 }), 0.5, Number.POSITIVE_INFINITY);
+    bank.remember(makeRecord({ id: 'bad3', tick: Number.NaN }), 0.5, 0.2);
+    bank.adjustRelationship('player', { trust: Number.NaN, fear: Number.POSITIVE_INFINITY });
+
+    expect(bank.recall({})).toHaveLength(0);
+    expect(bank.getRelationship('player')).toEqual({ trust: 0, fear: 0, admiration: 0, familiarity: 0 });
+    expect(() => NpcMemoryBank.deserialize(bank.serialize())).not.toThrow();
+  });
+
+  test('F-b5720cb8: consolidate preserves event creation tick via lastDecayedTick for withinTicks recall', () => {
+    const bank = new NpcMemoryBank('guard_1', { decayRate: 0.01, fadeThreshold: 0.5, dimThreshold: 0.1 });
+    bank.remember(makeRecord({ id: 'old', actorId: 'player', targetId: 'guard_1', tick: 10 }), 0.9, 0.2);
+
+    bank.consolidate(30); // elapsed 20 -> salience 0.7
+    const afterFirst = bank.recall({ aboutEntity: 'player' })[0];
+    expect(afterFirst.tick).toBe(10);
+    expect(afterFirst.lastDecayedTick).toBe(30);
+    expect(afterFirst.salience).toBeCloseTo(0.7);
+
+    // withinTicks: 5 at tick 30 -> cutoff 25, so event from tick 10 must NOT match
+    expect(bank.recall({ aboutEntity: 'player', withinTicks: 5, currentTick: 30 })).toHaveLength(0);
+
+    // Second consolidate at tick 40 decays only the additional 10 ticks (not 30)
+    bank.consolidate(40);
+    expect(bank.recall({ aboutEntity: 'player' })[0].salience).toBeCloseTo(0.6);
+  });
+
+  test('F-c5fb1e9b: recall filters by category', () => {
+    const bank = new NpcMemoryBank('guard_1');
+    bank.remember(makeRecord({ id: 'r_combat', category: 'combat' }), 0.8, -0.5);
+    bank.remember(makeRecord({ id: 'r_gift', category: 'gift' }), 0.6, 0.4);
+
+    const gifts = bank.recall({ aboutEntity: 'player', category: 'gift' });
+    expect(gifts.map((m) => m.recordId)).toEqual(['r_gift']);
+  });
+});

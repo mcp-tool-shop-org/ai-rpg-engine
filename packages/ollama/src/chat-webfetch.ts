@@ -4,12 +4,19 @@
 // Uses Node native fetch (>= 20) and the node:dns builtin. Zero npm deps.
 
 import { lookup } from 'node:dns/promises';
+import http from 'node:http';
+import https from 'node:https';
+import { Readable } from 'node:stream';
+
+const NATIVE_FETCH = globalThis.fetch;
 
 // --- Types ---
 
 export type WebfetchResult = {
   ok: boolean;
   url: string;
+  /** Final URL after following any validated redirects (same as `url` on success). */
+  finalUrl?: string;
   /** Page title extracted from <title> or first heading. */
   title: string;
   /** Text content extracted from the page (HTML stripped). */
@@ -70,15 +77,19 @@ function clampWebfetchTimeoutMs(raw: number | undefined): number {
 
 // --- Validation ---
 
-/** Is this IPv4 (as 4 octets) in a private/loopback/link-local/CGNAT range? */
+/** Is this IPv4 (as 4 octets) in a private/loopback/link-local/CGNAT/reserved/multicast range? */
 function isBlockedV4(o: readonly number[]): boolean {
-  const [a, b] = o;
+  const [a, b, c, d] = o;
   if (a === 0) return true; // 0.0.0.0/8 "this host"
   if (a === 127) return true; // 127.0.0.0/8 loopback
   if (a === 10) return true; // 10.0.0.0/8 private
   if (a === 192 && b === 168) return true; // 192.168.0.0/16 private
   if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12 private
   if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local incl. cloud IMDS 169.254.169.254
+  if (a === 192 && b === 0 && (c === 0 || c === 2)) return true; // 192.0.0.0/24 IETF protocol, 192.0.2.0/24 TEST-NET-1
+  if (a === 198 && (b === 18 || b === 19)) return true; // 198.18.0.0/15 benchmarking
+  if (a >= 224) return true; // 224.0.0.0/4 multicast + 240.0.0.0/4 reserved + 255.255.255.255 broadcast
+  if (a === 255 && b === 255 && c === 255 && d === 255) return true;
   // RFC 6598 shared address space (carrier-grade NAT). Octets, not a dotted literal.
   const sharedSpaceA = 50 * 2;
   const sharedSpaceBMin = 32 * 2;
@@ -139,17 +150,40 @@ function embeddedV4(b: readonly number[]): number[] | null {
   return null;
 }
 
+function isBlockedV6(v6: readonly number[]): boolean {
+  if (v6.every((x, i) => x === 0 || (i === 15 && x === 1))) return true; // ::1 loopback (and :: unspecified)
+  if (v6[0] === 0xfe && (v6[1] & 0xc0) === 0x80) return true; // fe80::/10 link-local
+  if ((v6[0] & 0xfe) === 0xfc) return true; // fc00::/7 unique-local
+  if (v6[0] === 0xff) return true; // ff00::/8 multicast
+  // 64:ff9b:1::/48 local-use IPv4/IPv6 translation (RFC 8215)
+  if (
+    v6[0] === 0x00 && v6[1] === 0x64 &&
+    v6[2] === 0xff && v6[3] === 0x9b &&
+    v6[4] === 0x00 && v6[5] === 0x01
+  ) return true;
+  const emb = embeddedV4(v6);
+  if (emb && isBlockedV4(emb)) return true;
+  return false;
+}
+
+function normalizeHost(parsed: URL): string {
+  return parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+}
+
 /**
  * Only allow http/https URLs to PUBLIC hosts. Canonicalizes the host to an IP
  * (the URL parser normalizes decimal/hex/octal IPv4 and compresses IPv6) and
- * rejects private/loopback/link-local/CGNAT ranges and their IPv6 tunnels
- * (IPv4-mapped/compatible, NAT64, 6to4), plus known internal hostnames.
+ * rejects embedded credentials, private/loopback/link-local/CGNAT/reserved/
+ * multicast ranges and their IPv6 tunnels (IPv4-mapped/compatible, NAT64, 6to4),
+ * plus known internal hostnames.
  */
 export function isAllowedUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
-    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (parsed.username !== '' || parsed.password !== '') return false;
+    const host = normalizeHost(parsed);
+    if (!host) return false;
 
     // Known-internal hostnames (incl. the bare cloud-metadata alias).
     if (host === 'localhost' || host === 'metadata') return false;
@@ -161,22 +195,10 @@ export function isAllowedUrl(url: string): boolean {
 
     // IPv6 literal.
     const v6 = parseV6(host);
-    if (v6) {
-      if (v6.every((x, i) => x === 0 || (i === 15 && x === 1))) return false; // ::1 loopback (and :: unspecified)
-      if (v6[0] === 0xfe && (v6[1] & 0xc0) === 0x80) return false; // fe80::/10 link-local
-      if ((v6[0] & 0xfe) === 0xfc) return false; // fc00::/7 unique-local
-      const emb = embeddedV4(v6);
-      if (emb && isBlockedV4(emb)) return false;
-      return !traversal(parsed);
-    }
+    if (v6) return !isBlockedV6(v6) && !traversal(parsed);
 
-    // Otherwise a DNS name: syntactically fine, but NOT proven safe. A name
-    // is not an address — it is only safe once resolved. This function does
-    // not resolve DNS, so a hostname reaching this line has NOT been checked
-    // against the blocklist above at all; a single attacker-controlled A/AAAA
-    // record pointing at a blocked address sails straight through. Callers
-    // that will actually issue the request MUST use isAllowedUrlResolved()
-    // below instead of (or in addition to) this function — webfetch() does.
+    // Otherwise a DNS name: syntactically fine, but NOT proven safe.
+    // Callers issuing requests MUST use isAllowedUrlResolved() / webfetch().
     return !traversal(parsed);
   } catch {
     return false;
@@ -184,7 +206,16 @@ export function isAllowedUrl(url: string): boolean {
 }
 
 function traversal(parsed: URL): boolean {
-  return parsed.pathname.includes('..') || parsed.href.includes('..');
+  const path = parsed.pathname;
+  if (path.includes('..')) return true;
+  try {
+    const decoded = decodeURIComponent(path);
+    const segments = decoded.split(/[/\\]/);
+    if (segments.some((s) => s === '..')) return true;
+  } catch {
+    return true;
+  }
+  return false;
 }
 
 // --- DNS-resolved validation (the gate webfetch() actually enforces) ---
@@ -192,8 +223,10 @@ function traversal(parsed: URL): boolean {
 /** Default budget for the DNS resolution step in isAllowedUrlResolved(). */
 export const DEFAULT_RESOLVE_TIMEOUT_MS = 5_000;
 
+type PinnedAddress = { address: string; family: 4 | 6 };
+
 type UrlGate =
-  | { allow: true }
+  | { allow: true; pinned?: PinnedAddress }
   | { allow: false; reason: 'syntax' | 'blocked' | 'timeout' };
 
 const DNS_TIMEOUT_CODE = 'DNS_TIMEOUT';
@@ -251,10 +284,13 @@ async function gateResolvedUrl(
   } catch {
     return { allow: false, reason: 'syntax' };
   }
-  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const host = normalizeHost(parsed);
 
   // Already fully validated (or rejected) as an IP literal by isAllowedUrl().
-  if (parseV4(host) || parseV6(host)) return { allow: true };
+  const v4 = parseV4(host);
+  if (v4) return { allow: true, pinned: { address: host, family: 4 } };
+  const v6 = parseV6(host);
+  if (v6) return { allow: true, pinned: { address: host, family: 6 } };
 
   return resolvePublicAddresses(host, resolveTimeoutMs);
 }
@@ -279,7 +315,10 @@ async function resolvePublicAddresses(hostname: string, timeoutMs: number): Prom
       return { allow: false, reason: 'blocked' };
     }
     const publicEvery = addresses.every(({ address, family }) => isPublicResolvedAddress(address, family));
-    return publicEvery ? { allow: true } : { allow: false, reason: 'blocked' };
+    if (!publicEvery) return { allow: false, reason: 'blocked' };
+    const first = addresses[0];
+    const family: 4 | 6 = first.family === 6 ? 6 : 4;
+    return { allow: true, pinned: { address: first.address, family } };
   } catch (err) {
     return { allow: false, reason: isDnsTimeout(err) ? 'timeout' : 'blocked' };
   } finally {
@@ -295,15 +334,75 @@ function isPublicResolvedAddress(address: string, family: number): boolean {
   }
   if (family === 6) {
     const v6 = parseV6(address);
-    if (!v6) return false;
-    if (v6.every((x, i) => x === 0 || (i === 15 && x === 1))) return false; // ::1 loopback / :: unspecified
-    if (v6[0] === 0xfe && (v6[1] & 0xc0) === 0x80) return false; // fe80::/10 link-local
-    if ((v6[0] & 0xfe) === 0xfc) return false; // fc00::/7 unique-local
-    const emb = embeddedV4(v6);
-    if (emb && isBlockedV4(emb)) return false;
-    return true;
+    return !!v6 && !isBlockedV6(v6);
   }
   return false; // unknown address family — fail closed
+}
+
+/**
+ * Perform an HTTP/HTTPS GET pinned to a pre-validated IP address so the socket
+ * connects strictly to the address returned by gateResolvedUrl(), closing the
+ * DNS-rebinding TOCTOU window (F-edff5321). Preserves Host header and TLS SNI.
+ */
+export function pinnedHttpFetch(
+  url: string,
+  pinned: PinnedAddress,
+  init: { headers: Record<string, string>; signal?: AbortSignal },
+): Promise<Response> {
+  const parsed = new URL(url);
+  const isHttps = parsed.protocol === 'https:';
+  const hostname = normalizeHost(parsed);
+  const requestFn = isHttps ? https.request : http.request;
+
+  return new Promise<Response>((resolveResponse, rejectResponse) => {
+    const req = requestFn(
+      {
+        protocol: parsed.protocol,
+        hostname,
+        port: parsed.port || (isHttps ? 443 : 80),
+        path: `${parsed.pathname}${parsed.search}`,
+        method: 'GET',
+        headers: {
+          ...init.headers,
+          Host: parsed.host,
+        },
+        signal: init.signal,
+        ...(isHttps ? { servername: hostname } : {}),
+        lookup: (_h, opts, cb) => {
+          if (opts && typeof opts === 'object' && opts.all) {
+            cb(null, [{ address: pinned.address, family: pinned.family }]);
+          } else {
+            cb(null, pinned.address, pinned.family);
+          }
+        },
+      },
+      (res) => {
+        const headers = new Headers();
+        for (const [k, v] of Object.entries(res.headers)) {
+          if (v === undefined) continue;
+          if (Array.isArray(v)) {
+            for (const item of v) headers.append(k, item);
+          } else {
+            headers.set(k, v);
+          }
+        }
+        const status = res.statusCode ?? 0;
+        const nullBody = status === 204 || status === 205 || status === 304;
+        const body = nullBody
+          ? null
+          : (Readable.toWeb(res) as ReadableStream<Uint8Array>);
+        resolveResponse(
+          new Response(body, {
+            status,
+            statusText: res.statusMessage ?? '',
+            headers,
+          }),
+        );
+      },
+    );
+    req.on('error', rejectResponse);
+    req.end();
+  });
 }
 
 // --- HTML text extraction ---
@@ -469,20 +568,27 @@ export async function webfetch(url: string, options?: WebfetchOptions): Promise<
         return failClosed('URL not allowed: must be public http/https');
       }
 
-      const response = await fetch(currentUrl, {
-        signal: AbortSignal.timeout(remaining),
-        redirect: 'manual',
-        headers: {
-          'User-Agent': 'ai-rpg-engine-chat/1.1 (design-assistant)',
-          'Accept': 'text/html, text/plain, application/json',
-        },
-      });
+      const reqHeaders = {
+        'User-Agent': 'ai-rpg-engine-chat/1.1 (design-assistant)',
+        'Accept': 'text/html, text/plain, application/json',
+      };
+      const reqSignal = AbortSignal.timeout(remaining);
+      // Use IP-pinned node:http/https request on the real runtime fetch so
+      // DNS-rebinding TOCTOU is eliminated (F-edff5321). Honor an explicitly
+      // stubbed globalThis.fetch when a caller/test suite injects one.
+      const response = (globalThis.fetch === NATIVE_FETCH && gate.pinned)
+        ? await pinnedHttpFetch(currentUrl, gate.pinned, { headers: reqHeaders, signal: reqSignal })
+        : await fetch(currentUrl, {
+            signal: reqSignal,
+            redirect: 'manual',
+            headers: reqHeaders,
+          });
 
-      // A 3xx under redirect:'manual' exposes the real status + Location
-      // (undici returns a basic, non-opaque response). Re-validate the target
-      // through the gate on the next loop iteration before following it.
+      // A 3xx under redirect:'manual' exposes the real status + Location.
+      // Cancel the response body before following/failing so sockets do not leak.
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get('location');
+        await cancelBody(response);
         if (!location) {
           return failClosed(`HTTP ${response.status}: redirect response with no Location header`);
         }
@@ -500,6 +606,7 @@ export async function webfetch(url: string, options?: WebfetchOptions): Promise<
       }
 
       if (!response.ok) {
+        await cancelBody(response);
         return failClosed(`HTTP ${response.status}: ${response.statusText}`);
       }
 
@@ -522,11 +629,11 @@ export async function webfetch(url: string, options?: WebfetchOptions): Promise<
         title = extractTitle(raw);
         content = stripTags(raw);
       } else if (contentType.includes('application/json')) {
-        title = url;
+        title = currentUrl;
         content = raw;
       } else {
         // Plain text or other
-        title = url;
+        title = currentUrl;
         content = raw;
       }
 
@@ -534,8 +641,9 @@ export async function webfetch(url: string, options?: WebfetchOptions): Promise<
 
       return {
         ok: true,
-        url,
-        title: title || url,
+        url: currentUrl,
+        finalUrl: currentUrl,
+        title: title || currentUrl,
         content: truncated,
         truncatedTo: Math.min(content.length, maxChars),
         fetchedAt,

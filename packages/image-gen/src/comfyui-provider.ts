@@ -37,6 +37,10 @@ export type ComfyUIProviderOptions = {
   timeoutMs?: number;
   /** Maximum accepted image response size in bytes. Default: 64 MiB. */
   maxImageBytes?: number;
+  /** Maximum accepted image width or height in pixels. Default: 8192. */
+  maxImageDimension?: number;
+  /** Maximum accepted image pixel count (width * height). Default: 64_000_000. */
+  maxImagePixels?: number;
   /**
    * EmptyLatentImage `batch_size`. Default 1. Raise only when a provider
    * consumer opts into latent batching; generatePortrait still stores one image.
@@ -59,12 +63,86 @@ export type PollErrorInfo = { status: number; attempt: number; url: string };
 
 const DEFAULT_TIMEOUT_MS = 120_000;
 const DEFAULT_MAX_IMAGE_BYTES = 64 * 1024 * 1024;
+const DEFAULT_MAX_IMAGE_DIMENSION = 8192;
+const DEFAULT_MAX_IMAGE_PIXELS = 64_000_000;
 /** Cap for non-image HTTP bodies (queue error, queue JSON, history poll). */
 const ERROR_BODY_CAP = 64 * 1024;
+/** Strict allowlist of raster MIME types accepted from ComfyUI /view (rejects image/svg+xml). */
+const ALLOWED_RASTER_MIMES: ReadonlySet<string> = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+]);
+
+function validateBaseUrl(raw: string): { baseUrl: string; safeBaseUrl: string } {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch (cause) {
+    throw new Error(`Invalid ComfyUI baseUrl: expected http(s) URL`, { cause });
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(
+      `Invalid ComfyUI baseUrl scheme "${parsed.protocol}": only http: and https: are allowed`,
+    );
+  }
+  if (parsed.username !== '' || parsed.password !== '') {
+    throw new Error(
+      'Invalid ComfyUI baseUrl: embedded URL credentials are not allowed (credentials redacted)',
+    );
+  }
+  const baseUrl = raw.replace(/\/$/, '');
+  const safePath = parsed.pathname.replace(/\/$/, '');
+  const safeBaseUrl = `${parsed.origin}${safePath}`;
+  return { baseUrl, safeBaseUrl };
+}
+
+function scrubErrorUrlSecrets(message: string): string {
+  return message
+    .replace(/(https?:\/\/)[^@\s/]+@/gi, '$1***@')
+    .replace(/([?&][^\s&"'=]+)=[^\s&"']*/g, '$1=***');
+}
+
+function sanitizeUrlForLog(raw: string): string {
+  try {
+    const parsed = new URL(raw);
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return '(invalid url)';
+  }
+}
+
+function validateSafeAssetName(name: string, label: string, allowEmpty = false): string | null {
+  if (name.length === 0) {
+    return allowEmpty ? null : `${label} must not be empty`;
+  }
+  if (name.includes('\0')) {
+    return `${label} must not contain null bytes`;
+  }
+  if (name.startsWith('/') || name.startsWith('\\')) {
+    return `${label} must not start with a path separator`;
+  }
+  if (/^[a-zA-Z]:/.test(name)) {
+    return `${label} must not contain a drive letter`;
+  }
+  const parts = name.split(/[/\\]/);
+  if (parts.some((p) => p === '..')) {
+    return `${label} must not contain path traversal segments ('..')`;
+  }
+  return null;
+}
+
+function normalizeMimeType(rawHeader: string): string {
+  return rawHeader.split(';')[0].trim().toLowerCase();
+}
+
+function isRedirectStatus(status: number): boolean {
+  return status >= 300 && status < 400;
+}
 
 function defaultOnPollError(info: PollErrorInfo): void {
   console.error(
-    `[comfyui] history poll #${info.attempt} returned HTTP ${info.status} (${info.url}); tolerated, still within deadline`,
+    `[comfyui] history poll #${info.attempt} returned HTTP ${info.status} (${sanitizeUrlForLog(info.url)}); tolerated, still within deadline`,
   );
 }
 
@@ -176,6 +254,14 @@ function buildWorkflow(
   const steps = opts.steps ?? 20;
   const cfg = opts.cfgScale ?? 7;
   const checkpoint = opts.checkpoint ?? 'sd_xl_base_1.0.safetensors';
+  const ckptErr = validateSafeAssetName(checkpoint, 'checkpoint');
+  if (ckptErr) throw new Error(ckptErr);
+  if (opts.loras) {
+    for (let i = 0; i < opts.loras.length; i++) {
+      const loraErr = validateSafeAssetName(opts.loras[i].name, `loras[${i}].name`);
+      if (loraErr) throw new Error(loraErr);
+    }
+  }
   const sampler = opts.sampler ?? 'euler';
   const scheduler = opts.scheduler ?? 'normal';
   const negative = opts.negativePrompt ?? '';
@@ -364,15 +450,92 @@ function excerpt(text: string, max = 200): string {
   return text.length > max ? `${text.slice(0, max)}…` : text;
 }
 
-/** Read PNG dimensions from the IHDR header, if the bytes are a PNG. */
-function sniffPngSize(bytes: Uint8Array): { width: number; height: number } | null {
-  const signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-  if (bytes.length < 24) return null;
-  for (let i = 0; i < signature.length; i++) {
-    if (bytes[i] !== signature[i]) return null;
+/** Verify binary magic bytes match the declared raster MIME type. */
+function hasMatchingMagicBytes(bytes: Uint8Array, mime: string): boolean {
+  if (mime === 'image/png') {
+    const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+    if (bytes.length < sig.length) return false;
+    for (let i = 0; i < sig.length; i++) {
+      if (bytes[i] !== sig[i]) return false;
+    }
+    return true;
   }
+  if (mime === 'image/jpeg') {
+    return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  }
+  if (mime === 'image/webp') {
+    if (bytes.length < 12) return false;
+    const riff = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+    const webp = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]);
+    return riff === 'RIFF' && webp === 'WEBP';
+  }
+  return false;
+}
+
+/** Read PNG dimensions from the IHDR header, validating chunk length and type. */
+function sniffPngSize(bytes: Uint8Array): { width: number; height: number } | null {
+  if (!hasMatchingMagicBytes(bytes, 'image/png') || bytes.length < 24) return null;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const ihdrLen = view.getUint32(8);
+  const chunkType = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
+  if (ihdrLen !== 13 || chunkType !== 'IHDR') return null;
   return { width: view.getUint32(16), height: view.getUint32(20) };
+}
+
+/** Read JPEG dimensions from SOF0/SOF1/SOF2 marker segments. */
+function sniffJpegSize(bytes: Uint8Array): { width: number; height: number } | null {
+  if (!hasMatchingMagicBytes(bytes, 'image/jpeg')) return null;
+  let offset = 2;
+  while (offset + 4 <= bytes.length) {
+    if (bytes[offset] !== 0xff) return null;
+    const marker = bytes[offset + 1];
+    offset += 2;
+    if (marker === 0xd9 || marker === 0xda) return null;
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+    if (offset + 2 > bytes.length) return null;
+    const segLen = (bytes[offset] << 8) | bytes[offset + 1];
+    if (segLen < 2 || offset + segLen > bytes.length) return null;
+    if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+      if (segLen < 7) return null;
+      const height = (bytes[offset + 3] << 8) | bytes[offset + 4];
+      const width = (bytes[offset + 5] << 8) | bytes[offset + 6];
+      return { width, height };
+    }
+    offset += segLen;
+  }
+  return null;
+}
+
+/** Read WebP dimensions from VP8X, VP8, or VP8L chunks. */
+function sniffWebpSize(bytes: Uint8Array): { width: number; height: number } | null {
+  if (!hasMatchingMagicBytes(bytes, 'image/webp') || bytes.length < 20) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const chunk = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
+  if (chunk === 'VP8X' && bytes.length >= 30) {
+    const wMinus1 = bytes[24] | (bytes[25] << 8) | (bytes[26] << 16);
+    const hMinus1 = bytes[27] | (bytes[28] << 8) | (bytes[29] << 16);
+    return { width: wMinus1 + 1, height: hMinus1 + 1 };
+  }
+  if (chunk === 'VP8L' && bytes.length >= 25 && bytes[20] === 0x2f) {
+    const bits = view.getUint32(21, true);
+    return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 };
+  }
+  if (chunk === 'VP8 ' && bytes.length >= 30) {
+    if (bytes[23] === 0x9d && bytes[24] === 0x01 && bytes[25] === 0x2a) {
+      return {
+        width: view.getUint16(26, true) & 0x3fff,
+        height: view.getUint16(28, true) & 0x3fff,
+      };
+    }
+  }
+  return null;
+}
+
+function sniffImageSize(bytes: Uint8Array, mime: string): { width: number; height: number } | null {
+  if (mime === 'image/png') return sniffPngSize(bytes);
+  if (mime === 'image/jpeg') return sniffJpegSize(bytes);
+  if (mime === 'image/webp') return sniffWebpSize(bytes);
+  return null;
 }
 
 /**
@@ -429,19 +592,27 @@ export class ComfyUIProvider implements ImageProvider {
   /** Checkpoint actually sent to KSampler (F-b36de2d4). */
   readonly model: string;
   private readonly baseUrl: string;
+  private readonly safeBaseUrl: string;
   private readonly opts: ComfyUIProviderOptions;
 
   constructor(opts?: ComfyUIProviderOptions) {
     this.opts = opts ?? {};
-    this.baseUrl = (opts?.baseUrl ?? 'http://localhost:8188').replace(/\/$/, '');
+    const validated = validateBaseUrl(opts?.baseUrl ?? 'http://localhost:8188');
+    this.baseUrl = validated.baseUrl;
+    this.safeBaseUrl = validated.safeBaseUrl;
     this.model = opts?.checkpoint ?? 'sd_xl_base_1.0.safetensors';
   }
 
   async isAvailable(): Promise<boolean> {
     try {
       const res = await fetch(`${this.baseUrl}/system_stats`, {
+        redirect: 'manual',
         signal: AbortSignal.timeout(3000),
       });
+      if (isRedirectStatus(res.status)) {
+        await res.body?.cancel().catch(() => {});
+        return false;
+      }
       return res.ok;
     } catch {
       return false;
@@ -449,15 +620,20 @@ export class ComfyUIProvider implements ImageProvider {
   }
 
   private offlineHint(): string {
-    return `Is ComfyUI running at ${this.baseUrl}? Start it (or fix baseUrl), then retry.`;
+    return `Is ComfyUI running at ${this.safeBaseUrl}? Start it (or fix baseUrl), then retry.`;
   }
 
   /** POST /upload/image so LoadImage / LoadImageMask can see the frame. */
   private async uploadImage(
     bytes: Uint8Array,
+    deadline: number,
     timeout: number,
     filename: string,
   ): Promise<string | GenerationFailure> {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      return fail('timeout', `ComfyUI request timed out after ${timeout}ms`, this.offlineHint());
+    }
     const form = new FormData();
     const copy = new Uint8Array(bytes);
     form.append('image', new Blob([copy], { type: 'image/png' }), filename);
@@ -465,8 +641,16 @@ export class ComfyUIProvider implements ImageProvider {
     const res = await fetch(`${this.baseUrl}/upload/image`, {
       method: 'POST',
       body: form,
-      signal: AbortSignal.timeout(timeout),
+      redirect: 'manual',
+      signal: AbortSignal.timeout(remaining),
     });
+    if (isRedirectStatus(res.status)) {
+      await res.body?.cancel().catch(() => {});
+      return fail(
+        'http_error',
+        `ComfyUI image upload rejected unexpected redirect (HTTP ${res.status})`,
+      );
+    }
     if (!res.ok) {
       const text = await readTextCapped(res, ERROR_BODY_CAP);
       if (text === 'too-large') {
@@ -496,7 +680,18 @@ export class ComfyUIProvider implements ImageProvider {
     if (typeof json.name !== 'string' || json.name.length === 0) {
       return fail('invalid_response', 'ComfyUI upload response did not include an image name');
     }
-    const sub = typeof json.subfolder === 'string' && json.subfolder.length > 0 ? `${json.subfolder}/` : '';
+    const nameErr = validateSafeAssetName(json.name, 'upload response name');
+    if (nameErr) {
+      return fail('invalid_response', `ComfyUI upload returned unsafe path: ${nameErr}`);
+    }
+    let sub = '';
+    if (typeof json.subfolder === 'string' && json.subfolder.length > 0) {
+      const subErr = validateSafeAssetName(json.subfolder, 'upload response subfolder', true);
+      if (subErr) {
+        return fail('invalid_response', `ComfyUI upload returned unsafe path: ${subErr}`);
+      }
+      sub = `${json.subfolder}/`;
+    }
     return `${sub}${json.name}`;
   }
 
@@ -520,7 +715,7 @@ export class ComfyUIProvider implements ImageProvider {
       if (name === 'TimeoutError' || name === 'AbortError') {
         return fail('timeout', `ComfyUI request timed out after ${timeout}ms`, this.offlineHint());
       }
-      const message = err instanceof Error ? err.message : String(err);
+      const message = scrubErrorUrlSecrets(err instanceof Error ? err.message : String(err));
       return fail('network', `ComfyUI request failed: ${message}`, this.offlineHint());
     }
   }
@@ -530,6 +725,8 @@ export class ComfyUIProvider implements ImageProvider {
     timeout: number,
     opts?: GenerationOptions,
   ): Promise<GenerationOutcome> {
+    const start = Date.now();
+    const deadline = start + timeout;
     const mergedOpts = { ...this.opts, ...opts };
     // GenerationOptions.model is the same checkpoint identity the pipeline
     // keys portraits on (F-b36de2d4). Prefer it over the constructor default
@@ -538,6 +735,18 @@ export class ComfyUIProvider implements ImageProvider {
       mergedOpts.checkpoint = opts.model;
     } else if (!mergedOpts.checkpoint) {
       mergedOpts.checkpoint = this.model;
+    }
+    const ckptErr = validateSafeAssetName(mergedOpts.checkpoint ?? '', 'checkpoint');
+    if (ckptErr) {
+      return fail('invalid_response', `Unsafe ComfyUI model/checkpoint name: ${ckptErr}`);
+    }
+    if (mergedOpts.loras) {
+      for (let i = 0; i < mergedOpts.loras.length; i++) {
+        const loraErr = validateSafeAssetName(mergedOpts.loras[i].name, `loras[${i}].name`);
+        if (loraErr) {
+          return fail('invalid_response', `Unsafe ComfyUI LoRA name: ${loraErr}`);
+        }
+      }
     }
     // Resolve the effective seed exactly once (PA-1): the value sent to
     // KSampler and the value reported in the result must be the same number,
@@ -551,19 +760,19 @@ export class ComfyUIProvider implements ImageProvider {
       : deriveDefaultSeed(prompt, mergedOpts);
     let initImageName: string | undefined;
     if (opts?.initImage && opts.initImage.length > 0) {
-      const uploaded = await this.uploadImage(opts.initImage, timeout, 'init.png');
+      const uploaded = await this.uploadImage(opts.initImage, deadline, timeout, 'init.png');
       if (typeof uploaded !== 'string') return uploaded;
       initImageName = uploaded;
     }
     let maskImageName: string | undefined;
     if (initImageName && opts?.mask && opts.mask.length > 0) {
-      const uploaded = await this.uploadImage(opts.mask, timeout, 'mask.png');
+      const uploaded = await this.uploadImage(opts.mask, deadline, timeout, 'mask.png');
       if (typeof uploaded !== 'string') return uploaded;
       maskImageName = uploaded;
     }
     let controlImageName: string | undefined;
     if (opts?.controlImage && opts.controlImage.length > 0 && controlMode(mergedOpts)) {
-      const uploaded = await this.uploadImage(opts.controlImage, timeout, 'control.png');
+      const uploaded = await this.uploadImage(opts.controlImage, deadline, timeout, 'control.png');
       if (typeof uploaded !== 'string') return uploaded;
       controlImageName = uploaded;
     }
@@ -575,15 +784,27 @@ export class ComfyUIProvider implements ImageProvider {
       maskImageName,
       controlImageName,
     );
-    const start = Date.now();
+
+    const queueRemaining = deadline - Date.now();
+    if (queueRemaining <= 0) {
+      return fail('timeout', `ComfyUI generation timed out after ${timeout}ms`, this.offlineHint());
+    }
 
     // 1. Queue the prompt — bounded + non-JSON-safe (A1).
     const queueRes = await fetch(`${this.baseUrl}/prompt`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ prompt: workflow }),
-      signal: AbortSignal.timeout(timeout),
+      redirect: 'manual',
+      signal: AbortSignal.timeout(queueRemaining),
     });
+    if (isRedirectStatus(queueRes.status)) {
+      await queueRes.body?.cancel().catch(() => {});
+      return fail(
+        'http_error',
+        `ComfyUI queue rejected unexpected redirect (HTTP ${queueRes.status})`,
+      );
+    }
 
     if (!queueRes.ok) {
       // F-3d137abb: cap before excerpt — queueRes.text() used to buffer the
@@ -612,7 +833,7 @@ export class ComfyUIProvider implements ImageProvider {
       return fail(
         'invalid_response',
         'ComfyUI returned a non-JSON response from POST /prompt (HTTP 200)',
-        `Something other than ComfyUI may be answering at ${this.baseUrl} (proxy, captive portal, wrong port).`,
+        `Something other than ComfyUI may be answering at ${this.safeBaseUrl} (proxy, captive portal, wrong port).`,
       );
     }
     const promptId = queueJson.prompt_id;
@@ -620,10 +841,9 @@ export class ComfyUIProvider implements ImageProvider {
       return fail('invalid_response', 'ComfyUI queue response did not include a prompt_id');
     }
 
-    // 2. Poll for completion — each poll bounded; the loop bounded by the deadline.
+    // 2. Poll for completion — each poll bounded; the loop bounded by the shared deadline.
     const pollInterval = this.opts.pollIntervalMs ?? 1000;
     const onPollError = this.opts.onPollError ?? defaultOnPollError;
-    const deadline = Date.now() + timeout;
 
     let outputImages: { filename: string; subfolder: string; type: string }[] = [];
     let pollAttempt = 0;
@@ -631,25 +851,24 @@ export class ComfyUIProvider implements ImageProvider {
     while (Date.now() < deadline) {
       await sleep(pollInterval);
 
-      // Bound this fetch by whatever remains of the ORIGINAL deadline, not a
-      // fresh `timeout` window (v2.6 audit F-b576db51): re-granting the full
-      // budget to a poll that starts late in the loop let a single stalled
-      // response nearly double the documented timeoutMs bound (opts.timeoutMs
-      // "bounds every fetch AND the poll loop" — see the doc comment above).
       const remaining = deadline - Date.now();
       if (remaining <= 0) break;
 
       pollAttempt++;
       const historyUrl = `${this.baseUrl}/history/${promptId}`;
       const historyRes = await fetch(historyUrl, {
+        redirect: 'manual',
         signal: AbortSignal.timeout(remaining),
       });
+      if (isRedirectStatus(historyRes.status)) {
+        await historyRes.body?.cancel().catch(() => {});
+        return fail(
+          'http_error',
+          `ComfyUI history poll rejected unexpected redirect (HTTP ${historyRes.status})`,
+        );
+      }
       if (!historyRes.ok) {
-        // Transient poll errors are tolerated (bounded by the deadline) but no
-        // longer silently swallowed — surface a breadcrumb so a flaky-but-
-        // recovering daemon and a flaky-then-failed one leave a diagnosable
-        // trail instead of a single opaque timeout (v2.6 audit F-5e41e3c3).
-        onPollError({ status: historyRes.status, attempt: pollAttempt, url: historyUrl });
+        onPollError({ status: historyRes.status, attempt: pollAttempt, url: sanitizeUrlForLog(historyUrl) });
         continue;
       }
 
@@ -664,12 +883,10 @@ export class ComfyUIProvider implements ImageProvider {
       try {
         history = JSON.parse(new TextDecoder().decode(historyBytes)) as Record<string, HistoryEntry>;
       } catch {
-        // A 200 with a non-JSON body means we are not talking to ComfyUI;
-        // retrying inside the deadline cannot fix that. Fail fast + typed.
         return fail(
           'invalid_response',
           'ComfyUI returned a non-JSON response from the history poll (HTTP 200)',
-          `Something other than ComfyUI may be answering at ${this.baseUrl} (proxy, captive portal, wrong port).`,
+          `Something other than ComfyUI may be answering at ${this.safeBaseUrl} (proxy, captive portal, wrong port).`,
         );
       }
       const entry = history[promptId];
@@ -694,26 +911,47 @@ export class ComfyUIProvider implements ImageProvider {
       );
     }
 
-    // 3. Fetch the generated image — bounded + validated before trusting it (A6).
+    // 3. Fetch the generated image — bounded by remaining deadline + validated before trusting it (A6).
+    const viewRemaining = deadline - Date.now();
+    if (viewRemaining <= 0) {
+      return fail(
+        'timeout',
+        `ComfyUI generation timed out after ${timeout}ms`,
+        'Long generations can exceed the default budget — raise timeoutMs if the server is healthy.',
+      );
+    }
     const img = outputImages[0];
     const viewUrl = `${this.baseUrl}/view?filename=${encodeURIComponent(img.filename)}&subfolder=${encodeURIComponent(img.subfolder)}&type=${encodeURIComponent(img.type)}`;
-    const imageRes = await fetch(viewUrl, { signal: AbortSignal.timeout(timeout) });
+    const imageRes = await fetch(viewUrl, {
+      redirect: 'manual',
+      signal: AbortSignal.timeout(viewRemaining),
+    });
+    if (isRedirectStatus(imageRes.status)) {
+      await imageRes.body?.cancel().catch(() => {});
+      return fail(
+        'http_error',
+        `ComfyUI image fetch rejected unexpected redirect (HTTP ${imageRes.status})`,
+      );
+    }
 
     if (!imageRes.ok) {
       return fail('http_error', `ComfyUI image fetch failed (HTTP ${imageRes.status})`);
     }
 
-    const contentType = imageRes.headers.get('content-type') ?? '';
-    if (!contentType.startsWith('image/')) {
+    const rawContentType = imageRes.headers.get('content-type') ?? '';
+    const mimeType = normalizeMimeType(rawContentType);
+    if (!ALLOWED_RASTER_MIMES.has(mimeType)) {
+      await imageRes.body?.cancel().catch(() => {});
       return fail(
         'not_an_image',
-        `ComfyUI /view returned "${contentType || '(no content-type)'}" instead of an image`,
+        `ComfyUI /view returned "${rawContentType || '(no content-type)'}" instead of an allowed raster image (image/png, image/jpeg, image/webp)`,
       );
     }
 
     const maxBytes = this.opts.maxImageBytes ?? DEFAULT_MAX_IMAGE_BYTES;
     const declaredLength = Number(imageRes.headers.get('content-length') ?? '');
     if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+      await imageRes.body?.cancel().catch(() => {});
       return fail(
         'image_too_large',
         `ComfyUI image is ${declaredLength} bytes — over the ${maxBytes}-byte cap (maxImageBytes)`,
@@ -727,18 +965,42 @@ export class ComfyUIProvider implements ImageProvider {
       );
     }
 
-    // Prefer real dimensions from the PNG header over the requested size —
-    // stored metadata should describe the bytes we actually received (A6).
-    const sniffed = sniffPngSize(imageBuffer);
-    const width = sniffed?.width ?? opts?.width ?? 512;
-    const height = sniffed?.height ?? opts?.height ?? 512;
+    if (!hasMatchingMagicBytes(imageBuffer, mimeType)) {
+      return fail(
+        'not_an_image',
+        `ComfyUI /view bytes do not match declared MIME type "${mimeType}"`,
+      );
+    }
+
+    // Parse and bound dimensions from the image header for PNG/JPEG/WebP.
+    const sniffed = sniffImageSize(imageBuffer, mimeType);
+    if (!sniffed) {
+      return fail(
+        'invalid_response',
+        `ComfyUI /view returned a malformed or unreadable ${mimeType} header`,
+      );
+    }
+    const maxDim = this.opts.maxImageDimension ?? DEFAULT_MAX_IMAGE_DIMENSION;
+    const maxPixels = this.opts.maxImagePixels ?? DEFAULT_MAX_IMAGE_PIXELS;
+    if (
+      sniffed.width <= 0 ||
+      sniffed.height <= 0 ||
+      sniffed.width > maxDim ||
+      sniffed.height > maxDim ||
+      sniffed.width * sniffed.height > maxPixels
+    ) {
+      return fail(
+        'invalid_response',
+        `ComfyUI /view image dimensions ${sniffed.width}x${sniffed.height} are out of allowed bounds (1..${maxDim}, max ${maxPixels} pixels)`,
+      );
+    }
 
     return {
       ok: true,
       image: imageBuffer,
-      mimeType: contentType,
-      width,
-      height,
+      mimeType,
+      width: sniffed.width,
+      height: sniffed.height,
       prompt,
       negativePrompt: opts?.negativePrompt,
       // The seed actually used — never the (possibly absent) caller value (PA-1).

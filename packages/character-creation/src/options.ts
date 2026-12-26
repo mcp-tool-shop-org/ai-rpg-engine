@@ -42,7 +42,12 @@ export function getAvailableTraits(
     }
   }
 
-  return catalog.traits.filter((t) => !selected.has(t.id) && !blocked.has(t.id));
+  return catalog.traits.filter(
+    (t) =>
+      !selected.has(t.id) &&
+      !blocked.has(t.id) &&
+      !(t.incompatibleWith?.some((incompat) => selected.has(incompat)) ?? false),
+  );
 }
 
 /**

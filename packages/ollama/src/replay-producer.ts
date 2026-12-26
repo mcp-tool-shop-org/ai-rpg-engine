@@ -4,9 +4,9 @@
 // Default path loads the project's ContentPack (emit-pack / content/pack.json)
 // onto the Engine and derives tick metrics from store events/globals.
 
-import { createRequire } from 'node:module';
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { withinRootRealSync } from './apply-preview.js';
 import {
   combatCore,
   inventoryCore,
@@ -24,7 +24,8 @@ import {
   createAbilityCore,
   registerStatusDefinitions,
 } from '@ai-rpg-engine/modules';
-import type { RulesetDefinition } from '@ai-rpg-engine/core';
+import { Engine as CoreEngine, type RulesetDefinition } from '@ai-rpg-engine/core';
+import { applyContentPack as schemaApplyContentPack, extractSessionContent as schemaExtractSessionContent } from '@ai-rpg-engine/content-schema';
 import type { ReplayProducer } from './chat-experiments.js';
 
 const DEFAULT_TICK_LIMIT = 30;
@@ -59,6 +60,8 @@ export type DefaultReplayProducerOptions = {
   Engine?: EngineConstructor;
   /** Inject applyContentPack so tests can observe pack load without core. */
   applyContentPack?: (engine: EngineLike, pack: unknown) => void;
+  /** Explicitly opt in to synthetic linear tick fallback when Engine simulation throws. Default: false (fail closed). */
+  allowSyntheticFallback?: boolean;
 };
 
 let cachedEngine: EngineConstructor | null | undefined;
@@ -87,13 +90,9 @@ function isWellShapedRulesetDefinition(v: Record<string, unknown>): boolean {
 
 function loadEngineSync(): EngineConstructor | null {
   if (cachedEngine !== undefined) return cachedEngine;
-  try {
-    const require = createRequire(import.meta.url);
-    const core = require('@ai-rpg-engine/core') as { Engine?: EngineConstructor };
-    cachedEngine = typeof core.Engine === 'function' ? core.Engine : null;
-  } catch {
-    cachedEngine = null;
-  }
+  cachedEngine = typeof CoreEngine === 'function'
+    ? (CoreEngine as unknown as EngineConstructor)
+    : null;
   return cachedEngine;
 }
 
@@ -169,29 +168,17 @@ function loadPlayableModules(pack: unknown | null): unknown[] {
 
 function loadApplySync(): ((engine: unknown, pack: unknown, options?: unknown) => unknown) | null {
   if (cachedApply !== undefined) return cachedApply;
-  try {
-    const require = createRequire(import.meta.url);
-    const schema = require('@ai-rpg-engine/content-schema') as {
-      applyContentPack?: (engine: unknown, pack: unknown, options?: unknown) => unknown;
-    };
-    cachedApply = typeof schema.applyContentPack === 'function' ? schema.applyContentPack : null;
-  } catch {
-    cachedApply = null;
-  }
+  cachedApply = typeof schemaApplyContentPack === 'function'
+    ? (schemaApplyContentPack as unknown as (engine: unknown, pack: unknown, options?: unknown) => unknown)
+    : null;
   return cachedApply;
 }
 
 function loadExtractSync(): ((pack: unknown) => { progressionTrees?: unknown[] }) | null {
   if (cachedExtract !== undefined) return cachedExtract;
-  try {
-    const require = createRequire(import.meta.url);
-    const schema = require('@ai-rpg-engine/content-schema') as {
-      extractSessionContent?: (pack: unknown) => { progressionTrees?: unknown[] };
-    };
-    cachedExtract = typeof schema.extractSessionContent === 'function' ? schema.extractSessionContent : null;
-  } catch {
-    cachedExtract = null;
-  }
+  cachedExtract = typeof schemaExtractSessionContent === 'function'
+    ? (schemaExtractSessionContent as unknown as (pack: unknown) => { progressionTrees?: unknown[] })
+    : null;
   return cachedExtract;
 }
 
@@ -223,13 +210,25 @@ export function loadProjectPack(
   contentPath?: string,
 ): unknown | null {
   const paths: string[] = [];
-  if (contentPath) paths.push(contentPath);
+  if (contentPath) {
+    if (projectRoot) {
+      const resolved = resolve(projectRoot, contentPath);
+      if (!withinRootRealSync(resolved, projectRoot)) {
+        throw new Error(`Refusing contentPath outside project root: ${contentPath}`);
+      }
+      paths.push(resolved);
+    } else {
+      paths.push(contentPath);
+    }
+  }
   if (projectRoot) {
     for (const rel of PACK_CANDIDATES) paths.push(join(projectRoot, rel));
   }
   for (const p of paths) {
     try {
       if (!existsSync(p)) continue;
+      if (projectRoot && !withinRootRealSync(p, projectRoot)) continue;
+      if (lstatSync(p).isSymbolicLink()) continue;
       const raw = readFileSync(p, 'utf-8');
       const parsed: unknown = JSON.parse(raw);
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
@@ -365,11 +364,7 @@ function runEngineReplay(
       real(eng, p, channels.length > 0 ? { channels } : undefined);
     });
     if (apply) {
-      try {
-        apply(engine, pack);
-      } catch {
-        // pack optional — still tick the engine
-      }
+      apply(engine, pack);
     }
   }
   const tickData = [];
@@ -412,11 +407,23 @@ export function createDefaultReplayProducer(
   return (seed, overrides, tickLimit) => {
     const ticks = clampTicks(tickLimit);
     const Engine = options.Engine ?? loadEngineSync();
-    if (!Engine) return syntheticReplay(seed, overrides, ticks);
+    if (!Engine) {
+      if (options.allowSyntheticFallback) {
+        return syntheticReplay(seed, overrides, ticks);
+      }
+      throw new Error(
+        'Cannot run replay: @ai-rpg-engine/core Engine failed to load (pass allowSyntheticFallback: true to opt into synthetic ticks)',
+      );
+    }
     try {
       return runEngineReplay(Engine, seed, overrides, ticks, options);
-    } catch {
-      return syntheticReplay(seed, overrides, ticks);
+    } catch (err) {
+      if (options.allowSyntheticFallback) {
+        const message = err instanceof Error ? err.message : String(err);
+        console.error(`[replay-producer] WARNING: simulation failed (${message}); returning synthetic fallback ticks`);
+        return syntheticReplay(seed, overrides, ticks);
+      }
+      throw err;
     }
   };
 }

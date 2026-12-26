@@ -1,0 +1,156 @@
+import { describe, it, expect, afterEach } from 'vitest';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { ComfyUIProvider } from './comfyui-provider.js';
+import { PlaceholderProvider } from './placeholder-provider.js';
+
+type MockServer = { url: string; close: () => Promise<void> };
+const servers: MockServer[] = [];
+
+async function startMock(handler: (req: IncomingMessage, res: ServerResponse) => void): Promise<MockServer> {
+  const server = createServer(handler);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as { port: number };
+  const mock = {
+    url: `http://127.0.0.1:${port}`,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+  servers.push(mock);
+  return mock;
+}
+
+function tinyPng(width = 8, height = 8, chunkType = 'IHDR', ihdrLen = 13): Buffer {
+  const buf = Buffer.alloc(24);
+  buf.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+  buf.writeUInt32BE(ihdrLen, 8);
+  buf.write(chunkType, 12, 'ascii');
+  buf.writeUInt32BE(width, 16);
+  buf.writeUInt32BE(height, 20);
+  return buf;
+}
+
+function flowWithView(view: (req: IncomingMessage, res: ServerResponse) => void) {
+  return (req: IncomingMessage, res: ServerResponse) => {
+    if (req.method === 'POST' && req.url === '/upload/image') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ name: 'init.png', subfolder: '../escape' }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/prompt') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ prompt_id: 'p1' }));
+      return;
+    }
+    if (req.url?.startsWith('/history/p1')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ p1: { outputs: { '7': { images: [{ filename: 'a.png', subfolder: '', type: 'output' }] } } } }));
+      return;
+    }
+    if (req.url?.startsWith('/view')) {
+      view(req, res);
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  };
+}
+
+afterEach(async () => {
+  while (servers.length) await servers.pop()!.close();
+});
+
+describe('external-io wave-2 regressions (image-gen)', () => {
+  it('F-49451f61: rejects SVG and mismatched magic bytes on /view', async () => {
+    const svgMock = await startMock(flowWithView((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml' });
+      res.end('<svg><script>alert(1)</script></svg>');
+    }));
+    const p1 = new ComfyUIProvider({ baseUrl: svgMock.url, pollIntervalMs: 5, timeoutMs: 500 });
+    const r1 = await p1.generate('test');
+    expect(r1.ok).toBe(false);
+    if (!r1.ok) expect(r1.code).toBe('not_an_image');
+
+    const spoofMock = await startMock(flowWithView((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'image/png; charset=binary' });
+      res.end('<svg></svg>');
+    }));
+    const p2 = new ComfyUIProvider({ baseUrl: spoofMock.url, pollIntervalMs: 5, timeoutMs: 500 });
+    const r2 = await p2.generate('test');
+    expect(r2.ok).toBe(false);
+    if (!r2.ok) expect(r2.code).toBe('not_an_image');
+  });
+
+  it('F-9429d522: rejects bad PNG IHDR chunk and oversized dimensions', async () => {
+    const badChunk = await startMock(flowWithView((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'image/png' });
+      res.end(tinyPng(8, 8, 'TEXT', 13));
+    }));
+    const p1 = new ComfyUIProvider({ baseUrl: badChunk.url, pollIntervalMs: 5, timeoutMs: 500 });
+    const r1 = await p1.generate('test');
+    expect(r1.ok).toBe(false);
+    if (!r1.ok) expect(r1.code).toBe('invalid_response');
+
+    const bomb = await startMock(flowWithView((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'image/png' });
+      res.end(tinyPng(100_000, 100_000));
+    }));
+    const p2 = new ComfyUIProvider({ baseUrl: bomb.url, pollIntervalMs: 5, timeoutMs: 500 });
+    const r2 = await p2.generate('test');
+    expect(r2.ok).toBe(false);
+    if (!r2.ok) expect(r2.code).toBe('invalid_response');
+  });
+
+  it('F-1ff18050: rejects traversal in model, lora, and upload subfolder', async () => {
+    const mock = await startMock(flowWithView((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'image/png' });
+      res.end(tinyPng());
+    }));
+    const p = new ComfyUIProvider({ baseUrl: mock.url, pollIntervalMs: 5, timeoutMs: 500 });
+    const rModel = await p.generate('test', { model: '../evil.safetensors' });
+    expect(rModel.ok).toBe(false);
+    const rLora = await p.generate('test', { loras: [{ name: '/etc/passwd' }] });
+    expect(rLora.ok).toBe(false);
+    const rUpload = await p.generate('test', { initImage: tinyPng() });
+    expect(rUpload.ok).toBe(false);
+  });
+
+  it('F-986238f4: rejects non-http(s) baseUrl, redacts credentials, and refuses 3xx redirects', async () => {
+    expect(() => new ComfyUIProvider({ baseUrl: 'file:///tmp/x' })).toThrow(/scheme/);
+
+    const redirMock = await startMock((_req, res) => {
+      res.writeHead(302, { Location: 'http://127.0.0.1:9/secret' });
+      res.end();
+    });
+    const u = new URL(redirMock.url);
+    expect(() => new ComfyUIProvider({ baseUrl: `http://alice:supersecret@${u.host}/?token=topsecret` })).toThrow(
+      /credentials/i,
+    );
+    const p = new ComfyUIProvider({ baseUrl: `${redirMock.url}/?token=topsecret`, pollIntervalMs: 5, timeoutMs: 500 });
+    const r = await p.generate('test');
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error).toMatch(/redirect/i);
+      expect(r.error).not.toContain('topsecret');
+      expect(r.hint ?? '').not.toContain('topsecret');
+    }
+  });
+
+  it('F-b91e1df8: clamps PlaceholderProvider dims and strips active SVG initImage', async () => {
+    const p = new PlaceholderProvider();
+    const huge = await p.generate('Portrait of Hero', { width: 1_000_000, height: 1_000_000 });
+    expect(huge.ok).toBe(true);
+    if (huge.ok) {
+      expect(huge.width).toBe(4096);
+      expect(huge.height).toBe(4096);
+    }
+
+    const evilSvg = new TextEncoder().encode('<svg onload="alert(1)"><script>alert(1)</script></svg>');
+    const res = await p.generate('Portrait of Safe', { initImage: evilSvg, width: 64, height: 64 });
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      const text = new TextDecoder().decode(res.image);
+      expect(text).not.toContain('<script');
+      expect(text).not.toContain('onload=');
+      expect(text).toContain('data-variant="1"');
+    }
+  });
+});

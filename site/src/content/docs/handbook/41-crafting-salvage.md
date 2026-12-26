@@ -5,13 +5,11 @@ sidebar:
   order: 41
 ---
 
-# Chapter 41 — Crafting, Salvage & Item Transformation
-
 Objects in AI RPG Engine can be found, tracked, and remembered — but until now, not changed. The crafting system adds salvage (items → materials), crafting (materials → items), repair, and modification — all responding to local scarcity, district mood, faction access, and item provenance.
 
 This is not a crafting minigame. Lookup-table recipes, deterministic yield tables, and context-driven quality modifiers produce emergent item-economy feedback with zero LLM calls and negligible token overhead.
 
-> **Shipped in v2.9 — crafting is live.** `createCraftingCore` (always-on in `buildWorldStack`) registers **`salvage`** / **`craft`** / **`repair`** / **`modify`** as numbered `crafting` menu entries over the authored recipe tables. Salvage consumes a carried item and writes materials to `actor.custom`; crafting/repair/modify draw those materials down against recipe inputs. The write finally lights the Director's Ledger **MATERIALS** and **RECIPES** sections, which shipped dark. As of v3.0, genre-flavored recipes resolve per-starter genre tables (seven of ten starters carry authored genre content; three fall back to the universal table), and `repair`/`modify` are numbered menu rows now — item×recipe pairing — alongside the free-text verb path.
+> **Shipped in v2.9 — crafting is live.** `createCraftingCore` (always-on in `buildWorldStack`) registers **`salvage`** / **`craft`** / **`repair`** / **`modify`** as numbered `crafting` menu entries over the authored recipe tables. Salvage consumes a carried item and writes materials to `actor.custom`; crafting/repair/modify draw those materials down against recipe inputs. The write finally lights the Director's Ledger **MATERIALS** and **RECIPES** sections, which shipped dark. All twelve starters wire `craftingGenre`: eight (`fantasy`, `cyberpunk`, `pirate`, `zombie`, `detective`, `colony`, `weird-west`, `merchant`) carry authored entries in `GENRE_RECIPES`, while four (`vampire`, `gladiator`, `ronin`, `bounty-hunter`) fall back to the universal table. `repair`/`modify` are numbered menu rows now — item×recipe pairing — alongside the free-text verb path.
 
 ---
 
@@ -112,6 +110,8 @@ Recipes are static lookup tables — genre-aware, tag-filtered, deterministic. T
 | cyberpunk | `modify-black-market-tune` | contraband×2 | Requires black market |
 | pirate | `modify-faction-mark` | luxuries×1 | Requires faction access |
 | weird-west | `modify-curse` | contraband×1 | Adds cursed flag |
+
+`detective`, `colony`, and `merchant` also have entries in `GENRE_RECIPES` (`packages/modules/src/crafting-recipes.ts`); `vampire`, `gladiator`, `ronin`, and `bounty-hunter` currently use the universal recipes above.
 
 ### Recipe Filtering
 

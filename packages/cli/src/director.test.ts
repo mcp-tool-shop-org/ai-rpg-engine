@@ -3,7 +3,22 @@
 // director-mode formatter, and a throwing formatter degrades to one bounded
 // line while its siblings render.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+
+let origTerm: string | undefined;
+let origAscii: string | undefined;
+beforeAll(() => {
+  origTerm = process.env.TERM;
+  origAscii = process.env.ASCII_ONLY;
+  if (process.env.TERM === 'dumb') process.env.TERM = 'xterm-256color';
+  delete process.env.ASCII_ONLY;
+});
+afterAll(() => {
+  if (origTerm === undefined) delete process.env.TERM;
+  else process.env.TERM = origTerm;
+  if (origAscii === undefined) delete process.env.ASCII_ONLY;
+  else process.env.ASCII_ONLY = origAscii;
+});
 import { createGame } from '@ai-rpg-engine/starter-fantasy';
 import { createGame as createGladiatorGame } from '@ai-rpg-engine/starter-gladiator';
 import {

@@ -220,12 +220,33 @@ function isObj(v: unknown): v is Record<string, unknown> {
 
 // --- Sub-schema validators ---
 
+function vScalarParams(c: Checker, params: Record<string, unknown>, paramsPath: string): void {
+  for (const [k, val] of Object.entries(params)) {
+    const t = typeof val;
+    if (t !== 'string' && t !== 'number' && t !== 'boolean') {
+      c.errors.push({
+        path: `${paramsPath}.${k}`,
+        message: 'must be a string, finite number, or boolean',
+      });
+    } else if (t === 'number' && !Number.isFinite(val as number)) {
+      c.errors.push({
+        path: `${paramsPath}.${k}`,
+        message: finiteNumMessage(`params.${k}`, val, false),
+      });
+    }
+  }
+}
+
 function vConditionSpec(path: string, v: unknown): ValidationError[] {
   if (!isObj(v)) return [{ path, message: 'must be an object' }];
   const c = checker(path);
   reqStr(c, v, 'type');
-  if (v.params !== undefined && !isObj(v.params)) {
-    c.errors.push({ path: `${path}.params`, message: 'must be an object' });
+  if (v.params !== undefined) {
+    if (!isObj(v.params)) {
+      c.errors.push({ path: `${path}.params`, message: 'must be an object' });
+    } else {
+      vScalarParams(c, v.params, `${path}.params`);
+    }
   }
   return c.errors;
 }
@@ -235,8 +256,24 @@ function vEffectDefinition(path: string, v: unknown): ValidationError[] {
   const c = checker(path);
   reqStr(c, v, 'type');
   optEnum(c, v, 'target', ['actor', 'target', 'zone']);
-  if (v.params !== undefined && !isObj(v.params)) {
-    c.errors.push({ path: `${path}.params`, message: 'must be an object' });
+  if (v.params !== undefined) {
+    if (!isObj(v.params)) {
+      c.errors.push({ path: `${path}.params`, message: 'must be an object' });
+    } else {
+      vScalarParams(c, v.params, `${path}.params`);
+    }
+  }
+  return c.errors;
+}
+
+function vRewardDefinition(path: string, v: unknown): ValidationError[] {
+  if (!isObj(v)) return [{ path, message: 'must be an object' }];
+  const c = checker(path);
+  reqStr(c, v, 'type');
+  if (!isObj(v.params)) {
+    c.errors.push({ path: `${path}.params`, message: 'required object' });
+  } else {
+    vScalarParams(c, v.params, `${path}.params`);
   }
   return c.errors;
 }
@@ -265,6 +302,9 @@ function vResourceCost(path: string, v: unknown): ValidationError[] {
   const c = checker(path);
   reqStr(c, v, 'resourceId');
   reqNum(c, v, 'amount');
+  if (typeof v.amount === 'number' && Number.isFinite(v.amount) && v.amount < 0) {
+    c.errors.push({ path: `${path}.amount`, message: 'must be a non-negative number' });
+  }
   return c.errors;
 }
 
@@ -282,6 +322,15 @@ function vDurationSpec(path: string, v: unknown): ValidationError[] {
   const c = checker(path);
   reqEnum(c, v, 'type', ['ticks', 'permanent', 'conditional']);
   optNum(c, v, 'value');
+  if (typeof v.value === 'number' && Number.isFinite(v.value)) {
+    if (v.type === 'ticks') {
+      if (!Number.isInteger(v.value) || v.value < 1) {
+        c.errors.push({ path: `${path}.value`, message: 'ticks duration value must be a positive integer' });
+      }
+    } else if (v.value < 0) {
+      c.errors.push({ path: `${path}.value`, message: 'must be a non-negative number' });
+    }
+  }
   if (v.condition !== undefined) {
     c.errors.push(...vConditionSpec(`${path}.condition`, v.condition));
   }
@@ -383,6 +432,9 @@ export function validateAbilityDefinition(v: unknown, path = 'AbilityDefinition'
     c.errors.push(...vArr(`${path}.effects`, v.effects, vEffectDefinition));
   }
   optNum(c, v, 'cooldown');
+  if (typeof v.cooldown === 'number' && Number.isFinite(v.cooldown) && v.cooldown < 0) {
+    c.errors.push({ path: `${path}.cooldown`, message: 'must be a non-negative number' });
+  }
   c.errors.push(...optArr(`${path}.requirements`, v.requirements, vConditionSpec));
   return { ok: c.errors.length === 0, errors: c.errors };
 }
@@ -395,6 +447,9 @@ export function validateStatusDefinition(v: unknown, path = 'StatusDefinition'):
   reqStrArr(c, v, 'tags');
   reqEnum(c, v, 'stacking', ['replace', 'stack', 'refresh']);
   optNum(c, v, 'maxStacks');
+  if (typeof v.maxStacks === 'number' && Number.isFinite(v.maxStacks) && (!Number.isInteger(v.maxStacks) || v.maxStacks < 1)) {
+    c.errors.push({ path: `${path}.maxStacks`, message: 'must be a positive integer' });
+  }
   if (v.duration !== undefined) {
     c.errors.push(...vDurationSpec(`${path}.duration`, v.duration));
   }
@@ -711,6 +766,38 @@ export function validateRuleProfile(v: unknown, path = 'RuleProfile'): Validatio
   return { ok: c.errors.length === 0, errors: c.errors };
 }
 
+/**
+ * Structural PackFactionRecord (F-4432e397). id/name/disposition required
+ * non-empty strings; reputation required finite number.
+ */
+export function validateFactionRecord(v: unknown, path = 'FactionRecord'): ValidationResult {
+  if (!isObj(v)) return fail([{ path, message: 'must be an object' }]);
+  const c = checker(path);
+  reqStr(c, v, 'id');
+  reqStr(c, v, 'name');
+  reqNum(c, v, 'reputation');
+  reqStr(c, v, 'disposition');
+  return { ok: c.errors.length === 0, errors: c.errors };
+}
+
+/**
+ * Structural EntityAiState (F-4432e397). profileId required non-empty string;
+ * goals/fears optional string arrays; alertLevel optional finite number;
+ * knowledge optional plain object.
+ */
+export function validateEntityAiState(v: unknown, path = 'EntityAiState'): ValidationResult {
+  if (!isObj(v)) return fail([{ path, message: 'must be an object ({ profileId, goals?, fears?, alertLevel?, knowledge? })' }]);
+  const c = checker(path);
+  reqStr(c, v, 'profileId');
+  optStrArr(c, v, 'goals');
+  optStrArr(c, v, 'fears');
+  optNum(c, v, 'alertLevel');
+  if (v.knowledge !== undefined && !isObj(v.knowledge)) {
+    c.errors.push({ path: `${path}.knowledge`, message: 'must be an object if provided' });
+  }
+  return { ok: c.errors.length === 0, errors: c.errors };
+}
+
 export function validateRoomDefinition(v: unknown, path = 'RoomDefinition'): ValidationResult {
   if (!isObj(v)) return fail([{ path, message: 'must be an object' }]);
   const c = checker(path);
@@ -745,8 +832,10 @@ export function validateQuestDefinition(v: unknown, path = 'QuestDefinition'): V
   } else {
     const stages = v.stages as unknown[];
     // Collect ids first so nextStage/failStage can resolve against this quest
-    // the same way dialogue nextNodeId resolves against node keys (F-640e9025).
+    // the same way dialogue nextNodeId resolves against node keys (F-640e9025),
+    // and flag duplicate stage IDs (F-f1bf7597).
     const stageIds = new Set<string>();
+    const seenStageIds = new Set<string>();
     for (const s of stages) {
       if (isObj(s) && typeof s.id === 'string' && s.id.length > 0) stageIds.add(s.id);
     }
@@ -758,6 +847,15 @@ export function validateQuestDefinition(v: unknown, path = 'QuestDefinition'): V
       } else {
         const sc = checker(sp);
         reqStr(sc, s, 'id');
+        if (typeof s.id === 'string' && s.id.length > 0) {
+          if (seenStageIds.has(s.id)) {
+            sc.errors.push({
+              path: `${sp}.id`,
+              message: `duplicate stage id "${s.id}" — stage ids within a quest must be unique`,
+            });
+          }
+          seenStageIds.add(s.id);
+        }
         reqStr(sc, s, 'name');
         optStr(sc, s, 'description');
         optStrArr(sc, s, 'objectives');
@@ -798,6 +896,7 @@ export function validateQuestDefinition(v: unknown, path = 'QuestDefinition'): V
     }
   }
   c.errors.push(...optArr(`${path}.triggers`, v.triggers, vTriggerDefinition));
+  c.errors.push(...optArr(`${path}.rewards`, v.rewards, vRewardDefinition));
   c.errors.push(...optArr(`${path}.failConditions`, v.failConditions, vConditionSpec));
   return { ok: c.errors.length === 0, errors: c.errors };
 }
@@ -935,6 +1034,8 @@ export function validateProgressionTreeDefinition(v: unknown, path = 'Progressio
     c.errors.push({ path: `${path}.nodes`, message: 'required array of ProgressionNode' });
   } else {
     const nodeIds = new Set((v.nodes as unknown[]).filter(isObj).map((n) => n.id));
+    const seenNodeIds = new Set<string>();
+    const requiresGraph = new Map<string, string[]>();
     for (let i = 0; i < (v.nodes as unknown[]).length; i++) {
       const n = (v.nodes as unknown[])[i];
       const np = `${path}.nodes[${i}]`;
@@ -943,9 +1044,19 @@ export function validateProgressionTreeDefinition(v: unknown, path = 'Progressio
       } else {
         const nc = checker(np);
         reqStr(nc, n, 'id');
+        if (typeof n.id === 'string' && n.id.length > 0) {
+          if (seenNodeIds.has(n.id)) {
+            nc.errors.push({
+              path: `${np}.id`,
+              message: `duplicate node id "${n.id}" — progression node ids must be unique`,
+            });
+          }
+          seenNodeIds.add(n.id);
+        }
         reqStr(nc, n, 'name');
         optStr(nc, n, 'description');
         reqNum(nc, n, 'cost');
+        const validReqs: string[] = [];
         if (n.requires !== undefined) {
           if (!Array.isArray(n.requires)) {
             nc.errors.push({ path: `${np}.requires`, message: 'must be an array' });
@@ -956,9 +1067,14 @@ export function validateProgressionTreeDefinition(v: unknown, path = 'Progressio
                 nc.errors.push({ path: `${np}.requires[${j}]`, message: 'must be a string' });
               } else if (!nodeIds.has(req)) {
                 nc.errors.push({ path: `${np}.requires[${j}]`, message: `references missing node "${req}"` });
+              } else {
+                validReqs.push(req);
               }
             }
           }
+        }
+        if (typeof n.id === 'string' && n.id.length > 0 && !requiresGraph.has(n.id)) {
+          requiresGraph.set(n.id, validReqs);
         }
         if (!Array.isArray(n.effects)) {
           nc.errors.push({ path: `${np}.effects`, message: 'required array' });
@@ -967,6 +1083,35 @@ export function validateProgressionTreeDefinition(v: unknown, path = 'Progressio
         }
         c.errors.push(...nc.errors);
       }
+    }
+
+    // Cycle detection over node.requires (F-f1bf7597): 0=unvisited, 1=visiting, 2=visited.
+    const state = new Map<string, number>();
+    const reportedCycles = new Set<string>();
+    const dfs = (id: string, stack: string[]): void => {
+      state.set(id, 1);
+      stack.push(id);
+      for (const req of requiresGraph.get(id) ?? []) {
+        const s = state.get(req) ?? 0;
+        if (s === 1) {
+          const cycleStart = stack.indexOf(req);
+          const cycle = [...stack.slice(cycleStart), req].join(' -> ');
+          if (!reportedCycles.has(cycle)) {
+            reportedCycles.add(cycle);
+            c.errors.push({
+              path: `${path}.nodes`,
+              message: `circular progression dependency detected: ${cycle}`,
+            });
+          }
+        } else if (s === 0 && requiresGraph.has(req)) {
+          dfs(req, stack);
+        }
+      }
+      stack.pop();
+      state.set(id, 2);
+    };
+    for (const id of requiresGraph.keys()) {
+      if ((state.get(id) ?? 0) === 0) dfs(id, []);
     }
   }
   return { ok: c.errors.length === 0, errors: c.errors };
@@ -1181,8 +1326,8 @@ export function validateAbilityPack(
   // Duplicate ID detection
   const seenIds = new Set<string>();
 
-  // Track data for pack-level advisories
-  const statusTagCounts: Record<string, number> = {};
+  // Track data for pack-level advisories (Map prevents Object.prototype key collisions; F-8313eccc)
+  const statusTagCounts = new Map<string, number>();
   let totalApplyStatusAbilities = 0;
   // F-1ba7db23: keyed by the ability's REAL index (not push order). A plain
   // `number[]` filled with `.push()` inside a loop that `continue`s past
@@ -1281,7 +1426,7 @@ export function validateAbilityPack(
         // Track apply-status tags for pack-level advisory
         if (effect.type === 'apply-status' && typeof params.statusId === 'string') {
           totalApplyStatusAbilities++;
-          statusTagCounts[params.statusId] = (statusTagCounts[params.statusId] ?? 0) + 1;
+          statusTagCounts.set(params.statusId, (statusTagCounts.get(params.statusId) ?? 0) + 1);
         }
 
         // Track damage
@@ -1319,7 +1464,7 @@ export function validateAbilityPack(
 
   // Pack-level advisory: excessive-duplicate-semantics
   if (totalApplyStatusAbilities > 0 && abilities.length > 1) {
-    for (const [statusId, count] of Object.entries(statusTagCounts)) {
+    for (const [statusId, count] of statusTagCounts.entries()) {
       if (count / abilities.length > 0.5) {
         advisories.push({
           path,

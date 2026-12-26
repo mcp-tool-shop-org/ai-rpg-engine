@@ -50,7 +50,7 @@ const engine = new Engine({
   modules: [],
 });
 
-const state = engine.getState();
+const state = engine.world;
 ```
 
 ## Documentation

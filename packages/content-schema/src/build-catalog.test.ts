@@ -168,4 +168,10 @@ describe('validateBuildCatalog — structural validation', () => {
     expect(r.ok).toBe(false);
     expect(r.errors.some((e) => e.message.includes('duplicate trait id'))).toBe(true);
   });
+
+  it('F-e8614cda: rejects fractional requiredFlaws/maxTraits and negative maxTraits', () => {
+    expect(validateBuildCatalog(catalog({ requiredFlaws: 1.5 })).ok).toBe(false);
+    expect(validateBuildCatalog(catalog({ maxTraits: 2.5 })).ok).toBe(false);
+    expect(validateBuildCatalog(catalog({ requiredFlaws: 0, maxTraits: -1 })).ok).toBe(false);
+  });
 });

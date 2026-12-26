@@ -2,6 +2,8 @@
 
 A guide to building simulation-driven RPG worlds — from first room to experiment-driven balancing.
 
+Current release: **v4.1.1** (`digest_spec_version: 2` integer-scaled canonical state digest, six built-in intent profiles including `passive` and `follower`, negotiated sidecar `felt` audio payloads, and browser-pure SHA-256). See the [CHANGELOG](https://github.com/mcp-tool-shop-org/ai-rpg-engine/blob/main/CHANGELOG.md) for upgrade notes.
+
 ---
 
 ## Start Here
@@ -186,6 +188,7 @@ build → simulate → analyze → tune → experiment
 40. [Economy, Scarcity & Trade](./40-economy-trade.md)
 41. [Crafting, Salvage & Item Transformation](./41-crafting-salvage.md)
 42. [Quest Webs & Emergent Opportunities](./42-quest-webs.md)
+42a. [Social Leverage & Opportunities](./42a-social-leverage-opportunities.md)
 43. [Endgames & Campaign Conclusions](./43-endgames.md)
 
 ### Part X — Composition
@@ -216,6 +219,11 @@ See also: [Profile Roadmap](../profile-roadmap.md) — the original "why profile
 - [B. Schema Reference](./appendix-b-schema-reference.md)
 - [C. Module API Reference](./appendix-c-module-api.md)
 - [D. CLI Reference](./appendix-d-cli-reference.md)
+
+### Optional Adapters
+
+60. [XRPL Ledger Adapter](./60-xrpl-ledger-adapter.md)
+61. [XRPL NFT Gear](./61-xrpl-nft-gear.md)
 
 ---
 

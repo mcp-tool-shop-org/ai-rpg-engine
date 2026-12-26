@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { CharacterBuild } from '@ai-rpg-engine/character-creation';
-import { createProfile, incrementTurns, setCustom, getProfileSummary } from './profile.js';
+import { createProfile, touch, incrementTurns, setCustom, getProfileSummary } from './profile.js';
 import { addInjury, healInjury } from './injuries.js';
 import { serializeProfile } from './serialize.js';
 import { PROFILE_VERSION } from './types.js';
@@ -200,5 +203,32 @@ describe('getProfileSummary', () => {
     const injuryId = profile.injuries[0]!.id;
     const healed = healInjury(profile, injuryId, 'turn-12').profile;
     expect(getProfileSummary(healed).activeInjuries).toEqual([]);
+  });
+});
+
+describe('deterministic timestamps (F-988766d5) & package manifest (F-e055547e)', () => {
+  it('createProfile and touch/mutators are deterministic with no wall-clock drift', () => {
+    const a = createProfile(testBuild, testStats, testResources, testTags, 'fantasy');
+    const b = createProfile(testBuild, testStats, testResources, testTags, 'fantasy');
+    expect(a.createdAt).toBe('tick:0');
+    expect(a.updatedAt).toBe('tick:0');
+    expect(serializeProfile(a)).toBe(serializeProfile(b));
+
+    const customTime = createProfile(testBuild, testStats, testResources, testTags, 'fantasy', undefined, undefined, 'tick:12');
+    expect(customTime.createdAt).toBe('tick:12');
+    expect(customTime.updatedAt).toBe('tick:12');
+
+    const touched = touch(a, 'tick:5');
+    expect(touched.updatedAt).toBe('tick:5');
+    const mutated = incrementTurns(touched, 2);
+    expect(mutated.updatedAt).toBe('tick:5');
+  });
+
+  it('declares @ai-rpg-engine/core in package.json dependencies for public .d.ts resolution', () => {
+    const pkgPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json');
+    const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as {
+      dependencies?: Record<string, string>;
+    };
+    expect(pkg.dependencies?.['@ai-rpg-engine/core']).toBe('^4.0.0');
   });
 });

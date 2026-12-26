@@ -5,8 +5,6 @@ sidebar:
   order: 55
 ---
 
-# Build a Combat Pack Profile
-
 This chapter teaches pack authors how to give a world its combat identity using the builder helpers shipped in `@ai-rpg-engine/modules`.
 
 For the overview of how combat works: [Combat Overview](49a-combat-overview.md)
@@ -299,4 +297,4 @@ const formulas = buildCombatFormulas({
 - [Combat Overview](49a-combat-overview.md) — the six pillars, actions, states
 - [Composition Guide](57-composition-guide.md) — full game composition workflow
 - [Tuning Philosophy](56-tuning-philosophy.md) — what to tune vs leave alone
-- [Plug-in Profiles](59-plugin-profiles.md) — per-entity rule resolution (shipped v2.5)
+- [Plug-in Profiles](59-plugin-profiles.md) — per-entity rule resolution (shipped v2.5); origin vision in the [Profile Roadmap](../profile-roadmap.md)

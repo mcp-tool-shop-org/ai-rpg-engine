@@ -83,7 +83,7 @@ export type MutationRule = {
 
 /** Configuration for the rumor engine */
 export type RumorEngineConfig = {
-  /** Max hops before rumor status becomes 'fading' (default: 5) */
+  /** Max hops before a spreading rumor transitions to 'established' (default: 5) */
   maxHops?: number;
   /** Confidence decay per hop (default: 0.1) */
   confidenceDecayPerHop?: number;

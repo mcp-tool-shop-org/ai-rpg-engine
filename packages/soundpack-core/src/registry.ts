@@ -77,11 +77,20 @@ export class SoundRegistry {
 
     for (const entry of manifest.entries) {
       // Defensive: with validation off, a malformed entry could still be a
-      // primitive. Skip it with a warning rather than throwing on entry.id.
-      if (!entry || typeof entry !== 'object') {
+      // primitive, array, or object with missing/non-string id. Skip with a
+      // warning rather than throwing later on localeCompare/get.
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
         warnings.push({
           field: 'entries[]',
           message: `skipped a non-object entry in pack "${manifest.name}"; each entry must be a SoundEntry object`,
+        });
+        continue;
+      }
+
+      if (typeof entry.id !== 'string' || entry.id.length === 0) {
+        warnings.push({
+          field: 'entries[].id',
+          message: `skipped an entry with missing or non-string id in pack "${manifest.name}"; each entry must have a non-empty string id`,
         });
         continue;
       }
@@ -142,7 +151,7 @@ export class SoundRegistry {
   pickVariant(id: string, roll: number): string | undefined {
     const entry = this.entries.get(id);
     if (!entry || entry.variants.length === 0) return undefined;
-    const clamped = Math.min(Math.max(roll, 0), 1);
+    const clamped = clampRoll(roll);
     const idx = Math.min(Math.floor(clamped * entry.variants.length), entry.variants.length - 1);
     return entry.variants[idx];
   }
@@ -245,12 +254,16 @@ export function hashRoll(id: string): number {
   return (h >>> 0) / 4294967296;
 }
 
+function clampRoll(roll: number): number {
+  return Number.isFinite(roll) ? Math.min(Math.max(roll, 0), 1) : 0;
+}
+
 function pickLoop(entries: SoundEntry[], roll: number): SoundEntry | undefined {
   const matches = entries
     .filter((e) => e.durationClass === 'long-loop' || e.durationClass === 'short-loop')
     .sort((a, b) => a.id.localeCompare(b.id));
   if (matches.length === 0) return undefined;
-  const clamped = Math.min(Math.max(roll, 0), 1);
+  const clamped = clampRoll(roll);
   const idx = Math.min(Math.floor(clamped * matches.length), matches.length - 1);
   return matches[idx];
 }
@@ -261,7 +274,7 @@ function pickOneshot(entries: SoundEntry[], roll: number): SoundEntry | undefine
     .filter((e) => e.durationClass === 'oneshot')
     .sort((a, b) => a.id.localeCompare(b.id));
   if (matches.length === 0) return undefined;
-  const clamped = Math.min(Math.max(roll, 0), 1);
+  const clamped = clampRoll(roll);
   const idx = Math.min(Math.floor(clamped * matches.length), matches.length - 1);
   return matches[idx];
 }

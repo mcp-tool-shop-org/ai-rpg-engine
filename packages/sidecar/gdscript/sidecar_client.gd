@@ -12,6 +12,7 @@ extends RefCounted
 class_name SidecarAttachClient
 
 const MAX_MESSAGE_BYTES := 16 * 1024 * 1024
+const MAX_PATCH_ARRAY_SIZE := 65536
 const DIGEST_SPEC_VERSION := 2
 
 const METHOD_INITIALIZE := "initialize"
@@ -105,9 +106,16 @@ func initialize(capabilities: Dictionary = { "notifications": true, "hashes": tr
 
 
 func snapshot(params: Dictionary = {}) -> int:
+	if _closed:
+		rpc_error.emit(-32004, "session is closed; further methods are refused.", { "method": METHOD_SNAPSHOT })
+		return -1
+	if _snapshot_in_flight == 0:
+		_queued_ticks.clear()
 	_snapshot_in_flight += 1
-	_queued_ticks.clear()
-	return _request(METHOD_SNAPSHOT, params)
+	var id := _request(METHOD_SNAPSHOT, params)
+	if id < 0:
+		_snapshot_in_flight = maxi(0, _snapshot_in_flight - 1)
+	return id
 
 
 func submit_action(verb: String, extra: Dictionary = {}) -> int:
@@ -150,18 +158,32 @@ func shutdown() -> int:
 
 
 func _request(method: String, params: Dictionary) -> int:
+	if _closed:
+		rpc_error.emit(-32004, "session is closed; further methods are refused.", { "method": method })
+		return -1
 	var id := _next_id
 	_next_id += 1
 	_pending[id] = { "method": method, "started": Time.get_ticks_msec() }
-	_send({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
+	var err := _send({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
+	if err != OK:
+		_pending.erase(id)
+		rpc_error.emit(-32603, "failed to send request %s (err=%d)" % [method, err], { "method": method, "id": id })
+		return -1
 	return id
 
 
-func _send(msg: Dictionary) -> void:
+func _send(msg: Dictionary) -> int:
 	var frame := framing.encode_message(msg)
-	if frame.is_empty() or _socket == null:
-		return
-	_socket.put_data(frame)
+	if frame.is_empty():
+		return ERR_INVALID_DATA
+	if _socket == null:
+		return OK
+	var err := _socket.put_data(frame)
+	if err != OK:
+		push_warning("[sidecar] socket put_data failed with error %d" % err)
+		_fail_transport("write error %d" % err)
+		return err
+	return OK
 
 
 func _on_framing_error(kind: String, detail: String) -> void:
@@ -201,7 +223,8 @@ func _check_timeouts() -> void:
 		rpc_error.emit(-32603, "request timed out", { "method": method, "id": id })
 		if method == METHOD_SNAPSHOT and _snapshot_in_flight > 0:
 			_snapshot_in_flight -= 1
-			_flush_queued_ticks()
+			if _snapshot_in_flight == 0:
+				_flush_queued_ticks()
 
 
 func _fail_pending() -> void:
@@ -231,11 +254,16 @@ func _on_message(msg: Dictionary) -> void:
 	var method: String = _pending_method(id)
 	_pending.erase(id)
 	if msg.has("error"):
-		var err: Dictionary = msg["error"]
-		rpc_error.emit(int(err.get("code", 0)), str(err.get("message", "")), err.get("data", null))
+		var raw_err: Variant = msg["error"]
+		if typeof(raw_err) == TYPE_DICTIONARY:
+			var err := raw_err as Dictionary
+			rpc_error.emit(int(err.get("code", 0)), str(err.get("message", "")), err.get("data", null))
+		else:
+			rpc_error.emit(-32603, str(raw_err), null)
 		if method == METHOD_SNAPSHOT and _snapshot_in_flight > 0:
 			_snapshot_in_flight -= 1
-			_flush_queued_ticks()
+			if _snapshot_in_flight == 0:
+				_flush_queued_ticks()
 		return
 	var result: Variant = msg.get("result", {})
 	if method == METHOD_INITIALIZE:
@@ -283,15 +311,18 @@ func _handle_notification(method: String, params: Variant) -> void:
 
 func _apply_snapshot(result: Variant) -> void:
 	var snap: Dictionary = result if typeof(result) == TYPE_DICTIONARY else {}
-	mirrored_state = apply_patches({}, snap.get("delta", []))
-	has_baseline = true
-	applied_snapshot_seq = int(snap.get("snapshotSeq", applied_snapshot_seq + 1))
-	_note_position(int(snap.get("tick", 0)), str(snap.get("hash", "")))
-	if canonical_hashes and snap.has("canonicalHash"):
-		_check_canonical(int(snap.get("tick", 0)), str(snap["canonicalHash"]))
+	var seq := int(snap.get("snapshotSeq", applied_snapshot_seq + 1))
+	if not has_baseline or seq >= applied_snapshot_seq:
+		mirrored_state = apply_patches({}, snap.get("delta", []))
+		has_baseline = true
+		applied_snapshot_seq = seq
+		_note_position(int(snap.get("tick", 0)), str(snap.get("hash", "")))
+		if canonical_hashes and snap.has("canonicalHash"):
+			_check_canonical(int(snap.get("tick", 0)), str(snap["canonicalHash"]))
 	if _snapshot_in_flight > 0:
 		_snapshot_in_flight -= 1
-	_flush_queued_ticks()
+	if _snapshot_in_flight == 0:
+		_flush_queued_ticks()
 
 
 func _flush_queued_ticks() -> void:
@@ -344,6 +375,34 @@ func _check_canonical(tick_n: int, expected: String) -> void:
 		stale.emit({ "tick": tick_n, "expected": expected, "actual": actual, "kind": "canonical" })
 
 
+static func _to_array_index(key: Variant) -> int:
+	var idx := -1
+	match typeof(key):
+		TYPE_INT:
+			idx = int(key)
+		TYPE_FLOAT:
+			var f := float(key)
+			if is_nan(f) or is_inf(f) or f != floor(f):
+				return -1
+			if f < 0.0 or f >= float(MAX_PATCH_ARRAY_SIZE):
+				return -1
+			idx = int(f)
+		TYPE_STRING:
+			var s := str(key)
+			if s.is_empty() or not s.is_valid_int():
+				return -1
+			if s.begins_with("-") or s.begins_with("+"):
+				return -1
+			if s.length() > 9:
+				return -1
+			idx = int(s)
+		_:
+			return -1
+	if idx < 0 or idx >= MAX_PATCH_ARRAY_SIZE:
+		return -1
+	return idx
+
+
 static func apply_patches(target: Variant, patches: Variant) -> Variant:
 	var root: Variant = target
 	if typeof(patches) != TYPE_ARRAY:
@@ -362,12 +421,17 @@ static func apply_patches(target: Variant, patches: Variant) -> Variant:
 		var key: Variant = path[path.size() - 1]
 		if op == "remove":
 			if typeof(parent) == TYPE_ARRAY:
-				(parent as Array).remove_at(int(key))
+				var idx := _to_array_index(key)
+				var arr := parent as Array
+				if idx >= 0 and idx < arr.size():
+					arr.remove_at(idx)
 			elif typeof(parent) == TYPE_DICTIONARY:
 				(parent as Dictionary).erase(str(key))
 		else:
 			if typeof(parent) == TYPE_ARRAY:
-				var idx := int(key)
+				var idx := _to_array_index(key)
+				if idx < 0:
+					continue
 				var arr := parent as Array
 				while arr.size() <= idx:
 					arr.append(null)
@@ -385,8 +449,10 @@ static func _resolve_parent(root: Variant, path: Array) -> Variant:
 		var key: Variant = path[i]
 		var next: Variant = null
 		if typeof(node) == TYPE_ARRAY:
-			var idx := int(key)
-			if idx >= 0 and idx < (node as Array).size():
+			var idx := _to_array_index(key)
+			if idx < 0:
+				return null
+			if idx < (node as Array).size():
 				next = (node as Array)[idx]
 		else:
 			next = (node as Dictionary).get(str(key), null)
@@ -397,7 +463,9 @@ static func _resolve_parent(root: Variant, path: Array) -> Variant:
 			else:
 				next = {}
 			if typeof(node) == TYPE_ARRAY:
-				var idx := int(key)
+				var idx := _to_array_index(key)
+				if idx < 0:
+					return null
 				var arr := node as Array
 				while arr.size() <= idx:
 					arr.append(null)

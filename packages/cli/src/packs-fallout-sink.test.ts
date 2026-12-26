@@ -367,44 +367,6 @@ function resolveThroughVerb(
 }
 
 /**
- * Drive a real session to a NATURAL LAPSE through the world tick.
- *
- * NOT atomic, and it cannot be: `spawn-pressure`'s only reachable producer is
- * `bounty/expired`, and expiry happens inside a world tick that moves a dozen
- * stores at once. Attribution is recovered a different way — the sink stamps
- * every pressure it spawns with `opportunity:<the resolved offer's id>`, so
- * the audit can tell its write apart from the pressure rules' own without
- * needing the round to be quiet.
- */
-function resolveThroughLapse(
-  packId: string,
-  kind: OpportunityKind,
-  profile: SessionProfile = 'wandering',
-): Reached {
-  const pack = packById(packId);
-  const { engine, offer, round } = playUntilOffered(pack, kind, profile);
-  opportunityOp(engine, offer, 'accept');
-
-  const before = structuredClone(engine.world) as WorldState;
-  const cursor = engine.world.eventLog.length;
-  const visits = new Map<string, number>();
-  const fullHp = engine.world.entities[engine.world.playerId]?.resources?.hp ?? 0;
-
-  for (let r = round; r < round + 40; r++) {
-    const me = engine.world.entities[engine.world.playerId];
-    if (!me) break;
-    if (fullHp > 0 && me.resources) me.resources.hp = fullHp;
-    playerHalfRound(engine, r, profile, visits);
-    runHostileRound(engine, pack, { log: NOOP });
-    const still = getPersistedOpportunities(engine.world).find((o) => o.id === offer.id);
-    if (!still || still.status === 'expired') {
-      return { before, after: engine.world, announced: announcedSince(engine, cursor) };
-    }
-  }
-  throw new Error(`\`${kind}\` never lapsed — its deadline was ${String(offer.turnsRemaining)}`);
-}
-
-/**
  * Every drive the audit needs, each one a real played session. Chosen for
  * COVERAGE per drive — `salt-road-ledger`'s completed contract alone announces
  * five distinct effect types — because each entry costs up to POR_ROUNDS of

@@ -145,6 +145,18 @@ describe('haggle', () => {
     const [rejected] = eventsOfType(engine, 'action.rejected');
     expect(String(rejected.payload.reason)).toContain('liquidity');
   });
+
+  it('rejects self-targeting and out-of-zone counterparties (F-7c85fdc9)', () => {
+    const engine = harness();
+    engine.submitAction('haggle', { targetIds: ['factor'] });
+    expect(eventsOfType(engine, 'merchant.price.haggled')).toHaveLength(0);
+    expect(String(eventsOfType(engine, 'action.rejected')[0].payload.reason)).toContain('yourself');
+
+    engine.world.entities['broker-inaya'].zoneId = 'weighing-floor';
+    engine.submitAction('haggle', { targetIds: ['broker-inaya'] });
+    expect(eventsOfType(engine, 'merchant.price.haggled')).toHaveLength(0);
+    expect(String(eventsOfType(engine, 'action.rejected')[1].payload.reason)).toContain('not here');
+  });
 });
 
 describe('consign — the obligation lifecycle', () => {
@@ -200,6 +212,18 @@ describe('consign — the obligation lifecycle', () => {
     engine.submitAction('consign', { parameters: { itemId: 'saffron-brick' }, targetIds: ['broker-inaya'] });
     expect(getOpenObligations(engine.world)).toHaveLength(0);
     expect(eventsOfType(engine, 'action.rejected')).toHaveLength(1);
+  });
+
+  it('rejects self-targeting and out-of-zone consign counterparties (F-7c85fdc9)', () => {
+    const engine = harness();
+    engine.submitAction('consign', { parameters: { itemId: 'bale-of-flax' }, targetIds: ['factor'] });
+    expect(getOpenObligations(engine.world)).toHaveLength(0);
+    expect(String(eventsOfType(engine, 'action.rejected')[0].payload.reason)).toContain('yourself');
+
+    engine.world.entities['broker-inaya'].zoneId = 'weighing-floor';
+    engine.submitAction('consign', { parameters: { itemId: 'bale-of-flax' }, targetIds: ['broker-inaya'] });
+    expect(getOpenObligations(engine.world)).toHaveLength(0);
+    expect(String(eventsOfType(engine, 'action.rejected')[1].payload.reason)).toContain('not here');
   });
 });
 
@@ -315,6 +339,31 @@ describe('the obligation clock', () => {
     expect(second.some((e) => e.type === 'merchant.seal.revoked')).toBe(false);
   });
 
+  it('revocation removes equipped-guild-seal status and blocks subsequent consign (F-f2459405)', () => {
+    const engine = harness(factor({
+      inventory: ['bale-of-flax', 'ledger-book'],
+      statuses: [{ id: 's-seal', statusId: 'equipped-guild-seal', appliedAtTick: 0, sourceId: 'factor', stacks: 1 }],
+    }));
+    engine.world.modules['equipment-core'] = { loadouts: { factor: { trinket: 'guild-seal' } } };
+    engine.submitAction('consign', { parameters: { itemId: 'bale-of-flax' }, targetIds: ['broker-inaya'] });
+    engine.world.entities.factor.resources.lien = REVOCATION_THRESHOLD;
+
+    const first = tickObligations(engine.world, engine.world.meta.tick);
+    const revoked = first.find((e) => e.type === 'merchant.seal.revoked');
+    expect(revoked).toBeDefined();
+    expect(revoked!.payload.sealTaken).toBe(true);
+    expect(revoked!.payload.equippedSealRemoved).toBe(true);
+    expect(engine.world.entities.factor.statuses.some((s) => s.statusId === 'equipped-guild-seal')).toBe(false);
+    expect((engine.world.modules['equipment-core'] as { loadouts: { factor: { trinket: string | null } } }).loadouts.factor.trinket).toBeNull();
+
+    // Must no longer grant consign after revocation
+    engine.world.entities.factor.inventory = ['bale-of-flax', 'ledger-book'];
+    engine.world.entities.factor.resources.lien = 0;
+    engine.submitAction('consign', { parameters: { itemId: 'bale-of-flax' }, targetIds: ['broker-inaya'] });
+    const rejected = eventsOfType(engine, 'action.rejected').at(-1);
+    expect(String(rejected?.payload.reason)).toContain('seal');
+  });
+
   it('the clock runs off real movement, not a timer', () => {
     // Registered on world.zone.entered: the moment a factor moves is the moment
     // the world notices what they owe. Proven through a real `move`.
@@ -340,6 +389,18 @@ describe('underwrite', () => {
     expect(engine.world.entities.factor.resources.liquidity).toBeGreaterThan(before);
     expect(Number(event.payload.exposure)).toBeGreaterThan(Number(event.payload.premium));
     expect(getContractState(engine.world).underwritten).toHaveLength(1);
+  });
+
+  it('rejects self-targeting and out-of-zone underwrite targets (F-7c85fdc9)', () => {
+    const engine = harness();
+    engine.submitAction('underwrite', { targetIds: ['factor'] });
+    expect(eventsOfType(engine, 'merchant.risk.underwritten')).toHaveLength(0);
+    expect(String(eventsOfType(engine, 'action.rejected')[0].payload.reason)).toContain('yourself');
+
+    engine.world.entities['broker-inaya'].zoneId = 'weighing-floor';
+    engine.submitAction('underwrite', { targetIds: ['broker-inaya'] });
+    expect(eventsOfType(engine, 'merchant.risk.underwritten')).toHaveLength(0);
+    expect(String(eventsOfType(engine, 'action.rejected')[1].payload.reason)).toContain('not here');
   });
 });
 

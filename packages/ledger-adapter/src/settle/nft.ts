@@ -201,17 +201,24 @@ async function recoverNftId(
   }
 }
 
-/** Recover a directed issuer→player sell offer from nft_sell_offers.
- *  Prefer Destination=player; never invent a second offer. */
+/** Recover a directed 0-value sell offer from nft_sell_offers.
+ *  Strictly requires destination === toAddress, owner === fromAddress, and amount === '0';
+ *  never adopts undirected, third-party, or non-zero-price sell offers. */
 async function recoverOfferIndex(
   transport: NFTTransport,
   nftId: string,
-  playerAddress: string,
+  fromAddress: string,
+  toAddress: string,
 ): Promise<string | undefined> {
   try {
     const offers = await transport.nftSellOffers(nftId);
-    const directed = offers.find((o) => o.destination === playerAddress);
-    return directed?.offerIndex ?? offers.find((o) => o.destination === undefined)?.offerIndex;
+    const directed = offers.find(
+      (o) =>
+        o.destination === toAddress &&
+        o.owner === fromAddress &&
+        o.amount === '0',
+    );
+    return directed?.offerIndex;
   } catch {
     return undefined;
   }
@@ -229,6 +236,7 @@ async function directedZeroValueTransfer(
   ref: NFTokenRef,
   indexField: DirectedOfferField,
   fromSeed: string,
+  fromAddress: string,
   toSeed: string,
   toAddress: string,
   gameItemId: string,
@@ -242,7 +250,7 @@ async function directedZeroValueTransfer(
   let offerIndex = current && current.length > 0 ? current : undefined;
 
   if (!offerIndex) {
-    const recovered = await recoverOfferIndex(transport, nftId, toAddress);
+    const recovered = await recoverOfferIndex(transport, nftId, fromAddress, toAddress);
     if (recovered) {
       offerIndex = recovered;
       ref[indexField] = recovered;
@@ -295,7 +303,7 @@ async function directedZeroValueTransfer(
  */
 async function transferToPlayer(
   transport: NFTTransport,
-  deps: { issuerSeed: string; playerSeed: string; playerAddress: string },
+  deps: { issuerAddress: string; issuerSeed: string; playerSeed: string; playerAddress: string },
   ref: NFTokenRef,
   gameItemId: string,
   txids: string[],
@@ -306,6 +314,7 @@ async function transferToPlayer(
     ref,
     'offerIndex',
     deps.issuerSeed,
+    deps.issuerAddress,
     deps.playerSeed,
     deps.playerAddress,
     gameItemId,
@@ -324,7 +333,7 @@ async function transferToPlayer(
  */
 async function transferToIssuer(
   transport: NFTTransport,
-  deps: { issuerSeed: string; playerSeed: string; issuerAddress: string },
+  deps: { issuerSeed: string; playerAddress: string; playerSeed: string; issuerAddress: string },
   ref: NFTokenRef,
   gameItemId: string,
   txids: string[],
@@ -335,6 +344,7 @@ async function transferToIssuer(
     ref,
     'releaseOfferIndex',
     deps.playerSeed,
+    deps.playerAddress,
     deps.issuerSeed,
     deps.issuerAddress,
     gameItemId,
@@ -350,7 +360,7 @@ async function transferToIssuer(
  */
 async function transferToRecipient(
   transport: NFTTransport,
-  deps: { playerSeed: string; recipientSeed: string; recipientAddress: string },
+  deps: { playerAddress: string; playerSeed: string; recipientSeed: string; recipientAddress: string },
   ref: NFTokenRef,
   gameItemId: string,
   txids: string[],
@@ -361,6 +371,7 @@ async function transferToRecipient(
     ref,
     'transferOfferIndex',
     deps.playerSeed,
+    deps.playerAddress,
     deps.recipientSeed,
     deps.recipientAddress,
     gameItemId,
@@ -484,7 +495,12 @@ export async function transferUniqueGear(
 
   const ok = await transferToRecipient(
     transport,
-    { playerSeed: seeds.playerSeed, recipientSeed: seeds.recipientSeed, recipientAddress },
+    {
+      playerAddress: state.playerAddress,
+      playerSeed: seeds.playerSeed,
+      recipientSeed: seeds.recipientSeed,
+      recipientAddress,
+    },
     ref,
     gameItemId,
     txids,

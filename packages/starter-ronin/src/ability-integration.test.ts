@@ -19,10 +19,6 @@ import {
 // real array also picks up centeredMind, which the old hand-copied list
 // (iaijutsuStrike/innerCalm/bladeWard only) silently omitted.
 import {
-  iaijutsuStrike,
-  innerCalm,
-  bladeWard,
-  centeredMind,
   roninAbilities as allRoninAbilities,
 } from './content.js';
 

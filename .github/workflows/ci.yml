@@ -63,7 +63,7 @@ jobs:
       # on a pull request or a push to the default branch.
       COVERAGE_LEG: ${{ matrix.node-version == 22 && (github.event_name == 'pull_request' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -76,15 +76,10 @@ jobs:
       - name: Atlas check
         if: matrix.node-version == 22
         run: npx --yes @dogfood-lab/atlas@1.28.0 check
-      # Audit GATES on high/critical advisories in production deps (--omit=dev):
-      # a real advisory in a shipped dependency now fails CI. Dev-only tooling is
-      # excluded because the sole current high advisory (vitest /
-      # @vitest/coverage-v8, GHSA-5xrq-8626-4rwp) only triggers when the Vitest
-      # UI server is listening — CI runs `vitest run` (no UI), so it is not
-      # exploitable here, and gating it would force a breaking vitest 3->4 major
-      # bump for zero consumer risk. Drop `--omit=dev` (audit the full tree)
-      # when that bump lands.
-      - run: npm audit --audit-level=high --omit=dev
+      # Audit GATES on high/critical advisories across the full tree (including
+      # devDependencies). Vitest 4 is already installed and `npm audit
+      # --audit-level=high` passes cleanly with zero high/critical advisories.
+      - run: npm audit --audit-level=high
       - run: npm run lint
       - run: npm run build
       # Doc examples (docs/examples/*.ts) are compiled against the just-built
@@ -155,7 +150,7 @@ jobs:
       # replace the artifact its earlier attempt saved.
       - name: Save coverage for Codecov
         if: ${{ env.COVERAGE_LEG == 'true' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: codecov-coverage
           path: coverage/coverage-final.json
@@ -165,7 +160,7 @@ jobs:
 
       - name: Save test results for Codecov
         if: ${{ !cancelled() && env.COVERAGE_LEG == 'true' && steps.tests.outcome != 'skipped' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: codecov-test-results
           path: junit.xml
@@ -190,7 +185,7 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -245,7 +240,7 @@ jobs:
       GODOT_VERSION: '4.7.2-stable'
       GODOT_ARCHIVE_SHA256: 'cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4'
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -304,8 +299,8 @@ jobs:
             exit 1
           }
 
-  # Dedicated job (not a fifth workflow file — the org already carries 4 vs
-  # the 2-file guideline in docs-integrity.yml). Proves the CLI image boots
+  # Dedicated job (not a sixth workflow file — the org already carries 5 vs
+  # the 2-file guideline in docs-integrity.yml, including scorecard.yml). Proves the CLI image boots
   # before a Dockerfile-only PR can merge. load:true / push:false: never
   # publishes. Native-arch only (ubuntu-latest amd64) — multi-arch GHCR
   # push lives on release.yml. Smoke fail fails the job.
@@ -318,7 +313,7 @@ jobs:
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 

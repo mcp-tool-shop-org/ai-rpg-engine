@@ -311,16 +311,18 @@ describe('runCreateStarter --out validation (CLI-012)', () => {
         fs.rmSync(tmpDir, { recursive: true, force: true });
     });
 
-    it('exits 1 with a structured error when --out= is empty', () => {
-        expect(() => runCreateStarter(['western', '--out='])).toThrow('__exit__1');
+    it('returns 1 with a structured error when --out= is empty without calling process.exit', () => {
+        expect(runCreateStarter(['western', '--out='])).toBe(1);
+        expect(exitSpy).not.toHaveBeenCalled();
         const combined = errSpy.mock.calls.map((c) => String(c[0])).join('\n');
         expect(combined).toMatch(/--out/);
         // Must name how to fix it (the actionable part of the structured error).
         expect(combined).toMatch(/directory|path/i);
     });
 
-    it('exits 1 when --out= is only whitespace', () => {
-        expect(() => runCreateStarter(['western', '--out=   '])).toThrow('__exit__1');
+    it('returns 1 when --out= is only whitespace', () => {
+        expect(runCreateStarter(['western', '--out=   '])).toBe(1);
+        expect(exitSpy).not.toHaveBeenCalled();
         const combined = errSpy.mock.calls.map((c) => String(c[0])).join('\n');
         expect(combined).toMatch(/--out/);
     });
@@ -329,7 +331,7 @@ describe('runCreateStarter --out validation (CLI-012)', () => {
         // A non-empty --out value must pass the guard and scaffold normally into
         // the isolated temp dir (no repo pollution, no --out error, no exit).
         const outDir = path.join(tmpDir, 'guard-ok');
-        runCreateStarter(['western', `--out=${outDir}`]);
+        expect(runCreateStarter(['western', `--out=${outDir}`])).toBe(0);
         expect(exitSpy).not.toHaveBeenCalled();
         const combined = errSpy.mock.calls.map((c) => String(c[0])).join('\n');
         expect(combined).not.toMatch(/--out/);
@@ -340,7 +342,7 @@ describe('runCreateStarter --out validation (CLI-012)', () => {
     // F-25af9571 — space form used to be diagnosed as CLI_OUT_EMPTY.
     it('accepts space-form --out <dir> and writes there (not CLI_OUT_EMPTY)', () => {
         const outDir = path.join(tmpDir, 'space-form');
-        runCreateStarter(['western', '--out', outDir]);
+        expect(runCreateStarter(['western', '--out', outDir])).toBe(0);
         expect(exitSpy).not.toHaveBeenCalled();
         const combined = errSpy.mock.calls.map((c) => String(c[0])).join('\n');
         expect(combined).not.toMatch(/CLI_OUT_EMPTY/);
@@ -348,11 +350,18 @@ describe('runCreateStarter --out validation (CLI-012)', () => {
     });
 
     it('bare --out with no following token still trips CLI_OUT_EMPTY and names both forms', () => {
-        expect(() => runCreateStarter(['western', '--out'])).toThrow('__exit__1');
+        expect(runCreateStarter(['western', '--out'])).toBe(1);
+        expect(exitSpy).not.toHaveBeenCalled();
         const combined = errSpy.mock.calls.map((c) => String(c[0])).join('\n');
         expect(combined).toContain('CLI_OUT_EMPTY');
         expect(combined).toMatch(/--out /);
         expect(combined).toMatch(/--out=/);
+    });
+
+    it('rejects unknown flags and extra positional args (F-a03e7911)', () => {
+        expect(runCreateStarter(['western', '--bogus'])).toBe(1);
+        expect(runCreateStarter(['western', 'extra'])).toBe(1);
+        expect(exitSpy).not.toHaveBeenCalled();
     });
 });
 
@@ -382,10 +391,10 @@ describe('runCreateStarter --force safety (F-6394381d)', () => {
         fs.rmSync(tmpDir, { recursive: true, force: true });
     });
 
-    it('--force --out=. exits 1 and leaves the directory\'s non-template files in place', () => {
+    it('--force --out=. returns 1 and leaves the directory\'s non-template files in place', () => {
         process.chdir(tmpDir);
         fs.writeFileSync(path.join(tmpDir, 'KEEP_ME.txt'), 'alive');
-        expect(() => runCreateStarter(['western', '--force', '--out=.'])).toThrow('__exit__1');
+        expect(runCreateStarter(['western', '--force', '--out=.'])).toBe(1);
         const combined = errSpy.mock.calls.map((c) => String(c[0])).join('\n');
         expect(combined).toMatch(/--force/);
         expect(combined).toMatch(/--out /);
@@ -399,7 +408,7 @@ describe('runCreateStarter --force safety (F-6394381d)', () => {
         fs.mkdirSync(child);
         fs.writeFileSync(path.join(tmpDir, 'PARENT.txt'), 'parent');
         process.chdir(child);
-        expect(() => runCreateStarter(['western', '--force', '--out=..'])).toThrow('__exit__1');
+        expect(runCreateStarter(['western', '--force', '--out=..'])).toBe(1);
         expect(fs.readFileSync(path.join(tmpDir, 'PARENT.txt'), 'utf-8')).toBe('parent');
         expect(fs.existsSync(path.join(tmpDir, 'src/setup.ts'))).toBe(false);
     });

@@ -347,6 +347,24 @@ function ledgerReadersInParty(world: WorldState): number {
   ).length;
 }
 
+function checkCounterparty(
+  action: ActionIntent,
+  actor: EntityState,
+  target: EntityState | undefined,
+  missingReason: string,
+  missingHint: string,
+  selfReason: string,
+): ResolvedEvent[] | null {
+  if (!target) return reject(action, missingReason, missingHint);
+  if (target.id === actor.id) {
+    return reject(action, selfReason, 'Choose a counterparty other than yourself.', { targetId: target.id });
+  }
+  if (target.zoneId !== actor.zoneId) {
+    return reject(action, `${target.name} is not here`, 'You have to be in the same zone to deal with them.', { targetId: target.id });
+  }
+  return null;
+}
+
 function haggleHandler(action: ActionIntent, world: WorldState): ResolvedEvent[] {
   const actor = world.entities[action.actorId];
   if (!actor) return reject(action, 'actor not found', 'Only a live entity can haggle.');
@@ -364,7 +382,9 @@ function haggleHandler(action: ActionIntent, world: WorldState): ResolvedEvent[]
 
   const targetId = action.targetIds?.[0];
   const target = targetId ? world.entities[targetId] : undefined;
-  if (!target) return reject(action, 'haggle with whom?', 'haggle <npc-id>');
+  const badTarget = checkCounterparty(action, actor, target, 'haggle with whom?', 'haggle <npc-id>', 'cannot haggle with yourself');
+  if (badTarget) return badTarget;
+  const counterparty = target!;
 
   adjust(actor, 'liquidity', -HAGGLE_LIQUIDITY_COST);
 
@@ -378,7 +398,7 @@ function haggleHandler(action: ActionIntent, world: WorldState): ResolvedEvent[]
   // the lien it was collecting against (see tickObligations).
   const readers = ledgerReadersInParty(world);
   const companionBonus = readers * LEDGER_READING_MARGIN_BONUS;
-  const raw = (actor.stats.tongue ?? 0) * 3 - (target.stats.ledger ?? 0) * 2 + companionBonus;
+  const raw = (actor.stats.tongue ?? 0) * 3 - (counterparty.stats.ledger ?? 0) * 2 + companionBonus;
   const margin = Math.max(-15, Math.min(25, raw));
 
   // The margin is BANKED against this counterparty and consumed by the next
@@ -386,12 +406,12 @@ function haggleHandler(action: ActionIntent, world: WorldState): ResolvedEvent[]
   // spent liquidity and emitted a percentage that nothing read — a number in the
   // log, not a mechanic. Banking it makes haggle-then-consign a real sequence:
   // you talk the terms up before you hand the goods over.
-  world.globals[haggleKey(target.id)] = margin;
+  world.globals[haggleKey(counterparty.id)] = margin;
 
   return [
     makeEvent(action, 'merchant.price.haggled', {
-      counterparty: target.id,
-      counterpartyName: target.name,
+      counterparty: counterparty.id,
+      counterpartyName: counterparty.name,
       marginPercent: margin,
       liquiditySpent: HAGGLE_LIQUIDITY_COST,
       won: margin > 0,
@@ -401,8 +421,8 @@ function haggleHandler(action: ActionIntent, world: WorldState): ResolvedEvent[]
       companionMarginBonus: companionBonus,
       ledgerReaders: readers,
       // Stated in the event so a UI can tell the player what it bought them.
-      appliesToNextConsignWith: target.id,
-    }, { targetIds: [target.id] }),
+      appliesToNextConsignWith: counterparty.id,
+    }, { targetIds: [counterparty.id] }),
   ];
 }
 
@@ -449,7 +469,16 @@ function consignHandler(
 
   const counterpartyId = action.targetIds?.[0];
   const counterparty = counterpartyId ? world.entities[counterpartyId] : undefined;
-  if (!counterparty) return reject(action, 'consign to whom?', 'consign <item-id> <broker-id>');
+  const badCounterparty = checkCounterparty(
+    action,
+    actor,
+    counterparty,
+    'consign to whom?',
+    'consign <item-id> <broker-id>',
+    'cannot consign goods to yourself',
+  );
+  if (badCounterparty) return badCounterparty;
+  const broker = counterparty!;
 
   const state = mutable(world);
   const id = `obl-${state.nextId++}`;
@@ -457,7 +486,7 @@ function consignHandler(
   // Consume any margin banked by a prior `haggle` with THIS counterparty. The
   // margin is spent whether or not it helped, so haggling badly and then
   // consigning anyway costs you — which is the point of contesting a price.
-  const bankedKey = haggleKey(counterparty.id);
+  const bankedKey = haggleKey(broker.id);
   const banked = typeof world.globals[bankedKey] === 'number' ? (world.globals[bankedKey] as number) : 0;
   delete world.globals[bankedKey];
   const base = baseValue(item);
@@ -475,7 +504,7 @@ function consignHandler(
   state.obligations.push({
     id,
     itemId: item.id,
-    counterparty: counterparty.id,
+    counterparty: broker.id,
     value,
     dueTick,
     issuedTick: world.meta.tick,
@@ -487,14 +516,14 @@ function consignHandler(
       obligationId: id,
       itemId: item.id,
       itemName: item.name,
-      counterparty: counterparty.id,
-      counterpartyName: counterparty.name,
+      counterparty: broker.id,
+      counterpartyName: broker.name,
       value,
       baseValue: base,
       haggledMarginPercent: banked,
       dueTick,
       termTicks,
-    }, { targetIds: [counterparty.id] }),
+    }, { targetIds: [broker.id] }),
   ];
 }
 
@@ -506,7 +535,16 @@ function underwriteHandler(action: ActionIntent, world: WorldState): ResolvedEve
 
   const targetId = action.targetIds?.[0];
   const target = targetId ? world.entities[targetId] : undefined;
-  if (!target) return reject(action, 'underwrite whose risk?', 'underwrite <npc-id>');
+  const badTarget = checkCounterparty(
+    action,
+    actor,
+    target,
+    'underwrite whose risk?',
+    'underwrite <npc-id>',
+    'cannot underwrite yourself',
+  );
+  if (badTarget) return badTarget;
+  const counterparty = target!;
 
   if (resource(actor, 'lien') >= SEIZURE_THRESHOLD) {
     return reject(
@@ -526,7 +564,7 @@ function underwriteHandler(action: ActionIntent, world: WorldState): ResolvedEve
   const id = `pol-${state.nextId++}`;
   state.underwritten.push({
     id,
-    counterparty: target.id,
+    counterparty: counterparty.id,
     premium,
     exposure,
     issuedTick: world.meta.tick,
@@ -538,11 +576,11 @@ function underwriteHandler(action: ActionIntent, world: WorldState): ResolvedEve
   return [
     makeEvent(action, 'merchant.risk.underwritten', {
       policyId: id,
-      counterparty: target.id,
-      counterpartyName: target.name,
+      counterparty: counterparty.id,
+      counterpartyName: counterparty.name,
       premium,
       exposure,
-    }, { targetIds: [target.id] }),
+    }, { targetIds: [counterparty.id] }),
   ];
 }
 
@@ -721,8 +759,35 @@ export function tickObligations(
     world.globals['seal-revoked'] = true;
     const held = (player.inventory ?? []).includes('guild-seal');
     if (held) player.inventory = (player.inventory ?? []).filter((i) => i !== 'guild-seal');
+
+    const equippedStatusId = 'equipped-guild-seal';
+    const equippedStatus = player.statuses.some((s) => s.statusId === equippedStatusId);
+    if (equippedStatus) {
+      if (statuses) {
+        statuses.remove(player, equippedStatusId, tick);
+      } else {
+        player.statuses = player.statuses.filter((s) => s.statusId !== equippedStatusId);
+      }
+    }
+
+    let equippedInLoadout = false;
+    const equipNs = world.modules['equipment-core'] as { loadouts?: Record<string, Record<string, string | null | undefined>> } | undefined;
+    const loadout = equipNs?.loadouts?.[player.id];
+    if (loadout && typeof loadout === 'object') {
+      for (const slot of Object.keys(loadout)) {
+        if (loadout[slot] === 'guild-seal') {
+          loadout[slot] = null;
+          equippedInLoadout = true;
+        }
+      }
+    }
+
+    const equippedRemoved = equippedStatus || equippedInLoadout;
     events.push(base('merchant.seal.revoked', {
-      lien: resource(player, 'lien'), threshold: REVOCATION_THRESHOLD, sealTaken: held,
+      lien: resource(player, 'lien'),
+      threshold: REVOCATION_THRESHOLD,
+      sealTaken: held || equippedRemoved,
+      equippedSealRemoved: equippedRemoved,
     }));
   }
 

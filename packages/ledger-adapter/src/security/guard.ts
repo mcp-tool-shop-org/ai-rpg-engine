@@ -63,7 +63,12 @@ export function assertTestnetLedgerIdentity(info: {
     );
   }
 
-  if (idOk || nameOk) return;
+  const hasId = info.network_id !== undefined && info.network_id !== null && String(info.network_id).trim() !== '';
+  const hasName = typeof info.network === 'string' && info.network.trim() !== '';
+  const idMismatch = hasId && !idOk;
+  const nameMismatch = hasName && !nameOk;
+
+  if (!idMismatch && !nameMismatch && (idOk || nameOk)) return;
 
   throw new Error(
     `ledger-adapter refuses unrecognized ledger identity (network_id=${String(info.network_id)}, ` +

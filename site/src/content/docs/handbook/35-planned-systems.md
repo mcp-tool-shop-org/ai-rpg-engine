@@ -58,15 +58,17 @@ Persistent NPC memory with multi-axis relationships and a campaign journal. NPCs
 
 Rumor lifecycle engine with mutation mechanics. Rumors now mutate as they spread — five built-in mutation rules fire probabilistically per hop: exaggeration (numbers grow), minimization (numbers shrink), inversion (booleans flip), attribution shift (who did it changes), and embellishment (emotional charge intensifies). The engine tracks full spread paths, faction uptake, confidence decay per hop, and lifecycle states (spreading → established → fading → dead). Environment instability multiplies mutation probabilities, making chaotic zones breed wilder rumors.
 
-## Shipped in Built-in Modules
+### Companion AI (companion-core, party-state)
 
-### Companion System (companion-core, companion-reactions)
-
-NPCs that travel with the player, maintaining their own cognition state. The `companion-core` module manages party state, companion morale, cohesion, and ability modifiers. The `companion-reactions` module evaluates departure risk and companion reactions to player decisions. Companions observe the same events through different perception filters, forming independent beliefs that may contradict the narrator or the player's understanding.
+NPCs that travel with the player, maintaining their own cognition state. Companions observe the same events through different perception filters, forming independent beliefs that may contradict the narrator or the player's understanding. **Shipped** — see Chapter 39; combat interception and party support (heal/buff/revive/AoE friend-foe filtering) landed in v2.4.
 
 ## Shipped as a visual host
 
 The Godot 4 client [`ai-rpg-stage`](https://github.com/mcp-tool-shop-org/ai-rpg-stage) consumes the sidecar: felt audio (`capabilities.audio`), a 2:1 dimetric harbour, Foundry 8-dir characters, and a lie budget that cannot write hashed occupancy. It is a host, not an engine module. See [Chapter 66](./66-visual-clients.md).
+
+### Economy & Trade (economy-core, trade-core)
+
+District supply tracking, scarcity/surplus pricing, merchant stock, and faction economic agency. **Shipped** in v2.9 — see [Chapter 40](./40-economy-trade.md).
 
 ## Planned
 
@@ -76,7 +78,7 @@ Stealth built on perception layers rather than binary detection. Noise, light, m
 
 ### Advanced World Simulation
 
-Scheduled world events, environmental cascades, and economic simulation. The world ticks forward whether the player acts or not, producing a living environment with its own momentum.
+Scheduled world events and environmental cascades. The world ticks forward whether the player acts or not, producing a living environment with its own momentum.
 
 ---
 

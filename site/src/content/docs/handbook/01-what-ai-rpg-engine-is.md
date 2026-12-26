@@ -40,7 +40,7 @@ AI RPG Engine is genre-agnostic.
 
 The same engine can power very different worlds because genre assumptions live in rulesets and content, not in the core runtime.
 
-The repository includes 10 starter worlds spanning different genres:
+The repository includes 12 starter worlds spanning different genres:
 
 | Starter | Genre |
 |---------|-------|
@@ -54,8 +54,10 @@ The repository includes 10 starter worlds spanning different genres:
 | starter-ronin | Feudal Japan |
 | starter-vampire | Vampire horror |
 | starter-gladiator | Historical gladiator |
+| starter-merchant | Mercantile debt & trade |
+| starter-bounty-hunter | Thief-taker pursuit |
 
-All 10 run on the same engine without changing the core runtime. Each one demonstrates different composition patterns — stat mappings, resource profiles, engagement configurations, and ability sets.
+All 12 run on the same engine without changing the core runtime. Each one demonstrates different composition patterns — stat mappings, resource profiles, engagement configurations, and ability sets.
 
 ---
 

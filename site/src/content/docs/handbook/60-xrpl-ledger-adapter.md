@@ -9,11 +9,11 @@ sidebar:
 > Part X — On-Ledger Play (optional)
 
 `@ai-rpg-engine/ledger-adapter` is an **optional** package that binds a game's
-**player-owned tradeable layer** — the `coin` balance and the consumable
-inventory that `trade-core`'s `buy`/`sell` verbs already move — to the **XRPL
-testnet**, so those assets can be backed by real on-ledger tokens and settled at
-checkpoints. It is entirely opt-in: an absent adapter is exactly the offline
-engine that ships today.
+**player-owned tradeable layer** — the `coin` balance and consumable inventory
+that `trade-core`'s `buy`/`sell` verbs already move — to the **XRPL testnet**, so
+those assets can be backed by real on-ledger tokens and settled at checkpoints.
+It is entirely opt-in: an absent adapter is exactly the offline engine that ships
+today.
 
 It binds the *tradeable* layer, not the abstract district economy
 (`economy-core`), which stays a pure simulation. The pattern is adapted from the

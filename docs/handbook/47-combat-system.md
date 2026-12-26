@@ -316,7 +316,7 @@ if (result.missingMinimumBar.length > 0) {
 
 ## Pack Coverage Matrix
 
-All 10 starters meet the minimum content bar:
+All 12 starters meet the minimum content bar:
 
 | Starter | Pack ID | Enemies | Roles | Encounters | Boss Defs |
 |---------|---------|---------|-------|------------|-----------|
@@ -330,6 +330,8 @@ All 10 starters meet the minimum content bar:
 | Colony | signal-loss | 3 | bodyguard, minion, boss | 3 | 1 |
 | Detective | gaslight-detective | 3 | minion, brute, boss | 3 | 1 |
 | Weird West | dust-devils-bargain | 3 | elite, skirmisher, boss | 3 | 1 |
+| Merchant | salt-road-ledger | 4 | bodyguard, skirmisher, brute, boss | 3 | 1 |
+| Bounty Hunter | hue-and-cry | 4 | skirmisher, brute, elite, boss | 3 | 1 |
 
 ## Best Practices
 

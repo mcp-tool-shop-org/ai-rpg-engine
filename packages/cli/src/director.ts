@@ -106,11 +106,9 @@ import {
   type ItemCatalog,
   type ItemDefinition,
 } from '@ai-rpg-engine/equipment';
-import { frameRule } from '@ai-rpg-engine/terminal-ui';
+import { frameRule, glyphsFor } from '@ai-rpg-engine/terminal-ui';
 import { buildEndgameInputs } from './endgame.js';
 import { describeActionError } from './guard.js';
-
-const LEDGER_RULE = frameRule();
 
 /** Narrow an unknown to an array of plain objects (endgame.ts's read idiom). */
 function objectArray<T>(value: unknown): T[] {
@@ -186,7 +184,8 @@ type LedgerSection = {
 
 /** Sub-header in the inspector report's idiom, for formatters without their own banner. */
 function sectionHeader(title: string): string {
-  return `  ── ${title} ──`;
+  const r = glyphsFor().rule;
+  return `  ${r}${r} ${title} ${r}${r}`;
 }
 
 /**
@@ -496,7 +495,7 @@ export function renderDirectorLedger(engine: Pick<Engine, 'world' | 'formulas'>)
           // Director and the HUD cannot disagree about an item's tier.
           const summary = getRelicSummary(world, itemId);
           if (summary?.epithet) {
-            lines.push(`  Relic: ${summary.epithet} — tier ${summary.tier}, ${summary.milestoneCount} milestone${summary.milestoneCount === 1 ? '' : 's'}`);
+            lines.push(`  Relic: ${summary.epithet} ${glyphsFor().emDash} tier ${summary.tier}, ${summary.milestoneCount} milestone${summary.milestoneCount === 1 ? '' : 's'}`);
           }
           entries.push(lines.join('\n'));
         }
@@ -556,12 +555,13 @@ export function renderDirectorLedger(engine: Pick<Engine, 'world' | 'formulas'>)
     },
   ];
 
+  const ledgerRule = frameRule();
   const lines: string[] = [];
-  lines.push(LEDGER_RULE);
+  lines.push(ledgerRule);
   lines.push("  THE DIRECTOR'S LEDGER");
-  lines.push(LEDGER_RULE);
+  lines.push(ledgerRule);
   const hereId = player?.zoneId ?? world.locationId;
-  lines.push(`  Turn ${world.meta.tick} — ${world.zones[hereId]?.name ?? hereId}`);
+  lines.push(`  Turn ${world.meta.tick} ${glyphsFor().emDash} ${world.zones[hereId]?.name ?? hereId}`);
 
   let rendered = 0;
   for (const section of sections) {

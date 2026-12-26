@@ -213,6 +213,11 @@ export type ContentPack = {
    * (world-forge hasher pin, same as ruleProfiles / entityAi / meta / manifest).
    */
   factions?: Record<string, PackFactionRecord>;
+  /**
+   * Optional non-sim-affecting exporter/authoring debug metadata (F-5e49ed45).
+   * Allowed by the load gate and JSON schema, excluded from SIM_AFFECTING_KEYS.
+   */
+  _debug?: Record<string, unknown>;
 };
 
 /**

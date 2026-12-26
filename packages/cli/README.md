@@ -25,34 +25,51 @@ npm install -g @ai-rpg-engine/cli
 ## Commands
 
 ```
-ai-rpg-engine run                     Start an interactive session (pick a starter, create a character)
-ai-rpg-engine validate <file.json>    Validate a content pack file (errors + advisories)
-ai-rpg-engine scaffold <kind> <name>  Write a minimal valid content stub (ability|zone|quest|status|dialogue)
-ai-rpg-engine profile <sub> ...       Validate a profile/profile-set JSON, or scaffold a starter profile
-ai-rpg-engine create-starter <name>   Scaffold a new starter game from the template
-ai-rpg-engine replay [--replay]       Load the save in ./.ai-rpg-engine/ and restore its state
-ai-rpg-engine inspect-save            Show a summary of the save in ./.ai-rpg-engine/
-ai-rpg-engine version                 Print the version
-ai-rpg-engine help                    Show help
+ai-rpg-engine run [path]                 Start an interactive session (bundled starter or built module path)
+ai-rpg-engine packs [--json]             List installed starter ids, names, and taglines
+ai-rpg-engine sidecar <pack-id|path>     Run the simulation as a JSON-RPC server (stdio or --listen TCP)
+ai-rpg-engine validate <file.json>       Validate a content pack file (errors + advisories + load gate)
+ai-rpg-engine scaffold <kind> <name>     Write a minimal valid content stub
+                                         (ability|zone|quest|status|dialogue|entity|item|hazard)
+ai-rpg-engine profile <sub> ...          Validate a profile/profile-set JSON, or scaffold a starter profile
+ai-rpg-engine create-starter <name>      Scaffold a new starter game from the template
+ai-rpg-engine replay [save.json]         Restore a save or checkpoint and resume play
+ai-rpg-engine inspect-save [save.json]   Validate and summarize a save file
+ai-rpg-engine audit-content <file.json>  Print a dev combat-content audit report
+ai-rpg-engine version                    Print the version
+ai-rpg-engine help                       Show help
 ```
 
-Saves live at `./.ai-rpg-engine/save.json` in the current directory — `replay`
-and `inspect-save` read that path; they do not take a file argument. Pass
-`--replay` to re-simulate the recorded action log instead of restoring state
-directly.
+### Common Flags
+
+- `run`: `--seed <n>` / `--seed=<n>`, `--pack <id>`, `--list-packs`, `--default-hero`, `--random-hero`, `--ascii`, `--plain`
+- `replay`: `[save.json]`, `--checkpoint <n|file>`, `--list-checkpoints`, `--pack <path|id>` (`--replay` is accepted with a `[REPLAY_RESIM_UNSUPPORTED]` notice and restores the save directly; event-log re-simulation is retired)
+- `inspect-save`: `[save.json]`, `--json`
+- `validate`, `audit-content`, `packs`, `profile validate`: `--json`
+- `sidecar`: `--seed <n>`, `--listen <port>`, `--host <addr>`, `--allow-remote`, `--content <pack.json>`, `--manifest <manifest.json>`, `--start <zone-id>`, `--unresolved-ai-profile fail|warn`
+- Global: `--ascii`, `--plain` (7-bit glyphs; color stays on `NO_COLOR`), `--version` / `-v`, `--help` / `-h`
+
+Default saves live at `./.ai-rpg-engine/save.json` alongside rotating
+`checkpoint-<NNN>.json` snapshots; both `replay` and `inspect-save` also accept
+an explicit save file path.
 
 ## Quick Start
 
 ```bash
-# Run a starter (choose a world, build a character)
-ai-rpg-engine run
+# List installed starters and run one with a deterministic seed
+ai-rpg-engine packs
+ai-rpg-engine run --pack chapel-threshold --seed 482913 --default-hero
 
 # Validate a content pack file
 ai-rpg-engine validate ./my-world/content.json
 
-# Scaffold your own starter, then inspect a save you made
+# Run a pack as a headless JSON-RPC sidecar
+ai-rpg-engine sidecar chapel-threshold --listen 0
+
+# Scaffold your own starter, then inspect or resume a save
 ai-rpg-engine create-starter my-world
 ai-rpg-engine inspect-save
+ai-rpg-engine replay --list-checkpoints
 ```
 
 ## Documentation

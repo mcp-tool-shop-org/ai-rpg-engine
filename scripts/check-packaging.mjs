@@ -2,7 +2,8 @@
 /**
  * Packaging gate (PG-5) — asserts that every publishable workspace's tarball
  * actually contains LICENSE, README.md, and every advertised entry point
- * (`main` / `types` / `bin` / `exports` import|default), via
+ * (`main` / `types` / `bin` / `exports` import|default|browser|types|node|require),
+ * plus verifies `browser` export targets do not statically import `node:*` builtins, via
  * `npm pack --dry-run --json` (the same file list `npm publish` would ship).
  *
  * Why this exists: npm silently DROPS `files` entries that do not exist on
@@ -78,8 +79,9 @@ function addAdvertised(out, raw, via) {
 }
 
 /**
- * Walk `exports` for string targets and the `import` / `default` conditions
- * (including nested subpaths like `"."` / `"./foo"`).
+ * Walk `exports` for string targets and all supported conditions
+ * (`import`, `default`, `browser`, `types`, `node`, `require`, and nested
+ * subpath keys like `"."` / `"./foo"`).
  */
 function walkExports(exp, via, out) {
   if (typeof exp === 'string') {
@@ -92,12 +94,102 @@ function walkExports(exp, via, out) {
   }
   if (exp && typeof exp === 'object') {
     for (const [key, val] of Object.entries(exp)) {
-      if (key === 'import' || key === 'default' || key === 'browser' || key.startsWith('.')) {
+      if (
+        key === 'import' ||
+        key === 'default' ||
+        key === 'browser' ||
+        key === 'types' ||
+        key === 'node' ||
+        key === 'require' ||
+        key.startsWith('.')
+      ) {
         const next = key.startsWith('.') ? `${via}["${key}"]` : `${via}.${key}`;
         walkExports(val, next, out);
       }
     }
   }
+}
+
+/** Collect all file paths exposed under a `browser` export condition. */
+function collectBrowserTargets(exp, inBrowser, out) {
+  if (typeof exp === 'string') {
+    if (inBrowser) {
+      const p = normalizePackPath(exp);
+      if (p && !out.includes(p)) out.push(p);
+    }
+    return;
+  }
+  if (Array.isArray(exp)) {
+    for (const item of exp) collectBrowserTargets(item, inBrowser, out);
+    return;
+  }
+  if (exp && typeof exp === 'object') {
+    for (const [key, val] of Object.entries(exp)) {
+      collectBrowserTargets(val, inBrowser || key === 'browser', out);
+    }
+  }
+}
+
+const NODE_BUILTIN_IMPORT_RE =
+  /(?:^|[\s;])(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?['"]node:[^'"]+['"]|\brequire\s*\(\s*['"]node:[^'"]+['"]\s*\)/g;
+
+/** Strip JS comments while preserving quotes so comment mentions of node:* are ignored. */
+function stripComments(source) {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:])\/\/.*$/gm, '$1');
+}
+
+function findBrowserNodeImports(dir, pkg) {
+  const targets = [];
+  collectBrowserTargets(pkg.exports, false, targets);
+  const violations = [];
+  for (const rel of targets) {
+    if (!/\.(?:mjs|cjs|js)$/.test(rel)) continue;
+    const full = join(dir, rel);
+    if (!existsSync(full)) continue;
+    const cleaned = stripComments(readFileSync(full, 'utf8'));
+    const hits = [...cleaned.matchAll(NODE_BUILTIN_IMPORT_RE)].map((m) => m[0].trim());
+    if (hits.length > 0) {
+      violations.push(`${rel} statically imports node:* (${hits.join(', ')})`);
+    }
+  }
+  return violations;
+}
+
+/**
+ * Dependency-manifest check for starter packages (F-0fae1b61): verify every
+ * `@ai-rpg-engine/*` import in `src/` is declared in `package.json`
+ * (`dependencies` for non-test value imports; `dependencies` or
+ * `devDependencies` for type-only and test imports) so hoisted-only imports
+ * cannot slip through CI.
+ */
+function findUndeclaredStarterImports(dir, pkg) {
+  if (!String(pkg.name ?? '').startsWith('@ai-rpg-engine/starter-')) return [];
+  const srcDir = join(dir, 'src');
+  if (!existsSync(srcDir)) return [];
+  const deps = new Set(Object.keys(pkg.dependencies ?? {}));
+  const allDeps = new Set([...deps, ...Object.keys(pkg.devDependencies ?? {})]);
+  const violations = [];
+  const importRe = /\bimport\s+(type\s+)?(?:[^;'"]+?)\s+from\s+['"](@ai-rpg-engine\/[^'"]+)['"]/g;
+  for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith('.ts')) continue;
+    const isTest = entry.name.endsWith('.test.ts');
+    const txt = readFileSync(join(srcDir, entry.name), 'utf8');
+    for (const m of txt.matchAll(importRe)) {
+      const isType = Boolean(m[1]);
+      const target = m[2].split('/').slice(0, 2).join('/');
+      if (target === pkg.name) continue;
+      if (isTest || isType) {
+        if (!allDeps.has(target)) {
+          violations.push(`src/${entry.name} imports ${target} (undeclared in dependencies/devDependencies)`);
+        }
+      } else if (!deps.has(target)) {
+        violations.push(`src/${entry.name} runtime-imports ${target} (undeclared in dependencies)`);
+      }
+    }
+  }
+  return [...new Set(violations)];
 }
 
 /** Advertised entry points that must actually land in the tarball. */
@@ -166,9 +258,12 @@ for (const dir of packageDirs()) {
   for (const { path, via } of advertisedEntryPoints(pkg)) {
     if (!inTarball(fileSet, path)) missing.push(`${path} (${via})`);
   }
+  const browserViolations = findBrowserNodeImports(dir, pkg);
+  const depViolations = findUndeclaredStarterImports(dir, pkg);
+  missing.push(...browserViolations, ...depViolations);
   if (missing.length > 0) {
     failures.push({ name: pkg.name, missing });
-    console.log(`FAIL  ${pkg.name} — tarball missing: ${missing.join(', ')}`);
+    console.log(`FAIL  ${pkg.name} — ${missing.join(', ')}`);
   } else {
     console.log(`ok    ${pkg.name}`);
   }

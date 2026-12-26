@@ -112,6 +112,12 @@ export function validateMemoryFragment(fragment: unknown): ValidationError[] {
   // withinTicks. Missing or non-finite tick used to load, then currentTick -
   // undefined produced NaN salience.
   requireFiniteNonNegative(errors, 'tick', f.tick);
+  if (f.lastDecayedTick !== undefined) {
+    requireFiniteNonNegative(errors, 'lastDecayedTick', f.lastDecayedTick);
+  }
+  if (f.category !== undefined && !(VALID_CATEGORIES as readonly string[]).includes(f.category as string)) {
+    errors.push({ field: 'category', message: `must be one of: ${VALID_CATEGORIES.join(', ')}` });
+  }
 
   return errors;
 }

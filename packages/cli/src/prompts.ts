@@ -13,10 +13,8 @@
 
 import * as readline from 'node:readline';
 
-const rl = readline.createInterface({
-  input: process.stdin,
-  output: process.stdout,
-});
+let rl: readline.Interface | null = null;
+let closingExplicitly = false;
 
 /** Thrown when input ends (EOF) while a prompt is waiting — a scripted drive
  *  under-supplied lines, or the terminal went away. Callers must NOT retry
@@ -29,52 +27,83 @@ export class InputEndedError extends Error {
 }
 
 const lineQueue: string[] = [];
-let pendingResolve: ((line: string) => void) | null = null;
-let pendingReject: ((err: Error) => void) | null = null;
+const pendingWaiters: Array<{
+  resolve: (line: string) => void;
+  reject: (err: Error) => void;
+}> = [];
 let inputClosed = false;
 
-rl.on('line', (line) => {
-  if (pendingResolve) {
-    // Piped (non-TTY) input is not echoed by the terminal — write it so
-    // transcripts read like an interactive session (same as the queue-served
-    // branch in promptLine; a real TTY echoes keystrokes itself).
-    if (!process.stdin.isTTY) process.stdout.write(line + '\n');
-    const resolve = pendingResolve;
-    pendingResolve = null;
-    pendingReject = null;
-    resolve(line);
-  } else {
-    lineQueue.push(line);
-  }
-});
+function ensureReadline(): readline.Interface {
+  if (rl) return rl;
+  const iface = readline.createInterface({
+    input: process.stdin,
+    output: process.stdout,
+  });
 
-rl.on('close', () => {
-  inputClosed = true;
-  if (pendingReject) {
-    const reject = pendingReject;
-    pendingResolve = null;
-    pendingReject = null;
-    reject(new InputEndedError());
-  }
-});
+  iface.on('line', (line) => {
+    const waiter = pendingWaiters.shift();
+    if (waiter) {
+      // Piped (non-TTY) input is not echoed by the terminal — write it so
+      // transcripts read like an interactive session (same as the queue-served
+      // branch in promptLine; a real TTY echoes keystrokes itself).
+      if (!process.stdin.isTTY) process.stdout.write(line + '\n');
+      waiter.resolve(line);
+    } else {
+      lineQueue.push(line);
+    }
+  });
+
+  iface.on('close', () => {
+    if (rl === iface) rl = null;
+    if (!closingExplicitly) {
+      inputClosed = true;
+    }
+    while (pendingWaiters.length > 0) {
+      pendingWaiters.shift()!.reject(new InputEndedError());
+    }
+  });
+
+  rl = iface;
+  return iface;
+}
 
 export function getReadline(): readline.Interface {
-  return rl;
+  return ensureReadline();
 }
 
 export function closeReadline(): void {
-  rl.close();
+  if (rl) {
+    const iface = rl;
+    rl = null;
+    closingExplicitly = true;
+    try {
+      iface.close();
+    } finally {
+      closingExplicitly = false;
+    }
+  }
+  inputClosed = false;
+  while (pendingWaiters.length > 0) {
+    pendingWaiters.shift()!.reject(new InputEndedError());
+  }
 }
 
 /** Queue a line as if the user typed it. Exported so tests can drive promptMenu
  *  without racing stdin (the same buffer promptLine already serves). */
 export function queueInputLine(line: string): void {
-  lineQueue.push(line);
+  const waiter = pendingWaiters.shift();
+  if (waiter) {
+    if (!process.stdin.isTTY) process.stdout.write(line + '\n');
+    waiter.resolve(line);
+  } else {
+    lineQueue.push(line);
+  }
 }
 
 /** Drop queued lines between tests so one suite cannot feed the next. */
 export function drainInputQueue(): void {
   lineQueue.length = 0;
+  inputClosed = false;
 }
 
 /**
@@ -122,9 +151,9 @@ export function promptLine(prompt: string): Promise<string> {
   if (inputClosed) {
     return Promise.reject(new InputEndedError());
   }
+  ensureReadline();
   return new Promise<string>((resolve, reject) => {
-    pendingResolve = resolve;
-    pendingReject = reject;
+    pendingWaiters.push({ resolve, reject });
   });
 }
 
@@ -223,9 +252,13 @@ export async function promptMultiSelect(
 /** Prompt for yes/no confirmation. Returns true for yes. */
 export async function promptConfirm(question: string, defaultYes = true): Promise<boolean> {
   const hint = defaultYes ? '[Y/n]' : '[y/N]';
-  const answer = await ask(`  ${question} ${hint} `);
-  if (answer === '') return defaultYes;
-  return answer.toLowerCase().startsWith('y');
+  while (true) {
+    const answer = (await ask(`  ${question} ${hint} `)).toLowerCase();
+    if (answer === '') return defaultYes;
+    if (answer === 'y' || answer === 'yes') return true;
+    if (answer === 'n' || answer === 'no') return false;
+    console.log('  Please enter y/yes or n/no.');
+  }
 }
 
 /** Prompt for optional selection (Enter to skip). Returns 0-based index or -1 for skip. */

@@ -20,6 +20,7 @@ import {
 } from './encounter-spawn.js';
 import type { EncounterDefinition, EncounterComposition } from './combat-roles.js';
 import { registerTypedHazards, type HazardSpec } from './hazard-interpreter.js';
+import { getRegisteredStatusIds } from './status-semantics.js';
 
 /**
  * Route exported `districts` into a booted world.
@@ -277,7 +278,7 @@ export function encounterAnchorsChannel(): IntakeChannel {
         }
       }
 
-      const merged = mergeEncounterSpawnContent(world.meta.gameId, {
+      const merged = mergeEncounterSpawnContent(world, {
         encounters,
         entityTemplates: templates,
         zoneTables,
@@ -318,7 +319,7 @@ export function encounterAnchorsChannel(): IntakeChannel {
  * converter carries, so this channel reads the world it is writing into rather
  * than requiring the pack to repeat the mapping.
  */
-export function hazardDefinitionsChannel(): IntakeChannel {
+export function hazardDefinitionsChannel(opts?: { knownStatusIds?: readonly string[] }): IntakeChannel {
   return {
     key: 'hazardDefinitions',
     apply(engine: Engine, data: unknown): ChannelReport {
@@ -416,24 +417,17 @@ export function hazardDefinitionsChannel(): IntakeChannel {
         if (resolved.length > 0) byZone[zone.id] = resolved;
       }
 
-      // ⚠ `statusId` LIVE RESOLUTION IS BUILT AND NOT WIRED — stated rather than
-      // implied, because the interpreter's check is fail-OPEN when the known set is
-      // empty, and an unwired check that LOOKS wired is worse than no check at all.
-      //
-      // The interpreter resolves `statusId` against a registered set, exactly as
-      // C1's gate resolves module ids against a booted `ModuleManager`. The set is
-      // empty here because `IntakeChannel.apply(engine, data)` receives only its own
-      // slice of the pack, not the pack — so this channel cannot see
-      // `pack.statuses`. Widening that signature touches `districtsChannel` and
-      // `encounterAnchorsChannel` too, and that is a contract change this phase
-      // does not authorise on the way past.
-      //
-      // Consequence, recorded: a hazard naming a status no pack declares applies an
-      // unknown id rather than being refused. `registerTypedHazards` already accepts
-      // the set, so wiring it is one argument once the channel can see the pack.
-      const knownStatusIds: string[] = [];
+      // F-2d82e760: populate knownStatusIds from the live status-semantics
+      // registry (plus any pack-declared status IDs passed via opts) so unknown
+      // statusIds in imported hazardDefinitions fail closed as designed.
+      const knownStatusIds = [
+        ...new Set([
+          ...getRegisteredStatusIds(),
+          ...(opts?.knownStatusIds ?? []),
+        ]),
+      ];
 
-      const { skippedIds } = registerTypedHazards(world.meta.gameId, specs, byZone, knownStatusIds);
+      const { skippedIds } = registerTypedHazards(world, specs, byZone, knownStatusIds);
       for (const id of skippedIds) {
         dropped.push({
           path: `pack.hazardDefinitions(${id})`,
@@ -470,6 +464,6 @@ export function hazardDefinitionsChannel(): IntakeChannel {
  * gates follow — and a caller that already spreads a list does not change when
  * it does.
  */
-export function createStandardChannels(): IntakeChannel[] {
-  return [districtsChannel(), encounterAnchorsChannel(), hazardDefinitionsChannel()];
+export function createStandardChannels(opts?: { knownStatusIds?: readonly string[] }): IntakeChannel[] {
+  return [districtsChannel(), encounterAnchorsChannel(), hazardDefinitionsChannel(opts)];
 }

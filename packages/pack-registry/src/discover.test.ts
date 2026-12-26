@@ -230,4 +230,233 @@ describe('discoverInstalledPacks', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('F-8c87b57f: rejects disallowed URL schemes, relative traversals, unallowlisted packages, and allowedRoots escapes', async () => {
+    await expect(
+      discoverInstalledPacks({ from: { moduleUrls: ['data:text/javascript,export const x=1'] } }),
+    ).rejects.toThrow(/disallowed URL scheme/);
+    await expect(
+      discoverInstalledPacks({ from: { moduleUrls: ['https://evil.example/pack.js'] } }),
+    ).rejects.toThrow(/disallowed URL scheme/);
+    await expect(
+      discoverInstalledPacks({ from: { moduleUrls: ['../escape.js'] } }),
+    ).rejects.toThrow(/absolute path or file: URL/);
+    await expect(
+      discoverInstalledPacks({ from: { nodeResolution: ['node:fs'] } }),
+    ).rejects.toThrow(/disallowed scheme/);
+    await expect(
+      discoverInstalledPacks({ from: { nodeResolution: ['evil-untrusted-pkg'] } }),
+    ).rejects.toThrow(/not permitted by allowedPackages/);
+
+    const dir = mkdtempSync(join(tmpdir(), 'w2-root-gate-'));
+    const allowedDir = mkdtempSync(join(tmpdir(), 'w2-allowed-root-'));
+    const outsideFile = join(dir, 'outside.json');
+    writeFileSync(outsideFile, JSON.stringify({ zones: [{ id: 'z', name: 'Z' }] }));
+    try {
+      await expect(
+        discoverInstalledPacks({
+          from: { moduleUrls: [outsideFile] },
+          allowedRoots: [allowedDir],
+        }),
+      ).rejects.toThrow(/outside allowedRoots/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(allowedDir, { recursive: true, force: true });
+    }
+  });
+
+  it('F-eb5e2ffc: enforces runLoadGate by default (refuses unknown top-level keys / bad engineVersion; skipGate bypasses)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'w2-gate-'));
+    const badKeyFile = join(dir, 'bad-key.json');
+    writeFileSync(badKeyFile, JSON.stringify({
+      zones: [{ id: 'z', name: 'Z' }],
+      rogueTopLevelKey: true,
+    }));
+    const badVerFile = join(dir, 'bad-ver.json');
+    writeFileSync(badVerFile, JSON.stringify({
+      manifest: {
+        id: 'old-pack',
+        title: 'Old',
+        version: '1.0.0',
+        engineVersion: '>=1.0.0 <2.0.0',
+        ruleset: 'r',
+        modules: [],
+      },
+      zones: [{ id: 'z', name: 'Z' }],
+    }));
+    try {
+      await expect(
+        discoverInstalledPacks({ from: { moduleUrls: [badKeyFile] } }),
+      ).rejects.toThrow(/failed load gate/);
+      await expect(
+        discoverInstalledPacks({ from: { moduleUrls: [badVerFile] } }),
+      ).rejects.toThrow(/failed load gate/);
+
+      // Explicit skipGate: true opts out
+      const skipped = await discoverInstalledPacks({
+        from: { moduleUrls: [badKeyFile] },
+        skipGate: true,
+      });
+      expect(skipped).toHaveLength(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('F-61499f53: metaFromJsonPack validates each field explicitly instead of blindly spreading untrusted JSON', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'w2-meta-val-'));
+    const file = join(dir, 'weird-meta.json');
+    writeFileSync(file, JSON.stringify({
+      meta: {
+        id: 'weird-pack',
+        name: 'Weird Pack',
+        tagline: 12345,
+        difficulty: 'nightmare',
+        genres: ['fantasy', 99, 'not-a-genre'],
+        tones: ['dark', null, 'bogus'],
+        tags: ['valid-tag', 42],
+        description: { bad: true },
+        narratorTone: [],
+        version: 7,
+        engineVersion: false,
+      },
+      zones: [{ id: 'z', name: 'Z' }],
+    }));
+    try {
+      const [entry] = await discoverInstalledPacks({ from: { moduleUrls: [file] } });
+      expect(entry.meta.id).toBe('weird-pack');
+      expect(entry.meta.tagline).toBe('JSON content pack');
+      expect(entry.meta.difficulty).toBe('beginner');
+      expect(entry.meta.genres).toEqual(['fantasy']);
+      expect(entry.meta.tones).toEqual(['dark']);
+      expect(entry.meta.tags).toEqual(['valid-tag']);
+      expect(typeof entry.meta.description).toBe('string');
+      expect(entry.meta.narratorTone).toBe('');
+      expect(entry.meta.version).toBe('0.0.0');
+      expect(entry.meta.engineVersion).toBe('*');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('F-40ae713a: surfaces toContentPack() exceptions rather than silently discarding them', () => {
+    const brokenMod = {
+      packMeta: {
+        id: 'broken-exporter',
+        name: 'Broken',
+        tagline: '',
+        genres: [],
+        difficulty: 'beginner',
+        tones: [],
+        tags: [],
+        engineVersion: '>=4.0.0 <5.0.0',
+        version: '1.0.0',
+        description: '',
+        narratorTone: '',
+      },
+      toContentPack: () => {
+        throw new Error('exporter exploded');
+      },
+    };
+    expect(() => registerFromModule(brokenMod, 'broken')).toThrow(/exporter exploded/);
+
+    const withFallback = packEntryFromModule({
+      ...brokenMod,
+      pack: { zones: [{ id: 'z', name: 'Z' }] },
+    });
+    expect(withFallback?.contentLoadError).toContain('exporter exploded');
+  });
+
+  it('F-80671645: handles uppercase FILE: URL with #fragment and rejects malformed file: URLs with context', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'w2-url-'));
+    const file = join(dir, 'frag-pack.json');
+    writeFileSync(file, JSON.stringify({ zones: [{ id: 'z', name: 'Z' }] }));
+    const { pathToFileURL } = await import('node:url');
+    const urlStr = pathToFileURL(file).href.replace(/^file:/, 'FILE:') + '?v=1#section';
+    try {
+      const [entry] = await discoverInstalledPacks({ from: { moduleUrls: [urlStr] } });
+      expect(entry.meta.id).toBe('frag-pack');
+      await expect(
+        discoverInstalledPacks({ from: { moduleUrls: ['file://not valid%%%'] } }),
+      ).rejects.toThrow(/malformed file URL/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('F-8906f8ac: discoverInstalledPacks invokes toContentPack() only once per module', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'w2-once-'));
+    const modPath = join(dir, 'once-pack.mjs');
+    writeFileSync(
+      modPath,
+      `
+      export let calls = 0;
+      export const packMeta = {
+        id: 'once-pack',
+        name: 'Once Pack',
+        tagline: '',
+        genres: ['fantasy'],
+        difficulty: 'beginner',
+        tones: ['dark'],
+        tags: [],
+        engineVersion: '>=4.0.0 <5.0.0',
+        version: '1.0.0',
+        description: '',
+        narratorTone: '',
+      };
+      export const manifest = {
+        id: 'once-pack',
+        title: 'Once Pack',
+        version: '1.0.0',
+        engineVersion: '>=4.0.0 <5.0.0',
+        ruleset: 'once-rules',
+        modules: [],
+        contentPacks: ['once-pack'],
+      };
+      export const ruleset = {
+        id: 'once-rules',
+        name: 'Once',
+        version: '1.0.0',
+        stats: [],
+        resources: [],
+        verbs: [],
+        formulas: [],
+        defaultModules: [],
+        progressionModels: [],
+      };
+      export function toContentPack() {
+        calls++;
+        return { zones: [{ id: 'z', name: 'Z' }] };
+      }
+      `,
+    );
+    const { pathToFileURL } = await import('node:url');
+    const modUrl = pathToFileURL(modPath).href;
+    try {
+      const [entry] = await discoverInstalledPacks({
+        from: { moduleUrls: [modUrl] },
+        allowedRoots: [dir],
+      });
+      expect(entry.meta.id).toBe('once-pack');
+      const loadedMod = await import(modUrl);
+      expect(loadedMod.calls).toBe(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('F-b834b93d: browser barrel has zero node:* imports', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { dirname } = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
+    const srcDir = dirname(fileURLToPath(import.meta.url));
+    for (const f of ['browser.ts', 'lift.ts', 'registry.ts', 'rubric.ts', 'types.ts']) {
+      const src = readFileSync(join(srcDir, f), 'utf-8');
+      expect(src, `${f} must not import node:*`).not.toMatch(/from\s+['"]node:/);
+    }
+    const browserMod = await import('./browser.js');
+    expect('discoverInstalledPacks' in browserMod).toBe(false);
+    expect(typeof browserMod.registerPack).toBe('function');
+    expect(typeof browserMod.validatePackRubric).toBe('function');
+  });
 });

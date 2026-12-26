@@ -182,6 +182,11 @@ function isDenied(rumor: Rumor): boolean {
  * spoken line, and attaches witness count plus a denial flag/line.
  * Does not mint or corroborate — `create()` stays mint-always.
  */
+/** Deterministic UTF-16 code-unit comparator (locale-independent, F-b811285b). */
+function compareCodeUnits(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 export function formatRumorBoard(
   rumors: readonly Rumor[],
   opts?: FormatRumorBoardOptions,
@@ -199,7 +204,7 @@ export function formatRumorBoard(
   const lines: RumorBoardLine[] = [];
   for (const group of groups.values()) {
     group.sort(
-      (a, b) => b.confidence - a.confidence || a.originTick - b.originTick || a.id.localeCompare(b.id),
+      (a, b) => b.confidence - a.confidence || a.originTick - b.originTick || compareCodeUnits(a.id, b.id),
     );
     const top = group[0];
     const witnesses = new Set<string>();
@@ -227,7 +232,7 @@ export function formatRumorBoard(
   }
 
   lines.sort(
-    (a, b) => b.confidencePct - a.confidencePct || a.subject.localeCompare(b.subject) || a.key.localeCompare(b.key),
+    (a, b) => b.confidencePct - a.confidencePct || compareCodeUnits(a.subject, b.subject) || compareCodeUnits(a.key, b.key),
   );
   return lines;
 }

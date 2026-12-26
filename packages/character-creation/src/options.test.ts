@@ -41,6 +41,12 @@ describe('getAvailableTraits', () => {
     expect(traits.find((t) => t.id === 'tough')).toBeUndefined();
   });
 
+  it('excludes incompatible traits bidirectionally (F-37a2bf3e)', () => {
+    // frail lists tough in incompatibleWith, even though tough does not list frail
+    const traits = getAvailableTraits(testCatalog, ['tough']);
+    expect(traits.find((t) => t.id === 'frail')).toBeUndefined();
+  });
+
   it('allows compatible traits', () => {
     const traits = getAvailableTraits(testCatalog, ['quick']);
     expect(traits.find((t) => t.id === 'tough')).toBeDefined();

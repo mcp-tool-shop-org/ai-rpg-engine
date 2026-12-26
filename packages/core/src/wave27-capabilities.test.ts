@@ -2,8 +2,11 @@
 // available-action dry-run, advanceRound / onRound.
 
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Engine } from './engine.js';
-import { WorldStore } from './world.js';
+import { WorldStore, SaveLoadError } from './world.js';
 import { ActionDispatcher } from './actions.js';
 import { createTestEngine } from './test-harness.js';
 import { stateHash, worldStateHash, canonicalStateHash, canonicalizeForHash } from './state-hash.js';
@@ -408,5 +411,323 @@ describe('F-e01841ad — Engine.advanceRound + onRound isolation', () => {
     engine.drainEvents();
     engine.submitAction('ping');
     expect(rounds).toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Stage A core-domain remediation regressions (F-8435d56d)
+// ---------------------------------------------------------------------------
+
+describe('Stage A regressions — eventLogRetention, advanceRound, serialize, deserialize, actionLog', () => {
+  it('F-46653feb: advanceRound returns round events + event.log.compacted under active retention', () => {
+    const roundMod: EngineModule = {
+      id: 'round-emitter',
+      version: '1.0.0',
+      register(ctx) {
+        ctx.lifecycle.onRound((c) => {
+          c.events.emit({ id: '', tick: c.getWorld!().meta.tick, type: 'round.tick', payload: { ok: true } });
+        });
+      },
+    };
+    const engine = new Engine({
+      manifest: { ...manifest, modules: ['round-emitter'] },
+      seed: 1,
+      modules: [roundMod],
+      eventLogRetention: { mode: 'keep-last-ticks', ticks: 1 },
+    });
+    engine.store.emitEvent('old.event', { n: 1 });
+    engine.store.advanceTick();
+    engine.store.emitEvent('old.event', { n: 2 });
+    engine.store.advanceTick();
+
+    const roundEvents = engine.advanceRound();
+    expect(roundEvents.some((e) => e.type === 'round.tick')).toBe(true);
+    expect(roundEvents.some((e) => e.type === 'event.log.compacted')).toBe(true);
+  });
+
+  it('F-545fea94: Engine.serialize is side-effect-free on live state under active eventLogRetention', () => {
+    const opts = {
+      manifest: { ...manifest, modules: ['echo'] },
+      seed: 11,
+      modules: [echoModule()],
+      eventLogRetention: { mode: 'keep-last-ticks' as const, ticks: 1 },
+    };
+    const savedEngine = new Engine(opts);
+    const twinEngine = new Engine(opts);
+    withPlayer(savedEngine);
+    withPlayer(twinEngine);
+
+    savedEngine.submitAction('echo');
+    savedEngine.submitAction('nudge');
+    twinEngine.submitAction('echo');
+    twinEngine.submitAction('nudge');
+
+    let busCompactedFired = 0;
+    savedEngine.store.events.on('event.log.compacted', () => {
+      busCompactedFired += 1;
+    });
+
+    const hashBefore = savedEngine.hash();
+    const logLenBefore = savedEngine.world.eventLog.length;
+    const idCounterBefore = savedEngine.world.meta.idCounter;
+
+    const json = savedEngine.serialize();
+    const parsed = JSON.parse(json) as { world: { state: WorldState } };
+
+    // Snapshot copy was compacted
+    expect(parsed.world.state.eventLog.some((e) => e.type === 'event.log.compacted')).toBe(true);
+    // Live store was untouched
+    expect(savedEngine.hash()).toBe(hashBefore);
+    expect(savedEngine.world.eventLog.length).toBe(logLenBefore);
+    expect(savedEngine.world.meta.idCounter).toBe(idCounterBefore);
+    expect(busCompactedFired).toBe(0);
+
+    // Continued execution stays byte-identical to an un-saved twin
+    savedEngine.submitAction('echo');
+    twinEngine.submitAction('echo');
+    expect(savedEngine.hash()).toBe(twinEngine.hash());
+    expect(savedEngine.store.serialize()).toBe(twinEngine.store.serialize());
+  });
+
+  it('F-b74be93c: Engine.deserialize applies eventLogRetention option to the restored WorldStore', () => {
+    const engine = new Engine({ manifest: { ...manifest, modules: ['echo'] }, seed: 5, modules: [echoModule()] });
+    withPlayer(engine);
+    engine.submitAction('echo');
+    engine.submitAction('nudge');
+
+    const restored = Engine.deserialize(engine.serialize(), {
+      modules: [echoModule()],
+      eventLogRetention: { mode: 'keep-last-ticks', ticks: 1 },
+    });
+    expect(restored.store.getEventLogRetention()).toEqual({ mode: 'keep-last-ticks', ticks: 1 });
+    const compacted = restored.compactEventLog();
+    expect(compacted?.type).toBe('event.log.compacted');
+  });
+
+  it('F-b0ed71a6: actionLogRetention / maxActionLog bounds actionLog across processAction and deserialize', () => {
+    const engine = new Engine({
+      manifest: { ...manifest, modules: ['echo'] },
+      seed: 2,
+      modules: [echoModule()],
+      maxActionLog: 2,
+    });
+    withPlayer(engine);
+    engine.submitAction('echo');
+    engine.submitAction('nudge');
+    engine.submitAction('echo');
+    expect(engine.getActionLog()).toHaveLength(2);
+    expect(engine.getActionLog().map((a) => a.verb)).toEqual(['nudge', 'echo']);
+
+    const restored = Engine.deserialize(engine.serialize(), {
+      modules: [echoModule()],
+      actionLogRetention: { mode: 'keep-last', maxEntries: 1 },
+    });
+    expect(restored.getActionLog()).toHaveLength(1);
+    expect(restored.getActionLog()[0].verb).toBe('echo');
+  });
+
+  it('F-3105a60f: compactEventLog ignores non-finite sealedThroughTick without wiping eventLog', () => {
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      const store = new WorldStore({
+        manifest,
+        seed: 1,
+        eventLogRetention: { mode: 'checkpoint-compact', sealedThroughTick: bad },
+      });
+      store.emitEvent('keep.me', { ok: true });
+      const res = store.compactEventLog();
+      expect(res).toBeUndefined();
+      expect(store.state.eventLog).toHaveLength(1);
+      expect(store.state.eventLog[0].type).toBe('keep.me');
+    }
+  });
+});
+
+describe('Stage A regressions — deserialize initAll, namespace migration, preview EventBus', () => {
+  it('F-68af2673: Engine.deserialize runs mod.init once against the restored WorldStore (not a throwaway)', () => {
+    const seenTicks: number[] = [];
+    const seenEntities: string[][] = [];
+    const initMod = (): EngineModule => ({
+      id: 'init-probe',
+      version: '1.0.0',
+      register(ctx) {
+        ctx.actions.registerVerb('noop', (action): ResolvedEvent[] => [
+          { id: '', tick: action.issuedAtTick, type: 'probe.noop', payload: {} },
+        ]);
+      },
+      init(ctx) {
+        const w = ctx.getWorld!();
+        seenTicks.push(w.meta.tick);
+        seenEntities.push(Object.keys(w.entities));
+      },
+    });
+
+    const engine = new Engine({
+      manifest: { ...manifest, modules: ['init-probe'] },
+      seed: 1,
+      modules: [initMod()],
+    });
+    withPlayer(engine);
+    engine.submitAction('noop');
+    engine.submitAction('noop');
+
+    seenTicks.length = 0;
+    seenEntities.length = 0;
+
+    Engine.deserialize(engine.serialize(), { modules: [initMod()] });
+    expect(seenTicks).toEqual([2]);
+    expect(seenEntities).toEqual([['hero']]);
+  });
+
+  it('F-ff2f7c01: migrateModuleStates migrates persisted slice when mod.id !== registered namespace key', () => {
+    const v1Mod = (): EngineModule => ({
+      id: 'character-profile-core',
+      version: '1.0.0',
+      register(ctx) {
+        ctx.persistence.registerNamespace('character-profile', { schema: 'v1', count: 0 });
+      },
+    });
+    const engine = new Engine({
+      manifest: { ...manifest, modules: ['character-profile-core'] },
+      seed: 1,
+      modules: [v1Mod()],
+    });
+    engine.store.setModuleState('character-profile', { schema: 'v1', count: 7 });
+    const saved = engine.serialize();
+
+    const calls: Array<{ slice: unknown; fromVersion: string }> = [];
+    const v2Mod = (): EngineModule => ({
+      id: 'character-profile-core',
+      version: '2.0.0',
+      register(ctx) {
+        ctx.persistence.registerNamespace('character-profile', { schema: 'v2', total: 0 });
+      },
+      migrateState(slice, fromVersion) {
+        calls.push({ slice: structuredClone(slice), fromVersion });
+        const s = slice as { count: number };
+        return { schema: 'v2', total: s.count * 2 };
+      },
+    });
+
+    const restored = Engine.deserialize(saved, { modules: [v2Mod()] });
+    expect(calls).toEqual([{ slice: { schema: 'v1', count: 7 }, fromVersion: '1.0.0' }]);
+    expect(restored.store.getModuleState('character-profile')).toEqual({ schema: 'v2', total: 14 });
+    expect(restored.world.meta.moduleVersions?.['character-profile-core']).toBe('2.0.0');
+  });
+
+  it('F-551c7dc0: Engine.preview runs reactive module listeners without invoking external host listeners', () => {
+    const reactiveMod: EngineModule = {
+      id: 'reactive',
+      version: '1.0.0',
+      register(ctx) {
+        ctx.actions.registerVerb('strike', (action): ResolvedEvent[] => [
+          { id: '', tick: action.issuedAtTick, type: 'combat.strike', actorId: action.actorId, payload: {} },
+        ]);
+        ctx.events.on('combat.strike', (event) => {
+          event.payload.enriched = true;
+          ctx.events.emit({
+            id: '',
+            tick: event.tick,
+            type: 'combat.cascade',
+            payload: { triggered: true },
+            causedBy: event.id,
+          });
+        });
+      },
+    };
+    const engine = new Engine({
+      manifest: { ...manifest, modules: ['reactive'] },
+      seed: 1,
+      modules: [reactiveMod],
+    });
+    withPlayer(engine);
+
+    let hostSaw = 0;
+    engine.store.events.onAny(() => {
+      hostSaw += 1;
+    });
+
+    const hashBefore = engine.hash();
+    const previewEvents = engine.preview('strike');
+
+    expect(previewEvents.some((e) => e.type === 'combat.strike' && e.payload.enriched === true)).toBe(true);
+    expect(previewEvents.some((e) => e.type === 'combat.cascade' && e.payload.triggered === true)).toBe(true);
+    expect(hostSaw).toBe(0);
+    expect(engine.hash()).toBe(hashBefore);
+  });
+});
+
+describe('Stage A regressions — prototype-key hardening, state-hash rounding, README smoke', () => {
+  it('F-11608dc8: rejects prototype-key actors and WorldStore prototype lookups/mutators', () => {
+    const engine = new Engine({
+      manifest: { ...manifest, modules: ['echo'] },
+      seed: 1,
+      modules: [echoModule()],
+    });
+    for (const protoKey of ['constructor', 'toString', 'valueOf', '__proto__']) {
+      expect(engine.submitActionAs(protoKey, 'echo')).toEqual([]);
+      expect(engine.store.getEntity(protoKey)).toBeUndefined();
+      expect(engine.store.getGlobal(protoKey)).toBeUndefined();
+      expect(engine.store.getModuleState(protoKey)).toBeUndefined();
+    }
+    expect(() => engine.store.addEntity(playerEntity('__proto__'))).toThrow(/forbidden/i);
+    expect(() => engine.store.setGlobal('constructor', 1)).toThrow(/forbidden/i);
+    expect(() => engine.store.setModuleState('prototype', {})).toThrow(/forbidden/i);
+  });
+
+  it('F-bb57d141 & F-ca223869: save-load rejects prototype playerId, __proto__ containers, and non-string activeModules with SAVE_MALFORMED', () => {
+    const engine = new Engine({ manifest, seed: 1 });
+    const base = JSON.parse(engine.serialize());
+
+    const protoPlayer = structuredClone(base);
+    protoPlayer.world.state.playerId = 'constructor';
+    expect(() => Engine.deserialize(JSON.stringify(protoPlayer))).toThrow(SaveLoadError);
+
+    const protoContainer = engine.serialize().replace('"globals":{}', '"globals":{"__proto__":{"polluted":true}}');
+    try {
+      Engine.deserialize(protoContainer);
+      throw new Error('expected throw');
+    } catch (err) {
+      expect(err).toBeInstanceOf(SaveLoadError);
+      expect((err as SaveLoadError).code).toBe('SAVE_MALFORMED');
+    }
+
+    const badActiveModules = structuredClone(base);
+    badActiveModules.world.state.meta.activeModules = [123];
+    try {
+      Engine.deserialize(JSON.stringify(badActiveModules));
+      throw new Error('expected throw');
+    } catch (err) {
+      expect(err).toBeInstanceOf(SaveLoadError);
+      expect((err as SaveLoadError).code).toBe('SAVE_MALFORMED');
+    }
+  });
+
+  it('F-273fc84c: canonicalizeForHash uses roundHalfAwayFromZero on negative half-ties and guards overflow', () => {
+    expect(canonicalizeForHash(-0.0000005)).toBe(-0.000001);
+    expect(canonicalizeForHash(-1.0000005)).toBe(-1.000001);
+    expect(canonicalizeForHash(0.0000005)).toBe(0.000001);
+    expect(canonicalizeForHash(1e305)).toBe(1e305);
+    expect(canonicalizeForHash(Number.NaN)).toBeNull();
+  });
+
+  it('F-da24f7b8: packages/core/README.md Quick Start uses engine.world (not engine.getState)', () => {
+    const readmePath = join(dirname(fileURLToPath(import.meta.url)), '..', 'README.md');
+    const readme = readFileSync(readmePath, 'utf8');
+    expect(readme).not.toContain('engine.getState()');
+    expect(readme).toContain('engine.world');
+    const engine = new Engine({
+      manifest: {
+        id: 'my-game',
+        title: 'My Game',
+        version: '1.0.0',
+        engineVersion: '>=4.0.0 <5.0.0',
+        ruleset: 'fantasy',
+        modules: [],
+        contentPacks: [],
+      },
+      seed: 42,
+      modules: [],
+    });
+    expect(engine.world.meta.gameId).toBe('my-game');
   });
 });

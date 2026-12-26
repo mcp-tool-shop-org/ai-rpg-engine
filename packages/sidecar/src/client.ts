@@ -89,9 +89,18 @@ export type SidecarClientOptions = {
    * Pass 0 to wait indefinitely.
    */
   requestTimeoutMs?: number;
+  /**
+   * Maximum number of entries retained in each history buffer (`receivedTicks`,
+   * `stalenessReports`, `resyncRequiredNotices`, `warningMessages`).
+   * Default 1_000 so long-running clients stay bounded in memory (F-304e8b20).
+   * Pass 0 or Infinity for unbounded retention.
+   */
+  maxHistory?: number;
 };
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+const DEFAULT_MAX_HISTORY = 1_000;
+const SIDECAR_CLIENT_VERSION = '4.1.1';
 
 export class SidecarClient {
   private nextId = 1;
@@ -120,6 +129,7 @@ export class SidecarClient {
   private readonly onResyncRequired?: (notice: ResyncRequiredNotification) => void;
   private readonly onWarning?: (warning: string) => void;
   private readonly requestTimeoutMs: number;
+  private readonly maxHistory: number;
 
   constructor(
     send: (msg: RpcMessage) => void,
@@ -134,6 +144,7 @@ export class SidecarClient {
       this.onResyncRequired = options?.onResyncRequired;
       this.onWarning = options?.onWarning;
       this.requestTimeoutMs = options?.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+      this.maxHistory = normalizeMaxHistory(options?.maxHistory);
     } else {
       this.hashState = defaultHashState;
       this.hashCanonical = defaultCanonicalHashState;
@@ -142,6 +153,7 @@ export class SidecarClient {
       this.onResyncRequired = opts.onResyncRequired;
       this.onWarning = opts.onWarning;
       this.requestTimeoutMs = opts.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+      this.maxHistory = normalizeMaxHistory(opts.maxHistory);
     }
   }
 
@@ -176,7 +188,7 @@ export class SidecarClient {
     if (method === NOTIFICATIONS.RESYNC_REQUIRED) {
       if (!this.notificationsEnabled) return;
       const notice = params as unknown as ResyncRequiredNotification;
-      this.resyncNotices.push(notice);
+      this.pushBounded(this.resyncNotices, notice);
       this.onResyncRequired?.(notice);
       return;
     }
@@ -187,7 +199,7 @@ export class SidecarClient {
     }
     if (!this.notificationsEnabled) return;
     const tick = params as unknown as TickNotification;
-    this.ticks.push(tick);
+    this.pushBounded(this.ticks, tick);
     if (this.snapshotInFlight > 0) {
       this.queuedTicks.push(tick);
       return;
@@ -251,19 +263,29 @@ export class SidecarClient {
         },
         timer,
       });
-      this.send({ jsonrpc: '2.0', id, method, params });
+      // F-a88a6267: clean up pending entry and timer if send() throws synchronously.
+      try {
+        this.send({ jsonrpc: '2.0', id, method, params });
+      } catch (err) {
+        this.pending.delete(id);
+        if (timer) clearTimeout(timer);
+        reject(err instanceof Error ? err : new Error(String(err)));
+      }
     });
   }
 
   async initialize(capabilities: ClientCapabilities = { notifications: true, hashes: true }): Promise<InitializeResult> {
-    this.hashesEnabled = capabilities.hashes !== false;
-    this.notificationsEnabled = capabilities.notifications !== false;
+    const requestedHashes = capabilities.hashes !== false;
+    const requestedNotifications = capabilities.notifications !== false;
     const requestedCanonical = capabilities.canonicalHashes === true;
     const result = await this.request<InitializeResult>(METHODS.INITIALIZE, {
       clientName: '@ai-rpg-engine/sidecar client',
-      clientVersion: '1.0.0',
+      clientVersion: SIDECAR_CLIENT_VERSION,
       capabilities,
     });
+    // F-3fdd4c82: commit capability toggles only after the handshake resolves.
+    this.hashesEnabled = requestedHashes;
+    this.notificationsEnabled = requestedNotifications;
     this.serverInfo = result;
     const serverVer =
       typeof result?.digest_spec_version === 'number' && Number.isInteger(result.digest_spec_version)
@@ -283,27 +305,40 @@ export class SidecarClient {
 
   /** Load the world as a delta from empty — the same path as a tick. */
   async snapshot(params: SnapshotParams = {}): Promise<SnapshotResult> {
+    // F-7610d24e: clear queuedTicks only on 0->1 transition, and flush only
+    // when snapshotInFlight returns to 0 so overlapping snapshots do not drop
+    // or prematurely drain queued ticks.
+    if (this.snapshotInFlight === 0) {
+      this.queuedTicks.length = 0;
+    }
     this.snapshotInFlight += 1;
-    this.queuedTicks.length = 0;
     try {
       const result = await this.request<SnapshotResult>(METHODS.SNAPSHOT, params as Record<string, unknown>);
-      this.state = applyPatches({}, result.delta);
-      this.hasBaseline = true;
-      this.appliedSnapshotSeq = result.snapshotSeq ?? this.appliedSnapshotSeq + 1;
-      this.noteHash(result.tick, result.hash, result.canonicalHash);
+      const seq = result.snapshotSeq ?? this.appliedSnapshotSeq + 1;
+      if (!this.hasBaseline || seq >= this.appliedSnapshotSeq) {
+        this.state = applyPatches({}, result.delta);
+        this.hasBaseline = true;
+        this.appliedSnapshotSeq = seq;
+        this.noteHash(result.tick, result.hash, result.canonicalHash);
+      }
       return result;
     } finally {
-      const queued = this.queuedTicks.splice(0);
-      this.snapshotInFlight -= 1;
-      for (const tick of queued) this.applyTick(tick);
+      this.snapshotInFlight = Math.max(0, this.snapshotInFlight - 1);
+      if (this.snapshotInFlight === 0) {
+        const queued = this.queuedTicks.splice(0);
+        for (const tick of queued) this.applyTick(tick);
+      }
     }
   }
 
   private ingestResult(method: string, value: unknown): void {
     if (this.notificationsEnabled) return;
     if (method !== METHODS.SUBMIT_ACTION && method !== METHODS.ADVANCE) return;
+    // F-3fdd4c82: enforce the same baseline & snapshotSeq fences as applyTick().
+    if (!this.hasBaseline) return;
     const result = value as SubmitActionResult;
     if (!result || typeof result !== 'object' || !Array.isArray(result.delta)) return;
+    if (result.snapshotSeq !== undefined && result.snapshotSeq < this.appliedSnapshotSeq) return;
     this.state = applyPatches(this.state, result.delta);
     this.noteHash(result.tick, result.hash, result.canonicalHash);
   }
@@ -318,9 +353,39 @@ export class SidecarClient {
     if (actual !== expected) this.reportStale(tick, expected, actual);
   }
 
+  private pushBounded<T>(arr: T[], item: T): void {
+    arr.push(item);
+    if (this.maxHistory > 0 && arr.length > this.maxHistory) {
+      arr.splice(0, arr.length - this.maxHistory);
+    }
+  }
+
+  /** Clear buffered tick history (F-304e8b20). */
+  clearTicks(): void {
+    this.ticks.length = 0;
+  }
+
+  /** Clear all retained tick and diagnostic buffers (F-304e8b20). */
+  clearHistory(): void {
+    this.ticks.length = 0;
+    this.staleness.length = 0;
+    this.resyncNotices.length = 0;
+    this.warnings.length = 0;
+  }
+
+  /** Trim all retained tick and diagnostic buffers to at most `maxEntries` newest items. */
+  trimHistory(maxEntries: number): void {
+    const cap = Number.isFinite(maxEntries) ? Math.max(0, Math.floor(maxEntries)) : 0;
+    for (const arr of [this.ticks, this.staleness, this.resyncNotices, this.warnings] as unknown[][]) {
+      if (arr.length > cap) {
+        arr.splice(0, arr.length - cap);
+      }
+    }
+  }
+
   private reportStale(tick: number, expected: string, actual: string): void {
     const report: StalenessReport = { tick, expected, actual };
-    this.staleness.push(report);
+    this.pushBounded(this.staleness, report);
     if (this.onStale) {
       this.onStale(report);
     } else {
@@ -332,7 +397,7 @@ export class SidecarClient {
   }
 
   private emitWarning(warning: string): void {
-    this.warnings.push(warning);
+    this.pushBounded(this.warnings, warning);
     if (this.onWarning) {
       this.onWarning(warning);
     } else {
@@ -411,4 +476,11 @@ export class SidecarClient {
   shutdown(): Promise<unknown> {
     return this.request(METHODS.SHUTDOWN, {});
   }
+}
+
+function normalizeMaxHistory(value: number | undefined): number {
+  if (value === undefined) return DEFAULT_MAX_HISTORY;
+  if (value === 0 || value === Number.POSITIVE_INFINITY) return 0;
+  if (!Number.isFinite(value) || value < 0) return DEFAULT_MAX_HISTORY;
+  return Math.floor(value);
 }

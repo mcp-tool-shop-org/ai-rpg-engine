@@ -1,4 +1,7 @@
 import { describe, test, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { CampaignJournal } from './journal.js';
 import type { CampaignRecord } from './types.js';
 import { CAMPAIGN_MEMORY_VERSION } from './types.js';
@@ -30,7 +33,8 @@ describe('CampaignJournal', () => {
   test('get retrieves by ID', () => {
     const journal = new CampaignJournal();
     const record = journal.record(makeRecord());
-    expect(journal.get(record.id)).toBe(record);
+    expect(journal.get(record.id)).toEqual(record);
+    expect(journal.get(record.id)).not.toBe(record);
     expect(journal.get('nonexistent')).toBeUndefined();
   });
 
@@ -177,7 +181,8 @@ describe('CampaignJournal', () => {
     const data: Record<string, unknown> = { weapon: 'dagger' };
     const recorded = journal.record(makeRecord({ witnesses, data }));
 
-    expect(journal.get(recorded.id)).toBe(recorded);
+    expect(journal.get(recorded.id)).toEqual(recorded);
+    expect(journal.get(recorded.id)).not.toBe(recorded);
     expect(recorded.witnesses).not.toBe(witnesses);
     expect(recorded.data).not.toBe(data);
 
@@ -398,5 +403,34 @@ describe('CampaignJournal schema versioning + substructure guards (CM-01)', () =
     expect(() =>
       CampaignJournal.deserialize({ version: CAMPAIGN_MEMORY_VERSION, records: [bad] }),
     ).toThrowError(/tick/i);
+  });
+
+  test('F-0a380aca: get/query/getInvolving return clones so callers cannot mutate internal state', () => {
+    const journal = new CampaignJournal();
+    const rec = journal.record(makeRecord({ actorId: 'player', targetId: 'npc_1', witnesses: ['w1'] }));
+    rec.description = 'mutated-record';
+    rec.witnesses.push('injected');
+
+    const got = journal.get(rec.id)!;
+    expect(got.description).toBe('Player attacked the guard');
+    expect(got.witnesses).toEqual(['w1']);
+    got.description = 'mutated-get';
+
+    const queried = journal.query({ actorId: 'player' });
+    expect(queried[0].description).toBe('Player attacked the guard');
+    queried[0].witnesses.push('injected2');
+
+    const involving = journal.getInvolving('npc_1');
+    expect(involving[0].witnesses).toEqual(['w1']);
+    involving[0].description = 'mutated-involving';
+    expect(journal.get(rec.id)!.description).toBe('Player attacked the guard');
+  });
+
+  test('F-28c3a64c: package.json declares @ai-rpg-engine/core in dependencies', () => {
+    const pkgPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json');
+    const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as {
+      dependencies?: Record<string, string>;
+    };
+    expect(pkg.dependencies?.['@ai-rpg-engine/core']).toBe('^4.0.0');
   });
 });

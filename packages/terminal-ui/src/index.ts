@@ -13,6 +13,7 @@ export {
   humanizeStateId,
   textBar,
   formatEventLine,
+  SILENT_EVENT_TYPES,
   DIALOGUE_LOOKBACK,
   EVENT_LOG_LOOKBACK,
   SCREEN_WIDTH,

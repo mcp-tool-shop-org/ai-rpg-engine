@@ -111,17 +111,19 @@ function inspectSerializedBuild(json: string): InspectResult {
       errors.push('statAllocations must be an object');
     } else {
       for (const [key, val] of Object.entries(obj.statAllocations as Record<string, unknown>)) {
-        if (typeof val !== 'number') errors.push(`statAllocations.${key} must be a number`);
+        if (typeof val !== 'number' || !Number.isFinite(val)) {
+          errors.push(`statAllocations.${key} must be a finite number`);
+        }
       }
     }
   }
 
   // Schema version: optional (legacy builds predate it), but if present it
-  // must be a number and must not come from a newer schema than this engine.
+  // must be a finite number and must not come from a newer schema than this engine.
   let versionUnsupported = false;
   if (obj.version !== undefined) {
-    if (typeof obj.version !== 'number' || Number.isNaN(obj.version)) {
-      errors.push('version must be a number if provided');
+    if (typeof obj.version !== 'number' || !Number.isFinite(obj.version)) {
+      errors.push('version must be a number (finite) if provided');
     } else if (obj.version > BUILD_VERSION) {
       errors.push(`build version ${obj.version} is newer than supported version ${BUILD_VERSION}`);
       versionUnsupported = true;

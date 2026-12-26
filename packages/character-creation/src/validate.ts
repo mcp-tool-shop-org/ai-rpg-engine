@@ -120,13 +120,19 @@ export function validateBuild(
     applyStatEffects([discipline.drawback], finalStats);
   }
 
+  // Resolve entanglements early so their stat & resource effects are applied
+  // BEFORE ruleset clamping and maxHp derivation (F-48f1bbda).
+  const entanglements = build.disciplineId
+    ? resolveEntanglements(build.archetypeId, build.disciplineId, catalog)
+    : [];
+
   // Apply stat allocations. Each per-stat value must be a finite number >= 0
   // (F-3a74d1fe): a sum-only check lets { str: -5, dex: 8 } dump one stat
   // into another while allocTotal stays inside catalog.statBudget.
   let allocTotal = 0;
   if (build.statAllocations) {
     for (const [stat, amount] of Object.entries(build.statAllocations)) {
-      if (!(stat in finalStats)) {
+      if (!Object.hasOwn(finalStats, stat)) {
         errors.push(`Cannot allocate to unknown stat: ${stat}`);
         continue;
       }
@@ -147,9 +153,14 @@ export function validateBuild(
     errors.push(`Negative stat allocation total: ${allocTotal}`);
   }
 
+  // Apply entanglement stat effects before clamping to ruleset bounds (F-48f1bbda).
+  for (const ent of entanglements) {
+    applyStatEffects(ent.effects, finalStats);
+  }
+
   // Clamp stats to ruleset bounds
   for (const statDef of ruleset.stats) {
-    if (statDef.id in finalStats) {
+    if (Object.hasOwn(finalStats, statDef.id)) {
       const lo = statDef.min ?? 0;
       const hi = statDef.max ?? 99;
       finalStats[statDef.id] = Math.max(lo, Math.min(hi, finalStats[statDef.id]));
@@ -182,9 +193,14 @@ export function validateBuild(
     applyResourceEffects([discipline.drawback], finalResources);
   }
 
+  // Apply entanglement resource effects before clamping & maxHp derivation (F-48f1bbda).
+  for (const ent of entanglements) {
+    applyResourceEffects(ent.effects, finalResources);
+  }
+
   // Clamp resources to ruleset bounds
   for (const resDef of ruleset.resources) {
-    if (resDef.id in finalResources) {
+    if (Object.hasOwn(finalResources, resDef.id)) {
       const lo = resDef.min ?? 0;
       const hi = resDef.max ?? 999;
       finalResources[resDef.id] = Math.max(lo, Math.min(hi, finalResources[resDef.id]));
@@ -246,17 +262,12 @@ export function validateBuild(
     }
   }
 
-  // --- Resolve entanglements (warnings) ---
-  if (build.disciplineId) {
-    const entanglements = resolveEntanglements(build.archetypeId, build.disciplineId, catalog);
-    for (const ent of entanglements) {
-      warnings.push(`Entanglement: ${ent.description}`);
-      applyStatEffects(ent.effects, finalStats);
-      applyResourceEffects(ent.effects, finalResources);
-      applyFactionEffects(ent.effects, resolvedRelations);
-      for (const eff of ent.effects) {
-        if (eff.type === 'grant-tag') resolvedTags.push(eff.tag);
-      }
+  // --- Resolve entanglements (warnings, faction & tag effects) ---
+  for (const ent of entanglements) {
+    warnings.push(`Entanglement: ${ent.description}`);
+    applyFactionEffects(ent.effects, resolvedRelations);
+    for (const eff of ent.effects) {
+      if (eff.type === 'grant-tag') resolvedTags.push(eff.tag);
     }
   }
 

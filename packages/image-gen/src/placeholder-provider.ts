@@ -171,19 +171,40 @@ function overlayVariantMark(
   return new TextEncoder().encode(patched);
 }
 
+const MIN_PLACEHOLDER_DIM = 1;
+const MAX_PLACEHOLDER_DIM = 4096;
+
+function clampDimension(value: unknown, fallback = 512): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.min(MAX_PLACEHOLDER_DIM, Math.max(MIN_PLACEHOLDER_DIM, Math.floor(value)));
+}
+
+/** Reject untrusted initImage SVGs that carry active/scripting constructs. */
+function isSafeSvgInitImage(text: string): boolean {
+  if (!text.includes('<svg')) return false;
+  if (/<!/i.test(text)) return false;
+  if (/<\s*(script|foreignobject|iframe|object|embed|animate|animatetransform|set|use|link|meta|style)\b/i.test(text)) {
+    return false;
+  }
+  if (/\bon[a-z]+\s*=/i.test(text)) return false;
+  if (/\b(?:javascript|vbscript|data)\s*:/i.test(text)) return false;
+  if (/\b(?:xlink:)?href\s*=/i.test(text)) return false;
+  return true;
+}
+
 export class PlaceholderProvider implements ImageProvider {
   readonly name = 'placeholder';
 
   async generate(prompt: string, opts?: GenerationOptions): Promise<GenerationOutcome> {
-    const width = opts?.width ?? 512;
-    const height = opts?.height ?? 512;
+    const width = clampDimension(opts?.width, 512);
+    const height = clampDimension(opts?.height, 512);
     const start = Date.now();
 
     const { name, subtitle } = extractNameAndSubtitle(prompt);
     let image = generateSvg(name, subtitle, width, height);
     if (opts?.initImage && opts.initImage.length > 0) {
       const asText = new TextDecoder().decode(opts.initImage);
-      image = asText.includes('<svg')
+      image = isSafeSvgInitImage(asText)
         ? overlayVariantMark(opts.initImage, width, height, opts.mask)
         : overlayVariantMark(image, width, height, opts.mask);
     }

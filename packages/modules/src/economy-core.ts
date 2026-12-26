@@ -250,10 +250,11 @@ export function getMostSurplusSupply(economy: DistrictEconomy): SupplyCategory |
   return highest;
 }
 
-/** Check if black market conditions are met */
+/** Check if black market conditions are met (contraband > 30 or any non-contraband scarcity < 20). */
 export function isBlackMarketCondition(economy: DistrictEconomy): boolean {
   if (economy.supplies.contraband.level > 30) return true;
   for (const cat of ALL_CATEGORIES) {
+    if (cat === 'contraband') continue;
     if (economy.supplies[cat].level < 20) return true;
   }
   return false;
@@ -353,8 +354,8 @@ export function tickDistrictEconomy(
       // Baseline-seeking decay
       let decay = DECAY_RATE;
       if (distFromBaseline < 0) {
-        // Below baseline: accelerate recovery by stability, slow by low commerce
-        decay += negDriftBonus;
+        // Below baseline (F-b2db8dbc): low stability and low commerce slow recovery toward baseline
+        decay = Math.max(0.1, decay - negDriftBonus + commerceBuffer);
       } else {
         // Above baseline: high commerce slows surplus decay
         decay = Math.max(0.2, decay - commerceBuffer);

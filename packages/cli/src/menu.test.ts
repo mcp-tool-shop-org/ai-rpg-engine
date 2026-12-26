@@ -2,7 +2,22 @@
 // (finally producing use-ability's parameters.abilityId) and XP-affordable
 // unlock entries; the HUD the renderer receives gains xp/level.
 
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest';
+
+let origTerm: string | undefined;
+let origAscii: string | undefined;
+beforeAll(() => {
+  origTerm = process.env.TERM;
+  origAscii = process.env.ASCII_ONLY;
+  if (process.env.TERM === 'dumb') process.env.TERM = 'xterm-256color';
+  delete process.env.ASCII_ONLY;
+});
+afterAll(() => {
+  if (origTerm === undefined) delete process.env.TERM;
+  else process.env.TERM = origTerm;
+  if (origAscii === undefined) delete process.env.ASCII_ONLY;
+  else process.env.ASCII_ONLY = origAscii;
+});
 import { createGame, combatMasteryTree } from '@ai-rpg-engine/starter-fantasy';
 // v3.0 wave-3 (menu-social-fix, V3R-MENU-2 — the SEED-0 proof): two of the
 // six controlled-district-start starters, aliased to avoid colliding with

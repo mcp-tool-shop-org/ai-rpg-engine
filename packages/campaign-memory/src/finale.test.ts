@@ -194,6 +194,27 @@ describe('finale', () => {
       expect(outline.companionFates.find((f) => f.npcId === 'drifter')?.outcome).toBe('neutral');
       expect(outline.epilogueSeeds.some((s) => s.includes('Sable'))).toBe(true);
     });
+
+    it('F-b5775251: classifies a departed companion in companionFates and emits the departed epilogue seed', () => {
+      const journal = makeJournal();
+      journal.record({
+        tick: 24,
+        category: 'companion-departed',
+        actorId: 'player',
+        targetId: 'companion1',
+        description: 'Elena left the party',
+        significance: 0.8,
+        witnesses: [],
+        data: {},
+      });
+      const departedNpcs: FinaleNpcInput[] = [
+        { npcId: 'companion1', name: 'Elena', breakpoint: 'wavering', isCompanion: false },
+      ];
+      const outline = buildFinaleOutline('victory', null, journal, departedNpcs, [], [], 25);
+      const fate = outline.companionFates.find((f) => f.npcId === 'companion1');
+      expect(fate?.outcome).toBe('departed');
+      expect(outline.epilogueSeeds).toContain('Elena left before the end came.');
+    });
   });
 
   describe('formatting', () => {

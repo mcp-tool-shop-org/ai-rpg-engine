@@ -164,9 +164,10 @@ import {
 import { computeFallout, type PressureFallout } from './pressure-resolution.js';
 import { grantTitleToEntity } from './player-titles.js';
 import { NPC_RUMOR_CONFIDENCE, CHAINED_OPPORTUNITY_URGENCY } from './opportunity-resolution.js';
-import { getDistrictForZone, getDistrictState, getDistrictDefinition, modifyDistrictMetric, type DistrictMetrics } from './district-core.js';
+import { getDistrictForZone, getDistrictState, getDistrictDefinition, modifyDistrictMetric, processDistrictTick, type DistrictMetrics } from './district-core.js';
 import { makeEvent } from './make-event.js';
-import { getFactionCognition } from './faction-cognition.js';
+import { getFactionCognition, processFactionTick } from './faction-cognition.js';
+import { runEnvironmentTickStep } from './environment-core.js';
 import {
   runFactionAgencyTick,
   buildFactionProfile,
@@ -247,7 +248,7 @@ import {
 import { getCurrency } from './progression-core.js';
 import { buildStrategicMap, formatStrategicMapForPlayer } from './strategic-map.js';
 import { recommendMoves, setPersistedMoveRecommendation } from './move-advisor.js';
-import { getCognition, setBelief, addMemory } from './cognition-core.js';
+import { getCognition, setBelief, addMemory, processBeliefDecay } from './cognition-core.js';
 import {
   spawnNpcOriginatedRumor,
   propagateRumor,
@@ -513,15 +514,33 @@ export function getWorldTickState(world: WorldState): WorldTickState {
  * migrateState hook: present slices load as-is across versions because every
  * reader (the tick, the accessors below) tolerates absent fields.
  */
-export function createWorldTick(): EngineModule {
+const decayTicksByWorld = new WeakMap<WorldState, boolean>();
+
+export type WorldTickModuleOptions = {
+  /** Automatically drive environment, district, cognition, and faction decay ticks at the end of each world round (default: false to preserve v4.1 calibrated pacing). */
+  runDecayTicks?: boolean;
+};
+
+export function createWorldTick(options?: WorldTickModuleOptions): EngineModule {
+  const runDecayTicks = options?.runDecayTicks === true;
   return {
     id: STATE_KEY,
     version: '1.0.0',
 
     register(ctx) {
-      ctx.persistence.registerNamespace(STATE_KEY, (world: WorldState) =>
-        freshWorldTickState(world),
-      );
+      ctx.persistence.registerNamespace(STATE_KEY, (world: WorldState) => {
+        decayTicksByWorld.set(world, runDecayTicks);
+        return freshWorldTickState(world);
+      });
+      // F-01a0af2b: rebase lastEventIndex when core compacts eventLog so
+      // milestone and combat-reaction delta scans never stall past log.length.
+      ctx.events.on('event.log.compacted', (event, world) => {
+        const dropped = typeof event.payload.droppedCount === 'number' ? event.payload.droppedCount : 0;
+        if (dropped <= 0) return;
+        const existing = world.modules[STATE_KEY] as WorldTickState | undefined;
+        if (!existing) return;
+        existing.lastEventIndex = Math.max(0, existing.lastEventIndex - dropped);
+      });
       // F-04dece4f: the player resolve op. Expiry still passes
       // 'expired-ignored'; this verb is the live 'resolved-by-player' path
       // that earns pressure titles (bounty-survivor and siblings).
@@ -790,8 +809,24 @@ function tickDistrictEconomies(world: WorldState, currentTick: number): void {
   }
 }
 
+/** Clamp/rebase world-tick's eventLog cursor if compaction happened without the listener. */
+function syncWorldTickEventCursor(world: WorldState, state: WorldTickState): void {
+  const log = world.eventLog;
+  if (state.lastEventIndex <= log.length) return;
+  let totalDropped = 0;
+  for (const ev of log) {
+    if (ev.type === 'event.log.compacted' && typeof ev.payload?.droppedCount === 'number') {
+      totalDropped += ev.payload.droppedCount;
+    }
+  }
+  state.lastEventIndex = totalDropped > 0
+    ? Math.min(log.length, Math.max(0, state.lastEventIndex - totalDropped))
+    : 0;
+}
+
 /** Accumulate milestones from the eventLog delta since the last tick. */
 function collectMilestones(world: WorldState, state: WorldTickState): void {
+  syncWorldTickEventCursor(world, state);
   const log = world.eventLog;
   for (let i = state.lastEventIndex; i < log.length; i++) {
     const event = log[i];
@@ -996,7 +1031,7 @@ type FactionCognitionCarrier = {
 };
 
 type DistrictCoreCarrier = {
-  districts?: Record<string, { alertPressure?: number; rumorDensity?: number }>;
+  districts?: Record<string, { alertPressure?: number; rumorDensity?: number; stability?: number }>;
 };
 
 /**
@@ -2457,6 +2492,7 @@ function tickWorld(engine: Engine, genre: string): WorldTickResult {
   for (const ev of processPeriodicStatuses(world, currentTick)) {
     engine.store.recordEvent(ev);
   }
+  syncWorldTickEventCursor(world, state);
   reactionTriggers.push(...collectCombatReactionTriggers(world, state.lastEventIndex, world.eventLog.length));
 
   // 0b. ZONE STATE (C3/P4) — the moat bridge. Re-derives each zone's condition
@@ -2824,6 +2860,25 @@ function tickWorld(engine: Engine, genre: string): WorldTickResult {
   state.lastHeat = finalHeat;
 
   state.pressures = active;
+  // 6b. Core simulation decay steps (F-2fd996d8): drive district, environment,
+  // cognition, and faction decay ticks when opted in via createWorldTick({ runDecayTicks: true })
+  // or world.globals['__enable_world_decay_ticks'] === true.
+  if (decayTicksByWorld.get(world) === true || world.globals['__enable_world_decay_ticks'] === true) {
+    if (world.modules['environment-core']) {
+      for (const ev of runEnvironmentTickStep(world, currentTick)) {
+        engine.store.recordEvent(ev);
+      }
+    }
+    if (world.modules['district-core']) {
+      processDistrictTick(world);
+    }
+    if (world.modules['cognition-core']) {
+      processBeliefDecay(world);
+    }
+    if (world.modules['faction-cognition']) {
+      processFactionTick(world);
+    }
+  }
   // 7. Move advisor — after the round's ledgers are persisted so
   // getActivePressures / buildStrategicMap read THIS tick. SEED-0: a world
   // with no leverage keys, no active pressures, and no factions writes

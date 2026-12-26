@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { ContentPack } from './refs.js';
-import { runLoadGate } from './gate.js';
+import {
+  runLoadGate,
+  canonicalize,
+  computeContentHash,
+  computeContentHashV2,
+  ALLOWED_PACK_KEYS,
+  SIM_AFFECTING_KEYS,
+  SIM_AFFECTING_KEYS_V2,
+} from './gate.js';
 import { satisfiesRange } from './semver-range.js';
 
 // The missing-engineVersion hint names the range a pack should declare. It is
@@ -34,5 +42,73 @@ describe('load gate engine-version hint', () => {
   it('falls back to a generic example when the engine version does not parse', () => {
     expect(suggested(engineVersionHint('dev'))).toBe('>=4.0.0 <5.0.0');
     expect(suggested(engineVersionHint('4abc'))).toBe('>=4.0.0 <5.0.0');
+  });
+});
+
+describe('Wave 2 load-gate hardening — F-50cbc1e4, F-5e49ed45, F-d5714a12', () => {
+  it('F-50cbc1e4: canonicalize detects cycles (while allowing shared DAG refs); runLoadGate guards non-object pack and sanitizes keys', () => {
+    const shared = { x: 1 };
+    expect(canonicalize({ a: shared, b: shared })).toBe('{"a":{"x":1},"b":{"x":1}}');
+
+    const cyclic: Record<string, unknown> = { name: 'loop' };
+    cyclic.self = cyclic;
+    expect(() => canonicalize(cyclic)).toThrow(/circular reference/i);
+
+    const nullRes = runLoadGate(null as unknown as ContentPack, { engineVersion: '4.1.1' });
+    expect(nullRes.ok).toBe(false);
+    expect(nullRes.checks.find((c) => c.check === 'key-allowlist')?.ok).toBe(false);
+
+    const dirtyKey = '\x1b[31mevil\nkey';
+    const dirtyRes = runLoadGate(
+      { [dirtyKey]: 1 } as unknown as ContentPack,
+      { engineVersion: '4.1.1' },
+    );
+    expect(dirtyRes.ok).toBe(false);
+    const allowCheck = dirtyRes.checks.find((c) => c.check === 'key-allowlist');
+    expect(allowCheck?.actual).not.toMatch(/[\x00-\x1f\x7f]/);
+    expect(dirtyRes.report).not.toContain('\x1b');
+    expect(dirtyRes.report).toContain('\\x1b[31mevil\\nkey');
+  });
+
+  it('F-5e49ed45: _debug is allowlisted and excluded from SIM_AFFECTING_KEYS', () => {
+    expect([...ALLOWED_PACK_KEYS]).toContain('_debug');
+    expect([...SIM_AFFECTING_KEYS]).not.toContain('_debug');
+    const pack: ContentPack = {
+      zones: [{ id: 'z', name: 'Z' }],
+      _debug: { exportedAt: '2026-12-26', tool: 'world-forge' },
+    };
+    const r = runLoadGate(pack, { engineVersion: '4.1.1' });
+    expect(r.ok, r.report).toBe(true);
+    expect(computeContentHash(pack)).toBe(computeContentHash({ zones: [{ id: 'z', name: 'Z' }] }));
+  });
+
+  it('F-d5714a12: versioned sha256-v2 content hash covers items, itemPlacements, entityAi, ruleProfiles, and factions', () => {
+    for (const k of ['items', 'itemPlacements', 'entityAi', 'ruleProfiles', 'factions']) {
+      expect([...SIM_AFFECTING_KEYS_V2]).toContain(k);
+    }
+    const basePack: ContentPack = {
+      zones: [{ id: 'z', name: 'Z' }],
+      items: [{ id: 'sword', name: 'Sword' }],
+      factions: { guild: { id: 'guild', name: 'Guild', reputation: 10, disposition: 'friendly' } },
+    };
+    const v2Hash = computeContentHashV2(basePack);
+    expect(v2Hash.startsWith('sha256-v2:')).toBe(true);
+
+    const okRes = runLoadGate(basePack, {
+      engineVersion: '4.1.1',
+      manifest: { engineVersion: '>=4.0.0 <5.0.0', contentHash: v2Hash },
+    });
+    expect(okRes.ok, okRes.report).toBe(true);
+
+    const tamperedPack: ContentPack = {
+      ...basePack,
+      factions: { guild: { id: 'guild', name: 'Guild', reputation: 999, disposition: 'friendly' } },
+    };
+    const tamperedRes = runLoadGate(tamperedPack, {
+      engineVersion: '4.1.1',
+      manifest: { engineVersion: '>=4.0.0 <5.0.0', contentHash: v2Hash },
+    });
+    expect(tamperedRes.ok).toBe(false);
+    expect(tamperedRes.report).toContain('Content hash mismatch');
   });
 });

@@ -41,7 +41,7 @@ export const bountyHunterMinimalRuleset: RulesetDefinition = {
     // Higher than the factor's 24: you take people for a living and the work
     // is physical. Still well under a soldier's — a thief-taker who trades
     // blows with three men is a thief-taker who has lost the thread.
-    { id: 'hp', name: 'HP', min: 0, max: 32, default: 20 },
+    { id: 'hp', name: 'HP', min: 0, max: 32, default: 26 },
     { id: 'stamina', name: 'Stamina', min: 0, max: 40, default: 14 },
     { id: 'coin', name: 'Coin', min: 0, max: 9999, default: 25 },
     // Legal cover. Spent to take someone lawfully (`collar`) and to put your

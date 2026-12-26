@@ -8,19 +8,32 @@ import { computeDistrictMood, formatDistrictMoodForNarrator, type DistrictMood }
 import { getPersistedMoveRecommendation } from './move-advisor.js';
 import { evaluateConditions } from './condition-eval.js';
 import { applyZoneItemRecognition } from './item-recognition.js';
+import { hazardBlocksEntry } from './hazard-interpreter.js';
 
-export const traversalCore: EngineModule = {
-  id: 'traversal-core',
-  version: '0.1.0',
-
-  register(ctx) {
-    ctx.actions.registerVerb('move', moveHandler);
-
-    ctx.actions.registerVerb('inspect', inspectHandler);
-  },
+export type TraversalCoreOptions = {
+  /** Enforce typed hazard passability ('never' / 'flying-only') on player/actor move (default: false for legacy C0/C3 walking fixtures; true on strict hosts). */
+  enforceHazardPassability?: boolean;
 };
 
-function moveHandler(action: ActionIntent, world: WorldState): ResolvedEvent[] {
+export function createTraversalCore(options?: TraversalCoreOptions): EngineModule {
+  const enforceHazards = options?.enforceHazardPassability === true;
+  return {
+    id: 'traversal-core',
+    version: '0.1.0',
+
+    register(ctx) {
+      ctx.actions.registerVerb('move', (action, world) => {
+        return moveHandler(action, world, enforceHazards);
+      });
+
+      ctx.actions.registerVerb('inspect', inspectHandler);
+    },
+  };
+}
+
+export const traversalCore: EngineModule = createTraversalCore();
+
+function moveHandler(action: ActionIntent, world: WorldState, enforceHazards = false): ResolvedEvent[] {
   /**
    * A soft gate's warning, held until the move succeeds so the two events are
    * emitted in causal order (warned, then entered) rather than the warning
@@ -106,6 +119,32 @@ function moveHandler(action: ActionIntent, world: WorldState): ResolvedEvent[] {
       softWarning = makeEvent(action, 'world.zone.gate.warned', payload, {
         presentation: { channels: ['narrator'], priority: 'normal' },
       });
+    }
+  }
+
+  // Typed hazard passability gate (F-6c48c180): impassable ('never') and
+  // 'flying-only' hazards refuse entry via the same refusal path as hard gates
+  // when configured on createTraversalCore({ enforceHazardPassability: true }).
+  if (enforceHazards || world.globals['__enforce_hazard_passability'] === true) {
+    const hazardBlock = hazardBlocksEntry(world, targetZoneId, actor);
+    if (hazardBlock.blocked) {
+      return [
+        makeEvent(action, 'world.zone.gate.refused', {
+          zoneId: targetZoneId,
+          zoneName: targetZone.name,
+          fromZoneId: currentZone.id,
+          mode: 'hard',
+          reason: hazardBlock.reason ?? `${targetZone.name} is impassable.`,
+          ...(hazardBlock.hazardName ? { hazardName: hazardBlock.hazardName } : {}),
+          unmet: [{ type: 'hazard-passability', reason: hazardBlock.reason ?? 'impassable hazard', unevaluable: false }],
+        }, {
+          presentation: {
+            channels: ['objective'],
+            priority: 'high',
+            soundCues: ['gate.refused'],
+          },
+        }),
+      ];
     }
   }
 

@@ -368,4 +368,27 @@ describe('MemoryAssetStore accessedAt / evict-lru (F-caad5a4d)', () => {
     expect(again.tags).toContain('extra');
     expect(await rejectStore.count()).toBe(1);
   });
+
+  it('F-9076c282: infeasible put throws OverQuotaError without evicting unpinned assets', async () => {
+    const store = new MemoryAssetStore({ maxBytes: 10, policy: 'evict-oldest' });
+    const kept = await store.put(new Uint8Array([1, 2, 3, 4]), testInput);
+    await expect(store.put(new Uint8Array(20), testInput)).rejects.toBeInstanceOf(OverQuotaError);
+    expect(await store.has(kept.hash)).toBe(true);
+    expect(await store.count()).toBe(1);
+
+    const pinned = await store.put(new Uint8Array([10, 11, 12, 13, 14, 15]), { ...testInput, tags: ['pinned'] });
+    await expect(store.put(new Uint8Array([20, 21, 22, 23, 24, 25]), testInput)).rejects.toBeInstanceOf(OverQuotaError);
+    expect(await store.has(kept.hash)).toBe(true);
+    expect(await store.has(pinned.hash)).toBe(true);
+  });
+
+  it('F-f794b4c8: hash-hit put adding pinned/keep tag sets pinned/keep boolean flags', async () => {
+    const store = new MemoryAssetStore();
+    const first = await store.put(testData, { ...testInput, tags: ['plain'] });
+    expect(first.pinned).toBeUndefined();
+    const second = await store.put(testData, { ...testInput, tags: ['keep'] });
+    expect(second.pinned).toBe(true);
+    expect(second.keep).toBe(true);
+    expect((await store.getMeta(first.hash))?.pinned).toBe(true);
+  });
 });

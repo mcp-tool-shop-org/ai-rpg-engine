@@ -120,6 +120,8 @@ export type TxEntry = {
   currency?: string;
   /** EscrowCreate issued-currency value string (token escrow). */
   value?: string;
+  /** Engine TransactionResult from meta (e.g. 'tesSUCCESS', 'tec*'). */
+  result?: string;
 };
 
 /**
@@ -662,6 +664,16 @@ export const MEMO_SCHEMA_VERSION = 1;
  * Example: `ARPG|GAME:pirate|RUN:abc|CHECKPOINT:3|DELTA:coin-25,potion+2|VERB:sell|V:1`
  * When `stateHash` is present: the same string plus `|HASH:<hex>`.
  */
+const MEMO_SEGMENT_SAFE_RE = /^[a-zA-Z0-9._-]+$/;
+
+function assertMemoSegmentSafe(value: string, field: string): void {
+  if (!MEMO_SEGMENT_SAFE_RE.test(value)) {
+    throw new Error(
+      `Invalid memo/URI segment for ${field}: must match ${MEMO_SEGMENT_SAFE_RE} (no delimiters or control characters)`,
+    );
+  }
+}
+
 export function buildSettlementMemo(
   gameId: string,
   runId: string,
@@ -670,6 +682,10 @@ export function buildSettlementMemo(
   verb: SettlementVerb,
   stateHash?: string,
 ): string {
+  assertMemoSegmentSafe(gameId, 'gameId');
+  assertMemoSegmentSafe(runId, 'runId');
+  assertMemoSegmentSafe(verb, 'verb');
+  if (stateHash !== undefined) assertMemoSegmentSafe(stateHash, 'stateHash');
   const base = `ARPG|GAME:${gameId}|RUN:${runId}|CHECKPOINT:${checkpoint}|DELTA:${settlementMemoDeltas(deltas)}|VERB:${verb}|V:${MEMO_SCHEMA_VERSION}`;
   return stateHash ? `${base}|HASH:${stateHash}` : base;
 }
@@ -678,7 +694,10 @@ export function buildSettlementMemo(
 function settlementMemoDeltas(deltas: Record<string, number>): string {
   return Object.keys(deltas)
     .sort()
-    .map((k) => `${k}${deltas[k] >= 0 ? '+' : ''}${deltas[k]}`)
+    .map((k) => {
+      assertMemoSegmentSafe(k, `deltas[${k}]`);
+      return `${k}${deltas[k] >= 0 ? '+' : ''}${deltas[k]}`;
+    })
     .join(',');
 }
 
@@ -809,6 +828,8 @@ export function buildItemNFTUri(
   relicVersion: number,
   relicTier: number,
 ): string {
+  assertMemoSegmentSafe(gameId, 'gameId');
+  assertMemoSegmentSafe(itemId, 'itemId');
   return `ARPG-NFT|GAME:${gameId}|ITEM:${itemId}|RELIC:${relicVersion}|TIER:${relicTier}|V:${NFT_URI_SCHEMA_VERSION}`;
 }
 
@@ -843,6 +864,8 @@ export type NFTSellOfferInfo = {
   nftId: string;
   destination?: string;
   owner?: string;
+  /** Sell offer amount in drops (string) when denominated in XRP; absent for IOU offers. */
+  amount?: string;
 };
 
 /**

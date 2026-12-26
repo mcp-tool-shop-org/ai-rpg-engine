@@ -38,6 +38,22 @@ export function registerPack(entry: PackEntry): void {
         `registerPack: pack "${id}" meta.${field} must be an array (got ${describeValue(v)}) — set meta.${field} to an array of strings, e.g. ${example}`,
       );
     }
+    for (let i = 0; i < v.length; i++) {
+      if (typeof v[i] !== 'string') {
+        throw new Error(
+          `registerPack: pack "${id}" meta.${field}[${i}] must be a string (got ${describeValue(v[i])})`,
+        );
+      }
+    }
+  }
+  const manifest = (entry as { manifest?: unknown }).manifest;
+  if (manifest !== undefined && manifest !== null && typeof manifest === 'object' && !Array.isArray(manifest)) {
+    const manifestId = (manifest as { id?: unknown }).id;
+    if (typeof manifestId === 'string' && manifestId !== id) {
+      throw new Error(
+        `registerPack: pack "${id}" manifest.id (${JSON.stringify(manifestId)}) must match meta.id (${JSON.stringify(id)})`,
+      );
+    }
   }
   if (entries.has(id)) {
     throw new Error(`Pack "${id}" is already registered`);
@@ -82,10 +98,10 @@ export function getPackSummaries(): PackSummary[] {
     tagline: e.meta.tagline,
     description: e.meta.description,
     version: e.meta.version,
-    genres: e.meta.genres,
-    genreLabels: e.meta.genres.map((g) => PACK_GENRE_LABELS[g] ?? g),
+    genres: [...e.meta.genres],
+    genreLabels: e.meta.genres.map((g) => (Object.hasOwn(PACK_GENRE_LABELS, g) ? PACK_GENRE_LABELS[g] : g)),
     difficulty: e.meta.difficulty,
-    tones: e.meta.tones,
+    tones: [...e.meta.tones],
     ...(e.needsRuntimeHost === true || typeof e.createGame !== 'function'
       ? { needsRuntimeHost: true as const }
       : {}),

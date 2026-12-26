@@ -58,7 +58,7 @@ export type ZoneStateModuleState = {
    * Persisted, so a save/reload does not re-baseline a district that has already
    * fallen — which would silently declare a ruined town intact again.
    */
-  baselines?: Record<string, { stability: number; morale: number }>;
+  baselines?: Record<string, { stability: number; morale: number; safety?: number }>;
 };
 
 export const ZONE_STATE_KEY = 'zone-state';
@@ -123,6 +123,30 @@ export const ZONE_STATE_THRESHOLDS = {
 } as const;
 
 /**
+ * Recovery deadbands (F-6deda957) so minor oscillation across a threshold does
+ * not flap zone conditions every tick.
+ */
+export const ZONE_STATE_HYSTERESIS = {
+  /** Must recover to <= 32 stability drop to leave 'ruined' (enter >= 40). */
+  ruinedExitDrop: 32,
+  /** Must recover to <= 14 stability drop to leave 'damaged' (enter >= 20). */
+  damagedExitDrop: 14,
+  /** Must recover to <= 18 morale drop to leave 'occupied' (enter >= 25). */
+  occupiedExitDrop: 18,
+  /** Must drop to <= 1 scarcity (with 0 desperate) to leave 'strained'. */
+  strainedExitMaxScarcities: 1,
+} as const;
+
+function safetyGlobalFor(world: WorldState, districtId: string): number {
+  const raw = world.globals?.[`district_${districtId}_safety`];
+  return typeof raw === 'number' && Number.isFinite(raw) ? raw : 0;
+}
+
+function clamp0100(v: number): number {
+  return Math.max(0, Math.min(100, v));
+}
+
+/**
  * Derive a zone's condition from the strategic state that already exists.
  *
  * Pure: no RNG, no clock, no writes. Reads district stability/morale and the
@@ -149,23 +173,43 @@ export function deriveZoneConditionWithReason(
   // The district's own baseline — what it NORMALLY holds. Captured at first
   // observation and persisted, so condition is a fact about the district rather
   // than about the engine's defaults (see ZONE_STATE_THRESHOLDS).
-  const baseline = baselineFor(world, districtId, district);
-  const stabilityDrop = baseline.stability - district.stability;
-  const moraleDrop = baseline.morale - district.morale;
+  //
+  // F-c6269f5a: unify stability onto the 0-100 effective scale combining
+  // district.stability (scaled x10 when baselined on the 0-10 zone-average
+  // scale, x1 when authored directly on 0-100) and `district_<id>_safety`
+  // globals written by defeat-fallout / world-tick so 'damaged' and 'ruined'
+  // are reachable under sustained conflict on default-baseline districts.
+  const currentSafety = safetyGlobalFor(world, districtId);
+  const baseline = baselineFor(world, districtId, district, currentSafety);
+  const scale = baseline.stability <= 10 ? 10 : 1;
+  const baselineEffective = clamp0100(baseline.stability * scale + (baseline.safety ?? 0));
+  const currentEffective = clamp0100(district.stability * scale + currentSafety);
+  const stabilityDrop = Math.max(0, baselineEffective - currentEffective);
+  const moraleDrop = Math.max(0, baseline.morale - district.morale);
+  const previous = getZoneStateModuleState(world).byZone[zoneId]?.condition;
 
-  if (stabilityDrop >= ZONE_STATE_THRESHOLDS.ruinedStabilityDrop) {
+  if (
+    stabilityDrop >= ZONE_STATE_THRESHOLDS.ruinedStabilityDrop ||
+    (previous === 'ruined' && stabilityDrop > ZONE_STATE_HYSTERESIS.ruinedExitDrop)
+  ) {
     return {
       condition: 'ruined',
-      cause: `district stability fell ${stabilityDrop} from its baseline of ${baseline.stability}`,
+      cause: `district stability fell ${stabilityDrop} from its baseline of ${baselineEffective}`,
     };
   }
-  if (stabilityDrop >= ZONE_STATE_THRESHOLDS.damagedStabilityDrop) {
+  if (
+    stabilityDrop >= ZONE_STATE_THRESHOLDS.damagedStabilityDrop ||
+    ((previous === 'damaged' || previous === 'ruined') && stabilityDrop > ZONE_STATE_HYSTERESIS.damagedExitDrop)
+  ) {
     return {
       condition: 'damaged',
-      cause: `district stability fell ${stabilityDrop} from its baseline of ${baseline.stability}`,
+      cause: `district stability fell ${stabilityDrop} from its baseline of ${baselineEffective}`,
     };
   }
-  if (moraleDrop >= ZONE_STATE_THRESHOLDS.occupiedMoraleDrop) {
+  if (
+    moraleDrop >= ZONE_STATE_THRESHOLDS.occupiedMoraleDrop ||
+    (previous === 'occupied' && moraleDrop > ZONE_STATE_HYSTERESIS.occupiedExitDrop)
+  ) {
     return {
       condition: 'occupied',
       cause: `district morale fell ${moraleDrop} from its baseline of ${baseline.morale}`,
@@ -177,8 +221,13 @@ export function deriveZoneConditionWithReason(
   // in the trade report a player already sees.
   const economy = getDistrictEconomy(world, districtId);
   if (economy) {
-    const tone = deriveEconomyDescriptor(economy).overallTone;
-    if (ZONE_STATE_THRESHOLDS.strainedTones.includes(tone)) {
+    const desc = deriveEconomyDescriptor(economy);
+    const tone = desc.overallTone;
+    const staysStrained =
+      previous === 'strained' &&
+      (desc.scarcities.length > ZONE_STATE_HYSTERESIS.strainedExitMaxScarcities ||
+        desc.scarcities.some((s) => s.severity === 'desperate'));
+    if (ZONE_STATE_THRESHOLDS.strainedTones.includes(tone) || staysStrained) {
       return { condition: 'strained', cause: `district economy is ${tone}` };
     }
   }
@@ -199,12 +248,13 @@ function baselineFor(
   world: WorldState,
   districtId: string,
   current: { stability: number; morale: number },
-): { stability: number; morale: number } {
+  currentSafety: number,
+): { stability: number; morale: number; safety?: number } {
   const state = getZoneStateModuleState(world);
   state.baselines ??= {};
   const existing = state.baselines[districtId];
   if (existing) return existing;
-  const captured = { stability: current.stability, morale: current.morale };
+  const captured = { stability: current.stability, morale: current.morale, safety: currentSafety };
   state.baselines[districtId] = captured;
   return captured;
 }

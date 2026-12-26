@@ -370,14 +370,10 @@ function deriveSpeaker(events: readonly NarrationSourceEvent[]): SpeakerCue | un
  * plan.tone and plan.uiEffects can never disagree about whether the player
  * died this turn.
  *
- * F-32948b79: the flash trigger is re-keyed off {@link ENCOUNTER_CLEARED_EVENT},
- * matching deriveTone's re-key — "any non-player defeat" used to flash a
- * companion's death exactly as it would a won fight. Gated on presentable()
- * for the SAME reason deriveStingCue gates it (the sibling derivation for
- * this exact event): a bookkeeping combat.encounter.cleared with no
- * presentation block should not flash the screen the player never saw
- * announced. The existing player-defeat/fade-out branch is NOT gated on
- * presentable() — unchanged from before this fix, out of this fix's scope.
+ * F-32948b79 / F-63c8293c: both player-defeat (`fade-out`) and clearance
+ * (`flash`) are gated on `presentable(event)`, aligning with `deriveTone`,
+ * `deriveUrgency`, and `deriveStingCue` so a bookkeeping defeat never emits a
+ * contradictory `'calm'` tone paired with `'fade-out'`.
  *
  * F-deb1375c / R4: flash only on presentable cleared with outcome !==
  * 'retreat'; a flee-clear returns [] (no flash, no triumph).
@@ -388,12 +384,12 @@ function deriveUiEffects(
 ): UiEffect[] {
   let sawCleared = false;
   for (const event of events) {
+    if (!presentable(event)) continue;
     if (event.type === DEFEAT_EVENT && isPlayerDefeat(event, playerId)) {
       return [{ type: 'fade-out', durationMs: 600 }];
     }
     if (
       event.type === ENCOUNTER_CLEARED_EVENT &&
-      presentable(event) &&
       outcomeOf(event) !== 'retreat'
     ) {
       sawCleared = true;
@@ -454,19 +450,25 @@ export function buildNarrationPlan(input: BuildNarrationPlanInput): NarrationPla
 
   const urgency = deriveUrgency(events);
 
-  // F-901767f5 (composition half): a zone-entry turn gets a music/ambient
-  // target — the tone-aware resolver when the caller injects one and the
-  // event carries a `tone`, else the documented scene.enter fallback.
-  // Missing/undefined resolve PER FIELD, not all-or-nothing, so a resolver
-  // that only knows music still gets the fallback ambient bed.
+  // F-901767f5 (composition half) + F-63c8293c: a zone-entry turn gets a
+  // music/ambient target from the LAST presentation-bearing player zone entry
+  // in the turn (matching deriveSpeaker's most-recent selection) — the
+  // tone-aware resolver when injected and the event carries a `tone`, else
+  // the documented scene.enter fallback.
   let musicCue: MusicCue | undefined;
   let ambientLayers: AmbientCue[] = [];
-  const zoneEnteredEvent = events.find(
-    (event) =>
+  let zoneEnteredEvent: NarrationSourceEvent | undefined;
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i];
+    if (
       event.type === ZONE_ENTERED_EVENT &&
       presentable(event) &&
-      isPlayerZoneEntry(event, input.playerId),
-  );
+      isPlayerZoneEntry(event, input.playerId)
+    ) {
+      zoneEnteredEvent = event;
+      break;
+    }
+  }
   if (zoneEnteredEvent) {
     const tone = zoneEnteredEvent.payload?.tone;
     const zoneIdRaw = zoneEnteredEvent.payload?.zoneId;

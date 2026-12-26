@@ -587,3 +587,168 @@ describe('empty or whitespace host falls back to 127.0.0.1 loopback', () => {
   });
 });
 
+describe('Security & transport hardening (F-a54b2d42, F-7817da65, F-0114f42c, F-96705ff4, F-cce0d8c9, F-4090b55c)', () => {
+  it('refuses non-loopback binds by default unless allowRemote: true is passed (F-7817da65)', () => {
+    expect(() =>
+      startSocketServer({
+        engine: stubEngine() as never,
+        engineVersion: '4.1.1-test',
+        port: 0,
+        host: '0.0.0.0',
+      }),
+    ).toThrow(/allowRemote/i);
+
+    expect(() =>
+      startSocketServer({
+        engine: stubEngine() as never,
+        engineVersion: '4.1.1-test',
+        port: 0,
+        host: '192.0.2.10',
+      }),
+    ).toThrow(/allowRemote/i);
+  });
+
+  it('attaches socket error handler before maxConnections refusal so TCP RST never crashes the server (F-a54b2d42)', async () => {
+    const errors: Error[] = [];
+    const h = startSocketServer(
+      { engine: stubEngine() as never, engineVersion: '4.1.1-test', port: 0, maxConnections: 1 },
+      { onError: (err) => errors.push(err) },
+    );
+    opened.push(h);
+    const port = await ready(h);
+    const liveConn = await connect(port);
+    await liveConn.request(METHODS.INITIALIZE, { clientName: 'live', clientVersion: '1', capabilities: {} });
+
+    // Trigger an abrupt RST on a refused connection
+    await new Promise<void>((resolve) => {
+      const s = net.createConnection({ port, host: '127.0.0.1' }, () => {
+        if (typeof s.resetAndDestroy === 'function') s.resetAndDestroy();
+        else s.destroy();
+      });
+      s.on('error', () => undefined);
+      s.on('close', () => resolve());
+      setTimeout(resolve, 1000);
+    });
+
+    // Live session and server remain healthy
+    const snap = await liveConn.request<{ hash: string }>(METHODS.SNAPSHOT);
+    expect(snap.hash).toBeTruthy();
+  }, 12000);
+
+  it('preserves Content-Length byte framing on invalid/split raw UTF-8 bytes without desynchronizing (F-0114f42c)', async () => {
+    const framingErrors: string[] = [];
+    const h = startSocketServer(
+      { engine: stubEngine() as never, engineVersion: '4.1.1-test', port: 0 },
+      { onFramingError: (d) => framingErrors.push(d) },
+    );
+    opened.push(h);
+    const port = await ready(h);
+    const c = await connect(port);
+    await c.request(METHODS.INITIALIZE, { clientName: 'utf8', clientVersion: '1', capabilities: {} });
+
+    // Send a frame containing raw invalid UTF-8 byte 0xFF with exact wire Content-Length=1.
+    // Under socket.setEncoding('utf-8'), 0xFF expanded to 3 bytes (EF BF BD) and shifted
+    // framing by 2 bytes, permanently desynchronizing all subsequent requests.
+    const badFrame = Buffer.concat([Buffer.from('Content-Length: 1\r\n\r\n', 'ascii'), Buffer.from([0xff])]);
+    c.socket.write(badFrame);
+    await waitUntil(() => framingErrors.some((e) => e.includes('parse-error')), 'parse-error on invalid byte frame');
+
+    // Follow with a split multi-byte UTF-8 valid request — framing must still be aligned!
+    const validMsg = Buffer.from(
+      encodeMessage({ jsonrpc: '2.0', id: 500, method: METHODS.SNAPSHOT, params: {} }),
+      'utf-8',
+    );
+    c.socket.write(validMsg.subarray(0, 12));
+    await new Promise((r) => setTimeout(r, 20));
+    c.socket.write(validMsg.subarray(12));
+
+    await waitUntil(
+      () => c.received.some((m) => m.id === 500 && m.result !== undefined),
+      'aligned snapshot response after invalid byte frame',
+    );
+  }, 12000);
+
+  it('enforces handshake timeout and frees the connection slot (F-96705ff4)', async () => {
+    const errors: Error[] = [];
+    const disconnects: number[] = [];
+    const h = startSocketServer(
+      {
+        engine: stubEngine() as never,
+        engineVersion: '4.1.1-test',
+        port: 0,
+        maxConnections: 1,
+        handshakeTimeoutMs: 80,
+        idleTimeoutMs: 0,
+      },
+      {
+        onError: (err) => errors.push(err),
+        onDisconnect: (idx) => disconnects.push(idx),
+      },
+    );
+    opened.push(h);
+    const port = await ready(h);
+
+    // Squatter opens a socket and never sends initialize
+    const squatter = await connect(port);
+    void squatter;
+    await waitUntil(() => disconnects.includes(1), 'handshake timeout disconnect');
+    expect(errors.some((e) => /handshake timed out/i.test(e.message))).toBe(true);
+
+    // Legitimate client can now connect and initialize
+    const good = await connect(port);
+    const init = await good.request<{ serverName: string }>(METHODS.INITIALIZE, {
+      clientName: 'good',
+      clientVersion: '1',
+      capabilities: {},
+    });
+    expect(init.serverName).toBeTruthy();
+  }, 12000);
+
+  it('enforces idle timeout on inactive initialized sockets (F-96705ff4)', async () => {
+    const errors: Error[] = [];
+    const disconnects: number[] = [];
+    const h = startSocketServer(
+      {
+        engine: stubEngine() as never,
+        engineVersion: '4.1.1-test',
+        port: 0,
+        handshakeTimeoutMs: 5000,
+        idleTimeoutMs: 80,
+      },
+      {
+        onError: (err) => errors.push(err),
+        onDisconnect: (idx) => disconnects.push(idx),
+      },
+    );
+    opened.push(h);
+    const port = await ready(h);
+    const c = await connect(port);
+    await c.request(METHODS.INITIALIZE, { clientName: 'idle-test', clientVersion: '1', capabilities: {} });
+
+    await waitUntil(() => disconnects.includes(1), 'idle timeout disconnect');
+    expect(errors.some((e) => /idle timeout/i.test(e.message))).toBe(true);
+  }, 12000);
+
+  it('connectSocketClient enables TCP_NODELAY and surfaces framing errors via onFramingError (F-cce0d8c9)', async () => {
+    const rawServer = net.createServer((sock) => {
+      sock.end('Content-Type: garbage\r\n\r\n');
+    });
+    await new Promise<void>((resolve) => rawServer.listen(0, '127.0.0.1', resolve));
+    const port = (rawServer.address() as net.AddressInfo).port;
+    const noDelaySpy = vi.spyOn(net.Socket.prototype, 'setNoDelay');
+    const framingErrors: string[] = [];
+    let conn: Awaited<ReturnType<typeof connectSocketClient>> | undefined;
+    try {
+      conn = await connectSocketClient(port, '127.0.0.1', {
+        onFramingError: (detail) => framingErrors.push(detail),
+      });
+      expect(noDelaySpy).toHaveBeenCalledWith(true);
+      await waitUntil(() => framingErrors.some((d) => d.includes('malformed-header')), 'client framing error');
+    } finally {
+      conn?.close();
+      noDelaySpy.mockRestore();
+      await new Promise<void>((resolve) => rawServer.close(() => resolve()));
+    }
+  }, 12000);
+});
+

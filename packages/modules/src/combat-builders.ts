@@ -224,8 +224,11 @@ export function buildCombatStack(config: CombatStackConfig): CombatStack {
     createCombatCore(tracedFormulas),
   );
 
-  // Tactics (with resource hooks if profile exists)
-  const tacticsOpts: Partial<CombatTacticsConfig> = { ...config.tacticsConfig };
+  // Tactics (with resource hooks if profile exists, preserving stack formulas/statMapping)
+  const tacticsOpts: Partial<CombatTacticsConfig> = {
+    formulas: tracedFormulas,
+    ...config.tacticsConfig,
+  };
   if (config.resourceProfile) {
     tacticsOpts.hooks = buildTacticalHooks(config.resourceProfile);
   }

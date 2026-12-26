@@ -689,6 +689,32 @@ describe('chronicle-core — transformation (F-4c41cc2c)', () => {
 
         expect(getRelicSummary(engine.world, 'gladius')).toBeDefined();
     });
+
+    it('F-2f43e158: falls back to deterministic detail when chronicleDetail is missing or empty', () => {
+        const engine = makeEngine({ chronicle: true });
+        engine.store.recordEvent({
+            id: '',
+            tick: 3,
+            type: 'item.repaired',
+            actorId: 'player',
+            payload: { entityId: 'player', itemId: 'gladius' },
+        });
+        engine.store.recordEvent({
+            id: '',
+            tick: 4,
+            type: 'item.modified',
+            actorId: 'player',
+            payload: { entityId: 'player', itemId: 'gladius', chronicleDetail: '' },
+        });
+
+        const transformed = getItemHistory(getItemChronicle(engine.world), 'gladius').filter(
+            (e) => e.event === 'transformed',
+        );
+        expect(transformed.map((e) => e.detail)).toEqual([
+            'Transformed (item.repaired)',
+            'Transformed (item.modified)',
+        ]);
+    });
 });
 
 // ---------------------------------------------------------------------------

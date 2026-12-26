@@ -446,3 +446,59 @@ describe('validateSerializedProfile', () => {
     expect(result.errors.length).toBeGreaterThan(0);
   });
 });
+
+describe('deserializeProfile — deep subfield & element validation (F-1c5a381c)', () => {
+  it('rejects empty/malformed build and loadout subfields', () => {
+    const badBuild = JSON.parse(serializeProfile(makeProfile()));
+    badBuild.build = {};
+    const r1 = deserializeProfile(JSON.stringify(badBuild));
+    expect(r1.profile).toBeNull();
+    expect(r1.errors.some((e) => e.includes('build.name'))).toBe(true);
+
+    const badLoadout = JSON.parse(serializeProfile(makeProfile()));
+    badLoadout.loadout = {};
+    const r2 = deserializeProfile(JSON.stringify(badLoadout));
+    expect(r2.profile).toBeNull();
+    expect(r2.errors.some((e) => e.includes('loadout.equipped'))).toBe(true);
+    expect(r2.errors.some((e) => e.includes('loadout.inventory'))).toBe(true);
+  });
+
+  it('rejects non-finite stats/resources and non-string tags', () => {
+    const badStats = serializeProfile(makeProfile()).replace('"vigor": 6', '"vigor": 1e400');
+    const r1 = deserializeProfile(badStats);
+    expect(r1.profile).toBeNull();
+    expect(r1.errors.some((e) => e.includes('stats.vigor'))).toBe(true);
+
+    const badRes = JSON.parse(serializeProfile(makeProfile()));
+    badRes.resources.hp = 'twenty';
+    const r2 = deserializeProfile(JSON.stringify(badRes));
+    expect(r2.profile).toBeNull();
+    expect(r2.errors.some((e) => e.includes('resources.hp'))).toBe(true);
+
+    const badTags = JSON.parse(serializeProfile(makeProfile()));
+    badTags.tags = ['martial', 42];
+    const r3 = deserializeProfile(JSON.stringify(badTags));
+    expect(r3.profile).toBeNull();
+    expect(r3.errors.some((e) => e.includes('tags[1]'))).toBe(true);
+  });
+
+  it('rejects malformed elements in injuries, milestones, reputation, and traitEvolutions', () => {
+    for (const [field, value, expectedError] of [
+      ['injuries', [null], 'injuries[0]'],
+      ['milestones', [null], 'milestones[0]'],
+      ['reputation', [null], 'reputation[0]'],
+    ] as const) {
+      const obj = JSON.parse(serializeProfile(makeProfile()));
+      obj[field] = value;
+      const res = deserializeProfile(JSON.stringify(obj));
+      expect(res.profile).toBeNull();
+      expect(res.errors.some((e) => e.includes(expectedError))).toBe(true);
+    }
+
+    const badEvo = JSON.parse(serializeProfile(makeProfile()));
+    badEvo.progression.traitEvolutions = [null];
+    const res = deserializeProfile(JSON.stringify(badEvo));
+    expect(res.profile).toBeNull();
+    expect(res.errors.some((e) => e.includes('progression.traitEvolutions[0]'))).toBe(true);
+  });
+});

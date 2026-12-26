@@ -1,6 +1,7 @@
 // Game setup — wire Hue and Cry content into the engine.
 
-import { Engine } from '@ai-rpg-engine/core';
+import {
+  Engine } from '@ai-rpg-engine/core';
 import {
   traversalCore,
   statusCore,
@@ -18,25 +19,18 @@ import {
   removeStatus,
   buildCombatStack,
   buildWorldStack,
-  aggressiveProfile,
   evaluateItemRecognition,
-} from '@ai-rpg-engine/modules';
-import { createEquipmentCore, createItemChronicleCore } from '@ai-rpg-engine/equipment';
-import * as engineModules from '@ai-rpg-engine/modules';
-import type { PresentationRule, CombatResourceProfile, IntentProfile } from '@ai-rpg-engine/modules';
+  BUILTIN_INTENT_PROFILES,
+  getRegisteredIntentProfiles,
+  } from '@ai-rpg-engine/modules';
+import { createEquipmentCore,
+  createItemChronicleCore } from '@ai-rpg-engine/equipment';
+import type { PresentationRule,
+  CombatResourceProfile,
+  IntentProfile } from '@ai-rpg-engine/modules';
 import {
   manifest,
-  player,
-  clerkHesper,
-  motherSlack,
-  sergeantPike,
-  theScrivener,
-  rookeryRunner,
-  bludger,
-  nightman,
-  jonathanQuill,
   jonathanQuillBoss,
-  zones,
   districts,
   swearingInDialogue,
   flashHouseDialogue,
@@ -48,9 +42,12 @@ import {
   itemCatalog,
   bountyHunterQuests,
   cordialFlaskEffect,
+  pack,
 } from './content.js';
 import { bountyHunterMinimalRuleset } from './ruleset.js';
-import { seedWorldFactionsFromMembership } from '@ai-rpg-engine/content-schema';
+import { seedWorldFactionsFromMembership,
+  applyContentPack,
+} from '@ai-rpg-engine/content-schema';
 import { createPursuitCore } from './pursuit-core.js';
 
 // The Rookery reads a sworn man the way the Ward reads a thief: as somebody
@@ -100,18 +97,6 @@ const bountyHunterCombatProfile: CombatResourceProfile = {
   ],
 };
 
-function resolveBuiltinProfile(
-  id: 'territorial' | 'calculating',
-  fallbackEvaluate: IntentProfile['evaluate'],
-): IntentProfile {
-  const candidate = (engineModules as unknown as Record<string, unknown>)[`${id}Profile`] as
-    | IntentProfile
-    | undefined;
-  if (candidate && candidate.id === id && typeof candidate.evaluate === 'function') {
-    return candidate;
-  }
-  return { id, evaluate: fallbackEvaluate };
-}
 
 /**
  * Intent profiles wired into this pack's cognition config. Every hostile in
@@ -121,11 +106,7 @@ function resolveBuiltinProfile(
  *   nightman                 → territorial (the Flash House is his ground)
  *   jonathan-quill           → calculating (he talks first, and means it)
  */
-export const bountyHunterIntentProfiles: IntentProfile[] = [
-  aggressiveProfile,
-  resolveBuiltinProfile('territorial', aggressiveProfile.evaluate),
-  resolveBuiltinProfile('calculating', aggressiveProfile.evaluate),
-];
+export const bountyHunterIntentProfiles: IntentProfile[] = [...BUILTIN_INTENT_PROFILES];
 
 export function createGame(seed?: number): Engine {
   registerStatusDefinitions(bountyHunterStatusDefinitions);
@@ -243,23 +224,12 @@ export function createGame(seed?: number): Engine {
     ],
   });
 
-  for (const zone of zones) {
-    engine.store.addZone(zone);
+    const applied = applyContentPack(engine, pack, { profiles: getRegisteredIntentProfiles(engine), unresolvedAiProfile: 'fail' });
+  if (!applied.ok) {
+    const detail = applied.errors.map((e) => `${e.path}: ${e.message}`).join('\n');
+    throw new Error(`applyContentPack failed:\n${detail}`);
   }
-
-  engine.store.addEntity(player);
-  engine.store.addEntity(clerkHesper);
-  engine.store.addEntity(motherSlack);
-  engine.store.addEntity(sergeantPike);
-  engine.store.addEntity(theScrivener);
-  engine.store.addEntity(rookeryRunner);
-  engine.store.addEntity(bludger);
-  engine.store.addEntity(nightman);
-  engine.store.addEntity(jonathanQuill);
-
-  engine.store.state.playerId = 'thief-taker';
-  engine.store.state.locationId = 'bounty-office';
-  seedWorldFactionsFromMembership(engine.store.state, factions);
+    seedWorldFactionsFromMembership(engine.store.state, factions);
 
   // Signing for a ticket is the pack's checkpoint 0: the moment the office
   // owns what you do next, and the moment a bill in your hand means something.

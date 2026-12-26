@@ -169,4 +169,37 @@ describe('validateBuild', () => {
     // warrior wis 2 + military wis -1 + cursed wis -1 = 0, clamped to min 1
     expect(r.finalStats.wis).toBe(1);
   });
+
+  it('rejects prototype keys in statAllocations (F-36360aaa)', () => {
+    const bad = {
+      ...validBuild,
+      statAllocations: { toString: 1 },
+    };
+    const r = validateBuild(bad, testCatalog, testRuleset);
+    expect(r.ok).toBe(false);
+    expect(r.errors).toContain('Cannot allocate to unknown stat: toString');
+    expect(typeof r.finalStats.toString).not.toBe('string');
+  });
+
+  it('clamps entanglement stat/resource effects and keeps maxHp in sync with hp (F-48f1bbda)', () => {
+    const catalogWithEntanglement = {
+      ...testCatalog,
+      entanglements: [
+        {
+          id: 'ent-1',
+          archetypeId: validBuildWithDiscipline.archetypeId,
+          disciplineId: validBuildWithDiscipline.disciplineId!,
+          description: 'Drains health and wisdom',
+          effects: [
+            { type: 'stat-modifier' as const, stat: 'wis', amount: -50 },
+            { type: 'resource-modifier' as const, resource: 'hp', amount: -5 },
+          ],
+        },
+      ],
+    };
+    const r = validateBuild(validBuildWithDiscipline, catalogWithEntanglement, testRuleset);
+    expect(r.ok).toBe(true);
+    expect(r.finalStats.wis).toBe(1); // clamped to ruleset min 1
+    expect(r.finalResources.maxHp).toBe(r.finalResources.hp);
+  });
 });

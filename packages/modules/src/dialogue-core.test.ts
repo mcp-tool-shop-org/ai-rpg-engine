@@ -278,7 +278,7 @@ describe('dialogue-core: speakHandler', () => {
       zones: [...zones, { id: 'zone-b', roomId: 'test', name: 'Zone B', tags: [], neighbors: ['zone-a'] }],
     });
     setPersistedNpcState(otherZone.world, [fearful], [], new Map());
-    const remote = otherZone.submitAction('speak', { targetIds: ['merchant'] })
+    const remote = otherZone.submitAction('speak', { targetIds: ['merchant'], parameters: { remote: true } })
       .find(e => e.type === 'dialogue.node.entered')!;
     expect(remote.payload.text).toBe('Welcome, traveler.');
     expect(remote.payload.textureHint).toBeUndefined();

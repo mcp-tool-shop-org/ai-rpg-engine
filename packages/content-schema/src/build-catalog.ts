@@ -109,11 +109,11 @@ export function validateBuildCatalog(
   const maxTraits = catalog.maxTraits;
   const traits = catalog.traits;
 
-  if (typeof requiredFlaws !== 'number' || !Number.isFinite(requiredFlaws) || requiredFlaws < 0) {
-    errors.push({ path: `${path}.requiredFlaws`, message: 'required non-negative number' });
+  if (typeof requiredFlaws !== 'number' || !Number.isInteger(requiredFlaws) || requiredFlaws < 0) {
+    errors.push({ path: `${path}.requiredFlaws`, message: 'required non-negative integer' });
   }
-  if (typeof maxTraits !== 'number' || !Number.isFinite(maxTraits)) {
-    errors.push({ path: `${path}.maxTraits`, message: 'required number' });
+  if (typeof maxTraits !== 'number' || !Number.isInteger(maxTraits) || maxTraits < 0) {
+    errors.push({ path: `${path}.maxTraits`, message: 'required non-negative integer' });
   }
   if (!Array.isArray(traits)) {
     errors.push({ path: `${path}.traits`, message: 'required array of TraitDefinition' });

@@ -57,10 +57,19 @@ import {
   validateItemPlacementRecord,
 } from './validate.js';
 import { runLoadGate, type GateContext, type GateResult } from './gate.js';
+import { MAX_DIAGNOSTIC_ID_LENGTH, sanitizeDiagnosticText } from './diagnostic.js';
+
+export { MAX_DIAGNOSTIC_ID_LENGTH, sanitizeDiagnosticText };
 
 /** Plain-object test, used by the passes below to degrade rather than throw. */
 function isRecord(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function hasOwnKey(obj: unknown, key: string): boolean {
+  return isRecord(obj) && Object.hasOwn(obj, key);
 }
 
 // --- Result shapes --------------------------------------------------------
@@ -117,7 +126,11 @@ export type ChannelReport = {
 export type IntakeChannel = {
   /** The top-level pack key this channel consumes. */
   key: string;
+  /** Optional pre-mutation validation hook (F-72ad1409). */
+  validate?(engine: Engine, data: unknown): ValidationError[];
   apply(engine: Engine, data: unknown): ChannelReport;
+  /** Optional transactional rollback hook invoked on atomic rollback (F-72ad1409). */
+  rollback?(engine: Engine): void;
 };
 
 /**
@@ -129,38 +142,6 @@ export type IntakeChannel = {
 export type IntentProfileRef = {
   id: string;
 };
-
-/** Default length cap when echoing untrusted ids into diagnostic paths and messages. */
-export const MAX_DIAGNOSTIC_ID_LENGTH = 64;
-
-/**
- * Escape control, ANSI escape, and Unicode line/bidi characters and cap length
- * so untrusted pack ids cannot inject raw terminal sequences or log lines.
- */
-export function sanitizeDiagnosticText(raw: unknown, maxLength = MAX_DIAGNOSTIC_ID_LENGTH): string {
-  const text = typeof raw === 'string' ? raw : String(raw);
-  const capped = text.length > maxLength ? `${text.slice(0, maxLength)}...` : text;
-  let out = '';
-  for (let i = 0; i < capped.length; i++) {
-    const code = capped.charCodeAt(i);
-    if (code === 0x0a) out += '\\n';
-    else if (code === 0x0d) out += '\\r';
-    else if (code === 0x09) out += '\\t';
-    else if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
-      out += `\\x${code.toString(16).padStart(2, '0')}`;
-    } else if (
-      code === 0x2028 ||
-      code === 0x2029 ||
-      (code >= 0x202a && code <= 0x202e) ||
-      (code >= 0x2066 && code <= 0x2069)
-    ) {
-      out += `\\u${code.toString(16).padStart(4, '0')}`;
-    } else {
-      out += capped[i];
-    }
-  }
-  return out;
-}
 
 /** Policy when an entity blueprint's `aiProfile` does not resolve against known profiles. */
 export type UnresolvedAiProfilePolicy = 'fail' | 'warn';
@@ -224,6 +205,26 @@ export type ApplyContentPackOptions = {
    * structured warning; `'fail'` refuses the pack before any mutation.
    */
   unresolvedAiProfile?: UnresolvedAiProfilePolicy;
+  /**
+   * Transactional rollback mode (F-72ad1409). Defaults to `true`: if any
+   * validation error, unresolved item/placement error, channel error, or digest
+   * failure occurs, WorldState and any channel with a `rollback()` hook are
+   * restored cleanly so partial state never leaks into the booted world.
+   * Pass `atomic: false` to opt into lenient partial application.
+   */
+  atomic?: boolean;
+  /**
+   * Top-level pack keys already consumed by the caller (e.g. via
+   * `extractSessionContent()`) so `applyContentPack` suppresses false-positive
+   * `dropped[]` notices for those keys (F-73ec5bad).
+   */
+  consumedKeys?: ReadonlySet<string> | readonly string[];
+  /**
+   * Convenience flag indicating the caller already ran `extractSessionContent()`
+   * and wired `SESSION_SCOPED_KEYS` (F-73ec5bad). Suppresses false-positive
+   * `dropped[]` entries for `SESSION_SCOPED_KEYS`.
+   */
+  sessionKeysHandled?: boolean;
 };
 
 export type ApplyContentPackResult = {
@@ -368,12 +369,15 @@ export function zoneDefinitionToState(def: ZoneDefinition, dropped?: DroppedFiel
       ...(Array.isArray(def.scene.variantTags) ? { variantTags: [...def.scene.variantTags] } : {}),
     };
   }
-  if (def.entryGate !== undefined) {
+  if (isRecord(def.entryGate)) {
+    const rawConditions = Array.isArray(def.entryGate.conditions) ? def.entryGate.conditions : [];
     state.entryGate = {
-      conditions: (def.entryGate.conditions ?? []).map((c) => ({
-        type: c.type,
-        ...(c.params !== undefined ? { params: { ...c.params } } : {}),
-      })),
+      conditions: rawConditions
+        .filter(isRecord)
+        .map((c) => ({
+          type: typeof c.type === 'string' ? c.type : '',
+          ...(isRecord(c.params) ? { params: { ...c.params } } : {}),
+        })),
       mode: def.entryGate.mode,
       ...(def.entryGate.reason !== undefined ? { reason: def.entryGate.reason } : {}),
     };
@@ -384,10 +388,10 @@ export function zoneDefinitionToState(def: ZoneDefinition, dropped?: DroppedFiel
 function cloneAiState(ai: EntityAiState): AIState {
   return {
     profileId: ai.profileId,
-    goals: [...(ai.goals ?? [])],
-    fears: [...(ai.fears ?? [])],
-    alertLevel: typeof ai.alertLevel === 'number' ? ai.alertLevel : 0,
-    knowledge: { ...((ai.knowledge ?? {}) as AIState['knowledge']) },
+    goals: Array.isArray(ai.goals) ? ai.goals.filter((g): g is string => typeof g === 'string') : [],
+    fears: Array.isArray(ai.fears) ? ai.fears.filter((f): f is string => typeof f === 'string') : [],
+    alertLevel: typeof ai.alertLevel === 'number' && Number.isFinite(ai.alertLevel) ? ai.alertLevel : 0,
+    knowledge: isRecord(ai.knowledge) ? { ...(ai.knowledge as AIState['knowledge']) } : {},
   };
 }
 
@@ -418,7 +422,7 @@ function aiFromProfileMap(
   profiles: Record<string, EntityAiState>,
   registeredIds: Set<string>,
 ): { ok: true; ai: AIState } | { ok: false; profileId: string } {
-  const hit = profiles[profileId];
+  const hit = Object.hasOwn(profiles, profileId) ? profiles[profileId] : undefined;
   if (!isRecord(hit) || typeof hit.profileId !== 'string' || hit.profileId.length === 0) {
     return { ok: false, profileId };
   }
@@ -462,7 +466,10 @@ export function resolveEntityAi(
   lookup: AiProfileLookup | undefined,
 ): { ok: true; ai: AIState } | { ok: false; profileId: string; source?: 'entityAi' | 'aiProfile' } | undefined {
   const registeredIds = registeredProfileIds(lookup);
-  const fromEntity = typeof bp.id === 'string' ? lookup?.entityAi?.[bp.id] : undefined;
+  const fromEntity =
+    typeof bp.id === 'string' && lookup?.entityAi && Object.hasOwn(lookup.entityAi, bp.id)
+      ? lookup.entityAi[bp.id]
+      : undefined;
   if (fromEntity && isRecord(fromEntity) && typeof fromEntity.profileId === 'string') {
     if (fromEntity.profileId.length > 0 && registeredIds.has(fromEntity.profileId)) {
       return { ok: true, ai: cloneAiState(fromEntity) };
@@ -934,12 +941,20 @@ export function applyContentPack(
     const state = engine.store.state as unknown as Record<string, unknown>;
     const restored = structuredClone(preApply) as Record<string, unknown>;
     for (const key of Object.keys(state)) {
-      if (!(key in restored)) delete state[key];
+      if (!Object.hasOwn(restored, key)) delete state[key];
     }
     Object.assign(state, restored);
     for (const key of CORE_INTAKE_KEYS) delete applied[key];
     for (const key of MODULE_INTAKE_KEYS) delete applied[key];
   };
+
+  const atomic = options.atomic !== false;
+  const consumedKeys: ReadonlySet<string> =
+    options.consumedKeys instanceof Set
+      ? options.consumedKeys
+      : Array.isArray(options.consumedKeys)
+        ? new Set(options.consumedKeys)
+        : new Set<string>();
 
   // --- zones (core-only) ---
   const zones = pack.zones ?? [];
@@ -960,7 +975,7 @@ export function applyContentPack(
       engine.store.addZone(zoneDefinitionToState(def as ZoneDefinition, dropped, label));
       count++;
     }
-    if (zones.length > 0) applied.zones = count;
+    if (count > 0) applied.zones = count;
   }
 
   // --- entities (core-only) ---
@@ -1006,22 +1021,18 @@ export function applyContentPack(
         warnings,
         unresolvedAiProfile,
       );
+      const errorsBeforeItems = errors.length;
       retainResolvedItems(state, bp as EntityBlueprint, itemCatalogIds, errors, label);
+      if (errors.length > errorsBeforeItems) {
+        continue;
+      }
       engine.store.addEntity(state);
       if (state.ai) aiApplied++;
       count++;
     }
-    if (entities.length > 0) {
+    if (count > 0) {
       applied.entities = count;
       if (aiApplied > 0) applied.entityAi = aiApplied;
-      // ⚠ C3/P1 CLOSED THE ADVISORY THAT LIVED HERE. C1 emitted, on every single
-      // ingestion: "EntityBlueprint has no `zoneId`, so converted entities are
-      // placed nowhere." That was true and there was nothing better to do about
-      // it — C0 called it "the single most consequential drop in the lane"
-      // (REPORT §2). The `placements` channel below is the field that closes it,
-      // and `intake.test.ts` now asserts the advisory is GONE rather than
-      // present, in the same commit. A pack that carries entities and no
-      // placements still gets told so, once, from the placements pass.
     }
   }
   if (aiLookup.entityAi) {
@@ -1068,7 +1079,9 @@ export function applyContentPack(
       // pack's code built? A pack whose placements resolve on paper and not in
       // the booted world is the "carried, therefore alive" error, and it is the
       // one C1 measured on `light`.
-      const target = engine.store.state.entities[entityId];
+      const target = hasOwnKey(engine.store.state.entities, entityId)
+        ? engine.store.state.entities[entityId]
+        : undefined;
       if (!target) {
         errors.push({
           path: `${label}.entityId`,
@@ -1078,7 +1091,7 @@ export function applyContentPack(
         });
         continue;
       }
-      if (!engine.store.state.zones[zoneId]) {
+      if (!hasOwnKey(engine.store.state.zones, zoneId)) {
         errors.push({
           path: `${label}.zoneId`,
           message:
@@ -1107,7 +1120,7 @@ export function applyContentPack(
       target.zoneId = zoneId;
       count++;
     }
-    if (placements.length > 0) applied.placements = count;
+    if (count > 0) applied.placements = count;
   }
   // Entities with no placement are named ONCE, with the count — the honest
   // remainder of the advisory C1 had to emit for every pack.
@@ -1159,7 +1172,9 @@ export function applyContentPack(
       .filter((e) => (e as EntityBlueprint).type === 'player') as EntityBlueprint[];
     if (playerBps.length === 1) {
       const playerId = playerBps[0].id;
-      const stored = engine.store.state.entities[playerId];
+      const stored = hasOwnKey(engine.store.state.entities, playerId)
+        ? engine.store.state.entities[playerId]
+        : undefined;
       // stored is undefined only if this blueprint failed validation above and
       // was never added — in that case `errors` already carries the reason;
       // nothing to stamp onto a world that never got the entity.
@@ -1213,7 +1228,9 @@ export function applyContentPack(
         });
         continue;
       }
-      const holder = engine.store.state.entities[entityId];
+      const holder = hasOwnKey(engine.store.state.entities, entityId)
+        ? engine.store.state.entities[entityId]
+        : undefined;
       if (!holder) {
         errors.push({
           path: `${label}.entityId`,
@@ -1228,7 +1245,7 @@ export function applyContentPack(
       }
       count++;
     }
-    if (itemPlacements.length > 0) applied.itemPlacements = count;
+    if (count > 0) applied.itemPlacements = count;
   }
 
   // --- ruleProfiles (core WorldState, F-0987c369; merge semantics F-9930b9b6) ---
@@ -1246,18 +1263,14 @@ export function applyContentPack(
   if (pack.ruleProfiles !== undefined) {
     const cloned = cloneRuleProfiles(pack.ruleProfiles, dropped);
     if (cloned !== undefined) {
-      // Merged into a local first (rather than reading engine.store.state.
-      // ruleProfiles back out below) because that field is OPTIONAL on
-      // WorldState — a local Record<string, PackRuleProfile> keeps the
-      // post-merge unresolved-check a plain, always-defined lookup.
-      const merged = { ...engine.store.state.ruleProfiles, ...cloned };
+      const merged = { ...(isRecord(engine.store.state.ruleProfiles) ? engine.store.state.ruleProfiles : {}), ...cloned };
       engine.store.state.ruleProfiles = merged;
       applied.ruleProfiles = Object.keys(cloned).length;
       if (Array.isArray(entities)) {
         for (let i = 0; i < entities.length; i++) {
           const bp = entities[i];
           if (!isRecord(bp) || typeof bp.ruleProfileId !== 'string') continue;
-          if (merged[bp.ruleProfileId] === undefined) {
+          if (!Object.hasOwn(merged, bp.ruleProfileId)) {
             dropped.push({
               path: `entities[${i}](${idOf(bp)}).ruleProfileId`,
               reason: 'needs-module-vocabulary',
@@ -1272,28 +1285,17 @@ export function applyContentPack(
     }
   }
 
-  // --- factions (core WorldState, F-d54f4d67 / F-749aba8e) ---
-  // Overlay packs that omit the key keep copy-the-string (entityBlueprintToState
-  // already wrote EntityState.faction). When the map is present, MERGE it onto
-  // the store — never replace, same as ruleProfiles above (F-9930b9b6 closed
-  // the asymmetry this comment used to name) — so an overlay pack layers over
-  // factions a host already registered (createGame code, or an earlier pack)
-  // rather than wiping them. A missing id is dropped[] only —
-  // never flips ok. The unresolved check reads the store AFTER the merge, so an
-  // entity's faction resolves against host-registered factions too, not just
-  // the ones this specific pack declared — the whole point of merging.
-  // districts[].controllingFaction is walked whenever the pointer exists, not
-  // only when pack.factions is present (F-749aba8e).
   if (pack.factions !== undefined) {
     const cloned = cloneFactions(pack.factions, dropped);
     if (cloned !== undefined) {
-      engine.store.state.factions = { ...engine.store.state.factions, ...cloned };
+      const existingFactions = isRecord(engine.store.state.factions) ? engine.store.state.factions : {};
+      engine.store.state.factions = { ...existingFactions, ...cloned };
       applied.factions = Object.keys(cloned).length;
       if (Array.isArray(entities)) {
         for (let i = 0; i < entities.length; i++) {
           const bp = entities[i];
           if (!isRecord(bp) || typeof bp.faction !== 'string') continue;
-          if (engine.store.state.factions[bp.faction] === undefined) {
+          if (!hasOwnKey(engine.store.state.factions, bp.faction)) {
             dropped.push({
               path: `entities[${i}](${idOf(bp)}).faction`,
               reason: 'needs-module-vocabulary',
@@ -1313,7 +1315,7 @@ export function applyContentPack(
     for (let i = 0; i < districts.length; i++) {
       const d = districts[i] as unknown;
       if (!isRecord(d) || typeof d.controllingFaction !== 'string') continue;
-      if (engine.store.state.factions[d.controllingFaction] === undefined) {
+      if (!hasOwnKey(engine.store.state.factions, d.controllingFaction)) {
         dropped.push({
           path: `districts[${i}](${idOf(d)}).controllingFaction`,
           reason: 'needs-module-vocabulary',
@@ -1346,36 +1348,78 @@ export function applyContentPack(
 
   const raw = pack as unknown as Record<string, unknown>;
   let channelThrew = false;
+  const appliedChannels: IntakeChannel[] = [];
+
+  // Optional dry-run channel validation before mutating external module registries (F-72ad1409).
+  let channelPrevalidationFailed = false;
   for (const key of MODULE_INTAKE_KEYS) {
-    if (raw[key] === undefined) continue;
+    if (!Object.hasOwn(raw, key) || raw[key] === undefined) continue;
     const channel = byKey.get(key);
-    if (!channel) {
-      advisories.push({
-        path: `pack.${key}`,
-        message:
-          `no intake channel supplied for "${key}" — the data was NOT applied. ` +
-          `Pass createStandardChannels() from @ai-rpg-engine/modules, or a channel with key "${key}".`,
-      });
-      continue;
-    }
-    let report: ChannelReport;
+    if (!channel || typeof channel.validate !== 'function') continue;
     try {
-      report = channel.apply(engine, raw[key]);
+      const validationErrors = channel.validate(engine, raw[key]);
+      if (validationErrors.length > 0) {
+        errors.push(...validationErrors);
+        channelPrevalidationFailed = true;
+      }
     } catch (err) {
       channelThrew = true;
       const reason = err instanceof Error ? err.message : String(err);
       errors.push({
         path: `pack.${key}`,
         message:
-          `intake channel "${key}" threw: ${reason} — wrap channel.apply so garbage in this collection ` +
+          `intake channel "${key}" validate() threw: ${reason} — wrap channel.validate so garbage in this collection ` +
           'becomes a structured error, not a raw throw. The pack was not applied (rolled back).',
       });
       break;
     }
-    if (report.errors?.length) errors.push(...report.errors);
-    if (report.dropped?.length) dropped.push(...report.dropped);
-    applied[key] = report.applied;
   }
+
+  // Skip running mutating module channels if atomic mode already recorded errors.
+  const skipChannelsForAtomicRollback = atomic && (errors.length > 0 || channelPrevalidationFailed);
+  if (!channelThrew && !skipChannelsForAtomicRollback) {
+    for (const key of MODULE_INTAKE_KEYS) {
+      if (!Object.hasOwn(raw, key) || raw[key] === undefined) continue;
+      const channel = byKey.get(key);
+      if (!channel) {
+        advisories.push({
+          path: `pack.${key}`,
+          message:
+            `no intake channel supplied for "${key}" — the data was NOT applied. ` +
+            `Pass createStandardChannels() from @ai-rpg-engine/modules, or a channel with key "${key}".`,
+        });
+        continue;
+      }
+      let report: ChannelReport;
+      try {
+        report = channel.apply(engine, raw[key]);
+      } catch (err) {
+        channelThrew = true;
+        const reason = err instanceof Error ? err.message : String(err);
+        errors.push({
+          path: `pack.${key}`,
+          message:
+            `intake channel "${key}" threw: ${reason} — wrap channel.apply so garbage in this collection ` +
+            'becomes a structured error, not a raw throw. The pack was not applied (rolled back).',
+        });
+        break;
+      }
+      appliedChannels.push(channel);
+      if (report.errors?.length) errors.push(...report.errors);
+      if (report.dropped?.length) dropped.push(...report.dropped);
+      if (report.applied > 0) applied[key] = report.applied;
+    }
+  }
+
+  const rollbackChannels = (): void => {
+    for (let i = appliedChannels.length - 1; i >= 0; i--) {
+      try {
+        appliedChannels[i].rollback?.(engine);
+      } catch {
+        // Best-effort channel rollback; WorldState is still restored cleanly.
+      }
+    }
+  };
 
   let digestRefused = false;
   if (!channelThrew) {
@@ -1390,13 +1434,15 @@ export function applyContentPack(
           message: err.message,
         });
       } else {
+        rollbackChannels();
         rollbackWorldState();
         throw err;
       }
     }
   }
 
-  if (channelThrew || digestRefused) {
+  if (channelThrew || digestRefused || (atomic && errors.length > 0)) {
+    rollbackChannels();
     rollbackWorldState();
   }
 
@@ -1427,10 +1473,11 @@ export function applyContentPack(
 
   // --- session-scoped keys ---
   // Real content, correctly shaped, and NOT applicable to a running world.
-  // Reported so a host that skipped extractSessionContent finds out here rather
-  // than by wondering why the XP menu is empty.
+  // Reported unless the caller explicitly acknowledged them via
+  // `sessionKeysHandled` or `consumedKeys` (F-73ec5bad).
   for (const key of SESSION_SCOPED_KEYS) {
-    if (raw[key] === undefined) continue;
+    if (!Object.hasOwn(raw, key) || raw[key] === undefined) continue;
+    if (options.sessionKeysHandled === true || consumedKeys.has(key)) continue;
     dropped.push({
       path: `pack.${key}`,
       reason: 'session-scoped',
@@ -1452,11 +1499,13 @@ export function applyContentPack(
 
   // --- keys this seam knowingly does not route ---
   // Declared by ContentPack, real content, and with no runtime route today.
-  // Named rather than ignored so "applied" is never mistaken for "all of it".
+  // Named unless the caller already wired them and passed `consumedKeys` (F-73ec5bad).
   for (const [key, detail] of UNROUTED_DECLARED_KEYS) {
+    if (!Object.hasOwn(raw, key)) continue;
     const v = raw[key];
     if (v === undefined) continue;
     if (Array.isArray(v) && v.length === 0) continue;
+    if (consumedKeys.has(key)) continue;
     dropped.push({ path: `pack.${key}`, reason: 'needs-module-vocabulary', detail });
   }
 
@@ -1760,6 +1809,21 @@ export function extractSessionContent(pack: ContentPack): SessionContent {
   return out;
 }
 
+/**
+ * Collect the set of content keys extracted into a {@link SessionContent} bag,
+ * ready to pass as `ApplyContentPackOptions.consumedKeys` so `applyContentPack`
+ * does not emit false-positive `dropped[]` notices for keys the host already
+ * wired at construction time (F-73ec5bad).
+ */
+export function consumedKeysFromSession(session: SessionContent): Set<string> {
+  const keys = new Set<string>();
+  for (const [k, v] of Object.entries(session)) {
+    if (k === 'advisories' || v === undefined) continue;
+    keys.add(k);
+  }
+  return keys;
+}
+
 type SessionArrayKey =
   | 'dialogues'
   | 'quests'
@@ -1838,6 +1902,14 @@ function cloneRuleProfiles(
   }
   const out: Record<string, PackRuleProfile> = {};
   for (const [id, rec] of Object.entries(raw)) {
+    if (DANGEROUS_KEYS.has(id)) {
+      dropped.push({
+        path: `pack.ruleProfiles.${sanitizeDiagnosticText(id)}`,
+        reason: 'needs-module-vocabulary',
+        detail: `refused disallowed prototype key "${sanitizeDiagnosticText(id)}" in pack.ruleProfiles.`,
+      });
+      continue;
+    }
     const mapping = isRecord(rec) ? rec.statMapping : undefined;
     if (
       !isRecord(mapping) ||
@@ -1887,18 +1959,26 @@ function cloneFactions(
   }
   const out: Record<string, PackFactionRecord> = {};
   for (const [id, rec] of Object.entries(raw)) {
+    if (DANGEROUS_KEYS.has(id)) {
+      dropped.push({
+        path: `pack.factions.${sanitizeDiagnosticText(id)}`,
+        reason: 'needs-module-vocabulary',
+        detail: `refused disallowed prototype key "${sanitizeDiagnosticText(id)}" in pack.factions.`,
+      });
+      continue;
+    }
     if (
       !isRecord(rec) ||
       typeof rec.id !== 'string' || rec.id.length === 0 ||
       typeof rec.name !== 'string' || rec.name.length === 0 ||
-      typeof rec.reputation !== 'number' ||
+      typeof rec.reputation !== 'number' || !Number.isFinite(rec.reputation) ||
       typeof rec.disposition !== 'string' || rec.disposition.length === 0
     ) {
       dropped.push({
         path: `pack.factions.${id}`,
         reason: 'needs-module-vocabulary',
         detail:
-          `unresolved faction "${id}" — expected { id, name, reputation, disposition }. ` +
+          `unresolved faction "${id}" — expected { id, name, reputation (finite), disposition }. ` +
           'Dropped, not refused (does not flip applyContentPack.ok).',
       });
       continue;
@@ -1928,13 +2008,16 @@ export function seedWorldFactionsFromMembership(
   world: { factions: Record<string, PackFactionRecord> },
   rows: readonly Pick<AuthoredFactionMembership, 'factionId' | 'name' | 'reputation' | 'disposition'>[],
 ): void {
+  if (!isRecord(world.factions)) return;
   for (const row of rows) {
     if (typeof row.factionId !== 'string' || row.factionId.length === 0) continue;
-    if (world.factions[row.factionId] !== undefined) continue;
+    if (DANGEROUS_KEYS.has(row.factionId)) continue;
+    if (Object.hasOwn(world.factions, row.factionId)) continue;
     world.factions[row.factionId] = {
       id: row.factionId,
       name: typeof row.name === 'string' && row.name.length > 0 ? row.name : row.factionId,
-      reputation: typeof row.reputation === 'number' ? row.reputation : 0,
+      reputation:
+        typeof row.reputation === 'number' && Number.isFinite(row.reputation) ? row.reputation : 0,
       disposition:
         typeof row.disposition === 'string' && row.disposition.length > 0
           ? row.disposition
@@ -1972,6 +2055,7 @@ function retainResolvedItems(
   if (bp.equipment !== undefined && isRecord(bp.equipment)) {
     const kept: Record<string, string | null> = {};
     for (const [slot, item] of Object.entries(bp.equipment)) {
+      if (DANGEROUS_KEYS.has(slot)) continue;
       if (typeof item !== 'string') continue;
       if (catalog.has(item)) kept[slot] = item;
       else {

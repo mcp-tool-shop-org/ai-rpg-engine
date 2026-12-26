@@ -99,23 +99,33 @@ export class AudioDirector {
       ? raw.map((cmd) => this.resolveCommand(cmd))
       : raw;
 
-    // Filter out cooled-down resources
+    // Filter out cooled-down resources, including duplicates within the same
+    // NarrationPlan batch (F-c7d7f1ac).
+    const playedSfxInBatch = new Set<string>();
     const filtered = resolved.filter((cmd) => {
       if (cmd.action !== 'play') return true;
-      return !this.isOnCooldown(cmd.resourceId, now);
+      if (this.isOnCooldown(cmd.resourceId, now)) return false;
+      if (cmd.domain === 'sfx') {
+        const cd = this.cooldownFor(cmd.resourceId);
+        if (cd > 0) {
+          if (playedSfxInBatch.has(cmd.resourceId)) return false;
+          playedSfxInBatch.add(cmd.resourceId);
+        }
+      }
+      return true;
     });
 
-    // Add ducking commands for active triggers
-    const ducking = this.buildDuckingCommands(filtered);
-
-    // Update cooldowns for played resources
-    for (const cmd of filtered) {
-      if (cmd.action === 'play' && cmd.domain === 'sfx') {
-        this.cooldowns.set(cmd.resourceId, {
-          resourceId: cmd.resourceId,
-          lastPlayedMs: now,
-          cooldownMs: this.cooldownFor(cmd.resourceId),
-        });
+    // Update cooldowns for played resources (only when `now` is finite so NaN
+    // never poisons the cooldown map).
+    if (Number.isFinite(now)) {
+      for (const cmd of filtered) {
+        if (cmd.action === 'play' && cmd.domain === 'sfx') {
+          this.cooldowns.set(cmd.resourceId, {
+            resourceId: cmd.resourceId,
+            lastPlayedMs: now,
+            cooldownMs: this.cooldownFor(cmd.resourceId),
+          });
+        }
       }
     }
 
@@ -136,15 +146,35 @@ export class AudioDirector {
     // Music stem: a new play/crossfade stops the previous track with the
     // incoming fadeMs, then plays the new one (F-c53caff0). Cooldown clock
     // is not touched (OPEN F-a360ad62).
+    // F-a9978e13: stop with omitted trackId (`''`) stops the current activeMusicId;
+    // play/crossfade with omitted/empty trackId warns and is skipped.
     const crossfadeStops: AudioCommand[] = [];
+    const droppedMusic = new Set<AudioCommand>();
     for (const cmd of filtered) {
       if (cmd.domain !== 'music') continue;
       if (cmd.action === 'stop') {
-        this.activeLayers.delete(cmd.resourceId);
-        if (this.activeMusicId === cmd.resourceId) this.activeMusicId = null;
+        if (cmd.resourceId === '') {
+          if (this.activeMusicId !== null) {
+            this.activeLayers.delete(this.activeMusicId);
+            this.activeMusicId = null;
+          }
+        } else {
+          this.activeLayers.delete(cmd.resourceId);
+          if (this.activeMusicId === cmd.resourceId) this.activeMusicId = null;
+        }
         continue;
       }
       if (cmd.action === 'play' || cmd.action === 'crossfade') {
+        if (cmd.resourceId === '') {
+          const warning: ScheduleWarning = {
+            field: 'musicCue.trackId',
+            message: `musicCue with action "${cmd.action}" requires a non-empty trackId (skipped)`,
+          };
+          this.lastWarnings.push(warning);
+          this.onWarn?.(warning);
+          droppedMusic.add(cmd);
+          continue;
+        }
         if (this.activeMusicId && this.activeMusicId !== cmd.resourceId) {
           this.activeLayers.delete(this.activeMusicId);
           const fadeMs = typeof cmd.params.fadeMs === 'number' ? cmd.params.fadeMs : 0;
@@ -165,7 +195,14 @@ export class AudioDirector {
       }
     }
 
-    const all = [...crossfadeStops, ...filtered, ...ducking];
+    const effective = droppedMusic.size > 0
+      ? filtered.filter((cmd) => !droppedMusic.has(cmd))
+      : filtered;
+
+    // Add ducking commands for active triggers
+    const ducking = this.buildDuckingCommands(effective);
+
+    const all = [...crossfadeStops, ...effective, ...ducking];
     all.sort(compareAudioCommands);
     return all;
   }
@@ -180,6 +217,10 @@ export class AudioDirector {
   isOnCooldown(resourceId: string, now: number): boolean {
     const entry = this.cooldowns.get(resourceId);
     if (!entry) return false;
+    if (!Number.isFinite(now)) return true;
+    if (!Number.isFinite(entry.lastPlayedMs)) return false;
+    // Clock regression (e.g. save load / reset) must not permanently lock a sound.
+    if (now < entry.lastPlayedMs) return false;
     return now - entry.lastPlayedMs < entry.cooldownMs;
   }
 

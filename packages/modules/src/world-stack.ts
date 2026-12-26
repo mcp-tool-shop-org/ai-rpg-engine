@@ -120,6 +120,7 @@ import type { EncounterSpawnConfig } from './encounter-spawn.js';
 import { createQuestCore } from './quest-core.js';
 import type { QuestCoreConfig } from './quest-core.js';
 import { createEconomyCore } from './economy-core.js';
+import { zoneStateCore } from './zone-state.js';
 import { createTradeCore } from './trade-core.js';
 import { createCompanionCore } from './companion-core.js';
 import { createCraftingCore } from './crafting-recipes.js';
@@ -294,6 +295,10 @@ export function buildWorldStack(config: WorldStackConfig = {}): WorldStack {
     // `tradeGenre`/`craftingGenre` below — a SEPARATE field, not a reuse of
     // either; see the V3-GEN-1 file-header contract entry above).
     createEconomyCore({ districts: config.districts ?? [], genre: config.economyGenre }),
+    // F-5898a5f3: zoneStateCore registers the 'zone-state' persistence namespace
+    // and stamps meta.moduleVersions['zone-state-core'] at boot so runZoneStateStep
+    // is discoverable by migration and introspection tooling.
+    zoneStateCore,
     // V3-GEN-1: always included, no REQUIRED config — see the file-header
     // contract entry above. `tradeGenre` is optional passthrough (mirrors
     // `craftingGenre` below).

@@ -1,6 +1,7 @@
 // Game setup — wire content into engine
 
-import { Engine } from '@ai-rpg-engine/core';
+import {
+  Engine } from '@ai-rpg-engine/core';
 import {
   traversalCore,
   statusCore,
@@ -20,23 +21,16 @@ import {
   applyStatus,
   removeStatus,
   COMBAT_STATES,
-  aggressiveProfile,
-  cautiousProfile,
-} from '@ai-rpg-engine/modules';
+  BUILTIN_INTENT_PROFILES,
+  getRegisteredIntentProfiles,
+  } from '@ai-rpg-engine/modules';
 import { createEquipmentCore } from '@ai-rpg-engine/equipment';
-import * as engineModules from '@ai-rpg-engine/modules';
-import type { PresentationRule, CombatResourceProfile, IntentProfile } from '@ai-rpg-engine/modules';
+import type { PresentationRule,
+  CombatResourceProfile,
+  IntentProfile } from '@ai-rpg-engine/modules';
 import {
   manifest,
-  player,
-  lordTakeda,
-  ladyHimiko,
-  magistrateSato,
-  shadowAssassin,
-  corruptSamurai,
-  castleGuard,
   corruptSamuraiBoss,
-  zones,
   districts,
   magistrateDialogue,
   incenseKitEffect,
@@ -47,9 +41,12 @@ import {
   encounterSpawnContent,
   roninQuests,
   itemCatalog,
+  pack,
 } from './content.js';
 import { roninMinimalRuleset } from './ruleset.js';
-import { seedWorldFactionsFromMembership } from '@ai-rpg-engine/content-schema';
+import { seedWorldFactionsFromMembership,
+  applyContentPack,
+} from '@ai-rpg-engine/content-schema';
 
 // Ronin-specific presentation rule: assassins perceive ronin as unpredictable
 const assassinPerception: PresentationRule = {
@@ -101,18 +98,6 @@ const roninCombatProfile: CombatResourceProfile = {
 // `territorial` and `calculating` are newer built-ins; resolve them from the
 // installed modules build when present, otherwise back the same id with the
 // closest established behavior so every declared id still resolves.
-function resolveBuiltinProfile(
-  id: 'territorial' | 'calculating',
-  fallbackEvaluate: IntentProfile['evaluate'],
-): IntentProfile {
-  const candidate = (engineModules as unknown as Record<string, unknown>)[`${id}Profile`] as
-    | IntentProfile
-    | undefined;
-  if (candidate && candidate.id === id && typeof candidate.evaluate === 'function') {
-    return candidate;
-  }
-  return { id, evaluate: fallbackEvaluate };
-}
 
 /**
  * Intent profiles wired into this pack's cognition config:
@@ -120,11 +105,7 @@ function resolveBuiltinProfile(
  * - corrupt-samurai → cautious (wary boss guarding both the gate and his guilt)
  * - castle-guard → territorial (holds the castle gate against intruders)
  */
-export const roninIntentProfiles: IntentProfile[] = [
-  cautiousProfile,
-  resolveBuiltinProfile('territorial', aggressiveProfile.evaluate),
-  resolveBuiltinProfile('calculating', cautiousProfile.evaluate),
-];
+export const roninIntentProfiles: IntentProfile[] = [...BUILTIN_INTENT_PROFILES];
 
 export function createGame(seed?: number): Engine {
   registerStatusDefinitions(roninStatusDefinitions);
@@ -247,24 +228,12 @@ export function createGame(seed?: number): Engine {
     ],
   });
 
-  // Add zones
-  for (const zone of zones) {
-    engine.store.addZone(zone);
+    const applied = applyContentPack(engine, pack, { profiles: getRegisteredIntentProfiles(engine), unresolvedAiProfile: 'fail' });
+  if (!applied.ok) {
+    const detail = applied.errors.map((e) => `${e.path}: ${e.message}`).join('\n');
+    throw new Error(`applyContentPack failed:\n${detail}`);
   }
-
-  // Add entities
-  engine.store.addEntity(player);
-  engine.store.addEntity(lordTakeda);
-  engine.store.addEntity(ladyHimiko);
-  engine.store.addEntity(magistrateSato);
-  engine.store.addEntity(shadowAssassin);
-  engine.store.addEntity(corruptSamurai);
-  engine.store.addEntity(castleGuard);
-
-  // Set player
-  engine.store.state.playerId = 'player';
-  engine.store.state.locationId = 'castle-gate';
-  seedWorldFactionsFromMembership(engine.store.state, factions);
+    seedWorldFactionsFromMembership(engine.store.state, factions);
 
   // F-92c78519: seed a small starting coin balance. trade-core's buy verb
   // (always registered via buildWorldStack) reads actor.resources.coin, and

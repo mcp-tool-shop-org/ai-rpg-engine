@@ -27,6 +27,13 @@ describe('parseVersion', () => {
       expect(() => parseVersion(bad), `"${bad}" should be refused`).toThrow(SemVerError);
     }
   });
+
+  it('F-0a0143d4: rejects non-safe-integer overflow in parseVersion and satisfiesRange', () => {
+    const huge = '99999999999999999999';
+    expect(() => parseVersion(`${huge}.0.0`)).toThrow(SemVerError);
+    expect(() => satisfiesRange('1.0.0', `>=${huge}.0.0`)).toThrow(SemVerError);
+    expect(() => satisfiesRange('1.0.0', `^${Number.MAX_SAFE_INTEGER}.0.0`)).toThrow(SemVerError);
+  });
 });
 
 describe('compareVersions', () => {

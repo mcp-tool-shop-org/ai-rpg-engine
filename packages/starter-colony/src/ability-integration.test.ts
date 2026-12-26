@@ -22,8 +22,6 @@ import { scoreAbilityUse } from '@ai-rpg-engine/modules';
 import {
   plasmaBurst,
   emergencyProtocol,
-  systemOverride,
-  rebootSystems,
   colonyAbilities as allColonyAbilities,
   colonyStatusDefinitions as colonyStatusDefs,
 } from './content.js';

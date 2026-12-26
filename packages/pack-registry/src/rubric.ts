@@ -27,7 +27,7 @@ export function validatePackRubric(
   allPacks: PackEntry[] = [pack],
 ): RubricResult {
   if (pack === null || typeof pack !== 'object') {
-    return { packId: '', ok: false, checks: [], score: 0 };
+    return { packId: '', ok: false, checks: [], score: 0, hardScore: 0 };
   }
   const catalog = Array.isArray(allPacks) ? allPacks : [pack];
   const packId = typeof pack.meta?.id === 'string' ? pack.meta.id : '';
@@ -43,14 +43,19 @@ export function validatePackRubric(
   checks.push(checkDistinctNarrativeFantasy(pack, others));
 
   const score = checks.filter((c) => c.passed).length;
+  // F-8c626575: exclude soft/always-pass checks from the pass threshold so a
+  // soft check cannot inflate `ok`. Hard threshold is 4 of 6 real dimensions
+  // (matching the live 12-starter catalog floor without counting soft checks).
+  const hardScore = checks.filter((c) => !c.soft && c.passed).length;
   const verbs = recordIds(pack.ruleset?.verbs);
   const resources = recordIds(pack.ruleset?.resources);
   const structuralGap = verbs.missing || resources.missing;
   return {
     packId,
-    ok: score >= 5 && !structuralGap,
+    ok: hardScore >= 4 && !structuralGap,
     checks,
     score,
+    hardScore,
   };
 }
 
@@ -113,12 +118,17 @@ function checkDistinctResourcePressure(pack: PackEntry): RubricCheck {
 
 function checkDistinctFactionTopology(pack: PackEntry): RubricCheck {
   // Inspect the pack's actual district topology: the dimension passes iff at
-  // least one declared district is controlled by a faction. (The old check
-  // inspected defaultModules for 'dialogue-core' — nothing to do with factions
-  // — and printed a claim it never verified.)
-  const districts = pack.districts ?? [];
-  const controlled = districts.filter((d) => d.controllingFaction !== undefined);
-  const factions = [...new Set(controlled.map((d) => d.controllingFaction as string))];
+  // least one declared district is controlled by a faction (F-b2f07f86).
+  const districts = Array.isArray(pack.districts) ? pack.districts : [];
+  const controlled = districts.filter(
+    (d): d is { id: string; controllingFaction: string } =>
+      d !== null &&
+      typeof d === 'object' &&
+      !Array.isArray(d) &&
+      typeof d.controllingFaction === 'string' &&
+      d.controllingFaction.length > 0,
+  );
+  const factions = [...new Set(controlled.map((d) => d.controllingFaction))];
   const passed = controlled.length >= 1;
 
   let detail: string;
@@ -171,9 +181,10 @@ function checkDistinctAudioPalette(pack: PackEntry): RubricCheck {
   return {
     dimension: 'distinct-audio-palette',
     passed: true,
+    soft: true,
     detail: hasAudio
       ? 'Audio profile defined'
-      : 'No audio profile (soft check — does not block)',
+      : 'No audio profile (soft check — excluded from hardScore)',
   };
 }
 
@@ -214,6 +225,10 @@ function checkDistinctFailureMode(pack: PackEntry, others: PackEntry[]): RubricC
   };
 }
 
+function canonicalGenreKey(genres: readonly string[]): string {
+  return JSON.stringify([...new Set(genres)].sort());
+}
+
 function checkDistinctNarrativeFantasy(pack: PackEntry, others: PackEntry[]): RubricCheck {
   const own = stringArray(pack.meta?.genres);
   if (own.missing) {
@@ -224,16 +239,18 @@ function checkDistinctNarrativeFantasy(pack: PackEntry, others: PackEntry[]): Ru
         "pack.meta.genres is missing or not an array — set meta.genres to an array of genre strings, e.g. ['fantasy'].",
     };
   }
-  const genreKey = [...own.values].sort().join('+');
+  const uniqueGenres = [...new Set(own.values)].sort();
+  const genreKey = canonicalGenreKey(uniqueGenres);
+  const displayGenres = uniqueGenres.join('+');
   const isDuplicate = others.some(
-    (o) => [...stringArray(o?.meta?.genres).values].sort().join('+') === genreKey,
+    (o) => canonicalGenreKey(stringArray(o?.meta?.genres).values) === genreKey,
   );
 
   return {
     dimension: 'distinct-narrative-fantasy',
     passed: !isDuplicate,
     detail: isDuplicate
-      ? `Genre combination "${genreKey}" duplicates another pack`
-      : `Genre combination: ${genreKey}`,
+      ? `Genre combination "${displayGenres}" duplicates another pack`
+      : `Genre combination: ${displayGenres}`,
   };
 }

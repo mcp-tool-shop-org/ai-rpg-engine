@@ -15,11 +15,11 @@ ai-rpg-engine <command>
 npx @ai-rpg-engine/cli <command>
 ```
 
-With no command, the CLI runs `run` (starts a new game). Every command below is dispatched by [`packages/cli/src/bin.ts`](https://github.com/mcp-tool-shop-org/ai-rpg-engine/blob/main/packages/cli/src/bin.ts).
+With no command, the CLI runs `run` (starts a new game). Every command below is dispatched by [`packages/cli/src/bin.ts`](../../packages/cli/src/bin.ts).
 
 > The optional AI design studio is a **separate** binary, `ai`, from
-> `@ai-rpg-engine/ollama` — see [Chapter 36](36-ai-worldbuilding). This appendix
-> documents the game CLI (`ai-rpg-engine`) only.
+> `@ai-rpg-engine/ollama` — see [Chapter 36](36-ai-worldbuilding.md). This
+> appendix documents the game CLI (`ai-rpg-engine`) only.
 
 ## Commands at a glance
 

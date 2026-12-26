@@ -861,3 +861,97 @@ describe('formatErrors', () => {
     expect(out).toContain('foo.name');
   });
 });
+
+describe('Wave 2 validator hardening — F-8313eccc, F-973328f3, F-f1bf7597', () => {
+  it('F-8313eccc: validateAbilityPack uses Map for statusTagCounts (prototype keys do not corrupt counts)', async () => {
+    const { validateAbilityPack } = await import('./validate.js');
+    const ruleset = { stats: [{ id: 'might' }], resources: [{ id: 'stamina' }] };
+    const abilities = [
+      {
+        id: 'a1',
+        name: 'A1',
+        verb: 'attack',
+        tags: [],
+        target: { type: 'single' as const },
+        costs: [{ resourceId: 'stamina', amount: 1 }],
+        effects: [{ type: 'apply-status', params: { statusId: 'toString' } }],
+        cooldown: 1,
+      },
+      {
+        id: 'a2',
+        name: 'A2',
+        verb: 'attack',
+        tags: [],
+        target: { type: 'single' as const },
+        costs: [{ resourceId: 'stamina', amount: 1 }],
+        effects: [{ type: 'apply-status', params: { statusId: 'toString' } }],
+        cooldown: 1,
+      },
+    ];
+    const r = validateAbilityPack(abilities, ruleset);
+    expect(r.ok).toBe(true);
+    expect(r.advisories.some((a) => a.message.includes('"toString"') && a.message.includes('>50%'))).toBe(true);
+  });
+
+  it('F-973328f3: enforces non-negative costs/cooldown, positive integer maxStacks/tick duration, and finite ScalarValue params', () => {
+    const badAbility = validateAbilityDefinition({
+      id: 'neg',
+      name: 'Neg',
+      verb: 'attack',
+      tags: [],
+      target: { type: 'single' },
+      costs: [{ resourceId: 'stamina', amount: -3 }],
+      cooldown: -1,
+      effects: [{ type: 'damage', params: { amount: Number.NaN } }],
+      requirements: [{ type: 'has-stat', params: { min: Number.POSITIVE_INFINITY } }],
+    });
+    expect(badAbility.ok).toBe(false);
+    expect(badAbility.errors.some((e) => e.path.includes('costs[0].amount'))).toBe(true);
+    expect(badAbility.errors.some((e) => e.path.includes('cooldown'))).toBe(true);
+    expect(badAbility.errors.some((e) => e.path.includes('effects[0].params.amount'))).toBe(true);
+    expect(badAbility.errors.some((e) => e.path.includes('requirements[0].params.min'))).toBe(true);
+
+    const badStatus = validateStatusDefinition({
+      id: 's1',
+      name: 'S1',
+      tags: [],
+      stacking: 'stack',
+      maxStacks: 0,
+      duration: { type: 'ticks', value: 1.5 },
+    });
+    expect(badStatus.ok).toBe(false);
+    expect(badStatus.errors.some((e) => e.path.includes('maxStacks'))).toBe(true);
+    expect(badStatus.errors.some((e) => e.path.includes('duration.value'))).toBe(true);
+  });
+
+  it('F-f1bf7597: validates quest rewards + duplicate stage ids, and progression duplicate node ids + dependency cycles', () => {
+    const badQuest = validateQuestDefinition({
+      id: 'q1',
+      name: 'Q1',
+      stages: [
+        { id: 's1', name: 'S1', nextStage: 's1' },
+        { id: 's1', name: 'Dup S1' },
+      ],
+      rewards: [{ type: '', params: 'nope' }, { type: 'gold', params: { amount: Number.NaN } }],
+    });
+    expect(badQuest.ok).toBe(false);
+    expect(badQuest.errors.some((e) => e.message.includes('duplicate stage id "s1"'))).toBe(true);
+    expect(badQuest.errors.some((e) => e.path.includes('rewards[0].type'))).toBe(true);
+    expect(badQuest.errors.some((e) => e.path.includes('rewards[0].params'))).toBe(true);
+    expect(badQuest.errors.some((e) => e.path.includes('rewards[1].params.amount'))).toBe(true);
+
+    const badTree = validateProgressionTreeDefinition({
+      id: 'tree',
+      name: 'Tree',
+      currency: 'xp',
+      nodes: [
+        { id: 'a', name: 'A', cost: 1, requires: ['b'], effects: [] },
+        { id: 'b', name: 'B', cost: 1, requires: ['a'], effects: [] },
+        { id: 'a', name: 'Dup A', cost: 1, effects: [] },
+      ],
+    });
+    expect(badTree.ok).toBe(false);
+    expect(badTree.errors.some((e) => e.message.includes('duplicate node id "a"'))).toBe(true);
+    expect(badTree.errors.some((e) => e.message.includes('circular progression dependency'))).toBe(true);
+  });
+});

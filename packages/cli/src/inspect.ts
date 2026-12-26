@@ -63,11 +63,9 @@ const GLOBAL_VALUE_MAX = 80;
 /** Event lines in the RECENT EVENTS tail (renderEventLog's `limit`). */
 export const EVENT_TAIL = 5;
 
-/** Section rule — same flush-left SCREEN_WIDTH frame as the play closer. */
-const RULE = frameRule();
-
 function sectionHeader(title: string): string[] {
-  return [RULE, `  ${clipToWidth(title, SCREEN_WIDTH - 2)}`, RULE, ''];
+  const rule = frameRule();
+  return [rule, `  ${clipToWidth(title, SCREEN_WIDTH - 2)}`, rule, ''];
 }
 
 // --- Module-namespace reads (display-only) -----------------------------------

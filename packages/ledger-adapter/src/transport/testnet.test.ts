@@ -259,7 +259,7 @@ describe('memo hex encode/decode round-trip', () => {
 
     const entries = await transport.accountTx(MERCHANT_ADDRESS);
 
-    expect(entries).toEqual([{ hash: 'HASH1', type: 'EscrowCreate', memo: MEMO_TEXT }]);
+    expect(entries).toEqual([{ hash: 'HASH1', type: 'EscrowCreate', memo: MEMO_TEXT, result: 'tesSUCCESS' }]);
   });
 
   it('accountTx() omits `memo` (rather than throwing) for a transaction with no memo', async () => {
@@ -268,7 +268,7 @@ describe('memo hex encode/decode round-trip', () => {
 
     const entries = await transport.accountTx(MERCHANT_ADDRESS);
 
-    expect(entries).toEqual([{ hash: 'HASH2', type: 'TrustSet' }]);
+    expect(entries).toEqual([{ hash: 'HASH2', type: 'TrustSet', result: 'tesSUCCESS' }]);
     expect(entries[0]).not.toHaveProperty('memo');
   });
 });

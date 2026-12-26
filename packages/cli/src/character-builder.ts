@@ -12,7 +12,7 @@ import {
   resolveTitle,
 } from '@ai-rpg-engine/character-creation';
 import { validateBuildCatalog } from '@ai-rpg-engine/content-schema';
-import { clipToWidth, frameRule, SCREEN_WIDTH, wrapToWidth } from '@ai-rpg-engine/terminal-ui';
+import { clipToWidth, frameRule, glyphsFor, SCREEN_WIDTH, wrapToWidth } from '@ai-rpg-engine/terminal-ui';
 import { promptText, promptMenu, promptMultiSelect, promptOptionalMenu, promptConfirm } from './prompts.js';
 
 const TITLE_WIDTH = SCREEN_WIDTH - 2;
@@ -182,8 +182,9 @@ export async function buildCharacter(
         const pickedIds = selected.map((idx) => items[idx].id);
         const problems = traitSelectionProblems([...selectedTraitIds, ...pickedIds], catalog);
         if (problems.length > 0) {
+          const errMark = glyphsFor().errorMark;
           console.log('');
-          for (const p of problems) console.log(`  ✗ ${p}`);
+          for (const p of problems) console.log(`  ${errMark} ${p}`);
           console.log("\n  Let's choose traits again:\n");
           continue; // re-prompt just this trait batch — nothing else is lost
         }
@@ -262,12 +263,14 @@ export async function buildCharacter(
       // from the TRAIT step — name, archetype, and background are preserved —
       // instead of restarting the whole wizard from name entry.
       if (!validation.ok) {
-        printFrame('This build is not valid:', validation.errors.map((err) => `✗ ${err}`));
+        const errMark = glyphsFor().errorMark;
+        printFrame('This build is not valid:', validation.errors.map((err) => `${errMark} ${err}`));
         console.log("\n  Let's fix that — back to trait selection (your name, archetype, and background are kept)...\n");
         continue;
       }
 
       const title = disciplineId ? resolveTitle(archetype.id, disciplineId, catalog) : undefined;
+      const g = glyphsFor();
 
       const summaryLines: string[] = [
         `${archetype.name}${disciplineId ? ` / ${disciplines.find((d) => d.id === disciplineId)?.name}` : ''} / ${background.name}`,
@@ -281,8 +284,8 @@ export async function buildCharacter(
         const displayTags = validation.resolvedTags.filter((t) => t !== 'player');
         if (displayTags.length > 0) summaryLines.push(`Tags: ${displayTags.join(', ')}`);
       }
-      for (const w of validation.warnings) summaryLines.push(`⚠ ${w}`);
-      printFrame(`${name.toUpperCase()}${title ? ` — ${title}` : ''}`, summaryLines);
+      for (const w of validation.warnings) summaryLines.push(`${g.warningMark} ${w}`);
+      printFrame(`${name.toUpperCase()}${title ? ` ${g.emDash} ${title}` : ''}`, summaryLines);
       console.log('');
 
       const confirmed = await promptConfirm('Begin your journey?');

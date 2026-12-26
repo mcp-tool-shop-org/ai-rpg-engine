@@ -279,12 +279,12 @@ function printScaffoldHelp(): void {
 
 /**
  * CLI entry point. Parses argv-style args, validates them, prints structured errors, and
- * exits nonzero on failure (mirrors runCreateStarter so the two commands feel the same).
+ * returns a numeric exit code (0 = success, 1 = error) so main() owns cleanup and exit.
  */
-export function runScaffold(args: string[]): void {
+export function runScaffold(args: string[]): number {
   if (args.includes('--help') || args.includes('-h')) {
     printScaffoldHelp();
-    return;
+    return 0;
   }
 
   const force = args.includes('--force');
@@ -298,10 +298,22 @@ export function runScaffold(args: string[]): void {
     if (rawValue === undefined || rawValue.trim().length === 0 || rawValue.startsWith('-')) {
       console.error('✗ [CLI_OUT_EMPTY] --out was given but its value is empty.');
       console.error('  Hint: pass a target file, e.g. --out ./content/fire.json or --out=./content/fire.json — or omit --out to write <name>.json.');
-      process.exit(1);
-      return; // unreachable in production; lets tests that stub process.exit stop here
+      return 1;
     }
     outFile = path.resolve(rawValue);
+  }
+
+  // Reject unknown flags (F-a03e7911)
+  for (let i = 0; i < args.length; i++) {
+    if (i === out.valueSlot) continue;
+    const arg = args[i];
+    if (!arg.startsWith('-')) continue;
+    if (arg === '--force' || arg === '--out' || arg.startsWith('--out=') || arg === '--ascii' || arg === '--plain') {
+      continue;
+    }
+    console.error(`✗ [SCAFFOLD_UNKNOWN_FLAG] Unknown flag "${arg}".`);
+    printScaffoldHelp();
+    return 1;
   }
 
   // Collect positionals (non-flag tokens): <kind> <name>. Skip the --out value slot.
@@ -313,23 +325,26 @@ export function runScaffold(args: string[]): void {
     console.error('✗ [SCAFFOLD_KIND_MISSING] Missing <kind>.');
     console.error(`  Hint: choose one of: ${SCAFFOLD_KINDS.join(', ')}.`);
     printScaffoldHelp();
-    process.exit(1);
-    return;
+    return 1;
   }
 
   if (!SCAFFOLD_KINDS.includes(kind as ScaffoldKind)) {
     console.error(`✗ [SCAFFOLD_KIND_UNKNOWN] Unknown kind "${kind}".`);
     console.error(`  Hint: choose one of: ${SCAFFOLD_KINDS.join(', ')}.`);
-    process.exit(1);
-    return;
+    return 1;
   }
 
   if (!name) {
     console.error('✗ [SCAFFOLD_NAME_MISSING] Missing <name>.');
     console.error('  Hint: provide a lowercase, hyphen-separated id, e.g. "fire-bolt".');
     printScaffoldHelp();
-    process.exit(1);
-    return;
+    return 1;
+  }
+
+  if (positionals.length > 2) {
+    console.error(`✗ [SCAFFOLD_UNEXPECTED_ARG] Unexpected extra argument "${positionals[2]}".`);
+    printScaffoldHelp();
+    return 1;
   }
 
   try {
@@ -339,8 +354,9 @@ export function runScaffold(args: string[]): void {
     console.log('Next steps:');
     console.log(`  1. Edit ${path.relative(process.cwd(), written)} — fill in the stub.`);
     console.log(`  2. ai-rpg-engine validate ${path.relative(process.cwd(), written)}`);
+    return 0;
   } catch (err) {
     console.error(`✗ ${(err as Error).message}`);
-    process.exit(1);
+    return 1;
   }
 }

@@ -185,4 +185,34 @@ describe('sidecar-command: PackIntakeSummary capture (F-c6ff0f97 cli-side half)'
     });
     expect(stderrLines.some((l) => l.includes('lookout') && l.includes('skirmisher'))).toBe(true);
   });
+
+  it('F-fc17950d: refuses non-loopback --host without --allow-remote, allows with --allow-remote + warning', async () => {
+    const errsRefused: string[] = [];
+    const refusedCode = await runSidecar([HOST_PACK, '--listen', '0', '--host', '0.0.0.0'], {
+      error: (m) => errsRefused.push(m),
+    });
+    expect(refusedCode).toBe(1);
+    expect(startSocketServer).not.toHaveBeenCalled();
+    expect(errsRefused.join('\n')).toContain('SIDECAR_REMOTE_HOST_REFUSED');
+
+    const errsAllowed: string[] = [];
+    const allowedCode = await runSidecar([HOST_PACK, '--listen', '0', '--host', '0.0.0.0', '--allow-remote'], {
+      error: (m) => errsAllowed.push(m),
+    });
+    expect(allowedCode).toBeNull();
+    expect(startSocketServer).toHaveBeenCalledTimes(1);
+    expect(startSocketServer.mock.calls[0][0]).toMatchObject({ host: '0.0.0.0', allowRemote: true });
+    expect(errsAllowed.join('\n')).toContain('WARNING');
+  });
+
+  it('F-4837f803: rejects unknown flags and does not import cwd files on non-path pack id typo', async () => {
+    const errsUnknown: string[] = [];
+    expect(await runSidecar([HOST_PACK, '--seee', '123'], { error: (m) => errsUnknown.push(m) })).toBe(1);
+    expect(errsUnknown.join('\n')).toContain('SIDECAR_UNKNOWN_FLAG');
+
+    const errsTypo: string[] = [];
+    expect(await runSidecar(['chapel-threshol'], { error: (m) => errsTypo.push(m) })).toBe(1);
+    expect(errsTypo.join('\n')).toContain('SIDECAR_PACK_UNKNOWN');
+    expect(startStdioServer).not.toHaveBeenCalled();
+  });
 });

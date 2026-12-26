@@ -9,6 +9,7 @@
 
 import type {
   EngineModule,
+  ModuleRegistrationContext,
   WorldState,
   ResolvedEvent,
   EntityState,
@@ -282,15 +283,28 @@ function maybeEmitEncounterCleared(
   });
 }
 
-function safeApply(entity: EntityState, statusId: string, tick: number, world: WorldState): void {
+function safeApply(
+  ctx: ModuleRegistrationContext,
+  entity: EntityState,
+  statusId: string,
+  tick: number,
+  world: WorldState,
+): void {
   if (!hasStatus(entity, statusId)) {
-    applyStatus(entity, statusId, tick, { stacking: 'refresh' }, world);
+    const ev = applyStatus(entity, statusId, tick, { stacking: 'refresh' }, world);
+    ctx.events.emit(ev);
   }
 }
 
-function safeRemove(entity: EntityState, statusId: string, tick: number): void {
+function safeRemove(
+  ctx: ModuleRegistrationContext,
+  entity: EntityState,
+  statusId: string,
+  tick: number,
+): void {
   if (hasStatus(entity, statusId)) {
-    removeStatus(entity, statusId, tick);
+    const ev = removeStatus(entity, statusId, tick);
+    if (ev) ctx.events.emit(ev);
   }
 }
 
@@ -322,12 +336,12 @@ export function createEngagementCore(config: EngagementConfig = {}): EngineModul
         const target = world.entities[targetId];
 
         if (attacker) {
-          safeApply(attacker, ENGAGEMENT_STATES.ENGAGED, tick, world);
-          safeRemove(attacker, ENGAGEMENT_STATES.BACKLINE, tick);
+          safeApply(ctx, attacker, ENGAGEMENT_STATES.ENGAGED, tick, world);
+          safeRemove(ctx, attacker, ENGAGEMENT_STATES.BACKLINE, tick);
         }
         if (target) {
-          safeApply(target, ENGAGEMENT_STATES.ENGAGED, tick, world);
-          safeRemove(target, ENGAGEMENT_STATES.BACKLINE, tick);
+          safeApply(ctx, target, ENGAGEMENT_STATES.ENGAGED, tick, world);
+          safeRemove(ctx, target, ENGAGEMENT_STATES.BACKLINE, tick);
         }
       });
 
@@ -347,28 +361,28 @@ export function createEngagementCore(config: EngagementConfig = {}): EngineModul
 
           // Re-check PROTECTED (protector might have been defeated)
           if (hasProtectorInZone(world, entity, protectorTags)) {
-            safeApply(entity, ENGAGEMENT_STATES.PROTECTED, tick, world);
+            safeApply(ctx, entity, ENGAGEMENT_STATES.PROTECTED, tick, world);
           } else {
-            safeRemove(entity, ENGAGEMENT_STATES.PROTECTED, tick);
+            safeRemove(ctx, entity, ENGAGEMENT_STATES.PROTECTED, tick);
           }
 
           // Re-check ISOLATED
           if (hasAlliesInZone(world, entity)) {
-            safeRemove(entity, ENGAGEMENT_STATES.ISOLATED, tick);
+            safeRemove(ctx, entity, ENGAGEMENT_STATES.ISOLATED, tick);
           } else {
-            safeApply(entity, ENGAGEMENT_STATES.ISOLATED, tick, world);
+            safeApply(ctx, entity, ENGAGEMENT_STATES.ISOLATED, tick, world);
           }
 
           // Clear ENGAGED when no enemies remain (nothing to be engaged with)
           if (hasStatus(entity, ENGAGEMENT_STATES.ENGAGED) && !hasEnemiesInZone(world, entity)) {
-            safeRemove(entity, ENGAGEMENT_STATES.ENGAGED, tick);
+            safeRemove(ctx, entity, ENGAGEMENT_STATES.ENGAGED, tick);
           }
 
           // Re-check BACKLINE (if no enemies left, could revert to backline)
           if (isBacklineCandidate(entity, backlineTags)
             && !hasStatus(entity, ENGAGEMENT_STATES.ENGAGED)
             && !hasEnemiesInZone(world, entity)) {
-            safeApply(entity, ENGAGEMENT_STATES.BACKLINE, tick, world);
+            safeApply(ctx, entity, ENGAGEMENT_STATES.BACKLINE, tick, world);
           }
         }
 
@@ -412,27 +426,27 @@ export function createEngagementCore(config: EngagementConfig = {}): EngineModul
         const entity = world.entities[entityId];
         if (!entity) return;
 
-        safeRemove(entity, ENGAGEMENT_STATES.ENGAGED, tick);
+        safeRemove(ctx, entity, ENGAGEMENT_STATES.ENGAGED, tick);
 
         // Evaluate new zone
         if (entity.zoneId) {
           const zone = world.zones[entity.zoneId];
           if (zone?.tags.includes(chokepointTag)) {
-            safeApply(entity, ENGAGEMENT_STATES.ENGAGED, tick, world);
+            safeApply(ctx, entity, ENGAGEMENT_STATES.ENGAGED, tick, world);
           } else if (isBacklineCandidate(entity, backlineTags) && !hasEnemiesInZone(world, entity)) {
-            safeApply(entity, ENGAGEMENT_STATES.BACKLINE, tick, world);
+            safeApply(ctx, entity, ENGAGEMENT_STATES.BACKLINE, tick, world);
           }
 
           if (hasAlliesInZone(world, entity)) {
-            safeRemove(entity, ENGAGEMENT_STATES.ISOLATED, tick);
+            safeRemove(ctx, entity, ENGAGEMENT_STATES.ISOLATED, tick);
           } else {
-            safeApply(entity, ENGAGEMENT_STATES.ISOLATED, tick, world);
+            safeApply(ctx, entity, ENGAGEMENT_STATES.ISOLATED, tick, world);
           }
 
           if (hasProtectorInZone(world, entity, protectorTags)) {
-            safeApply(entity, ENGAGEMENT_STATES.PROTECTED, tick, world);
+            safeApply(ctx, entity, ENGAGEMENT_STATES.PROTECTED, tick, world);
           } else {
-            safeRemove(entity, ENGAGEMENT_STATES.PROTECTED, tick);
+            safeRemove(ctx, entity, ENGAGEMENT_STATES.PROTECTED, tick);
           }
         }
 
@@ -455,8 +469,8 @@ export function createEngagementCore(config: EngagementConfig = {}): EngineModul
           const hasEnemies = getEntitiesInZone(world, entity.zoneId)
             .some(e => affiliationOf(entity, e) === 'enemy');
           if (hasEnemies) {
-            safeRemove(entity, ENGAGEMENT_STATES.BACKLINE, tick);
-            safeApply(entity, ENGAGEMENT_STATES.ENGAGED, tick, world);
+            safeRemove(ctx, entity, ENGAGEMENT_STATES.BACKLINE, tick);
+            safeApply(ctx, entity, ENGAGEMENT_STATES.ENGAGED, tick, world);
           }
         }
       });
@@ -469,49 +483,50 @@ export function createEngagementCore(config: EngagementConfig = {}): EngineModul
         if (!target) return;
 
         // Outflanked targets lose PROTECTED status
-        safeRemove(target, ENGAGEMENT_STATES.PROTECTED, tick);
+        safeRemove(ctx, target, ENGAGEMENT_STATES.PROTECTED, tick);
       });
 
       // --- Zone entered: full evaluation ---
       ctx.events.on('world.zone.entered', (event: ResolvedEvent, world: WorldState) => {
         const tick = event.tick;
-        const entityId = event.payload.entityId as string;
+        const entityId = event.actorId ?? (event.payload.entityId as string | undefined);
         const zoneId = event.payload.zoneId as string;
-        const entity = world.entities[entityId];
-        if (!entity) return;
+        const entity = entityId ? world.entities[entityId] : undefined;
+        if (!entity || !entityId) return;
 
         const zone = world.zones[zoneId];
 
         // Chokepoint forces engagement
         if (zone?.tags.includes(chokepointTag)) {
-          safeApply(entity, ENGAGEMENT_STATES.ENGAGED, tick, world);
-          safeRemove(entity, ENGAGEMENT_STATES.BACKLINE, tick);
+          safeApply(ctx, entity, ENGAGEMENT_STATES.ENGAGED, tick, world);
+          safeRemove(ctx, entity, ENGAGEMENT_STATES.BACKLINE, tick);
         } else {
           // Backline for ranged/caster if not engaged
           if (isBacklineCandidate(entity, backlineTags)
             && !hasStatus(entity, ENGAGEMENT_STATES.ENGAGED)) {
-            safeApply(entity, ENGAGEMENT_STATES.BACKLINE, tick, world);
+            safeApply(ctx, entity, ENGAGEMENT_STATES.BACKLINE, tick, world);
           }
         }
 
         // Isolated check
         if (hasAlliesInZone(world, entity)) {
-          safeRemove(entity, ENGAGEMENT_STATES.ISOLATED, tick);
+          safeRemove(ctx, entity, ENGAGEMENT_STATES.ISOLATED, tick);
         } else {
-          safeApply(entity, ENGAGEMENT_STATES.ISOLATED, tick, world);
+          safeApply(ctx, entity, ENGAGEMENT_STATES.ISOLATED, tick, world);
         }
 
         // Protected check
         if (hasProtectorInZone(world, entity, protectorTags)) {
-          safeApply(entity, ENGAGEMENT_STATES.PROTECTED, tick, world);
+          safeApply(ctx, entity, ENGAGEMENT_STATES.PROTECTED, tick, world);
         } else {
-          safeRemove(entity, ENGAGEMENT_STATES.PROTECTED, tick);
+          safeRemove(ctx, entity, ENGAGEMENT_STATES.PROTECTED, tick);
         }
 
         // Ambush entry: entity walking into an ambush zone with enemies gets EXPOSED
         if (zone?.tags.includes(ambushTag) && hasEnemiesInZone(world, entity)) {
           if (!hasStatus(entity, COMBAT_STATES.EXPOSED)) {
-            applyStatus(entity, COMBAT_STATES.EXPOSED, tick, { duration: 1, sourceId: 'ambush' }, world);
+            const exposedEvt = applyStatus(entity, COMBAT_STATES.EXPOSED, tick, { duration: 1, sourceId: 'ambush' }, world);
+            ctx.events.emit(exposedEvt);
             ctx.events.emit({
               // Deterministic id from the per-instance counter (F-fc282589)
               // — matches the codebase-wide hardening convention (this file
@@ -534,12 +549,12 @@ export function createEngagementCore(config: EngagementConfig = {}): EngineModul
 
           // Other entities might gain/lose ISOLATED
           if (hasAlliesInZone(world, other)) {
-            safeRemove(other, ENGAGEMENT_STATES.ISOLATED, tick);
+            safeRemove(ctx, other, ENGAGEMENT_STATES.ISOLATED, tick);
           }
 
           // New arrival might be a protector
           if (protectorTags.some(tag => entity.tags.includes(tag)) && affiliationOf(other, entity) === 'ally') {
-            safeApply(other, ENGAGEMENT_STATES.PROTECTED, tick, world);
+            safeApply(ctx, other, ENGAGEMENT_STATES.PROTECTED, tick, world);
           }
         }
       });
@@ -617,8 +632,11 @@ export function withEngagement(base: CombatFormulas, opts?: EngagementFormulaOpt
     },
 
     shouldIntercept: (target, world) => {
-      if (target.id === world.playerId) return true;
-      return hasStatus(target, ENGAGEMENT_STATES.BACKLINE);
+      const baseResult = base.shouldIntercept
+        ? base.shouldIntercept(target, world)
+        : (target.id === world.playerId
+            || (target.tags.includes('companion') && (target.resources.hp ?? 0) > 0));
+      return baseResult || hasStatus(target, ENGAGEMENT_STATES.BACKLINE);
     },
 
     isAlly: base.isAlly,

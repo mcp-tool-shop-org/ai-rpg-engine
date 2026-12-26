@@ -4,13 +4,14 @@
 
 import type {
   EngineModule,
+  ModuleRegistrationContext,
   WorldState,
   ZoneState,
   EntityState,
   ResolvedEvent,
   ScalarValue,
 } from '@ai-rpg-engine/core';
-import { TYPED_HAZARD_STATE_KEY } from './hazard-interpreter.js';
+import { TYPED_HAZARD_STATE_KEY, rebaseTypedHazardCursor } from './hazard-interpreter.js';
 
 // --- Types ---
 
@@ -54,7 +55,14 @@ export type EnvironmentCoreConfig = {
   hazards?: HazardDefinition[];
   /** Passive zone tick effects */
   tickEffects?: ZoneTickEffect[];
+  /** Ring-buffer cap for persisted hazardLog entries (default: 200). */
+  maxHazardLog?: number;
 };
+
+const DEFAULT_MAX_HAZARD_LOG = 200;
+
+/** Per-world tickEffects registry so world-tick can drive environment tickEffects too. */
+const tickEffectsByWorld = new WeakMap<WorldState, ZoneTickEffect[]>();
 
 export type EnvironmentState = {
   /** Zone property overrides/dynamic values: zoneId → property → value */
@@ -85,6 +93,7 @@ export function createEnvironmentCore(config?: EnvironmentCoreConfig): EngineMod
   const rules = config?.rules ?? [];
   const hazards = config?.hazards ?? [];
   const tickEffects = config?.tickEffects ?? [];
+  const maxHazardLog = config?.maxHazardLog ?? DEFAULT_MAX_HAZARD_LOG;
 
   // Add built-in rules
   const allRules: EnvironmentRule[] = [
@@ -97,11 +106,14 @@ export function createEnvironmentCore(config?: EnvironmentCoreConfig): EngineMod
     version: '0.1.0',
 
     register(ctx) {
-      ctx.persistence.registerNamespace('environment-core', {
-        dynamics: {},
-        decays: [],
-        hazardLog: [],
-      } as EnvironmentState);
+      ctx.persistence.registerNamespace('environment-core', (world: WorldState) => {
+        if (tickEffects.length > 0) tickEffectsByWorld.set(world, tickEffects);
+        return {
+          dynamics: {},
+          decays: [],
+          hazardLog: [],
+        } as EnvironmentState;
+      });
 
       // ⚠ C3/P3 — the TYPED-HAZARD cursor namespace, registered HERE at boot.
       //
@@ -122,6 +134,13 @@ export function createEnvironmentCore(config?: EnvironmentCoreConfig): EngineMod
         lastTimedTick: world.meta.tick,
       }));
 
+      // F-01a0af2b: rebase the typed-hazards eventLog cursor on log compaction
+      // so subsequent zone-entry hazard scans never stall past log.length.
+      ctx.events.on('event.log.compacted', (event, world) => {
+        const dropped = typeof event.payload.droppedCount === 'number' ? event.payload.droppedCount : 0;
+        rebaseTypedHazardCursor(world, dropped);
+      });
+
       // Register environment rules
       for (const rule of allRules) {
         ctx.events.on(rule.eventPattern, (event, world) => {
@@ -132,7 +151,7 @@ export function createEnvironmentCore(config?: EnvironmentCoreConfig): EngineMod
       // Register hazard checks
       for (const hazard of hazards) {
         ctx.events.on(hazard.triggerOn, (event, world) => {
-          checkHazard(hazard, event, world);
+          checkHazard(hazard, event, world, ctx, maxHazardLog);
         });
       }
 
@@ -172,20 +191,36 @@ function getEnvironmentState(world: WorldState): EnvironmentState {
 
 // --- Zone Property Access ---
 
-/** Get effective zone property value (base + dynamic override) */
-export function getZoneProperty(world: WorldState, zoneId: string, property: string): number {
+/** Check whether a zone carries an explicit or dynamic property (distinguishing 0 from unset). */
+export function hasZoneProperty(world: WorldState, zoneId: string, property: string): boolean {
   const zone = world.zones[zoneId];
-  if (!zone) return 0;
+  if (!zone) return false;
+  const state = getEnvironmentState(world);
+  if (state.dynamics[zoneId]?.[property] !== undefined) return true;
+  return (zone as Record<string, unknown>)[property] !== undefined;
+}
 
-  // Check dynamic override first
+/** Get effective zone property value, preserving explicit 0 and falling back only when undefined. */
+export function getZonePropertyOrDefault(
+  world: WorldState,
+  zoneId: string,
+  property: string,
+  defaultValue: number,
+): number {
+  const zone = world.zones[zoneId];
+  if (!zone) return defaultValue;
+
   const state = getEnvironmentState(world);
   const dynamic = state.dynamics[zoneId]?.[property];
-
-  // Base value from zone definition
-  const base = (zone as Record<string, unknown>)[property] as number | undefined;
-
   if (dynamic !== undefined) return dynamic;
-  return base ?? 0;
+
+  const base = (zone as Record<string, unknown>)[property] as number | undefined;
+  return base ?? defaultValue;
+}
+
+/** Get effective zone property value (base + dynamic override) */
+export function getZoneProperty(world: WorldState, zoneId: string, property: string): number {
+  return getZonePropertyOrDefault(world, zoneId, property, 0);
 }
 
 /** Set a dynamic zone property (overrides base) */
@@ -218,6 +253,14 @@ export function modifyZoneProperty(
 /** Process environmental decay (call between actions or on tick) */
 export function processEnvironmentDecays(world: WorldState): void {
   processDecays(world);
+}
+
+/** Run environmental decay + any configured passive zone tickEffects for a round. */
+export function runEnvironmentTickStep(world: WorldState, tick: number): ResolvedEvent[] {
+  processDecays(world);
+  const effects = tickEffectsByWorld.get(world);
+  if (!effects || effects.length === 0) return [];
+  return processEnvironmentTick(world, effects, tick);
 }
 
 /** Get all active hazard events for a zone */
@@ -317,6 +360,8 @@ function checkHazard(
   hazard: HazardDefinition,
   event: ResolvedEvent,
   world: WorldState,
+  ctx: ModuleRegistrationContext,
+  maxHazardLog: number,
 ): void {
   const zoneId = getEventZoneId(event, world);
   if (!zoneId) return;
@@ -328,7 +373,12 @@ function checkHazard(
   for (const entity of Object.values(world.entities)) {
     if (entity.zoneId !== zoneId) continue;
     if (hazard.condition(zone, entity, world)) {
-      hazard.effect(zone, entity, world, event.tick);
+      const produced = hazard.effect(zone, entity, world, event.tick);
+      if (Array.isArray(produced)) {
+        for (const ev of produced) {
+          ctx.events.emit(ev);
+        }
+      }
       const state = getEnvironmentState(world);
       state.hazardLog.push({
         hazardId: hazard.id,
@@ -336,6 +386,9 @@ function checkHazard(
         entityId: entity.id,
         tick: event.tick,
       });
+      while (state.hazardLog.length > maxHazardLog) {
+        state.hazardLog.shift();
+      }
     }
   }
 }

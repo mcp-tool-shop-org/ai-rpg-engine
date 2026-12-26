@@ -35,6 +35,16 @@ export class NpcMemoryBank {
 
   /** Record that this NPC witnessed/experienced a campaign event */
   remember(record: CampaignRecord, salience: number, emotionalCharge: number): void {
+    // Guard finite numeric inputs so NaN/Infinity cannot poison persisted state (F-aaa09332).
+    if (
+      !Number.isFinite(salience) ||
+      !Number.isFinite(emotionalCharge) ||
+      !Number.isFinite(record.tick) ||
+      record.tick < 0
+    ) {
+      return;
+    }
+
     // Determine the subject — the "other" entity from this NPC's perspective
     const subjectId = record.actorId === this.state.entityId
       ? record.targetId
@@ -49,6 +59,7 @@ export class NpcMemoryBank {
     // Add the memory fragment
     const fragment: MemoryFragment = {
       recordId: record.id,
+      category: record.category,
       salience: Math.max(0, Math.min(1, salience)),
       emotionalCharge: Math.max(-1, Math.min(1, emotionalCharge)),
       consolidation: 'vivid',
@@ -71,26 +82,33 @@ export class NpcMemoryBank {
     return { ...entry.relationship };
   }
 
-  /** Adjust relationship axes. Values are clamped to valid ranges. */
+  /** Adjust relationship axes. Values are clamped to valid ranges; non-finite deltas are ignored (F-aaa09332). */
   adjustRelationship(subjectId: string, deltas: Partial<RelationshipAxes>): void {
+    const hasFinite =
+      (deltas.trust !== undefined && Number.isFinite(deltas.trust)) ||
+      (deltas.fear !== undefined && Number.isFinite(deltas.fear)) ||
+      (deltas.admiration !== undefined && Number.isFinite(deltas.admiration)) ||
+      (deltas.familiarity !== undefined && Number.isFinite(deltas.familiarity));
+    if (!hasFinite) return;
+
     const entry = this.getOrCreateEntry(subjectId);
     const r = entry.relationship;
 
-    if (deltas.trust !== undefined) {
+    if (deltas.trust !== undefined && Number.isFinite(deltas.trust)) {
       r.trust = clamp(r.trust + deltas.trust, -1, 1);
     }
-    if (deltas.fear !== undefined) {
+    if (deltas.fear !== undefined && Number.isFinite(deltas.fear)) {
       r.fear = clamp(r.fear + deltas.fear, 0, 1);
     }
-    if (deltas.admiration !== undefined) {
+    if (deltas.admiration !== undefined && Number.isFinite(deltas.admiration)) {
       r.admiration = clamp(r.admiration + deltas.admiration, -1, 1);
     }
-    if (deltas.familiarity !== undefined) {
+    if (deltas.familiarity !== undefined && Number.isFinite(deltas.familiarity)) {
       r.familiarity = clamp(r.familiarity + deltas.familiarity, 0, 1);
     }
   }
 
-  /** Query memories across all subjects, filtered */
+  /** Query memories across all subjects, filtered. Returns clones (F-0a380aca). */
   recall(query: MemoryQuery): MemoryFragment[] {
     let results: MemoryFragment[] = [];
 
@@ -104,6 +122,9 @@ export class NpcMemoryBank {
       }
     }
 
+    if (query.category !== undefined) {
+      results = results.filter((m) => m.category === query.category);
+    }
     if (query.minSalience !== undefined) {
       results = results.filter((m) => m.salience >= query.minSalience!);
     }
@@ -115,10 +136,10 @@ export class NpcMemoryBank {
       results = results.filter((m) => m.tick >= cutoff);
     }
 
-    return results.sort((a, b) => b.salience - a.salience);
+    return results.sort((a, b) => b.salience - a.salience).map((m) => ({ ...m }));
   }
 
-  /** Get the most salient memory about someone */
+  /** Get the most salient memory about someone (cloned so callers cannot mutate internal state, F-0a380aca). */
   strongestMemory(subjectId: string): MemoryFragment | undefined {
     const entry = this.state.subjects[subjectId];
     if (!entry || entry.memories.length === 0) return undefined;
@@ -129,19 +150,25 @@ export class NpcMemoryBank {
         strongest = entry.memories[i];
       }
     }
-    return strongest;
+    return { ...strongest };
   }
 
-  /** Process memory decay — salience decreases over time, consolidation shifts */
+  /**
+   * Process memory decay — salience decreases over time, consolidation shifts.
+   * Tracks decay progress in `lastDecayedTick` while preserving the original
+   * event creation `tick` for `recall({ withinTicks, currentTick })` (F-b5720cb8).
+   */
   consolidate(currentTick: number): void {
+    if (!Number.isFinite(currentTick)) return;
     for (const entry of Object.values(this.state.subjects)) {
       for (const mem of entry.memories) {
-        const elapsed = currentTick - mem.tick;
+        const baseline = mem.lastDecayedTick ?? mem.tick;
+        const elapsed = currentTick - baseline;
         if (elapsed <= 0) continue;
 
         // Decay salience
         mem.salience = Math.max(0, mem.salience - this.config.decayRate * elapsed);
-        mem.tick = currentTick;
+        mem.lastDecayedTick = currentTick;
 
         // Update consolidation state
         if (mem.salience < this.config.dimThreshold) {

@@ -14,6 +14,9 @@ import {
   validateDistrictDefinition,
   validateHazardDefinition,
   validateRuleProfile,
+  validateFactionRecord,
+  validateEntityAiState,
+  validateProgressionTreeDefinition,
   validateItemRecord,
   validateItemPlacementRecord,
   validateRulesetDefinition,
@@ -21,11 +24,13 @@ import {
   validateStatusPackAgainstRuleset,
   formatErrors,
 } from './validate.js';
+import { validateBuildCatalog } from './build-catalog.js';
 import { validateRefs } from './refs.js';
 
 export type LoadResult = {
   ok: boolean;
   errors: ValidationError[];
+  advisories: ValidationError[];
   pack: ContentPack;
   summary: string;
 };
@@ -144,6 +149,27 @@ function validatePackShape(pack: unknown): ValidationError[] {
       message: `must be a GameManifest object if provided (got ${describe(manifest)})`,
     });
   }
+  const progressionTrees = (pack as Record<string, unknown>).progressionTrees;
+  if (progressionTrees !== undefined && !Array.isArray(progressionTrees)) {
+    errors.push({
+      path: 'pack.progressionTrees',
+      message: `must be an array if provided (got ${describe(progressionTrees)})`,
+    });
+  }
+  const buildCatalog = (pack as Record<string, unknown>).buildCatalog;
+  if (buildCatalog !== undefined && !isPlainObject(buildCatalog)) {
+    errors.push({
+      path: 'pack.buildCatalog',
+      message: `must be a BuildCatalog object if provided (got ${describe(buildCatalog)})`,
+    });
+  }
+  const factions = (pack as Record<string, unknown>).factions;
+  if (factions !== undefined && !isPlainObject(factions)) {
+    errors.push({
+      path: 'pack.factions',
+      message: `must be an object keyed by faction id if provided (got ${describe(factions)})`,
+    });
+  }
   return errors;
 }
 
@@ -204,12 +230,14 @@ export function loadContent(pack: ContentPack): LoadResult {
     return {
       ok: false,
       errors: shapeErrors,
+      advisories: [],
       pack: isPlainObject(pack) ? (pack as ContentPack) : {},
       summary: `Content invalid (${shapeErrors.length} errors):\n${formatErrors({ ok: false, errors: shapeErrors })}`,
     };
   }
 
   const allErrors: ValidationError[] = [];
+  const allAdvisories: ValidationError[] = [];
 
   // Validate each schema individually. Each validator already rejects non-objects (incl.
   // null) with a structured error, so a null element is reported, never thrown on.
@@ -230,6 +258,7 @@ export function loadContent(pack: ContentPack): LoadResult {
     const label = `dialogues[${i}](${isPlainObject(dialogue) ? (dialogue.id ?? '?') : '?'})`;
     const r = validateDialogueDefinition(dialogue, label);
     allErrors.push(...r.errors);
+    allAdvisories.push(...r.advisories);
   }
   for (let i = 0; i < (pack.quests ?? []).length; i++) {
     const quest = (pack.quests ?? [])[i];
@@ -299,18 +328,31 @@ export function loadContent(pack: ContentPack): LoadResult {
   }
   if (isPlainObject(pack.entityAi)) {
     for (const [id, ai] of Object.entries(pack.entityAi)) {
-      const label = `entityAi.${id}`;
-      if (!isPlainObject(ai)) {
-        allErrors.push({ path: label, message: 'must be an object ({ profileId, goals?, fears?, ... })' });
-      } else if (typeof ai.profileId !== 'string' || ai.profileId.length === 0) {
-        allErrors.push({ path: `${label}.profileId`, message: 'required non-empty string' });
-      }
+      allErrors.push(...validateEntityAiState(ai, `entityAi.${id}`).errors);
     }
   }
   if (isPlainObject(pack.ruleProfiles)) {
     for (const [id, rec] of Object.entries(pack.ruleProfiles)) {
       allErrors.push(...validateRuleProfile(rec, `ruleProfiles.${id}`).errors);
     }
+  }
+  if (isPlainObject(pack.factions)) {
+    for (const [id, rec] of Object.entries(pack.factions)) {
+      allErrors.push(...validateFactionRecord(rec, `factions.${id}`).errors);
+    }
+  }
+  if (Array.isArray(pack.progressionTrees)) {
+    for (let i = 0; i < pack.progressionTrees.length; i++) {
+      const tree = pack.progressionTrees[i];
+      const label = `progressionTrees[${i}](${isPlainObject(tree) ? (tree.id ?? '?') : '?'})`;
+      allErrors.push(...validateProgressionTreeDefinition(tree, label).errors);
+    }
+    allErrors.push(...collectDuplicateIds(pack.progressionTrees, 'progressionTrees', 'progression tree'));
+  }
+  if (pack.buildCatalog !== undefined) {
+    const bc = validateBuildCatalog(pack.buildCatalog, 'pack.buildCatalog');
+    allErrors.push(...bc.errors);
+    allAdvisories.push(...bc.advisories);
   }
 
   // F-53fd73dc: optional pack-authored ruleset. When present, bind abilities
@@ -323,10 +365,12 @@ export function loadContent(pack: ContentPack): LoadResult {
       if (pack.abilities !== undefined) {
         const ab = validateAbilityPack(pack.abilities, pack.ruleset, 'pack.abilities');
         allErrors.push(...ab.errors);
+        allAdvisories.push(...ab.advisories);
       }
       if (pack.statuses !== undefined) {
         const st = validateStatusPackAgainstRuleset(pack.statuses, pack.ruleset, 'pack.statuses');
         allErrors.push(...st.errors);
+        allAdvisories.push(...st.advisories);
       }
     }
   }
@@ -355,5 +399,5 @@ export function loadContent(pack: ContentPack): LoadResult {
     ? `Content loaded: ${counts}`
     : `Content invalid (${allErrors.length} errors): ${counts}\n${formatErrors({ ok: false, errors: allErrors })}`;
 
-  return { ok, errors: allErrors, pack, summary };
+  return { ok, errors: allErrors, advisories: allAdvisories, pack, summary };
 }

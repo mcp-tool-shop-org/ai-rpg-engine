@@ -372,6 +372,11 @@ function recordTransformed(world: WorldState, config: ItemChronicleCoreConfig, e
     if (!itemId) return;
 
     const crafter = event.actorId ? world.entities[event.actorId] : undefined;
+    const rawDetail = event.payload.chronicleDetail;
+    const detail =
+        typeof rawDetail === 'string' && rawDetail.length > 0
+            ? rawDetail
+            : `Transformed (${event.type})`;
     applyEntries(
         world,
         config,
@@ -379,7 +384,7 @@ function recordTransformed(world: WorldState, config: ItemChronicleCoreConfig, e
             {
                 itemId,
                 event: 'transformed',
-                detail: event.payload.chronicleDetail as string,
+                detail,
                 ...(crafter?.zoneId ? { zoneId: crafter.zoneId } : {}),
             },
         ],

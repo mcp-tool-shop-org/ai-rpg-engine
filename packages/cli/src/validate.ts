@@ -146,6 +146,42 @@ export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): n
     unresolvedAiProfilePolicy = rawPolicy;
   }
 
+  // Reject unknown flags before inspecting positionals (F-a03e7911)
+  const valueSlots = new Set<number>();
+  if (manifest.valueSlot >= 0) valueSlots.add(manifest.valueSlot);
+  if (unresolvedAiProfileFlag.valueSlot >= 0) valueSlots.add(unresolvedAiProfileFlag.valueSlot);
+  for (let i = 0; i < args.length; i++) {
+    if (valueSlots.has(i)) continue;
+    const arg = args[i];
+    if (!arg.startsWith('-')) continue;
+    if (
+      arg === '--manifest' ||
+      arg.startsWith('--manifest=') ||
+      arg === '--unresolved-ai-profile' ||
+      arg.startsWith('--unresolved-ai-profile=') ||
+      arg === '--no-gate' ||
+      arg === '--json' ||
+      arg.startsWith('--json=') ||
+      arg === '--ascii' ||
+      arg === '--plain' ||
+      arg === '--help' ||
+      arg === '-h'
+    ) {
+      continue;
+    }
+    if (json) {
+      log(JSON.stringify({
+        ok: false,
+        errors: [{ path: 'args', message: `[VALIDATE_UNKNOWN_FLAG] Unknown flag "${arg}".` }],
+        advisories: [],
+      }));
+      return 1;
+    }
+    error(`✗ [VALIDATE_UNKNOWN_FLAG] Unknown flag "${arg}".`);
+    printValidateHelp(error);
+    return 1;
+  }
+
   // Skip space-form value slots so flag values are not mistaken for the pack path.
   const positional = args.filter(
     (a, i) => !a.startsWith('-') && i !== manifest.valueSlot && i !== unresolvedAiProfileFlag.valueSlot,
@@ -163,6 +199,19 @@ export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): n
     error('✗ [VALIDATE_FILE_MISSING] Missing <file.json>.');
     error('  Hint: provide a path to a JSON content pack, e.g. ai-rpg-engine validate ./content/zones.json');
     printValidateHelp(log);
+    return 1;
+  }
+  if (positional.length > 1) {
+    if (json) {
+      log(JSON.stringify({
+        ok: false,
+        errors: [{ path: 'args', message: `[VALIDATE_UNEXPECTED_ARG] Unexpected extra argument "${positional[1]}".` }],
+        advisories: [],
+      }));
+      return 1;
+    }
+    error(`✗ [VALIDATE_UNEXPECTED_ARG] Unexpected extra argument "${positional[1]}".`);
+    printValidateHelp(error);
     return 1;
   }
 

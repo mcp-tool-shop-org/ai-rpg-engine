@@ -6,6 +6,7 @@ import { matchesFilter, unionTags, cloneMetadata } from './filter.js';
 import {
   OverQuotaError,
   wouldExceedQuota,
+  assertQuotaFeasible,
   sortOldestFirst,
   reserveQuota,
   applyPinFlags,
@@ -29,8 +30,10 @@ export class MemoryAssetStore implements AssetStore {
     const existing = this.meta.get(hash);
     if (existing) {
       const mergedTags = unionTags(existing.tags, input.tags);
-      if (!mergedTags) return cloneMetadata(existing);
-      const merged: AssetMetadata = { ...existing, tags: mergedTags };
+      const needsPin = tagsRequestPin(mergedTags ?? existing.tags) && (existing.pinned !== true || existing.keep !== true);
+      if (!mergedTags && !needsPin) return cloneMetadata(existing);
+      const base: AssetMetadata = { ...existing, tags: mergedTags ?? [...existing.tags] };
+      const merged = needsPin ? applyPinFlags(base, true) : base;
       this.meta.set(hash, merged);
       return cloneMetadata(merged);
     }
@@ -159,6 +162,8 @@ export class MemoryAssetStore implements AssetStore {
   private async enforceQuota(incomingBytes: number): Promise<void> {
     const quota = this.quota;
     if (!quota) return;
+    const all = [...this.meta.values()];
+    assertQuotaFeasible(all, quota, incomingBytes);
     if (isEvictingPolicy(quota.policy)) {
       await this.evictUntil(reserveQuota(quota, incomingBytes));
     }

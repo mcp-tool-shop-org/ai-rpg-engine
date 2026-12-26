@@ -26,6 +26,10 @@ export type GlyphSet = {
   errorMark: string;
   /** CLI success mark. */
   okMark: string;
+  /** List bullet (U+2022 or '*'). */
+  bullet: string;
+  /** Warning mark (U+26A0 or '!'). */
+  warningMark: string;
 };
 
 export const UNICODE_GLYPHS: GlyphSet = {
@@ -38,6 +42,8 @@ export const UNICODE_GLYPHS: GlyphSet = {
   defeat: '\u2717 Defeat',
   errorMark: '\u2717',
   okMark: '\u2713',
+  bullet: '\u2022',
+  warningMark: '\u26A0',
 };
 
 export const ASCII_GLYPHS: GlyphSet = {
@@ -50,15 +56,16 @@ export const ASCII_GLYPHS: GlyphSet = {
   defeat: 'x Defeat',
   errorMark: 'x',
   okMark: '+',
+  bullet: '*',
+  warningMark: '!',
 };
 
 /**
  * Decide whether ASCII glyphs should be emitted.
  *
  * Precedence (first match wins):
- *   1. ASCII_ONLY set to a non-empty value other than '0'  -> true
- *   2. Under vitest, stop here (keep unicode so existing screen pins hold
- *      unless the test opts in via ASCII_ONLY / { ascii: true })
+ *   1. ASCII_ONLY === '0'                                  -> false (explicit opt-out)
+ *   2. ASCII_ONLY set to a non-empty value                 -> true
  *   3. TERM=dumb                                           -> true
  *   4. otherwise false
  *
@@ -68,8 +75,8 @@ export function detectAsciiOnly(
   env: Record<string, string | undefined> = process.env,
 ): boolean {
   const ascii = env.ASCII_ONLY;
-  if (ascii !== undefined && ascii !== '' && ascii !== '0') return true;
-  if (env.VITEST !== undefined) return false;
+  if (ascii === '0') return false;
+  if (ascii !== undefined && ascii !== '') return true;
   if (env.TERM === 'dumb') return true;
   return false;
 }

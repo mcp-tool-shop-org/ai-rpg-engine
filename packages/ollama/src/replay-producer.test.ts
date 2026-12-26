@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -43,14 +43,28 @@ describe('createDefaultReplayProducer (F-fc88ce5e)', () => {
     expect(summary.runs).toHaveLength(3);
   });
 
-  it('falls back to synthetic ticks when Engine construction throws', () => {
+  it('fails closed by default when Engine construction throws (F-1cb8eec8)', () => {
     const Boom = function Boom() {
       throw new Error('no engine');
     } as unknown as EngineConstructor;
     const producer = createDefaultReplayProducer({ Engine: Boom });
-    const replay = producer(1, undefined, 3);
-    const parsed = JSON.parse(replay) as Array<{ tick: number }>;
-    expect(parsed).toHaveLength(3);
+    expect(() => producer(1, undefined, 3)).toThrow('no engine');
+  });
+
+  it('falls back to synthetic ticks only when allowSyntheticFallback is true (F-1cb8eec8)', () => {
+    const Boom = function Boom() {
+      throw new Error('no engine');
+    } as unknown as EngineConstructor;
+    const warnSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const producer = createDefaultReplayProducer({ Engine: Boom, allowSyntheticFallback: true });
+      const replay = producer(1, undefined, 3);
+      const parsed = JSON.parse(replay) as Array<{ tick: number }>;
+      expect(parsed).toHaveLength(3);
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('synthetic fallback'));
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 
   it('derives metrics from store globals instead of the synthetic seed formula', () => {

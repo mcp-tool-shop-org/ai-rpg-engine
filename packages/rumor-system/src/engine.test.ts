@@ -1023,3 +1023,47 @@ describe('rumor stance decay (F-16e227f2)', () => {
     expect(engine.stanceOf('player', rumor.id)).toBe('unknown');
   });
 });
+
+describe('Stage A regressions — deterministic ordering, finite guards, clone-on-write, array element validation', () => {
+  test('F-5e1bb308: serialize stances uses deterministic UTF-16 code-unit ordering (uppercase before lowercase)', () => {
+    const engine = new RumorEngine();
+    const rumor = createRumor(engine);
+    engine.setStance('alpha', rumor.id, 'believe', 1);
+    engine.setStance('Beta', rumor.id, 'doubt', 2);
+    const snap = engine.serialize();
+    // In UTF-16 code units 'B' (66) < 'a' (97), unlike English localeCompare where 'alpha' < 'Beta'
+    expect(snap.stances.map((s) => s.entityId)).toEqual(['Beta', 'alpha']);
+  });
+
+  test('F-f24a1c2d: create and tick reject non-finite numbers; create and spread return clones; validateRumor checks element types', () => {
+    const engine = new RumorEngine({ mutations: [] });
+    expect(() => createRumor(engine, { originTick: Number.NaN })).toThrow(/originTick/);
+    expect(() => createRumor(engine, { confidence: Number.POSITIVE_INFINITY })).toThrow(/confidence/);
+    expect(() => createRumor(engine, { emotionalCharge: Number.NaN })).toThrow(/emotionalCharge/);
+    expect(() => engine.tick(Number.NaN)).toThrow(/currentTick/);
+
+    const payload = { count: 1 };
+    const created = engine.create({
+      claim: 'player stole relic',
+      subject: 'player',
+      key: 'stole',
+      value: payload,
+      sourceId: 'guard_1',
+      originTick: 0,
+      confidence: 0.9,
+    });
+    payload.count = 999;
+    created.spreadPath.push('tampered');
+    expect((engine.get(created.id)!.value as { count: number }).count).toBe(1);
+    expect(engine.get(created.id)!.spreadPath).toEqual(['guard_1']);
+
+    const spread = engine.spread(created.id, defaultCtx({ receiverId: 'npc_1', currentTick: 2 }));
+    spread.spreadPath.push('tampered2');
+    expect(engine.get(created.id)!.spreadPath).toEqual(['guard_1', 'npc_1']);
+
+    const badSpread = { ...created, spreadPath: ['guard_1', 42] };
+    expect(validateRumor(badSpread).some((e) => e.field === 'spreadPath')).toBe(true);
+    const badFaction = { ...created, factionUptake: [null] };
+    expect(validateRumor(badFaction).some((e) => e.field === 'factionUptake')).toBe(true);
+  });
+});

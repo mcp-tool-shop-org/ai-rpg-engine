@@ -180,4 +180,12 @@ describe('formatRumorBoard (F-823e0edf)', () => {
     expect(missing?.believed).toBe(false);
     expect(missing?.doubted).toBe(true);
   });
+
+  test('F-b811285b: formatRumorBoard orders tied rows by UTF-16 code units deterministically', () => {
+    const a = rumor({ id: 'rum_1', subject: 'alpha', key: 'k', confidence: 0.8 });
+    const b = rumor({ id: 'rum_2', subject: 'Beta', key: 'k', confidence: 0.8 });
+    const board = formatRumorBoard([a, b]);
+    // UTF-16: 'B' (66) < 'a' (97)
+    expect(board.map((line) => line.subject)).toEqual(['Beta', 'alpha']);
+  });
 });

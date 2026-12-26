@@ -322,7 +322,7 @@ function handleRumorArrival(event: ResolvedEvent, world: WorldState): void {
   }
 }
 
-function processFactionTick(world: WorldState): void {
+export function processFactionTick(world: WorldState): void {
   const state = getModuleState(world);
   for (const factionCog of Object.values(state.factionCognition)) {
     // Alert level decays slowly

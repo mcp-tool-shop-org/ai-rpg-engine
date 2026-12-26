@@ -131,14 +131,17 @@ function walk(
 
   // Sorted key order so the SAME state change always produces the SAME patch
   // list. Byte-identical replay through the wire depends on it.
+  // F-60f7dc1e: check own properties only so inherited Object.prototype keys
+  // (e.g. `toString`, `constructor`) never suppress removals or leak functions.
   for (const key of Object.keys(before).sort()) {
-    if (!(key in after) || after[key] === undefined) {
+    if (!Object.hasOwn(after, key) || after[key] === undefined) {
       out.push({ op: 'remove', path: [...path, key] });
     }
   }
   for (const key of Object.keys(after).sort()) {
     if (after[key] === undefined) continue;
-    walk(before[key], after[key], [...path, key], out, depthLeft - 1);
+    const prev = Object.hasOwn(before, key) ? before[key] : undefined;
+    walk(prev, after[key], [...path, key], out, depthLeft - 1);
   }
 }
 
@@ -187,13 +190,24 @@ export function applyPatches(target: unknown, patches: readonly StatePatch[]): u
       continue;
     }
     const parent = resolveParent(root, patch.path);
-    if (parent === undefined) continue;
+    if (parent === null || typeof parent !== 'object') continue;
     const key = patch.path[patch.path.length - 1];
     // `__proto__` is never a state key: writing it re-parents the object it is written on.
     if (key === '__proto__') continue;
     if (patch.op === 'remove') {
-      if (Array.isArray(parent)) parent.splice(Number(key), 1);
-      else delete (parent as Record<string, unknown>)[String(key)];
+      if (Array.isArray(parent)) {
+        const idx =
+          typeof key === 'number'
+            ? key
+            : typeof key === 'string' && /^\d+$/.test(key)
+              ? Number(key)
+              : -1;
+        if (Number.isInteger(idx) && idx >= 0 && idx < parent.length) {
+          parent.splice(idx, 1);
+        }
+      } else {
+        delete (parent as Record<string, unknown>)[String(key)];
+      }
     } else {
       (parent as Record<string | number, unknown>)[key] = patch.value;
     }

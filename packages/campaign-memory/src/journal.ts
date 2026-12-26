@@ -39,15 +39,16 @@ export class CampaignJournal {
     // spread would alias caller-owned witnesses[] / data into the Map.
     const record = cloneCampaignRecord({ id: this.generateId(), ...entry });
     this.records.set(record.id, record);
-    return record;
+    return cloneCampaignRecord(record);
   }
 
-  /** Get a specific record by ID */
+  /** Get a specific record by ID (cloned so callers cannot mutate internal state, F-0a380aca). */
   get(id: string): CampaignRecord | undefined {
-    return this.records.get(id);
+    const record = this.records.get(id);
+    return record ? cloneCampaignRecord(record) : undefined;
   }
 
-  /** Query records by filters. All filters are ANDed together. */
+  /** Query records by filters. All filters are ANDed together. Returns clones (F-0a380aca). */
   query(filters: JournalQueryFilters): CampaignRecord[] {
     let results = Array.from(this.records.values());
 
@@ -67,14 +68,15 @@ export class CampaignJournal {
       results = results.filter((r) => r.tick > filters.afterTick!);
     }
 
-    return results.sort((a, b) => a.tick - b.tick);
+    return results.sort((a, b) => a.tick - b.tick).map(cloneCampaignRecord);
   }
 
-  /** Get all records involving an entity (as actor or target) */
+  /** Get all records involving an entity (as actor or target). Returns clones (F-0a380aca). */
   getInvolving(entityId: string): CampaignRecord[] {
     return Array.from(this.records.values())
       .filter((r) => r.actorId === entityId || r.targetId === entityId)
-      .sort((a, b) => a.tick - b.tick);
+      .sort((a, b) => a.tick - b.tick)
+      .map(cloneCampaignRecord);
   }
 
   /** Number of records in the journal */

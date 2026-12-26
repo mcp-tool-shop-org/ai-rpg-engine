@@ -83,9 +83,38 @@ function looksLikePath(token: string): boolean {
   return /[\\/]/.test(token) || token.startsWith('.') || /^[A-Za-z]:/.test(token);
 }
 
+/** True when `host` resolves to a loopback interface (127.0.0.0/8, ::1, or localhost). */
+export function isLoopbackHost(host: string): boolean {
+  const normalized = host.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (normalized === 'localhost' || normalized === '::1') return true;
+  if (/^127(?:\.\d{1,3}){3}$/.test(normalized)) {
+    return normalized.split('.').every((octet) => Number(octet) >= 0 && Number(octet) <= 255);
+  }
+  return false;
+}
+
+const SIDECAR_VALUE_FLAGS = new Set([
+  '--seed',
+  '--listen',
+  '--host',
+  '--content',
+  '--start',
+  '--shock',
+  '--manifest',
+  '--unresolved-ai-profile',
+]);
+
+const SIDECAR_BOOLEAN_FLAGS = new Set([
+  '--allow-remote',
+  '--ascii',
+  '--plain',
+  '--help',
+  '-h',
+]);
+
 function printSidecarHelp(error: (msg: string) => void): void {
   error(
-    'Usage: ai-rpg-engine sidecar <pack-id|path> [--seed <n>] [--listen <port>] [--host <addr>]'
+    'Usage: ai-rpg-engine sidecar <pack-id|path> [--seed <n>] [--listen <port>] [--host <addr>] [--allow-remote]'
     + ' [--content <pack.json>] [--start <zone-id>] [--manifest <manifest.json>]'
     + ' [--unresolved-ai-profile fail|warn]',
   );
@@ -104,9 +133,10 @@ function printSidecarHelp(error: (msg: string) => void): void {
   error('                   Use 0 for an ephemeral port; the chosen port is printed to');
   error('                   stderr as "[sidecar] listening <host>:<port>".');
   error('');
-  error('  --host <addr>    Interface for --listen. Defaults to 127.0.0.1, and should');
-  error('                   stay there: any other value accepts simulation commands');
-  error('                   from another machine.');
+  error('  --host <addr>    Interface for --listen. Defaults to 127.0.0.1. Non-loopback');
+  error('                   addresses are refused unless --allow-remote is also passed.');
+  error('  --allow-remote   Explicitly opt in to binding --host outside loopback.');
+  error('                   WARNING: the JSON-RPC sidecar is unauthenticated.');
   error('');
   error('CONTENT');
   error('  --content <pack.json>');
@@ -182,9 +212,24 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
   const shock = readFlag(args, '--shock');
   const manifest = readFlag(args, '--manifest');
   const unresolvedAiProfile = readFlag(args, '--unresolved-ai-profile');
+  const allowRemote = args.includes('--allow-remote');
   const valueIndices = new Set<number>();
   for (const read of [seed, listen, host, content, start, shock, manifest, unresolvedAiProfile]) {
     if (read.valueSlot >= 0) valueIndices.add(read.valueSlot);
+  }
+
+  // Reject unknown flags before inspecting positionals or loading any external module.
+  for (let i = 0; i < args.length; i++) {
+    if (valueIndices.has(i)) continue;
+    const arg = args[i];
+    if (!arg.startsWith('-')) continue;
+    if (SIDECAR_BOOLEAN_FLAGS.has(arg)) continue;
+    const eqIdx = arg.indexOf('=');
+    const flagName = eqIdx >= 0 ? arg.slice(0, eqIdx) : arg;
+    if (SIDECAR_VALUE_FLAGS.has(flagName)) continue;
+    error(`✗ [SIDECAR_UNKNOWN_FLAG] Unknown flag "${arg}".`);
+    printSidecarHelp(error);
+    return 1;
   }
 
   const seedRaw = seed.raw;
@@ -192,10 +237,16 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
   const trimmedHost = host.present && host.raw !== undefined ? host.raw.trim() : '';
   const hostRaw = trimmedHost !== '' ? trimmedHost : undefined;
   const contentRaw = content.present && content.raw !== '' ? content.raw : undefined;
-  const packId = args.find((a, i) => !a.startsWith('-') && !valueIndices.has(i));
+  const positionals = args.filter((a, i) => !a.startsWith('-') && !valueIndices.has(i));
+  const packId = positionals[0];
 
   if (!packId) {
     error('✗ [SIDECAR_PACK_MISSING] Missing <pack-id|path>.');
+    printSidecarHelp(error);
+    return 1;
+  }
+  if (positionals.length > 1) {
+    error(`✗ [SIDECAR_UNEXPECTED_ARG] Unexpected extra argument "${positionals[1]}".`);
     printSidecarHelp(error);
     return 1;
   }
@@ -236,6 +287,19 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
     return 1;
   }
 
+  if (hostRaw !== undefined && !isLoopbackHost(hostRaw)) {
+    if (!allowRemote) {
+      error(
+        `✗ [SIDECAR_REMOTE_HOST_REFUSED] Refusing to bind unauthenticated sidecar to non-loopback host "${hostRaw}" without --allow-remote.`,
+      );
+      error('  Hint: bind to 127.0.0.1 / ::1 / localhost, or pass --allow-remote to accept remote simulation commands.');
+      return 1;
+    }
+    error(
+      `⚠ [sidecar] WARNING: binding unauthenticated JSON-RPC sidecar to non-loopback host "${hostRaw}" (--allow-remote). Remote hosts can execute simulation commands.`,
+    );
+  }
+
   let unresolvedAiProfilePolicy: 'fail' | 'warn' = 'fail';
   if (unresolvedAiProfile.present) {
     const rawPolicy = unresolvedAiProfile.raw;
@@ -251,29 +315,7 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
     unresolvedAiProfilePolicy = rawPolicy;
   }
 
-  // Bundled id first (replay --pack <path|id> contract). A token that is not
-  // an allPacks meta.id is a filesystem path — loadExternalPack, not SIDECAR_PACK_UNKNOWN.
-  let pack: LoadedPack | undefined = allPacks.find((p) => p.meta.id === packId);
-  if (!pack) {
-    try {
-      pack = await loadExternalPack(packId);
-    } catch (err) {
-      if (err instanceof PackLoadError) {
-        error(`✗ [SIDECAR_PACK_UNKNOWN] No pack "${packId}".`);
-        if (looksLikePath(packId)) {
-          error(`  Hint: sidecar <path> loads a scaffolded module the same way run [path] / replay --pack do.`);
-          error(`  ${err.message}`);
-          error(`  Hint: ${err.hint}`);
-        } else {
-          error(`  Available: ${allPacks.map((p) => p.meta.id).join(', ')}`);
-          error('  Hint: pass a bundled id, or sidecar <path> for a scaffolded module.');
-        }
-        return 1;
-      }
-      throw err;
-    }
-  }
-
+  // Validate --content / --manifest / --start / --shock flag syntax BEFORE importing external packs.
   if (content.present && isMissingValue(content)) {
     error('✗ [SIDECAR_CONTENT_MISSING_PATH] --content requires a path to an exported content pack.');
     return 1;
@@ -283,6 +325,55 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
     error('✗ [SIDECAR_MANIFEST_MISSING_PATH] --manifest needs a path.');
     error('  Hint: ai-rpg-engine sidecar <pack-id> --content ./content-pack.json --manifest ./manifest.json --start <zone-id>');
     return 1;
+  }
+
+  if (start.present && (start.raw === undefined || start.raw === '')) {
+    error('✗ [SIDECAR_START_MISSING_ZONE] --start requires a zone id.');
+    return 1;
+  }
+
+  let cue: { districtId: string; metric: string; delta: number; round: number } | undefined;
+  if (shock.present) {
+    const spec = shock.raw;
+    if (spec === undefined || spec === '') {
+      error('✗ [SIDECAR_SHOCK_MISSING_SPEC] --shock requires <districtId>:<metric>:<delta>@<round>.');
+      return 1;
+    }
+    const m = /^([\w-]+):([\w-]+):(-?\d+)@(\d+)$/.exec(spec);
+    if (!m) {
+      error(`✗ [SIDECAR_SHOCK_MALFORMED] could not parse "${spec}".`);
+      error('  Expected <districtId>:<metric>:<delta>@<round>, e.g. dockward:stability:-25@2');
+      return 1;
+    }
+    cue = { districtId: m[1], metric: m[2], delta: Number(m[3]), round: Number(m[4]) };
+    if (cue.round < 1) {
+      error('✗ [SIDECAR_SHOCK_BAD_ROUND] the round must be 1 or greater.');
+      return 1;
+    }
+  }
+
+  // Bundled id first. Only call loadExternalPack when the token actually looks
+  // like a filesystem path so a typo in a pack id never executes code from cwd.
+  let pack: LoadedPack | undefined = allPacks.find((p) => p.meta.id === packId);
+  if (!pack) {
+    if (!looksLikePath(packId)) {
+      error(`✗ [SIDECAR_PACK_UNKNOWN] No pack "${packId}".`);
+      error(`  Available: ${allPacks.map((p) => p.meta.id).join(', ')}`);
+      error('  Hint: pass a bundled id, or sidecar <path> (e.g. ./my-pack) for a scaffolded module.');
+      return 1;
+    }
+    try {
+      pack = await loadExternalPack(packId);
+    } catch (err) {
+      if (err instanceof PackLoadError) {
+        error(`✗ [SIDECAR_PACK_UNKNOWN] No pack "${packId}".`);
+        error(`  Hint: sidecar <path> loads a scaffolded module the same way run [path] / replay --pack do.`);
+        error(`  ${err.message}`);
+        error(`  Hint: ${err.hint}`);
+        return 1;
+      }
+      throw err;
+    }
   }
 
   const engine = pack.createGame(seedValue);
@@ -481,25 +572,7 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
   //      reported and which variant tags result are all computed by the simulation.
   //
   // Format: `<districtId>:<metric>:<delta>@<round>` — e.g. `dockward:stability:-25@2`.
-  let cue: { districtId: string; metric: string; delta: number; round: number } | undefined;
-  if (shock.present) {
-    const spec = shock.raw;
-    if (spec === undefined || spec === '') {
-      error('✗ [SIDECAR_SHOCK_MISSING_SPEC] --shock requires <districtId>:<metric>:<delta>@<round>.');
-      return 1;
-    }
-    const m = /^([\w-]+):([\w-]+):(-?\d+)@(\d+)$/.exec(spec);
-    if (!m) {
-      error(`✗ [SIDECAR_SHOCK_MALFORMED] could not parse "${spec}".`);
-      error('  Expected <districtId>:<metric>:<delta>@<round>, e.g. dockward:stability:-25@2');
-      return 1;
-    }
-    cue = { districtId: m[1], metric: m[2], delta: Number(m[3]), round: Number(m[4]) };
-    if (cue.round < 1) {
-      error('✗ [SIDECAR_SHOCK_BAD_ROUND] the round must be 1 or greater.');
-      return 1;
-    }
-  }
+  // Parsed and validated above before external-pack import.
 
   // ── The cue's clock lives in the WORLD, not in this process ────────────────
   //
@@ -565,8 +638,14 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
   };
 
   if (port !== undefined) {
+    const socketOptions = {
+      ...serverOptions,
+      port,
+      host: hostRaw,
+      ...(allowRemote ? { allowRemote: true } : {}),
+    } as Parameters<typeof startSocketServer>[0] & { allowRemote?: boolean };
     startSocketServer(
-      { ...serverOptions, port, host: hostRaw },
+      socketOptions,
       {
         // Machine-readable on purpose: a harness launching this with `--listen 0`
         // has no other way to learn the port, and parsing a prose sentence is how

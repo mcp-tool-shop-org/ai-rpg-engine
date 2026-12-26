@@ -60,6 +60,10 @@ NPCs that travel with the player, maintaining their own cognition state. Compani
 
 The Godot 4 client [`ai-rpg-stage`](https://github.com/mcp-tool-shop-org/ai-rpg-stage) consumes the sidecar: felt audio (`capabilities.audio`), a 2:1 dimetric harbour, Foundry 8-dir characters, and a lie budget that cannot write hashed occupancy. It is a host, not an engine module. See [Chapter 66](./66-visual-clients.md).
 
+### Economy & Trade (economy-core, trade-core)
+
+District supply tracking, scarcity/surplus pricing, merchant stock, and faction economic agency. **Shipped** in v2.9 — see [Chapter 40](./40-economy-trade.md).
+
 ## Planned
 
 ### Stealth Systems
@@ -68,7 +72,7 @@ Stealth built on perception layers rather than binary detection. Noise, light, m
 
 ### Advanced World Simulation
 
-Scheduled world events, environmental cascades, and economic simulation. The world ticks forward whether the player acts or not, producing a living environment with its own momentum.
+Scheduled world events and environmental cascades. The world ticks forward whether the player acts or not, producing a living environment with its own momentum.
 
 ---
 

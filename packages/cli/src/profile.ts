@@ -174,8 +174,27 @@ function runProfileValidate(args: string[], deps: ProfileCliDeps): number {
   const { log, error } = deps;
   const json = wantsJsonFlag(args);
 
+  // Reject unknown flags (F-a03e7911)
+  for (const arg of args) {
+    if (!arg.startsWith('-')) continue;
+    if (arg === '--json' || arg.startsWith('--json=') || arg === '--ascii' || arg === '--plain') continue;
+    if (json) {
+      emitProfileJson(log, {
+        ok: false,
+        errors: [{ path: 'args', message: `[PROFILE_UNKNOWN_FLAG] Unknown flag "${arg}".` }],
+        warnings: [],
+        advisories: [],
+      });
+      return 1;
+    }
+    error(`✗ [PROFILE_UNKNOWN_FLAG] Unknown flag "${arg}".`);
+    printProfileHelp(error);
+    return 1;
+  }
+
   // First non-flag token is the file path (same convention as runValidate).
-  const file = args.find((a) => !a.startsWith('-'));
+  const positionals = args.filter((a) => !a.startsWith('-'));
+  const file = positionals[0];
   if (!file) {
     if (json) {
       emitProfileJson(log, {
@@ -189,6 +208,20 @@ function runProfileValidate(args: string[], deps: ProfileCliDeps): number {
     error('✗ [PROFILE_FILE_MISSING] Missing <file.json>.');
     error('  Hint: provide a path to a profile or profile-set JSON, e.g. ai-rpg-engine profile validate ./mystic.profile.json');
     printProfileHelp(log);
+    return 1;
+  }
+  if (positionals.length > 1) {
+    if (json) {
+      emitProfileJson(log, {
+        ok: false,
+        errors: [{ path: 'args', message: `[PROFILE_UNEXPECTED_ARG] Unexpected extra argument "${positionals[1]}".` }],
+        warnings: [],
+        advisories: [],
+      });
+      return 1;
+    }
+    error(`✗ [PROFILE_UNEXPECTED_ARG] Unexpected extra argument "${positionals[1]}".`);
+    printProfileHelp(error);
     return 1;
   }
 
@@ -433,6 +466,12 @@ export function buildProfileStub(name: string): Record<string, unknown> {
 function runProfileScaffold(args: string[], deps: ProfileCliDeps): number {
   const { log, error } = deps;
 
+  if (wantsJsonFlag(args)) {
+    error('✗ [PROFILE_JSON_UNSUPPORTED] --json is not supported by "profile scaffold".');
+    error('  Hint: --json is only accepted on "profile validate <file.json> --json".');
+    return 1;
+  }
+
   const force = args.includes('--force');
 
   // Space form (`--out file`) AND equals form (`--out=file`) — same empty-value
@@ -449,6 +488,19 @@ function runProfileScaffold(args: string[], deps: ProfileCliDeps): number {
     outFile = path.resolve(rawValue);
   }
 
+  // Reject unknown flags (F-a03e7911)
+  for (let i = 0; i < args.length; i++) {
+    if (i === out.valueSlot) continue;
+    const arg = args[i];
+    if (!arg.startsWith('-')) continue;
+    if (arg === '--force' || arg === '--out' || arg.startsWith('--out=') || arg === '--ascii' || arg === '--plain') {
+      continue;
+    }
+    error(`✗ [PROFILE_UNKNOWN_FLAG] Unknown flag "${arg}".`);
+    printProfileHelp(error);
+    return 1;
+  }
+
   // First positional (non-flag token) is the profile name. Skip the --out value slot.
   const positionals = args.filter((a, i) => !a.startsWith('-') && i !== out.valueSlot);
   const name = positionals[0];
@@ -457,6 +509,11 @@ function runProfileScaffold(args: string[], deps: ProfileCliDeps): number {
     error('✗ [PROFILE_NAME_MISSING] Missing <name>.');
     error('  Hint: provide a lowercase, hyphen-separated id, e.g. "storm-mystic".');
     printProfileHelp(log);
+    return 1;
+  }
+  if (positionals.length > 1) {
+    error(`✗ [PROFILE_UNEXPECTED_ARG] Unexpected extra argument "${positionals[1]}".`);
+    printProfileHelp(error);
     return 1;
   }
 

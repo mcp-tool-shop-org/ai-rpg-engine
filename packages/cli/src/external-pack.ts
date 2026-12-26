@@ -55,12 +55,54 @@ const CONTRACT_HINT =
   '({ id, name }) or manifest ({ id, title }). Optional: buildCatalog, a *Ruleset export, progressionTrees. ' +
   'Scaffolds from `create-starter` gain this shape once built (npm install && npx tsc) — point run at the package dir or its built entry file.';
 
+const TS_SOURCE_EXT_RE = /\.(ts|tsx|mts|cts)$/i;
+const JS_ENTRY_EXT_RE = /\.(js|mjs|cjs)$/i;
+
+function assertAllowedJsEntryFile(candidatePath: string, realPath: string): void {
+  if (!fs.statSync(realPath).isFile()) {
+    throw new PackLoadError({
+      code: 'PACK_ENTRY_INVALID',
+      message: `${candidatePath} is not a regular file.`,
+      hint: 'Point run at a built .js/.mjs/.cjs entry file or a package directory whose main points to one. ' + CONTRACT_HINT,
+    });
+  }
+  if (TS_SOURCE_EXT_RE.test(realPath)) {
+    throw new PackLoadError({
+      code: 'PACK_NOT_BUILT',
+      message: `${candidatePath} is a TypeScript source file — the runner imports built JavaScript.`,
+      hint: 'Build the pack first (npx tsc inside it), then run its built entry (e.g. dist/index.js) or the package directory.',
+    });
+  }
+  if (!JS_ENTRY_EXT_RE.test(realPath)) {
+    throw new PackLoadError({
+      code: 'PACK_ENTRY_INVALID',
+      message: `${candidatePath} does not have a supported JavaScript extension (.js, .mjs, or .cjs).`,
+      hint: 'Point run at a built .js, .mjs, or .cjs module. ' + CONTRACT_HINT,
+    });
+  }
+}
+
+function resolveContainedDirEntry(realRoot: string, candidatePath: string): string | null {
+  if (!fs.existsSync(candidatePath)) return null;
+  const realEntry = fs.realpathSync(candidatePath);
+  const rel = path.relative(realRoot, realEntry);
+  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+    throw new PackLoadError({
+      code: 'PACK_ENTRY_ESCAPES_ROOT',
+      message: `Pack entry "${candidatePath}" resolves outside pack directory "${realRoot}".`,
+      hint: 'package.json "main" and entry files must stay inside the pack directory.',
+    });
+  }
+  assertAllowedJsEntryFile(candidatePath, realEntry);
+  return realEntry;
+}
+
 /**
  * Resolve <path> to the JS module file to import. Pure fs — exported for
  * tests. Accepts:
  *  - a .js/.mjs/.cjs file directly
- *  - a directory: package.json "main" → dist/index.js → index.js
- * Rejects .ts sources (needs a build) and missing paths, with hints.
+ *  - a directory: package.json "main" → dist/index.js → index.js → index.mjs
+ * Rejects .ts sources (needs a build), non-JS files, directory escapes, and missing paths, with hints.
  */
 export function resolveExternalEntry(rawPath: string): string {
   const abs = path.resolve(rawPath);
@@ -73,36 +115,43 @@ export function resolveExternalEntry(rawPath: string): string {
     });
   }
 
-  const stat = fs.statSync(abs);
+  const realAbs = fs.realpathSync(abs);
+  const stat = fs.statSync(realAbs);
   if (stat.isFile()) {
-    if (/\.(ts|tsx|mts|cts)$/.test(abs)) {
+    if (TS_SOURCE_EXT_RE.test(realAbs)) {
       throw new PackLoadError({
         code: 'PACK_NOT_BUILT',
         message: `${abs} is a TypeScript source file — the runner imports built JavaScript.`,
         hint: 'Build the pack first (npx tsc inside it), then run its built entry (e.g. dist/index.js) or the package directory.',
       });
     }
-    return abs;
+    return realAbs;
   }
 
-  // Directory: package.json main → dist/index.js → index.js
+  // Directory: package.json main → dist/index.js → index.js → index.mjs
   const tried: string[] = [];
-  const pkgJsonPath = path.join(abs, 'package.json');
+  const pkgJsonPath = path.join(realAbs, 'package.json');
   if (fs.existsSync(pkgJsonPath)) {
+    let pkgMain: string | undefined;
     try {
-      const pkg = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf-8')) as { main?: string };
-      if (typeof pkg.main === 'string' && pkg.main.length > 0) {
-        const mainPath = path.join(abs, pkg.main);
-        if (fs.existsSync(mainPath)) return mainPath;
-        tried.push(`package.json main → ${mainPath} (missing — is the pack built?)`);
+      const pkg = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf-8')) as { main?: unknown };
+      if (typeof pkg.main === 'string' && pkg.main.trim().length > 0) {
+        pkgMain = pkg.main;
       }
     } catch {
       tried.push(`${pkgJsonPath} (unreadable JSON)`);
     }
+    if (pkgMain !== undefined) {
+      const mainPath = path.resolve(realAbs, pkgMain);
+      const resolved = resolveContainedDirEntry(realAbs, mainPath);
+      if (resolved !== null) return resolved;
+      tried.push(`package.json main → ${mainPath} (missing — is the pack built?)`);
+    }
   }
   for (const candidate of ['dist/index.js', 'index.js', 'index.mjs']) {
-    const candidatePath = path.join(abs, candidate);
-    if (fs.existsSync(candidatePath)) return candidatePath;
+    const candidatePath = path.join(realAbs, candidate);
+    const resolved = resolveContainedDirEntry(realAbs, candidatePath);
+    if (resolved !== null) return resolved;
     tried.push(candidatePath);
   }
 
@@ -126,15 +175,16 @@ export function validatePackModule(mod: Record<string, unknown>, source: string)
   }
 
   // Identity: packMeta { id, name } preferred; manifest { id, title } accepted.
+  const isNonEmptyString = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
   let meta: LoadedPackMeta | undefined;
   const packMeta = mod.packMeta as { id?: unknown; name?: unknown } | undefined;
   const manifest = mod.manifest as { id?: unknown; title?: unknown } | undefined;
-  if (packMeta && typeof packMeta.id === 'string' && typeof packMeta.name === 'string') {
+  if (packMeta && isNonEmptyString(packMeta.id) && isNonEmptyString(packMeta.name)) {
     meta = mod.packMeta as LoadedPackMeta;
-  } else if (manifest && typeof manifest.id === 'string' && typeof manifest.title === 'string') {
+  } else if (manifest && isNonEmptyString(manifest.id) && isNonEmptyString(manifest.title)) {
     meta = { id: manifest.id, name: manifest.title, tagline: '' };
   } else {
-    problems.push('missing export packMeta ({ id, name }) or manifest ({ id, title })');
+    problems.push('missing export packMeta ({ id, name }) or manifest ({ id, title }) with non-empty strings');
   }
 
   if (problems.length > 0) {
@@ -161,7 +211,7 @@ export function validatePackModule(mod: Record<string, unknown>, source: string)
   }
 
   const buildCatalog =
-    typeof mod.buildCatalog === 'object' && mod.buildCatalog !== null
+    typeof mod.buildCatalog === 'object' && mod.buildCatalog !== null && !Array.isArray(mod.buildCatalog)
       ? (mod.buildCatalog as BuildCatalog)
       : undefined;
 

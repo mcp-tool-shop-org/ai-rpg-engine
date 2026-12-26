@@ -21,6 +21,7 @@ export {
   serializeSidecar,
   deserializeSidecar,
   sidecarPath,
+  redactSeedsInText,
   assertNoSeedsInState,
   loadSidecar,
   saveSidecar,

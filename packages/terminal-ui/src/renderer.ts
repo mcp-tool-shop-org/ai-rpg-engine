@@ -127,6 +127,10 @@ export type FormatEventOptions = {
    * `event.actorId === playerId`; omitted preserves unattributed rendering.
    */
   playerId?: string;
+  /**
+   * Explicit ASCII-glyph override. Omitted falls back to withGlyphs() / env.
+   */
+  ascii?: boolean;
 };
 
 function paletteFor(opts?: RenderOptions): Palette {
@@ -255,7 +259,7 @@ export function humanizeStateId(id: string): string {
 function maxOf(entity: EntityState, resource: string): number | undefined {
   const key = `max${resource.charAt(0).toUpperCase()}${resource.slice(1)}`;
   const value = entity.resources[key] ?? entity.stats[key];
-  return typeof value === 'number' && value > 0 ? value : undefined;
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
 /**
@@ -267,7 +271,9 @@ function maxOf(entity: EntityState, resource: string): number | undefined {
  * source of truth.
  */
 export function textBar(current: number, max: number, width = 10): string {
-  if (!(max > 0) || width <= 0) return '';
+  if (!Number.isFinite(current) || !Number.isFinite(max) || !Number.isFinite(width) || !(max > 0) || width <= 0) {
+    return '';
+  }
   const clamped = Math.max(0, Math.min(current, max));
   let filled = Math.round((clamped / max) * width);
   if (clamped > 0 && filled === 0) filled = 1;
@@ -319,7 +325,8 @@ const ENTITY_ICONS: Record<EntityKind, string> = {
  */
 function entityLine(entity: EntityState, pal: Palette): string {
   const kind = entityKind(entity);
-  const hp = entity.resources.hp;
+  const rawHp = entity.resources.hp;
+  const hp = typeof rawHp === 'number' && Number.isFinite(rawHp) ? rawHp : undefined;
   const defeated = hp !== undefined && hp <= 0;
 
   const parts: string[] = [];
@@ -382,7 +389,8 @@ function wrapJoined(parts: string[], width: number = SCREEN_WIDTH, indent: strin
 
 /** HP + bar + optional (low) on its own line, shrinking the bar if needed. */
 function hpVitalsLine(player: EntityState, pal: Palette): string {
-  const hp = player.resources.hp ?? 0;
+  const rawHp = player.resources.hp;
+  const hp = typeof rawHp === 'number' && Number.isFinite(rawHp) ? rawHp : 0;
   const maxHp = maxOf(player, 'hp');
   if (maxHp === undefined) return `${BODY_INDENT}HP ${hp}`;
   const low = hp / maxHp <= LOW_HP_RATIO;
@@ -406,7 +414,7 @@ function playerStatChips(player: EntityState): string[] {
   const chips: string[] = [];
   for (const [stat, value] of Object.entries(player.stats)) {
     if (stat.startsWith('max')) continue;
-    if (typeof value !== 'number') continue;
+    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
     chips.push(`${humanizeStateId(stat)} ${value}`);
   }
   return chips;
@@ -429,6 +437,7 @@ function playerVitals(player: EntityState, pal: Palette): string {
   const rest: string[] = [];
   for (const [resource, value] of Object.entries(player.resources)) {
     if (resource === 'hp' || resource.startsWith('max')) continue;
+    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
     const max = maxOf(player, resource);
     const label = humanizeStateId(resource);
     rest.push(max !== undefined ? `${label} ${value}/${max}` : `${label} ${value}`);
@@ -484,7 +493,7 @@ function renderSceneInner(world: WorldState, pal: Palette, partyLine?: string): 
     if (statChips.length > 0) hud.push(...wrapJoined(statChips));
     const identity = playerIdentityParts(player);
     if (identity.length > 0) {
-      hud.push(...wrapToWidth(`${BODY_INDENT}Identity: ${identity.join(' · ')}`));
+      hud.push(...wrapToWidth(`${BODY_INDENT}Identity: ${identity.join(` ${glyphsFor().midDot} `)}`));
     }
     if (player.statuses.length > 0) {
       hud.push(...wrapToWidth(
@@ -531,11 +540,60 @@ export const EVENT_LOG_LOOKBACK = 100;
 
 // Event categories for the color layer. Membership only affects emphasis —
 // the formatted text is identical either way.
-const DAMAGE_EVENTS = new Set(['combat.damage.applied', 'status.periodic.damage']);
-const HEAL_EVENTS = new Set(['status.periodic.heal']);
-const ALERT_EVENTS = new Set(['combat.entity.defeated', 'combat.guard.broken', 'combat.companion.intercepted']);
-const REJECT_EVENTS = new Set(['action.rejected', 'ability.rejected', 'ability.check.failed', 'combat.disengage.fail']);
-const MUTED_EVENTS = new Set(['combat.contact.miss', 'status.removed', 'status.expired', 'status.periodic.expired', 'dialogue.ended', 'combat.encounter.cleared']);
+const DAMAGE_EVENTS = new Set([
+  'combat.damage.applied',
+  'status.periodic.damage',
+  'hazard.damage.applied',
+  'combat.aftermath.injury',
+]);
+const HEAL_EVENTS = new Set([
+  'status.periodic.heal',
+  'combat.aftermath.hp-tick',
+  'combat.aftermath.stamina-tick',
+  'combat.aftermath.recovery-complete',
+]);
+const ALERT_EVENTS = new Set([
+  'combat.entity.defeated',
+  'combat.guard.broken',
+  'combat.companion.intercepted',
+  'boss.phase.transition',
+  'combat.ambush.triggered',
+  'combat.frontline.collapsed',
+  'combat.morale.flee',
+  'combat.morale.rout',
+  'quest.failed',
+]);
+const REJECT_EVENTS = new Set([
+  'action.rejected',
+  'ability.rejected',
+  'ability.check.failed',
+  'progression.unlock.rejected',
+  'combat.disengage.fail',
+  'combat.reposition.fail',
+  'module.init.failed',
+  'module.round.failed',
+  'module.teardown.failed',
+  'pending.failed',
+  'rule.effect.failed',
+  'hazard.depth.exceeded',
+  'boss.definition.invalid',
+  'boss.phase.spawn.unresolved',
+  'ability.effect.unknown',
+  'dialogue.effect.unknown',
+  'combat.resource.trigger.unknown',
+]);
+const MUTED_EVENTS = new Set([
+  'combat.contact.miss',
+  'status.removed',
+  'status.expired',
+  'status.periodic.expired',
+  'dialogue.ended',
+  'combat.encounter.cleared',
+  'combat.aftermath.started',
+  'combat.aftermath.summary',
+  'opportunity.expired',
+  'pressure.resolved',
+]);
 
 function paintEventLine(type: string, line: string, pal: Palette): string {
   if (!pal.enabled) return line;
@@ -861,6 +919,91 @@ function payloadString(payload: Record<string, unknown>, key: string): string | 
   return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
 
+/** Read a finite number field off an event payload, or undefined. */
+function payloadNumber(payload: Record<string, unknown>, key: string): number | undefined {
+  const value = payload[key];
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+/**
+ * Explicit allowlist of ENGINE_EVENT_TYPES that intentionally render null
+ * in the terminal event log (plumbing, UI-rendered-elsewhere, internal trace/
+ * bookkeeping, and domain-specific background ledgers). Test-pinned against
+ * ENGINE_EVENT_TYPES so no new event silently falls through uncategorized.
+ */
+export const SILENT_EVENT_TYPES: ReadonlySet<string> = new Set([
+  // Core action / store plumbing
+  'action.declared',
+  'action.resolved',
+  'event.log.compacted',
+  'pending.skipped',
+  'resource.modify.missed',
+  'world.flag.changed',
+  // Rendered via dedicated channels (dialogue pane / audio director)
+  'dialogue.node.entered',
+  'audio.cue.requested',
+  // Fine-grained combat / ability / status bookkeeping (emitted alongside primary events)
+  'combat.ai.decision',
+  'combat.morale.shift',
+  'combat.review.trace',
+  'combat.will.hold',
+  'ability.damage.applied',
+  'ability.heal.applied',
+  'ability.resolved',
+  'ability.resource.modified',
+  'ability.review.trace',
+  'ability.stat.modified',
+  'ability.status.applied',
+  'ability.status.immune',
+  'ability.status.removed',
+  'ability.status.resisted',
+  'ability.status.unregistered',
+  'ability.status.vulnerable',
+  'status.stacked',
+  'status.trigger.fired',
+  'status.trigger.halted',
+  'status.trigger.heal',
+  // Background agency / reputation / leverage / rumor propagation / fallout ledgers
+  'leverage.adjusted',
+  'reputation.adjusted',
+  'rumor.belief.propagated',
+  'faction.action.resolved',
+  'npc.action.resolved',
+  'npc.betrayal.witnessed',
+  'defeat.fallout.chronicle',
+  'defeat.fallout.companion',
+  'defeat.fallout.milestone',
+  'defeat.fallout.player-fallen',
+  'defeat.fallout.pressure',
+  'defeat.fallout.rumor',
+  'defeat.fallout.triggered',
+  'defeat.region.violence-escalated',
+  // Starter-specific domain events (rendered by starter/domain adapters)
+  'merchant.audit.requested',
+  'merchant.books.opened',
+  'merchant.contract.consigned',
+  'merchant.contract.defaulted',
+  'merchant.contract.honoured',
+  'merchant.factor.encumbered',
+  'merchant.factor.unencumbered',
+  'merchant.instrument.seized',
+  'merchant.item.appraised',
+  'merchant.lien.accrued',
+  'merchant.price.haggled',
+  'merchant.risk.claimed',
+  'merchant.risk.lapsed',
+  'merchant.risk.underwritten',
+  'merchant.seal.revoked',
+  'netrunning.ice.breached',
+  'pursuit.bounty.posted',
+  'pursuit.goods.fenced',
+  'pursuit.mark.collared',
+  'pursuit.mark.convicted',
+  'pursuit.state.changed',
+  'pursuit.sworn.in',
+  'pursuit.word.bought',
+]);
+
 /**
  * Modules are starting to author player-grade `description` strings on
  * status-lifecycle events. Prefer those verbatim; the typed fallbacks below
@@ -883,7 +1026,7 @@ export function formatEventLine(
   opts?: FormatEventOptions,
 ): string | null {
   const line = formatEventLineRaw(event, opts?.playerId);
-  return line === null ? null : applyGlyphPunctuation(line);
+  return line === null ? null : applyGlyphPunctuation(line, opts);
 }
 
 function formatEventLineRaw(event: ResolvedEvent, playerId?: string): string | null {
@@ -894,13 +1037,81 @@ function formatEventLineRaw(event: ResolvedEvent, playerId?: string): string | n
       // emit world.zone.entered with their actorId and never print '> Entered'.
       // Callers omitting playerId keep unattributed formatting.
       if (playerId !== undefined && event.actorId !== playerId) return null;
+      const zoneName = payloadString(p, 'zoneName') ?? payloadString(p, 'zoneId') ?? 'a new area';
       // F-fdc1f590 (R4): moodHint is a district-mood aside appended verbatim
       // in parens — formatDistrictMoodForNarrator already emits its own
       // 'District: descriptor' shape, so a period separates the two clauses
       // rather than concatenating them without one. Omitted, this is
       // byte-identical to the line before this hint existed.
       const moodHint = payloadString(p, 'moodHint');
-      return moodHint ? `> Entered ${p.zoneName}. (${moodHint})` : `> Entered ${p.zoneName}`;
+      return moodHint ? `> Entered ${zoneName}. (${moodHint})` : `> Entered ${zoneName}`;
+    }
+
+    case 'world.zone.state.changed': {
+      const zone = payloadString(p, 'zoneName') ?? payloadString(p, 'zoneId') ?? 'The area';
+      const from = payloadString(p, 'from');
+      const to = payloadString(p, 'to') ?? payloadString(p, 'condition');
+      if (from && to) return `> ${zone} shifts from ${humanizeStateId(from)} to ${humanizeStateId(to)}.`;
+      if (to) return `> ${zone} is now ${humanizeStateId(to)}.`;
+      return `> ${zone} shifts.`;
+    }
+
+    // Hazards & runtime failure surfacing
+    case 'hazard.damage.applied': {
+      const hazardName = payloadString(p, 'hazardName') ?? payloadString(p, 'hazardId') ?? 'A hazard';
+      const amount = payloadNumber(p, 'amount') ?? payloadNumber(p, 'damage');
+      const currentHp = payloadNumber(p, 'currentHp');
+      if (amount !== undefined) {
+        return currentHp !== undefined
+          ? `> ${hazardName} deals ${amount} damage (HP: ${currentHp})`
+          : `> ${hazardName} deals ${amount} damage`;
+      }
+      return `> ${hazardName} strikes!`;
+    }
+    case 'hazard.depth.exceeded':
+      return '> Hazard cascade limit reached.';
+    case 'module.init.failed': {
+      const mod = payloadString(p, 'moduleId') ?? 'module';
+      const reason = payloadString(p, 'reason') ?? 'initialization failed';
+      return `> Module error (${mod}): ${reason}`;
+    }
+    case 'module.round.failed': {
+      const mod = payloadString(p, 'moduleId') ?? 'module';
+      const reason = payloadString(p, 'reason') ?? 'round hook failed';
+      return `> Module error (${mod}): ${reason}`;
+    }
+    case 'module.teardown.failed': {
+      const mod = payloadString(p, 'moduleId') ?? 'module';
+      const reason = payloadString(p, 'reason') ?? 'teardown failed';
+      return `> Module error (${mod}): ${reason}`;
+    }
+    case 'pending.failed': {
+      const reason = payloadString(p, 'reason') ?? payloadString(p, 'type') ?? 'unknown error';
+      return `> Pending effect failed: ${reason}`;
+    }
+    case 'rule.effect.failed': {
+      const reason = payloadString(p, 'reason') ?? 'unknown error';
+      return `> Rule effect failed: ${reason}`;
+    }
+    case 'boss.definition.invalid': {
+      const reason = payloadString(p, 'reason') ?? payloadString(p, 'entityId') ?? 'invalid configuration';
+      return `> Boss definition invalid: ${reason}`;
+    }
+    case 'boss.phase.spawn.unresolved': {
+      const id = payloadString(p, 'entityId') ?? 'reinforcements';
+      return `> Boss reinforcements could not spawn (${id}).`;
+    }
+    case 'ability.effect.unknown': {
+      const effect = payloadString(p, 'effectType') ?? 'unknown';
+      return `> Unknown ability effect: ${effect}.`;
+    }
+    case 'dialogue.effect.unknown': {
+      const effect = payloadString(p, 'effectType') ?? 'unknown';
+      return `> Unknown dialogue effect: ${effect}.`;
+    }
+    case 'combat.resource.trigger.unknown': {
+      const trigger = payloadString(p, 'trigger') ?? 'unknown';
+      return `> Unknown combat resource trigger: ${trigger}.`;
     }
 
     // C3/P2 — the "show the lock" doctrine, rendered. A gate that refuses
@@ -910,18 +1121,119 @@ function formatEventLineRaw(event: ResolvedEvent, playerId?: string): string | n
     // client has to be TOLD why). Two cases rather than one because the
     // difference between "you cannot" and "you probably should not" is exactly
     // what `mode` encodes, and collapsing them would discard it.
-    case 'world.zone.gate.refused':
-      return `> ${p.reason}`;
-    case 'world.zone.gate.warned':
-      return `> ${p.reason} (you press on anyway)`;
+    case 'world.zone.gate.refused': {
+      const reason = payloadString(p, 'reason') ?? 'The way is barred.';
+      return `> ${reason}`;
+    }
+    case 'world.zone.gate.warned': {
+      const reason = payloadString(p, 'reason') ?? 'Danger lies ahead';
+      return `> ${reason} (you press on anyway)`;
+    }
     case 'combat.contact.hit':
       return `> Hit!`;
     case 'combat.contact.miss':
       return `> Miss.`;
-    case 'combat.damage.applied':
-      return `> ${p.damage} damage dealt (HP: ${p.currentHp})`;
-    case 'combat.entity.defeated':
-      return `> ${p.entityName} defeated!`;
+    case 'combat.damage.applied': {
+      const damage = payloadNumber(p, 'damage') ?? 0;
+      const currentHp = payloadNumber(p, 'currentHp');
+      return currentHp !== undefined
+        ? `> ${damage} damage dealt (HP: ${currentHp})`
+        : `> ${damage} damage dealt`;
+    }
+    case 'combat.entity.defeated': {
+      const entityName = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'An adversary';
+      return `> ${entityName} defeated!`;
+    }
+    case 'boss.phase.transition': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'The boss';
+      const phaseName = payloadString(p, 'phaseName');
+      const phaseIndex = payloadNumber(p, 'phaseIndex');
+      const phaseLabel = phaseName ?? (phaseIndex !== undefined ? `phase ${phaseIndex + 1}` : 'a new phase');
+      return describedOr(p, `> ${name} enters ${phaseLabel}!`);
+    }
+    case 'combat.ambush.triggered': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'An attacker';
+      return describedOr(p, `> Ambush! ${name} strikes from cover!`);
+    }
+    case 'combat.aftermath.started':
+      return '> The dust settles after the fight.';
+    case 'combat.aftermath.injury': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      const severity = payloadString(p, 'severity');
+      return describedOr(
+        p,
+        severity
+          ? `> ${name} suffers a ${humanizeStateId(severity).toLowerCase()} injury.`
+          : `> ${name} is injured in the aftermath.`,
+      );
+    }
+    case 'combat.aftermath.morale': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      const tier = payloadString(p, 'tier');
+      return describedOr(
+        p,
+        tier
+          ? `> ${name} emerges ${humanizeStateId(tier).toLowerCase()}.`
+          : `> ${name}'s morale settles.`,
+      );
+    }
+    case 'combat.aftermath.hp-tick': {
+      const prev = payloadNumber(p, 'prevHp');
+      const curr = payloadNumber(p, 'currentHp');
+      return prev !== undefined && curr !== undefined
+        ? `> Recovery: HP ${prev} → ${curr}`
+        : '> Recovering health.';
+    }
+    case 'combat.aftermath.stamina-tick': {
+      const prev = payloadNumber(p, 'prevStamina');
+      const curr = payloadNumber(p, 'currentStamina');
+      return prev !== undefined && curr !== undefined
+        ? `> Recovery: stamina ${prev} → ${curr}`
+        : '> Catching breath.';
+    }
+    case 'combat.aftermath.recovery-complete':
+      return '> Fully recovered.';
+    case 'combat.aftermath.summary': {
+      const surv = Array.isArray(p.survivors) ? p.survivors.length : payloadNumber(p, 'survivors');
+      const cas = Array.isArray(p.casualties) ? p.casualties.length : payloadNumber(p, 'casualties');
+      return surv !== undefined && cas !== undefined
+        ? `> Aftermath: ${surv} standing, ${cas} down.`
+        : '> Aftermath resolved.';
+    }
+    case 'combat.morale.flee': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      return describedOr(p, `> ${name} breaks and flees!`);
+    }
+    case 'combat.morale.rout': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      return describedOr(p, `> ${name} is routed!`);
+    }
+    case 'combat.frontline.collapsed':
+      return describedOr(p, '> The frontline collapses!');
+    case 'combat.brace.start': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      return `> ${name} braces for impact.`;
+    }
+    case 'combat.brace.stabilized': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      return `> ${name} steadies their footing.`;
+    }
+    case 'combat.reposition.success': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      return `> ${name} repositions.`;
+    }
+    case 'combat.reposition.fail': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      return `> ${name} fails to reposition.`;
+    }
+    case 'combat.reposition.outflank': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      return `> ${name} outflanks the enemy!`;
+    }
+    case 'combat.reposition.guard_broken': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      return `> ${name} breaks guard while repositioning!`;
+    }
 
     // CS-C-002: rejections used to render null — a typo, "not enough
     // stamina", "cannot reach X from Y", or attacking a corpse all redrew an
@@ -955,7 +1267,8 @@ function formatEventLineRaw(event: ResolvedEvent, playerId?: string): string | n
     // CS-C-003: the renderer's own "[N] Look around" / "[N] Inspect X" menu
     // items emit these — they used to render null, a visible no-op.
     case 'world.zone.inspected': {
-      const parts: string[] = [`> You look around ${p.zoneName ?? 'the area'}.`];
+      const zoneName = payloadString(p, 'zoneName') ?? payloadString(p, 'zoneId') ?? 'the area';
+      const parts: string[] = [`> You look around ${zoneName}.`];
       // F-9b93f45b: same payloadString contract as world.zone.entered —
       // period then space-paren after the look-around clause. Omitted, this
       // is byte-identical to the line before this hint was read.
@@ -993,10 +1306,12 @@ function formatEventLineRaw(event: ResolvedEvent, playerId?: string): string | n
       return parts.join(' ');
     }
     case 'world.entity.inspected': {
-      const name = payloadString(p, 'name') ?? p.entityId ?? 'It';
-      const resources = (p.resources ?? {}) as Record<string, number | undefined>;
-      const hp = resources.hp;
-      const maxHp = resources.maxHp;
+      const name = payloadString(p, 'name') ?? payloadString(p, 'entityId') ?? 'It';
+      const resources = (p.resources && typeof p.resources === 'object' ? p.resources : {}) as Record<string, unknown>;
+      const rawHp = resources.hp;
+      const hp = typeof rawHp === 'number' && Number.isFinite(rawHp) ? rawHp : undefined;
+      const rawMaxHp = resources.maxHp;
+      const maxHp = typeof rawMaxHp === 'number' && Number.isFinite(rawMaxHp) ? rawMaxHp : undefined;
       const statuses = Array.isArray(p.statuses)
         ? (p.statuses as unknown[]).filter((s): s is string => typeof s === 'string')
         : [];
@@ -1011,24 +1326,46 @@ function formatEventLineRaw(event: ResolvedEvent, playerId?: string): string | n
 
     // Guard / disengage / interception — visible state changes that used to
     // render nothing.
-    case 'combat.guard.start':
-      return `> ${p.entityName} takes a guarded stance.`;
-    case 'combat.guard.absorbed':
-      return `> ${p.entityName}'s guard absorbs the blow (${p.originalDamage} → ${p.reducedDamage} damage).`;
-    case 'combat.guard.broken':
-      return `> ${p.attackerName} breaks through ${p.targetName}'s guard!`;
+    case 'combat.guard.start': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      return `> ${name} takes a guarded stance.`;
+    }
+    case 'combat.guard.absorbed': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      const orig = payloadNumber(p, 'originalDamage');
+      const red = payloadNumber(p, 'reducedDamage');
+      return orig !== undefined && red !== undefined
+        ? `> ${name}'s guard absorbs the blow (${orig} → ${red} damage).`
+        : `> ${name}'s guard absorbs the blow.`;
+    }
+    case 'combat.guard.broken': {
+      const attacker = payloadString(p, 'attackerName') ?? payloadString(p, 'attackerId') ?? 'Someone';
+      const target = payloadString(p, 'targetName') ?? payloadString(p, 'targetId') ?? 'the defender';
+      return `> ${attacker} breaks through ${target}'s guard!`;
+    }
     case 'combat.counter.off_balance': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
       const by = payloadString(p, 'causedByName');
       return by
-        ? `> ${p.entityName} is knocked off balance by ${by}!`
-        : `> ${p.entityName} is knocked off balance!`;
+        ? `> ${name} is knocked off balance by ${by}!`
+        : `> ${name} is knocked off balance!`;
     }
-    case 'combat.companion.intercepted':
-      return `> ${p.interceptorName} intercepts the blow meant for ${p.targetName} (${p.damage} damage)!`;
-    case 'combat.disengage.success':
-      return `> ${p.entityName} breaks away from the fight.`;
-    case 'combat.disengage.fail':
-      return `> ${p.entityName} tries to break away but fails!`;
+    case 'combat.companion.intercepted': {
+      const interceptor = payloadString(p, 'interceptorName') ?? payloadString(p, 'interceptorId') ?? 'A companion';
+      const target = payloadString(p, 'targetName') ?? payloadString(p, 'targetId') ?? 'an ally';
+      const damage = payloadNumber(p, 'damage');
+      return damage !== undefined
+        ? `> ${interceptor} intercepts the blow meant for ${target} (${damage} damage)!`
+        : `> ${interceptor} intercepts the blow meant for ${target}!`;
+    }
+    case 'combat.disengage.success': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      return `> ${name} breaks away from the fight.`;
+    }
+    case 'combat.disengage.fail': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      return `> ${name} tries to break away but fails!`;
+    }
     // F-deb1375c / R4: victory (and omitted/unknown) stay silent so
     // "X defeated!" remains the win beat. Retreat is the clearance
     // discriminant — one muted line, not a second event.
@@ -1036,15 +1373,15 @@ function formatEventLineRaw(event: ResolvedEvent, playerId?: string): string | n
       return payloadString(p, 'outcome') === 'retreat' ? '> The fight breaks off.' : null;
 
     case 'status.applied': {
-      const label = humanizeStateId(String(p.statusId ?? ''));
+      const label = humanizeStateId(payloadString(p, 'statusId') ?? 'status');
       return describedOr(p, `> Status: ${label} applied`);
     }
     case 'status.removed': {
-      const label = humanizeStateId(String(p.statusId ?? ''));
+      const label = humanizeStateId(payloadString(p, 'statusId') ?? 'status');
       return describedOr(p, `> Status: ${label} removed`);
     }
     case 'status.expired': {
-      const label = humanizeStateId(String(p.statusId ?? ''));
+      const label = humanizeStateId(payloadString(p, 'statusId') ?? 'status');
       return describedOr(p, `> Status: ${label} expired`);
     }
 
@@ -1052,27 +1389,92 @@ function formatEventLineRaw(event: ResolvedEvent, playerId?: string): string | n
     // off". Rendered by type regardless of whether the modules attached
     // description metadata (preferred when present).
     case 'status.periodic.damage': {
-      const label = humanizeStateId(String(p.statusId ?? ''));
-      return describedOr(p, `> ${label}: -${p.amount} HP`);
+      const label = humanizeStateId(payloadString(p, 'statusId') ?? 'status');
+      const amount = payloadNumber(p, 'amount') ?? 0;
+      return describedOr(p, `> ${label}: -${amount} HP`);
     }
     case 'status.periodic.heal': {
-      const label = humanizeStateId(String(p.statusId ?? ''));
+      const label = humanizeStateId(payloadString(p, 'statusId') ?? 'status');
       const resource = payloadString(p, 'resource') ?? 'hp';
       const resourceLabel = resource === 'hp' ? 'HP' : resource;
-      const amount = typeof p.actual === 'number' ? p.actual : p.amount;
+      const amount = payloadNumber(p, 'actual') ?? payloadNumber(p, 'amount') ?? 0;
       return describedOr(p, `> ${label}: +${amount} ${resourceLabel}`);
     }
     case 'status.periodic.expired': {
-      const label = humanizeStateId(String(p.statusId ?? ''));
+      const label = humanizeStateId(payloadString(p, 'statusId') ?? 'status');
       return describedOr(p, `> ${label} wore off.`);
     }
 
-    case 'item.used':
-      return `> Used ${p.itemId}`;
-    case 'item.acquired':
-      return `> Acquired ${p.itemId}`;
-    case 'resource.changed':
-      return `> ${p.resource}: ${p.previous} → ${p.current}`;
+    case 'item.used': {
+      const item = payloadString(p, 'itemId') ?? 'item';
+      return `> Used ${item}`;
+    }
+    case 'item.acquired': {
+      const item = payloadString(p, 'itemId') ?? 'item';
+      return `> Acquired ${item}`;
+    }
+    case 'inventory.item.received': {
+      const item = humanizeStateId(payloadString(p, 'itemId') ?? 'item');
+      return `> Received ${item}.`;
+    }
+    case 'item.bought': {
+      const item = humanizeStateId(payloadString(p, 'itemId') ?? 'item');
+      const price = payloadNumber(p, 'price');
+      return price !== undefined ? `> Bought ${item} (${price} coin).` : `> Bought ${item}.`;
+    }
+    case 'item.sold': {
+      const item = humanizeStateId(payloadString(p, 'itemId') ?? 'item');
+      const price = payloadNumber(p, 'price');
+      return price !== undefined ? `> Sold ${item} (${price} coin).` : `> Sold ${item}.`;
+    }
+    case 'item.crafted': {
+      const item = humanizeStateId(payloadString(p, 'itemId') ?? payloadString(p, 'recipeId') ?? 'item');
+      return `> Crafted ${item}.`;
+    }
+    case 'item.repaired': {
+      const item = humanizeStateId(payloadString(p, 'itemId') ?? 'item');
+      return `> Repaired ${item}.`;
+    }
+    case 'item.modified': {
+      const item = humanizeStateId(payloadString(p, 'itemId') ?? 'item');
+      return `> Modified ${item}.`;
+    }
+    case 'item.salvaged': {
+      const item = humanizeStateId(payloadString(p, 'itemId') ?? 'item');
+      return `> Salvaged ${item}.`;
+    }
+    case 'item.equipped': {
+      const item = humanizeStateId(payloadString(p, 'itemId') ?? 'item');
+      return `> Equipped ${item}.`;
+    }
+    case 'item.unequipped': {
+      const item = humanizeStateId(payloadString(p, 'itemId') ?? 'item');
+      return `> Unequipped ${item}.`;
+    }
+    case 'item.already-equipped': {
+      const item = humanizeStateId(payloadString(p, 'itemId') ?? 'That item');
+      return `> ${item} is already equipped.`;
+    }
+    case 'item.recognized': {
+      const item = humanizeStateId(payloadString(p, 'itemId') ?? 'relic');
+      return `> Recognized ${item}.`;
+    }
+    case 'item.given': {
+      const item = humanizeStateId(payloadString(p, 'itemId') ?? 'item');
+      return `> Gave ${item}.`;
+    }
+    case 'item.lost': {
+      const item = humanizeStateId(payloadString(p, 'itemId') ?? 'item');
+      return `> Lost ${item}.`;
+    }
+    case 'resource.changed': {
+      const resource = payloadString(p, 'resource') ?? 'resource';
+      const prev = payloadNumber(p, 'previous');
+      const curr = payloadNumber(p, 'current');
+      if (prev !== undefined && curr !== undefined) return `> ${resource}: ${prev} → ${curr}`;
+      if (curr !== undefined) return `> ${resource}: ${curr}`;
+      return `> ${resource} changed`;
+    }
 
     // F-0a572dd7: progression.node.unlocked rendered null, so a successful
     // XP spend narrated "All is quiet." — an affirmative "nothing happened"
@@ -1116,6 +1518,10 @@ function formatEventLineRaw(event: ResolvedEvent, playerId?: string): string | n
       const summary = payloadString(p, 'summary') ?? 'a pressure has run its course';
       return `> The moment passes: ${summary}.`;
     }
+    case 'pressure.resolved': {
+      const summary = payloadString(p, 'summary') ?? payloadString(p, 'description') ?? 'a pressure is resolved';
+      return `> Pressure resolved: ${summary}.`;
+    }
     // F-ENG005: zone-entry encounter spawns (encounter-spawn module). Label is
     // the composition kind (Ambush/Patrol/Horde/Challenge/Encounter);
     // description is the authored trigger hook, terminal punctuation stripped.
@@ -1123,6 +1529,55 @@ function formatEventLineRaw(event: ResolvedEvent, playerId?: string): string | n
       const label = payloadString(p, 'label') ?? 'Encounter';
       const desc = payloadString(p, 'description') ?? 'something moves against you';
       return `> ${label}: ${desc}.`;
+    }
+
+    // Companions
+    case 'companion.recruited': {
+      const name = payloadString(p, 'npcName') ?? payloadString(p, 'npcId') ?? 'A companion';
+      return `> ${name} joins your party.`;
+    }
+    case 'companion.departed': {
+      const name = payloadString(p, 'npcName') ?? payloadString(p, 'npcId') ?? 'A companion';
+      return `> ${name} leaves your party.`;
+    }
+    case 'companion.reaction': {
+      const name = payloadString(p, 'npcName') ?? payloadString(p, 'npcId') ?? 'A companion';
+      const trigger = payloadString(p, 'trigger');
+      return describedOr(p, trigger ? `> ${name} reacts (${humanizeStateId(trigger)}).` : `> ${name} reacts.`);
+    }
+
+    // Opportunities & leverage
+    case 'opportunity.spawned': {
+      const title = payloadString(p, 'title') ?? payloadString(p, 'opportunityId') ?? 'a new lead';
+      return `> Opportunity: ${title}.`;
+    }
+    case 'opportunity.accepted': {
+      const title = payloadString(p, 'title') ?? payloadString(p, 'opportunityId') ?? 'undertaking';
+      return `> Accepted opportunity: ${title}.`;
+    }
+    case 'opportunity.completed': {
+      const title = payloadString(p, 'title') ?? payloadString(p, 'opportunityId') ?? 'undertaking';
+      return `> Completed opportunity: ${title}.`;
+    }
+    case 'opportunity.abandoned': {
+      const title = payloadString(p, 'title') ?? payloadString(p, 'opportunityId') ?? 'undertaking';
+      return `> Abandoned opportunity: ${title}.`;
+    }
+    case 'opportunity.betrayed': {
+      const title = payloadString(p, 'title') ?? payloadString(p, 'opportunityId') ?? 'undertaking';
+      return `> Betrayed opportunity: ${title}.`;
+    }
+    case 'opportunity.expired': {
+      const title = payloadString(p, 'title') ?? payloadString(p, 'opportunityId') ?? 'undertaking';
+      return `> Opportunity expired: ${title}.`;
+    }
+    case 'leverage.resolved': {
+      const sub = payloadString(p, 'subAction') ?? payloadString(p, 'verb') ?? 'action';
+      return describedOr(p, `> Leverage: ${humanizeStateId(sub)}.`);
+    }
+    case 'rumor.seeded': {
+      const claim = payloadString(p, 'claim');
+      return claim ? `> Rumor seeded: "${claim}".` : '> Rumor seeded.';
     }
 
     // F-ENG005: the quest loop (quest-core). Telegraph lines in the
@@ -1152,13 +1607,22 @@ function formatEventLineRaw(event: ResolvedEvent, playerId?: string): string | n
         ? `> Quest complete — ${name}. Reward: ${rewards.join(', ')}.`
         : `> Quest complete — ${name}.`;
     }
+    case 'quest.failed': {
+      const name = payloadString(p, 'questName') ?? payloadString(p, 'questId') ?? 'A quest';
+      const reason = payloadString(p, 'reason');
+      return reason ? `> Quest failed — ${name}: ${reason}.` : `> Quest failed — ${name}.`;
+    }
 
-    case 'dialogue.started':
-      return `> Speaking with ${p.speakerName}`;
+    case 'dialogue.started': {
+      const speaker = payloadString(p, 'speakerName') ?? 'someone';
+      return `> Speaking with ${speaker}`;
+    }
     case 'dialogue.node.entered':
       return null; // Rendered separately in dialogue display
-    case 'dialogue.choice.selected':
-      return `> "${p.choiceText}"`;
+    case 'dialogue.choice.selected': {
+      const choiceText = payloadString(p, 'choiceText') ?? '...';
+      return `> "${choiceText}"`;
+    }
     case 'dialogue.ended':
       return `> Conversation ended`;
     case 'world.flag.changed':
@@ -1247,7 +1711,9 @@ function renderDialogueInner(world: WorldState, pal: Palette): string | null {
         e => e.type === 'dialogue.node.entered' && e.tick <= endedEvent.tick,
       );
       if (lastNode) {
-        return `  ${pal.bold(String(lastNode.payload.speaker))}: "${lastNode.payload.text}"\n`;
+        const speaker = payloadString(lastNode.payload, 'speaker') ?? 'Someone';
+        const text = payloadString(lastNode.payload, 'text') ?? '';
+        return `  ${pal.bold(speaker)}: "${text}"\n`;
       }
     }
     return null;
@@ -1270,22 +1736,31 @@ function renderDialogueInner(world: WorldState, pal: Palette): string | null {
   const dialogueBias = payloadString(payload, 'dialogueBias');
   if (dialogueBias) lines.push(...wrapToWidth(`${BODY_INDENT}${dialogueBias}`));
 
-  const speaker = String(payload.speaker);
-  const spoken = String(payload.text);
+  const speaker = payloadString(payload, 'speaker') ?? 'Someone';
+  const spoken = payloadString(payload, 'text') ?? '';
   // dialogueHint — a stage-direction FRAGMENT, not a sentence: a
   // parenthetical appended to the speaker name on the SAME line.
   const dialogueHint = payloadString(payload, 'dialogueHint');
   const speakerLabel = dialogueHint ? `${speaker} (${dialogueHint})` : speaker;
   const spokenLines = wrapToWidth(`${BODY_INDENT}${speakerLabel}: "${spoken}"`);
   spokenLines.forEach((line, i) => {
-    lines.push(i === 0 ? line.replace(`${speakerLabel}:`, `${pal.bold(speakerLabel)}:`) : line);
+    lines.push(i === 0 ? line.replace(`${speakerLabel}:`, () => `${pal.bold(speakerLabel)}:`) : line);
   });
 
-  const choices = payload.choices as Array<{ id: string; text: string; index: number }> | undefined;
+  const choices = Array.isArray(payload.choices)
+    ? (payload.choices as Array<{ id?: unknown; text?: unknown; index?: unknown }>)
+    : undefined;
   if (choices && choices.length > 0) {
     lines.push('');
-    const count = Math.max(choices.length, ...choices.map(c => c.index + 1));
-    for (const choice of choices) {
+    const normalized = choices.map((c, fallbackIdx) => ({
+      index:
+        typeof c?.index === 'number' && Number.isFinite(c.index) && c.index >= 0
+          ? Math.floor(c.index)
+          : fallbackIdx,
+      text: typeof c?.text === 'string' ? c.text : '',
+    }));
+    const count = Math.max(normalized.length, ...normalized.map(c => c.index + 1));
+    for (const choice of normalized) {
       const num = paddedMenuIndex(choice.index, count);
       lines.push(...wrapToWidth(`  ${pal.cyan(num)} ${choice.text}`));
     }

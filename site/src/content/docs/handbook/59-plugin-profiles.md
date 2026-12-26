@@ -5,15 +5,13 @@ sidebar:
   order: 59
 ---
 
-# Chapter 59 — Plug-in Profiles
-
 > Part X — Composition
 
 A world's combat stack defines **one** stat mapping: `attack → might`, `precision → agility`, `resolve → will`. Every entity in that world resolves combat through it. That is fine for a single-playstyle game and it is what every pre-v2.5 starter does.
 
 Plug-in Profiles (shipped v2.5) lift that constraint. A **profile** is a portable bundle of mechanical rules — a stat mapping, an optional resource economy, an ability pack, AI biases, tags — that a single entity opts into. A `might` fighter and a `will` mystic can then stand in the same fight, off the same formula set, each reading damage from *its own* stat. One formula set, per-entity data.
 
-This is **CR-1: per-entity rule resolution**. The runnable proof is [`docs/examples/mixed-party.ts`](https://github.com/mcp-tool-shop-org/ai-rpg-engine/blob/main/docs/examples/mixed-party.ts) and [`docs/examples/shared-profiles.ts`](https://github.com/mcp-tool-shop-org/ai-rpg-engine/blob/main/docs/examples/shared-profiles.ts), both type-checked and behaviour-tested in CI.
+This is **CR-1: per-entity rule resolution**. The runnable proof is [`docs/examples/mixed-party.ts`](../examples/mixed-party.ts) and [`docs/examples/shared-profiles.ts`](../examples/shared-profiles.ts), both type-checked and behaviour-tested in CI.
 
 > **Not the same as [Chapter 31 — Character Profiles](./31-character-profiles.md).** A `CharacterProfile` is a *saved character sheet* (progression, injuries, loadout). A `RuleProfile` is a *combat rule template* — how an entity fights, not who it is. Different package, different purpose.
 
@@ -134,7 +132,7 @@ It does three things:
 
 `applyProfile` is **deterministic and idempotent** — applying the same profile twice yields byte-identical state. It throws a structured error only if the entity is absent (assigning a profile to a nonexistent entity is a caller bug, not a warn-and-degrade case).
 
-Everything it writes is plain data, so it rides `WorldStore.serialize()` with the rest of world state and survives save/load unchanged (see the byte-identical-replay assertion in [`examples.test.ts`](https://github.com/mcp-tool-shop-org/ai-rpg-engine/blob/main/docs/examples/examples.test.ts)).
+Everything it writes is plain data, so it rides `WorldStore.serialize()` with the rest of world state and survives save/load unchanged (see the byte-identical-replay assertion in [`examples.test.ts`](../examples/examples.test.ts)).
 
 ### Doing it by hand
 
@@ -254,7 +252,7 @@ See [Appendix D — CLI Reference](./appendix-d-cli-reference.md) for the full c
 
 ## Worked example: a mixed party
 
-From [`docs/examples/mixed-party.ts`](https://github.com/mcp-tool-shop-org/ai-rpg-engine/blob/main/docs/examples/mixed-party.ts) — a brute fighter and a cunning mystic in one fight, plus a wolf that never heard of profiles.
+From [`docs/examples/mixed-party.ts`](../examples/mixed-party.ts) — a brute fighter and a cunning mystic in one fight, plus a wolf that never heard of profiles.
 
 ```typescript
 // The world mapping — the fallback for any entity without a ruleProfileId.
@@ -302,4 +300,4 @@ The load-bearing detail: the fighter has no `vigor` stat. On a pre-CR-1 engine �
 - [Chapter 48 — Abilities System](./48-abilities-system.md) — ability definitions, costs, effects
 - [Chapter 31 — Character Profiles](./31-character-profiles.md) — saved character sheets (a different "profile")
 - [Appendix D — CLI Reference](./appendix-d-cli-reference.md) — the `profile` command in full
-- Runnable examples: [`mixed-party.ts`](https://github.com/mcp-tool-shop-org/ai-rpg-engine/blob/main/docs/examples/mixed-party.ts), [`shared-profiles.ts`](https://github.com/mcp-tool-shop-org/ai-rpg-engine/blob/main/docs/examples/shared-profiles.ts)
+- Runnable examples: [`mixed-party.ts`](../examples/mixed-party.ts), [`shared-profiles.ts`](../examples/shared-profiles.ts)

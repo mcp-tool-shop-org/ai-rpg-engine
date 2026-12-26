@@ -779,4 +779,42 @@ describe('buildNarrationPlan: zone-entry actor gate', () => {
     expect(plan.musicCue).toEqual({ action: 'play', trackId: 'music_wonder', fadeMs: 1000 });
     expect(plan.ambientLayers).toEqual([{ layerId: 'ambient_chimes', action: 'start', volume: 0.3, fadeMs: 1000 }]);
   });
+
+  it('aligns non-presentable player defeat with presentable() and picks the LAST player zone entry (F-63c8293c)', () => {
+    const bookkeepingDefeat: NarrationSourceEvent = {
+      type: 'combat.entity.defeated',
+      payload: { entityId: 'player', entityName: 'You', defeatedBy: 'ghoul' },
+    };
+    const defeatPlan = buildNarrationPlan({
+      sceneText: 'Quiet.',
+      events: [bookkeepingDefeat],
+      playerId: 'player',
+    });
+    expect(defeatPlan.tone).toBe('calm');
+    expect(defeatPlan.uiEffects).toEqual([]);
+
+    const firstZone: NarrationSourceEvent = {
+      type: 'world.zone.entered',
+      actorId: 'player',
+      payload: { zoneId: 'hall', tone: 'dread' },
+      presentation: { priority: 'normal' },
+    };
+    const secondZone: NarrationSourceEvent = {
+      type: 'world.zone.entered',
+      actorId: 'player',
+      payload: { zoneId: 'garden', tone: 'wonder' },
+      presentation: { priority: 'normal' },
+    };
+    const multiZonePlan = buildNarrationPlan({
+      sceneText: 'You pass through the hall into the garden.',
+      events: [firstZone, secondZone],
+      playerId: 'player',
+      resolveZoneMood: (tone) =>
+        tone === 'wonder'
+          ? { trackId: 'music_wonder', layerId: 'ambient_chimes' }
+          : { trackId: 'music_dread', layerId: 'ambient_drone' },
+    });
+    expect(multiZonePlan.musicCue?.trackId).toBe('music_wonder');
+    expect(multiZonePlan.ambientLayers[0]?.layerId).toBe('ambient_chimes');
+  });
 });

@@ -36,7 +36,7 @@ To run an AI RPG Engine game, use the CLI:
 node packages/cli/dist/bin.js run
 ```
 
-This starts the terminal interface and loads the default starter world.
+This starts the terminal interface and prompts you to choose a starter world and create a character.
 
 You will see a scene panel describing the current location, an event log, and a command prompt.
 
@@ -98,7 +98,7 @@ These events are recorded in the event log and presented to the player.
 
 The engine can serialize the entire world state.
 
-Save files are generated automatically during play and can be inspected using the CLI.
+Save files are written when you type `save` during play and can be inspected using the CLI.
 
 ```bash
 ai-rpg-engine inspect-save
@@ -136,4 +136,4 @@ You will learn how to:
 - create new modules
 - design new rulesets
 
-Once you understand these pieces, you can build entirely new RPG worlds using the AI RPG Engine engine.
+Once you understand these pieces, you can build entirely new RPG worlds using the AI RPG Engine.

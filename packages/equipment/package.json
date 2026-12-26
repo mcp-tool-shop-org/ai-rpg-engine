@@ -18,8 +18,10 @@
     "build": "tsc",
     "test": "vitest run"
   },
+  "dependencies": {
+    "@ai-rpg-engine/core": "^4.0.0"
+  },
   "devDependencies": {
-    "@ai-rpg-engine/core": "*",
     "@ai-rpg-engine/modules": "*"
   },
   "license": "MIT",

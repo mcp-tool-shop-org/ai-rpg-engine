@@ -291,14 +291,64 @@ export function loadAuditContentFile(filePath: string): LoadAuditContentResult {
       }
     }
   }
+  // Validate encounter.participants shapes (F-575b2fa6)
+  if (Array.isArray(parsed.encounters)) {
+    for (let i = 0; i < parsed.encounters.length; i++) {
+      const enc = parsed.encounters[i];
+      if (!isPlainObject(enc)) continue;
+      if (!Array.isArray(enc.participants)) {
+        errors.push({
+          path: `encounters[${i}].participants`,
+          message: `must be an array (got ${describe(enc.participants)})`,
+        });
+        continue;
+      }
+      for (let j = 0; j < enc.participants.length; j++) {
+        const p = enc.participants[j];
+        if (!isPlainObject(p) || typeof p.entityId !== 'string' || p.entityId.trim() === '') {
+          errors.push({
+            path: `encounters[${i}].participants[${j}]`,
+            message: 'must be an object with a non-empty string "entityId"',
+          });
+        }
+      }
+    }
+  }
+
+  // Validate statMapping shape if provided (F-575b2fa6)
+  if (parsed.statMapping !== undefined) {
+    if (!isPlainObject(parsed.statMapping)) {
+      errors.push({
+        path: 'statMapping',
+        message: `must be a plain object with non-empty string keys attack, precision, resolve (got ${describe(parsed.statMapping)})`,
+      });
+    } else {
+      for (const role of ['attack', 'precision', 'resolve'] as const) {
+        const val = parsed.statMapping[role];
+        if (typeof val !== 'string' || val.trim() === '') {
+          errors.push({
+            path: `statMapping.${role}`,
+            message: 'must be a non-empty string',
+          });
+        }
+      }
+    }
+  }
+
   if (errors.length > 0) return { ok: false, errors };
 
   const entityInputs = rawEntities as unknown[];
+  const seenEntityIds = new Set<string>();
   for (let i = 0; i < entityInputs.length; i++) {
     const e = entityInputs[i];
     if (!isPlainObject(e) || typeof e.id !== 'string' || e.id === '') {
       errors.push({ path: `entities[${i}]`, message: 'must be an object with a non-empty string "id"' });
       continue;
+    }
+    if (seenEntityIds.has(e.id)) {
+      errors.push({ path: `entities[${i}].id`, message: `duplicate entity id "${e.id}"` });
+    } else {
+      seenEntityIds.add(e.id);
     }
     if (e.tags !== undefined && !isStringArray(e.tags)) {
       errors.push({ path: `entities[${i}].tags`, message: 'must be an array of strings if provided' });
@@ -523,7 +573,23 @@ export function runAuditContent(args: string[], deps: AuditContentDeps = default
     return 0;
   }
 
-  const file = args.find((a) => !a.startsWith('-'));
+  for (const arg of args) {
+    if (!arg.startsWith('-')) continue;
+    if (arg === '--json' || arg.startsWith('--json=') || arg === '--ascii' || arg === '--plain') continue;
+    if (json) {
+      log(JSON.stringify({
+        ok: false,
+        errors: [{ path: 'args', message: `[AUDIT_CONTENT_UNKNOWN_FLAG] Unknown flag "${arg}".` }],
+      }));
+      return 1;
+    }
+    error(`✗ [AUDIT_CONTENT_UNKNOWN_FLAG] Unknown flag "${arg}".`);
+    printAuditContentHelp(error);
+    return 1;
+  }
+
+  const positionals = args.filter((a) => !a.startsWith('-'));
+  const file = positionals[0];
   if (!file) {
     if (json) {
       log(JSON.stringify({
@@ -535,6 +601,18 @@ export function runAuditContent(args: string[], deps: AuditContentDeps = default
     error('✗ [AUDIT_CONTENT_FILE_MISSING] Missing <file.json>.');
     error('  Hint: provide a path to a content-audit JSON file, e.g. ai-rpg-engine audit-content ./content/encounters.audit.json');
     printAuditContentHelp(log);
+    return 1;
+  }
+  if (positionals.length > 1) {
+    if (json) {
+      log(JSON.stringify({
+        ok: false,
+        errors: [{ path: 'args', message: `[AUDIT_CONTENT_UNEXPECTED_ARG] Unexpected extra argument "${positionals[1]}".` }],
+      }));
+      return 1;
+    }
+    error(`✗ [AUDIT_CONTENT_UNEXPECTED_ARG] Unexpected extra argument "${positionals[1]}".`);
+    printAuditContentHelp(error);
     return 1;
   }
 

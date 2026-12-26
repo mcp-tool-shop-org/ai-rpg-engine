@@ -849,12 +849,23 @@ function scoreFinish(_entity: EntityState, ctx: ScoringContext): IntentScore[] {
 // Core function
 // ---------------------------------------------------------------------------
 
+export const COMBAT_INTENT_CONFIG_FORMULA = 'combat-intent:config';
+
+/** Non-serialized per-world CombatIntentConfig storage populated by createCombatIntent. */
+const intentConfigByWorld = new WeakMap<WorldState, CombatIntentConfig>();
+
+/** Read the CombatIntentConfig registered for `world` by createCombatIntent (if any). */
+export function getCombatIntentConfig(world: WorldState): CombatIntentConfig | undefined {
+  return intentConfigByWorld.get(world);
+}
+
 export function selectNpcCombatAction(
   entity: EntityState,
   world: WorldState,
   config?: CombatIntentConfig,
 ): CombatDecision {
-  const ctx = buildContext(entity, world, config);
+  const effectiveConfig = config ?? getCombatIntentConfig(world);
+  const ctx = buildContext(entity, world, effectiveConfig);
 
   const allScores: IntentScore[] = [
     ...scoreAttack(entity, ctx),
@@ -868,8 +879,8 @@ export function selectNpcCombatAction(
   ];
 
   // Resource-aware scoring pass (additive — no profile = no change)
-  if (config?.resourceProfile) {
-    applyResourceIntentModifiers(config.resourceProfile, entity, allScores);
+  if (effectiveConfig?.resourceProfile) {
+    applyResourceIntentModifiers(effectiveConfig.resourceProfile, entity, allScores);
   }
 
   // Sort descending by score
@@ -1008,7 +1019,7 @@ export function emitDecisionEvent(
 // Module factory
 // ---------------------------------------------------------------------------
 
-export function createCombatIntent(_config?: CombatIntentConfig): EngineModule {
+export function createCombatIntent(config?: CombatIntentConfig): EngineModule {
   const maxDecisions = 50;
 
   return {
@@ -1016,16 +1027,24 @@ export function createCombatIntent(_config?: CombatIntentConfig): EngineModule {
     version: '1.0.0',
 
     register(ctx) {
-      ctx.persistence.registerNamespace('combat-intent', {
-        recentDecisions: [] as CombatDecision[],
-        defeatLog: {} as Record<string, DefeatEntry>,
-      } as ModuleState);
+      if (config) {
+        ctx.formulas.register(COMBAT_INTENT_CONFIG_FORMULA, () => config);
+      }
+
+      ctx.persistence.registerNamespace('combat-intent', (world: WorldState) => {
+        if (config) intentConfigByWorld.set(world, config);
+        return {
+          recentDecisions: [] as CombatDecision[],
+          defeatLog: {} as Record<string, DefeatEntry>,
+        } as ModuleState;
+      });
 
       // Track defeats for AI scoring context, stamped with the tick they occurred.
       // Recency is decided by tick comparison in buildContext (see isRecentDefeat),
       // so no clear-on-tick.start signal is needed — that event is never emitted
       // by the engine, which is exactly the MC-01 leak this replaces.
       ctx.events.on('combat.entity.defeated', (event, world) => {
+        if (config && !intentConfigByWorld.has(world)) intentConfigByWorld.set(world, config);
         const defeatedId = event.payload.entityId as string;
         const defeated = world.entities[defeatedId];
         const state = getModuleState(world);

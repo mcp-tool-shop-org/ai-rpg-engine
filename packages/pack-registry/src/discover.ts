@@ -1,258 +1,185 @@
-// Discover / load installed packs into the in-memory registry.
-//
-// PackEntry used to be meta + manifest + ruleset + districts? + createGame.
-// Hosts then invented a parallel PackInfo with buildCatalog / itemCatalog /
-// progression trees / statusDefinitions and a 12-row static import table.
-// This module is the missing pack API: import() a module that advertises
-// packMeta + createGame, lift the session catalogs with the same structural
-// typing districts already uses, registerPack, return PackEntry[].
+// Discover / load installed packs into the in-memory registry (Node.js runtime).
 
-import { basename } from 'node:path';
+import { realpathSync } from 'node:fs';
+import { basename, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Engine, GameManifest, RulesetDefinition } from '@ai-rpg-engine/core';
-import { getPack, registerPack } from './registry.js';
-import type {
-  DiscoverInstalledPacksOptions,
-  PackBuildCatalog,
-  PackContent,
-  PackEntry,
-  PackItemCatalog,
-  PackMetadata,
-  PackProgressionTree,
-  PackStatusDefinition,
+import type { ContentPack, GateContext } from '@ai-rpg-engine/content-schema';
+import { runLoadGate } from '@ai-rpg-engine/content-schema';
+import {
+  VALID_DIFFICULTIES,
+  VALID_GENRES,
+  VALID_TONES,
+  type DiscoverInstalledPacksOptions,
+  type PackContent,
+  type PackDifficulty,
+  type PackEntry,
+  type PackGenre,
+  type PackMetadata,
+  type PackTone,
 } from './types.js';
+import {
+  attachCatalogsFromContent,
+  describeValue,
+  isManifest,
+  isObj,
+  isRuleset,
+  liftPackModule,
+  packEntryFromModule,
+  registerEntryIdempotent,
+  registerFromModule,
+  stubManifest,
+  stubRuleset,
+} from './lift.js';
 
-function isObj(v: unknown): v is Record<string, unknown> {
-  return v !== null && typeof v === 'object' && !Array.isArray(v);
+export { packEntryFromModule, registerFromModule };
+
+/** Default engine version used by the load gate when `options.gate` is omitted. */
+const DEFAULT_ENGINE_VERSION = '4.1.1';
+
+/** Default package allowlist for `from.nodeResolution` (F-8c87b57f). */
+const DEFAULT_ALLOWED_PACKAGES: readonly string[] = ['@ai-rpg-engine/'];
+
+/** Strict npm package specifier grammar (no URL schemes, no path traversal, no query/fragment). */
+const SAFE_PACKAGE_SPEC_RE = /^(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*(\/[a-z0-9._-]+)*$/;
+
+/** Explicit URL scheme prefix (RFC 3986), excluding single-letter Windows drive prefixes like `C:\`. */
+const URL_SCHEME_RE = /^([a-zA-Z][a-zA-Z0-9+.-]{1,}):/;
+
+type TaggedSpec = {
+  kind: 'moduleUrl' | 'nodeResolution';
+  spec: string;
+};
+
+function hasTraversalSegment(raw: string): boolean {
+  const cleaned = raw.replace(/[?#].*$/, '');
+  const parts = cleaned.split(/[\\/]+/);
+  return parts.includes('..');
 }
 
-function describeValue(v: unknown): string {
-  if (v === undefined) return 'undefined';
-  if (v === null) return 'null';
-  if (typeof v === 'string') return v.length === 0 ? '""' : JSON.stringify(v);
-  if (Array.isArray(v)) return 'array';
-  return typeof v;
-}
-
-function isRuleset(v: unknown): v is RulesetDefinition {
-  return (
-    isObj(v) &&
-    typeof v.id === 'string' &&
-    v.id.length > 0 &&
-    typeof v.name === 'string' &&
-    Array.isArray(v.stats) &&
-    Array.isArray(v.resources) &&
-    Array.isArray(v.verbs)
-  );
-}
-
-function isManifest(v: unknown): v is GameManifest {
-  return (
-    isObj(v) &&
-    typeof v.id === 'string' &&
-    v.id.length > 0 &&
-    typeof v.title === 'string' &&
-    typeof v.version === 'string' &&
-    typeof v.engineVersion === 'string' &&
-    typeof v.ruleset === 'string' &&
-    Array.isArray(v.modules)
-  );
-}
-
-function isPackMeta(v: unknown): v is PackMetadata {
-  return (
-    isObj(v) &&
-    typeof v.id === 'string' &&
-    v.id.length > 0 &&
-    typeof v.name === 'string' &&
-    Array.isArray(v.genres) &&
-    Array.isArray(v.tones) &&
-    Array.isArray(v.tags)
-  );
-}
-
-function isProgressionTree(v: unknown): v is PackProgressionTree {
-  return isObj(v) && Array.isArray(v.nodes) && typeof v.currency === 'string';
-}
-
-function findRuleset(mod: Record<string, unknown>): RulesetDefinition | undefined {
-  const named = mod.ruleset ?? mod.myRuleset;
-  if (isRuleset(named)) return named;
-  for (const [k, v] of Object.entries(mod)) {
-    if (/ruleset/i.test(k) && isRuleset(v)) return v;
-  }
-  for (const v of Object.values(mod)) {
-    if (isRuleset(v)) return v;
-  }
-  return undefined;
-}
-
-function findProgressionTrees(mod: Record<string, unknown>): PackProgressionTree[] | undefined {
-  if (Array.isArray(mod.progressionTrees)) {
-    return mod.progressionTrees.filter(isProgressionTree);
-  }
-  const trees: PackProgressionTree[] = [];
-  for (const [k, v] of Object.entries(mod)) {
-    if ((k === 'progressionTree' || /Tree$/.test(k)) && isProgressionTree(v)) {
-      trees.push(v);
+function matchesPackageAllowlist(
+  spec: string,
+  allowlist: readonly (string | RegExp)[],
+): boolean {
+  for (const rule of allowlist) {
+    if (typeof rule === 'string') {
+      if (rule.endsWith('/')) {
+        if (spec.startsWith(rule)) return true;
+      } else if (spec === rule || spec.startsWith(`${rule}/`)) {
+        return true;
+      }
+    } else if (rule instanceof RegExp) {
+      if (rule.test(spec)) return true;
     }
   }
-  return trees.length > 0 ? trees : undefined;
+  return false;
 }
 
-function findStatusDefinitions(mod: Record<string, unknown>): PackStatusDefinition[] | undefined {
-  if (Array.isArray(mod.statusDefinitions)) {
-    return mod.statusDefinitions as PackStatusDefinition[];
-  }
-  for (const [k, v] of Object.entries(mod)) {
-    if (/StatusDefinitions$/.test(k) && Array.isArray(v)) {
-      return v as PackStatusDefinition[];
-    }
-  }
-  return undefined;
-}
-
-function liftContent(mod: Record<string, unknown>): PackContent | undefined {
-  if (typeof mod.toContentPack === 'function') {
-    try {
-      const packed = (mod.toContentPack as () => unknown)();
-      if (isObj(packed)) return packed as PackContent;
-    } catch {
-      // fall through to mod.pack
-    }
-  }
-  if (isObj(mod.pack)) return mod.pack as PackContent;
-  return undefined;
-}
-
-function stubRuleset(meta: PackMetadata): RulesetDefinition {
-  return {
-    id: meta.id,
-    name: meta.name,
-    version: meta.version,
-    stats: [],
-    resources: [],
-    verbs: [],
-    formulas: [],
-    defaultModules: [],
-    progressionModels: [],
-  };
-}
-
-function stubManifest(meta: PackMetadata, ruleset: RulesetDefinition): GameManifest {
-  return {
-    id: meta.id,
-    title: meta.name,
-    version: meta.version,
-    engineVersion: meta.engineVersion,
-    ruleset: ruleset.id,
-    modules: [],
-    contentPacks: [meta.id],
-  };
-}
-
-function attachCatalogs(entry: PackEntry, mod: Record<string, unknown>): void {
-  if (Array.isArray(mod.districts)) {
-    entry.districts = mod.districts as PackEntry['districts'];
-  }
-  if (isObj(mod.buildCatalog)) {
-    entry.buildCatalog = mod.buildCatalog as PackBuildCatalog;
-  }
-  if (isObj(mod.itemCatalog)) {
-    entry.itemCatalog = mod.itemCatalog as PackItemCatalog;
-  }
-  const trees = findProgressionTrees(mod);
-  if (trees) entry.progressionTrees = trees;
-  const statuses = findStatusDefinitions(mod);
-  if (statuses) entry.statusDefinitions = statuses;
-}
-
-/**
- * Fill PackEntry catalog fields from a ContentPack when the module export
- * (or JSON path) did not already set them. Named TS exports remain the
- * override — call this AFTER attachCatalogs.
- *
- * Mapping: districts, buildCatalog, progressionTrees, statuses→statusDefinitions,
- * items→itemCatalog:{items}.
- */
-function attachCatalogsFromContent(entry: PackEntry, content: PackContent): void {
-  if (entry.districts === undefined && Array.isArray(content.districts)) {
-    entry.districts = content.districts as PackEntry['districts'];
-  }
-  if (entry.buildCatalog === undefined && isObj(content.buildCatalog)) {
-    entry.buildCatalog = content.buildCatalog as PackBuildCatalog;
-  }
-  if (entry.itemCatalog === undefined && Array.isArray(content.items)) {
-    entry.itemCatalog = { items: content.items as NonNullable<PackItemCatalog['items']> };
-  }
-  if (entry.progressionTrees === undefined && Array.isArray(content.progressionTrees)) {
-    const trees = content.progressionTrees.filter(isProgressionTree);
-    if (trees.length > 0) entry.progressionTrees = trees;
-  }
-  if (entry.statusDefinitions === undefined && Array.isArray(content.statuses)) {
-    entry.statusDefinitions = content.statuses as PackStatusDefinition[];
+function canonicalizeIfExists(p: string): string {
+  const abs = resolve(p);
+  try {
+    return realpathSync(abs);
+  } catch {
+    return abs;
   }
 }
 
-/**
- * Lift a pack module (the public barrel: packMeta + createGame + catalogs,
- * and/or pack / toContentPack()) into a {@link PackEntry}. Does not register.
- * Returns null when the module advertises neither a playable factory nor a
- * data pack.
- */
-export function packEntryFromModule(mod: unknown): PackEntry | null {
-  if (!isObj(mod)) return null;
-  if (!isPackMeta(mod.packMeta)) return null;
-
-  const content = liftContent(mod);
-  const hasCreateGame = typeof mod.createGame === 'function';
-  if (!hasCreateGame && !content) return null;
-
-  const fromContent = content && isRuleset(content.ruleset) ? content.ruleset : undefined;
-  const ruleset = findRuleset(mod) ?? fromContent;
-  const manifest = isManifest(mod.manifest) ? mod.manifest : undefined;
-
-  // Playable entries still need ruleset + manifest. Catalog-only JSON/data
-  // packs synthesize both so they can list in getPackSummaries.
-  if (hasCreateGame && (!ruleset || !manifest)) return null;
-
-  const resolvedRuleset = ruleset ?? stubRuleset(mod.packMeta);
-  const entry: PackEntry = {
-    meta: mod.packMeta,
-    manifest: manifest ?? stubManifest(mod.packMeta, resolvedRuleset),
-    ruleset: resolvedRuleset,
-  };
-  if (hasCreateGame) {
-    entry.createGame = mod.createGame as (seed?: number) => Engine;
-  } else {
-    entry.needsRuntimeHost = true;
-  }
-  if (content) entry.content = content;
-  attachCatalogs(entry, mod);
-  if (content) attachCatalogsFromContent(entry, content);
-  return entry;
+function isInsideRoot(rootPath: string, candidatePath: string): boolean {
+  const rel = relative(rootPath, candidatePath);
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
 }
 
-/**
- * Register a module that already advertises packMeta + createGame.
- * Idempotent: a second call for the same meta.id returns the existing entry.
- */
-export function registerFromModule(mod: unknown, source = 'module'): PackEntry {
-  const entry = packEntryFromModule(mod);
-  if (!entry) {
+function assertAllowedRoot(spec: string, filePath: string, allowedRoots: readonly string[] | undefined): void {
+  if (!allowedRoots) return;
+  if (allowedRoots.length === 0) {
     throw new Error(
-      `registerFromModule: ${source} does not advertise packMeta + (createGame or pack/toContentPack) ` +
-        `(got ${describeValue(mod)}) — export packMeta and either createGame or a ContentPack ` +
-        '(mod.pack / toContentPack()), plus manifest and a RulesetDefinition for a playable entry',
+      `discoverInstalledPacks: specifier "${spec}" refused because allowedRoots is empty`,
     );
   }
-  const existing = getPack(entry.meta.id);
-  if (existing) return existing;
-  registerPack(entry);
-  return entry;
+  const resolvedCandidate = canonicalizeIfExists(filePath);
+  const ok = allowedRoots.some((root) => isInsideRoot(canonicalizeIfExists(root), resolvedCandidate));
+  if (!ok) {
+    throw new Error(
+      `discoverInstalledPacks: specifier "${spec}" resolves outside allowedRoots`,
+    );
+  }
 }
 
-function collectSpecs(options: DiscoverInstalledPacksOptions): string[] {
+function validateNodeResolutionSpec(
+  spec: string,
+  allowedPackages: readonly (string | RegExp)[] | undefined,
+): void {
+  const schemeMatch = URL_SCHEME_RE.exec(spec);
+  if (schemeMatch) {
+    throw new Error(
+      `discoverInstalledPacks: nodeResolution specifier "${spec}" uses disallowed scheme "${schemeMatch[1]}:" — ` +
+        'pass bare package names only (e.g. "@ai-rpg-engine/starter-fantasy")',
+    );
+  }
+  if (spec.startsWith('.') || spec.startsWith('/') || spec.includes('\\') || hasTraversalSegment(spec)) {
+    throw new Error(
+      `discoverInstalledPacks: nodeResolution specifier "${spec}" must be a bare package name, not a filesystem or relative path`,
+    );
+  }
+  if (!SAFE_PACKAGE_SPEC_RE.test(spec)) {
+    throw new Error(
+      `discoverInstalledPacks: nodeResolution specifier "${spec}" is not a valid package specifier`,
+    );
+  }
+  const allowlist = allowedPackages ?? DEFAULT_ALLOWED_PACKAGES;
+  if (!matchesPackageAllowlist(spec, allowlist)) {
+    throw new Error(
+      `discoverInstalledPacks: nodeResolution specifier "${spec}" is not permitted by allowedPackages — ` +
+        'add it explicitly via DiscoverInstalledPacksOptions.allowedPackages if this package is trusted',
+    );
+  }
+}
+
+function validateModuleUrlSpec(
+  spec: string,
+  allowedRoots: readonly string[] | undefined,
+): { filePath: string } {
+  const schemeMatch = URL_SCHEME_RE.exec(spec);
+  if (schemeMatch) {
+    const scheme = schemeMatch[1].toLowerCase();
+    if (scheme !== 'file') {
+      throw new Error(
+        `discoverInstalledPacks: moduleUrls specifier "${spec}" uses disallowed URL scheme "${scheme}:" — ` +
+          'only file: URLs and absolute local paths are permitted',
+      );
+    }
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(spec);
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      throw new Error(`discoverInstalledPacks: malformed file URL "${spec}": ${reason}`);
+    }
+    let decodedPath: string;
+    try {
+      decodedPath = decodeURIComponent(parsedUrl.pathname);
+    } catch {
+      throw new Error(`discoverInstalledPacks: malformed percent-encoding in file URL "${spec}"`);
+    }
+    if (hasTraversalSegment(spec) || hasTraversalSegment(decodedPath)) {
+      throw new Error(
+        `discoverInstalledPacks: moduleUrls specifier "${spec}" contains disallowed path traversal ("..")`,
+      );
+    }
+    const filePath = jsonFilePath(spec);
+    assertAllowedRoot(spec, filePath, allowedRoots);
+    return { filePath };
+  }
+
+  if (hasTraversalSegment(spec) || !isAbsolute(spec)) {
+    throw new Error(
+      `discoverInstalledPacks: moduleUrls specifier "${spec}" must be an absolute path or file: URL without ".." traversal`,
+    );
+  }
+  assertAllowedRoot(spec, spec, allowedRoots);
+  return { filePath: spec };
+}
+
+function collectSpecs(options: DiscoverInstalledPacksOptions): TaggedSpec[] {
   const from = options.from;
   if (!from || typeof from !== 'object' || Array.isArray(from)) {
     throw new Error(
@@ -260,31 +187,43 @@ function collectSpecs(options: DiscoverInstalledPacksOptions): string[] {
         'with at least one specifier — hosts must name the packages that advertise packMeta+createGame',
     );
   }
-  const specs = [...(from.moduleUrls ?? []), ...(from.nodeResolution ?? [])];
-  if (specs.length === 0) {
+  const tagged: TaggedSpec[] = [
+    ...(from.moduleUrls ?? []).map((spec) => ({ kind: 'moduleUrl' as const, spec })),
+    ...(from.nodeResolution ?? []).map((spec) => ({ kind: 'nodeResolution' as const, spec })),
+  ];
+  if (tagged.length === 0) {
     throw new Error(
       'discoverInstalledPacks: from.moduleUrls and from.nodeResolution are both empty — ' +
         "pass package names (e.g. { from: { nodeResolution: ['@ai-rpg-engine/starter-fantasy'] } }) " +
         'or file URLs / .json ContentPack paths in from.moduleUrls',
     );
   }
-  for (let i = 0; i < specs.length; i++) {
-    if (typeof specs[i] !== 'string' || specs[i].length === 0) {
+  for (let i = 0; i < tagged.length; i++) {
+    const spec = tagged[i].spec;
+    if (typeof spec !== 'string' || spec.length === 0) {
       throw new Error(
-        `discoverInstalledPacks: specifier at index ${i} must be a non-empty string (got ${describeValue(specs[i])})`,
+        `discoverInstalledPacks: specifier at index ${i} must be a non-empty string (got ${describeValue(spec)})`,
       );
     }
   }
-  return specs;
+  return tagged;
 }
 
 function isJsonSpecifier(spec: string): boolean {
-  const path = spec.startsWith('file:') ? spec.slice('file:'.length) : spec;
-  return path.split('?')[0].toLowerCase().endsWith('.json');
+  const withoutScheme = /^file:/i.test(spec) ? spec.slice('file:'.length) : spec;
+  const cleaned = withoutScheme.replace(/[?#].*$/, '');
+  return cleaned.toLowerCase().endsWith('.json');
 }
 
 function jsonFilePath(spec: string): string {
-  if (spec.startsWith('file:')) return fileURLToPath(spec);
+  if (/^file:/i.test(spec)) {
+    try {
+      return fileURLToPath(spec);
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      throw new Error(`discoverInstalledPacks: malformed file URL "${spec}": ${reason}`);
+    }
+  }
   return spec;
 }
 
@@ -307,20 +246,56 @@ function metaFromJsonSpec(pack: PackContent, spec: string): PackMetadata {
 
 /**
  * Prefer authored ContentPack.meta / ContentPack.manifest over the filename
- * stub. Overlay packs that omit both keep the stub.
+ * stub. Validates each field explicitly rather than spreading untrusted JSON
+ * (F-61499f53).
  */
 function metaFromJsonPack(pack: PackContent, spec: string): PackMetadata {
   const stub = metaFromJsonSpec(pack, spec);
   const authored = pack.meta;
-  if (isObj(authored) && typeof authored.id === 'string' && authored.id.length > 0 && typeof authored.name === 'string') {
+  if (
+    isObj(authored) &&
+    typeof authored.id === 'string' &&
+    authored.id.length > 0 &&
+    typeof authored.name === 'string'
+  ) {
+    const difficulty: PackDifficulty =
+      typeof authored.difficulty === 'string' &&
+      (VALID_DIFFICULTIES as readonly string[]).includes(authored.difficulty)
+        ? (authored.difficulty as PackDifficulty)
+        : stub.difficulty;
+
+    const genres: PackGenre[] = Array.isArray(authored.genres)
+      ? authored.genres.filter(
+          (g): g is PackGenre =>
+            typeof g === 'string' && (VALID_GENRES as readonly string[]).includes(g),
+        )
+      : stub.genres;
+
+    const tones: PackTone[] = Array.isArray(authored.tones)
+      ? authored.tones.filter(
+          (t): t is PackTone =>
+            typeof t === 'string' && (VALID_TONES as readonly string[]).includes(t),
+        )
+      : stub.tones;
+
+    const tags: string[] = Array.isArray(authored.tags)
+      ? authored.tags.filter((t): t is string => typeof t === 'string')
+      : stub.tags;
+
     return {
-      ...stub,
-      ...(authored as Partial<PackMetadata>),
       id: authored.id,
       name: authored.name,
-      genres: Array.isArray(authored.genres) ? (authored.genres as PackMetadata['genres']) : stub.genres,
-      tones: Array.isArray(authored.tones) ? (authored.tones as PackMetadata['tones']) : stub.tones,
-      tags: Array.isArray(authored.tags) ? (authored.tags as string[]) : stub.tags,
+      tagline: typeof authored.tagline === 'string' ? authored.tagline : stub.tagline,
+      genres,
+      difficulty,
+      tones,
+      tags,
+      engineVersion:
+        typeof authored.engineVersion === 'string' ? authored.engineVersion : stub.engineVersion,
+      version: typeof authored.version === 'string' ? authored.version : stub.version,
+      description: typeof authored.description === 'string' ? authored.description : stub.description,
+      narratorTone:
+        typeof authored.narratorTone === 'string' ? authored.narratorTone : stub.narratorTone,
     };
   }
   if (isManifest(pack.manifest)) {
@@ -336,11 +311,37 @@ function metaFromJsonPack(pack: PackContent, spec: string): PackMetadata {
   return stub;
 }
 
+function enforceDiscoveryGate(
+  spec: string,
+  content: PackContent | undefined,
+  manifest: GateContext['manifest'] | undefined,
+  options: DiscoverInstalledPacksOptions,
+): void {
+  if (options.skipGate === true) return;
+  const gateCtx: GateContext = {
+    engineVersion: options.gate?.engineVersion ?? DEFAULT_ENGINE_VERSION,
+    ...(options.gate?.registeredModuleIds !== undefined
+      ? { registeredModuleIds: options.gate.registeredModuleIds }
+      : {}),
+    ...(options.gate?.manifest !== undefined
+      ? { manifest: options.gate.manifest }
+      : manifest !== undefined
+        ? { manifest }
+        : {}),
+  };
+  const gateResult = runLoadGate((content ?? {}) as ContentPack, gateCtx);
+  if (!gateResult.ok) {
+    throw new Error(
+      `discoverInstalledPacks: "${spec}" failed load gate:\n${gateResult.report}`,
+    );
+  }
+}
+
 async function packEntryFromJsonFile(
   spec: string,
+  filePath: string,
   options: DiscoverInstalledPacksOptions,
 ): Promise<PackEntry> {
-  const filePath = jsonFilePath(spec);
   const { loadContentFromFile } = await import('@ai-rpg-engine/content-schema');
   const loaded = loadContentFromFile(filePath);
   if (!loaded.ok) {
@@ -349,11 +350,14 @@ async function packEntryFromJsonFile(
     );
   }
   const content = loaded.pack as PackContent;
+  const authoredManifest = isManifest(content.manifest) ? content.manifest : undefined;
+  enforceDiscoveryGate(spec, content, authoredManifest, options);
+
   const meta = metaFromJsonPack(content, spec);
   const ruleset = isRuleset(content.ruleset) ? content.ruleset : stubRuleset(meta);
   const entry: PackEntry = {
     meta,
-    manifest: isManifest(content.manifest) ? content.manifest : stubManifest(meta, ruleset),
+    manifest: authoredManifest ?? stubManifest(meta, ruleset),
     ruleset,
     content,
   };
@@ -369,8 +373,9 @@ async function packEntryFromJsonFile(
 
 /**
  * Import packages that advertise packMeta + createGame (and/or pack /
- * toContentPack), register each, and return the resulting {@link PackEntry}[].
- * JSON specifiers in `from.moduleUrls` go through loadContentFromFile.
+ * toContentPack), gate each against {@link runLoadGate}, register each, and
+ * return the resulting {@link PackEntry}[]. JSON specifiers in
+ * `from.moduleUrls` go through `loadContentFromFile`.
  *
  * Already-registered ids are returned as-is (idempotent).
  */
@@ -379,18 +384,18 @@ export async function discoverInstalledPacks(
 ): Promise<PackEntry[]> {
   const specs = collectSpecs(options);
   const found: PackEntry[] = [];
-  for (const spec of specs) {
-    if (isJsonSpecifier(spec)) {
-      const jsonEntry = await packEntryFromJsonFile(spec, options);
-      const existing = getPack(jsonEntry.meta.id);
-      if (existing) {
-        found.push(existing);
+  for (const { kind, spec } of specs) {
+    if (kind === 'nodeResolution') {
+      validateNodeResolutionSpec(spec, options.allowedPackages);
+    } else {
+      const { filePath } = validateModuleUrlSpec(spec, options.allowedRoots);
+      if (isJsonSpecifier(spec)) {
+        const jsonEntry = await packEntryFromJsonFile(spec, filePath, options);
+        found.push(registerEntryIdempotent(jsonEntry));
         continue;
       }
-      registerPack(jsonEntry);
-      found.push(jsonEntry);
-      continue;
     }
+
     let mod: unknown;
     try {
       mod = await import(spec);
@@ -401,14 +406,16 @@ export async function discoverInstalledPacks(
           'check the package is installed and exports packMeta + createGame (or pack / toContentPack)',
       );
     }
-    const entry = packEntryFromModule(mod);
+    const { entry, toContentPackError } = liftPackModule(mod);
     if (!entry) {
+      const extra = toContentPackError ? ` (toContentPack() threw: ${toContentPackError})` : '';
       throw new Error(
         `discoverInstalledPacks: "${spec}" does not advertise packMeta + createGame ` +
-          '(or pack / toContentPack) — export packMeta and either a playable factory or a ContentPack',
+          `(or pack / toContentPack)${extra} — export packMeta and either a playable factory or a ContentPack`,
       );
     }
-    found.push(registerFromModule(mod, spec));
+    enforceDiscoveryGate(spec, entry.content, entry.manifest, options);
+    found.push(registerEntryIdempotent(entry));
   }
   return found;
 }

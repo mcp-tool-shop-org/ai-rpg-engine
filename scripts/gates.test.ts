@@ -845,3 +845,95 @@ describe('release.yml publish tag-selection parity with prerelease detection', (
   });
 });
 
+describe('PG-5: extended exports (types/node/require), browser purity, and starter dep manifests', () => {
+  it('FIRES when exports.types or exports.require target is missing from tarball (F-1d405e28)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gate-exports-ext-'));
+    try {
+      writeFileSync(join(dir, 'LICENSE'), 'MIT\n');
+      writeFileSync(join(dir, 'README.md'), '# ext\n');
+      writeFileSync(join(dir, 'index.js'), 'export const x = 1;\n');
+      writeFileSync(
+        join(dir, 'package.json'),
+        JSON.stringify({
+          name: 'gate-ext-pkg',
+          version: '0.0.0',
+          type: 'module',
+          exports: {
+            '.': {
+              types: './dist/index.d.ts',
+              import: './index.js',
+              require: './dist/index.cjs',
+            },
+          },
+          files: ['index.js', 'LICENSE', 'README.md'],
+          license: 'MIT',
+        }, null, 2),
+      );
+      const { status, output } = runNode([checkPackaging, `--dir=${dir}`]);
+      expect(status).not.toBe(0);
+      expect(output).toContain('dist/index.d.ts');
+      expect(output).toContain('dist/index.cjs');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it('FIRES when a browser export target statically imports node:* (F-1d405e28)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gate-browser-node-'));
+    try {
+      writeFileSync(join(dir, 'LICENSE'), 'MIT\n');
+      writeFileSync(join(dir, 'README.md'), '# browser\n');
+      writeFileSync(join(dir, 'browser.js'), "import fs from 'node:fs';\nexport const x = fs;\n");
+      writeFileSync(
+        join(dir, 'package.json'),
+        JSON.stringify({
+          name: 'gate-browser-pkg',
+          version: '0.0.0',
+          type: 'module',
+          exports: {
+            '.': {
+              browser: './browser.js',
+              import: './browser.js',
+            },
+          },
+          files: ['browser.js', 'LICENSE', 'README.md'],
+          license: 'MIT',
+        }, null, 2),
+      );
+      const { status, output } = runNode([checkPackaging, `--dir=${dir}`]);
+      expect(status).not.toBe(0);
+      expect(output).toContain('node:fs');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it('FIRES when a starter package imports an undeclared @ai-rpg-engine/* dependency (F-0fae1b61)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gate-starter-dep-'));
+    try {
+      mkdirSync(join(dir, 'src'), { recursive: true });
+      writeFileSync(join(dir, 'LICENSE'), 'MIT\n');
+      writeFileSync(join(dir, 'README.md'), '# starter\n');
+      writeFileSync(join(dir, 'index.js'), 'export {};\n');
+      writeFileSync(join(dir, 'src', 'content.ts'), "import type { BuildCatalog } from '@ai-rpg-engine/character-creation';\nexport type X = BuildCatalog;\n");
+      writeFileSync(
+        join(dir, 'package.json'),
+        JSON.stringify({
+          name: '@ai-rpg-engine/starter-gate-fixture',
+          version: '0.0.0',
+          type: 'module',
+          main: './index.js',
+          files: ['index.js', 'LICENSE', 'README.md'],
+          dependencies: {},
+          license: 'MIT',
+        }, null, 2),
+      );
+      const { status, output } = runNode([checkPackaging, `--dir=${dir}`]);
+      expect(status).not.toBe(0);
+      expect(output).toContain('@ai-rpg-engine/character-creation');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
+});
+

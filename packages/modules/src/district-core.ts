@@ -10,7 +10,7 @@ import type {
   ResolvedEvent,
   ScalarValue,
 } from '@ai-rpg-engine/core';
-import { getZoneProperty } from './environment-core.js';
+import { getZonePropertyOrDefault, hasZoneProperty } from './environment-core.js';
 import { resolveEntityFaction, getFactionCognition } from './faction-cognition.js';
 
 // --- Types ---
@@ -139,6 +139,8 @@ export function ingestDistrictDefinitions(
 
 // --- Module ---
 
+const decayConfigByWorld = new WeakMap<WorldState, DistrictDecayConfig>();
+
 export function createDistrictCore(config: DistrictCoreConfig): EngineModule {
   const decayConfig: DistrictDecayConfig = { ...DEFAULT_DECAY, ...config.decay };
 
@@ -156,7 +158,10 @@ export function createDistrictCore(config: DistrictCoreConfig): EngineModule {
     dependsOn: ['environment-core'],
 
     register(ctx) {
-      ctx.persistence.registerNamespace('district-core', initialState);
+      ctx.persistence.registerNamespace('district-core', (world: WorldState) => {
+        decayConfigByWorld.set(world, decayConfig);
+        return initialState;
+      });
 
       // Combat raises alert pressure in the district
       ctx.events.on('combat.*', (event, world) => {
@@ -334,7 +339,8 @@ export function getDistrictThreatLevel(world: WorldState, districtId: string): n
 
 // --- Tick Processing ---
 
-function processDistrictTick(world: WorldState, decayConfig: DistrictDecayConfig): void {
+export function processDistrictTick(world: WorldState, decayConfig?: DistrictDecayConfig): void {
+  const effectiveDecay = decayConfig ?? decayConfigByWorld.get(world) ?? DEFAULT_DECAY;
   const state = getModuleState(world);
 
   for (const [districtId, district] of Object.entries(state.districts)) {
@@ -343,20 +349,20 @@ function processDistrictTick(world: WorldState, decayConfig: DistrictDecayConfig
 
     // Decay metrics toward floor
     district.alertPressure = Math.max(
-      decayConfig.floor,
-      district.alertPressure - decayConfig.decayRate,
+      effectiveDecay.floor,
+      district.alertPressure - effectiveDecay.decayRate,
     );
     district.rumorDensity = Math.max(
-      decayConfig.floor,
-      district.rumorDensity - decayConfig.decayRate * 0.5,
+      effectiveDecay.floor,
+      district.rumorDensity - effectiveDecay.decayRate * 0.5,
     );
     district.intruderLikelihood = Math.max(
-      decayConfig.floor,
-      district.intruderLikelihood - decayConfig.decayRate * 0.8,
+      effectiveDecay.floor,
+      district.intruderLikelihood - effectiveDecay.decayRate * 0.8,
     );
 
     // Commerce: baseline-seeking decay toward 50
-    const commerceDecay = decayConfig.decayRate * 0.5;
+    const commerceDecay = effectiveDecay.decayRate * 0.5;
     if (district.commerce > 50) {
       district.commerce = Math.max(50, district.commerce - commerceDecay);
     } else if (district.commerce < 50) {
@@ -364,14 +370,15 @@ function processDistrictTick(world: WorldState, decayConfig: DistrictDecayConfig
     }
 
     // Morale: baseline-seeking decay toward 50
-    const moraleDecay = decayConfig.decayRate * 0.5;
+    const moraleDecay = effectiveDecay.decayRate * 0.5;
     if (district.morale > 50) {
       district.morale = Math.max(50, district.morale - moraleDecay);
     } else if (district.morale < 50) {
       district.morale = Math.min(50, district.morale + moraleDecay);
     }
 
-    // Surveillance: count faction members present in district zones
+    // Surveillance: presence sets a [0, 100] floor; accumulated deltas above
+    // baseline decay gently toward presence baseline rather than being clobbered (F-9958cf1c).
     if (def.controllingFaction) {
       let factionPresence = 0;
       for (const zoneId of def.zoneIds) {
@@ -384,19 +391,31 @@ function processDistrictTick(world: WorldState, decayConfig: DistrictDecayConfig
           }
         }
       }
-      district.surveillance = factionPresence * 15;
+      const presenceTarget = Math.min(100, factionPresence * 15);
+      if (district.surveillance < presenceTarget) {
+        district.surveillance = presenceTarget;
+      } else if (district.surveillance > presenceTarget) {
+        district.surveillance = Math.max(
+          presenceTarget,
+          district.surveillance - effectiveDecay.decayRate,
+        );
+      }
+      district.surveillance = Math.max(0, Math.min(100, district.surveillance));
     }
 
-    // Stability: average stability of constituent zones
+    // Stability: average stability of constituent zones whenever at least one
+    // zone defines stability, preserving explicit 0 instead of `|| 5` (F-9958cf1c).
     let totalStability = 0;
     let zoneCount = 0;
+    let anyZoneHasStability = false;
     for (const zoneId of def.zoneIds) {
       if (world.zones[zoneId]) {
-        totalStability += getZoneProperty(world, zoneId, 'stability') || 5;
+        if (hasZoneProperty(world, zoneId, 'stability')) anyZoneHasStability = true;
+        totalStability += getZonePropertyOrDefault(world, zoneId, 'stability', 5);
         zoneCount++;
       }
     }
-    if (zoneCount > 0) {
+    if (zoneCount > 0 && anyZoneHasStability) {
       district.stability = totalStability / zoneCount;
     }
 

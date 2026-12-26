@@ -3,7 +3,7 @@
 // Returns ranked snippets the chat engine injects into prompts.
 // No vector DB, no hidden magic — just file-system + keyword relevance.
 
-import { readFile, readdir, stat } from 'node:fs/promises';
+import { lstat, readFile, readdir } from 'node:fs/promises';
 import { join, extname, basename, relative } from 'node:path';
 import { normalizeArtifacts, type DesignSession } from './session.js';
 import type { ChatTranscript } from './chat-types.js';
@@ -180,7 +180,8 @@ async function findProjectFiles(
 
 async function safeReadFile(path: string, maxChars = 8000): Promise<string | null> {
   try {
-    const info = await stat(path);
+    const info = await lstat(path);
+    if (info.isSymbolicLink() || !info.isFile()) return null;
     // Skip very large files
     if (info.size > 100_000) return null;
     const content = await readFile(path, 'utf-8');
@@ -332,7 +333,8 @@ async function retrieveFromTranscripts(
   const withMtimes = await Promise.all(
     files.map(async (file) => {
       try {
-        const info = await stat(file);
+        const info = await lstat(file);
+        if (info.isSymbolicLink() || !info.isFile()) return { file, mtimeMs: 0 };
         return { file, mtimeMs: info.mtimeMs };
       } catch {
         // Unreadable/vanished file — sort it last rather than throwing.

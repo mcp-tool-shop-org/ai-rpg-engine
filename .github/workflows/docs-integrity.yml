@@ -12,8 +12,8 @@ name: Docs Integrity
 # push costs seconds of Linux runner time.
 #
 # Workflow-file-count note (dogfood-swarm F-a160dfa6, assessed 2026-07-18):
-# the org rule caps repos at 2 workflow files; this repo carries 4
-# (ci.yml, docs-integrity.yml, release.yml, pages.yml). Folding this job into
+# the org rule caps repos at 2 workflow files; this repo carries 5
+# (ci.yml, docs-integrity.yml, release.yml, pages.yml, scorecard.yml). Folding this job into
 # ci.yml was evaluated and rejected: GitHub Actions has no native per-job path
 # filter, so a "clean" fold means either (a) union ci.yml's trigger paths with
 # this file's — which puts the full 2-node matrix back on every doc-only push,
@@ -54,7 +54,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # DOCS-05 compares package.json's version to the newest v* release
           # tag. Without tags the check self-skips (clearly logged) instead of

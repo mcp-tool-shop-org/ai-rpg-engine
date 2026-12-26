@@ -52,7 +52,13 @@ function rejected(action: ActionIntent, reason: string): ResolvedEvent {
   return makeEvent(action, 'action.rejected', { verb: action.verb, reason });
 }
 
-export function createDialogueCore(dialogues: DialogueDefinition[]): EngineModule {
+export type DialogueCoreOptions = {
+  /** Require speaker and actor to occupy the same zone unless action.parameters.remote === true (default: false for programmatic starter dialogue lookups). */
+  requireCoLocation?: boolean;
+};
+
+export function createDialogueCore(dialogues: DialogueDefinition[], options?: DialogueCoreOptions): EngineModule {
+  const requireCoLocation = options?.requireCoLocation === true;
   const registry: DialogueRegistry = new Map();
   for (const d of dialogues) {
     registry.set(d.id, d);
@@ -63,7 +69,7 @@ export function createDialogueCore(dialogues: DialogueDefinition[]): EngineModul
     version: '0.1.0',
 
     register(ctx) {
-      ctx.actions.registerVerb('speak', (action, world) => speakHandler(action, world, registry));
+      ctx.actions.registerVerb('speak', (action, world) => speakHandler(action, world, registry, requireCoLocation));
       ctx.actions.registerVerb('choose', (action, world) => chooseHandler(action, world, registry));
 
       ctx.persistence.registerNamespace('dialogue-core', {
@@ -79,7 +85,14 @@ function speakHandler(
   action: ActionIntent,
   world: WorldState,
   registry: DialogueRegistry,
+  requireCoLocation = false,
 ): ResolvedEvent[] {
+  const actorId = action.actorId || world.playerId;
+  const actor = world.entities[actorId];
+  if (!actor) {
+    return [rejected(action, `actor not found: ${actorId}`)];
+  }
+
   const targetId = action.targetIds?.[0];
   if (!targetId) {
     return [rejected(action, 'no one to speak to')];
@@ -88,6 +101,19 @@ function speakHandler(
   const target = world.entities[targetId];
   if (!target) {
     return [rejected(action, `${targetId} not found`)];
+  }
+
+  // F-e8500862: refuse dialogue with defeated entities (preserve non-combat NPCs whose hp is undefined)
+  if (target.resources.hp !== undefined && target.resources.hp <= 0) {
+    return [rejected(action, `${target.name} cannot speak`)];
+  }
+
+  // F-e8500862: require co-location when configured on createDialogueCore or action.parameters.requireCoLocation
+  const enforceCoLocation = requireCoLocation || action.parameters?.requireCoLocation === true;
+  const remote = action.parameters?.remote === true;
+  const actorZone = actor.zoneId ?? world.locationId;
+  if (enforceCoLocation && !remote && target.zoneId && actorZone && actorZone !== target.zoneId) {
+    return [rejected(action, `${target.name} is not here`)];
   }
 
   // Find dialogue for this NPC
@@ -169,6 +195,11 @@ function chooseHandler(
 
   if (!choice) {
     return [rejected(action, 'invalid choice')];
+  }
+
+  // F-61f6bfd8: enforce choice.condition regardless of whether selected by choiceId or choiceIndex
+  if (choice.condition && !evaluateCondition(choice.condition, world)) {
+    return [rejected(action, 'choice condition not met')];
   }
 
   const events: ResolvedEvent[] = [

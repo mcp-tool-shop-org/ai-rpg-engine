@@ -151,8 +151,14 @@ export function createProgressionCore(config?: ProgressionCoreConfig): EngineMod
 
 // --- Currency Operations ---
 
-function getProgressionState(world: WorldState): ProgressionState {
-  return (world.modules['progression-core'] ?? { currencies: {}, unlocked: {} }) as ProgressionState;
+function getProgressionState(world: WorldState, attach = false): ProgressionState {
+  const existing = world.modules['progression-core'] as ProgressionState | undefined;
+  if (existing) return existing;
+  const fresh: ProgressionState = { currencies: {}, unlocked: {} };
+  if (attach) {
+    world.modules['progression-core'] = fresh;
+  }
+  return fresh;
 }
 
 /** Get an entity's balance in a currency */
@@ -169,7 +175,7 @@ export function addCurrency(
   amount: number,
   tick: number,
 ): void {
-  const state = getProgressionState(world);
+  const state = getProgressionState(world, true);
   if (!state.currencies[entityId]) {
     state.currencies[entityId] = {};
   }
@@ -185,7 +191,10 @@ export function spendCurrency(
 ): boolean {
   const balance = getCurrency(world, entityId, currencyId);
   if (balance < amount) return false;
-  const state = getProgressionState(world);
+  const state = getProgressionState(world, true);
+  if (!state.currencies[entityId]) {
+    state.currencies[entityId] = {};
+  }
   state.currencies[entityId][currencyId] = balance - amount;
   return true;
 }
@@ -264,7 +273,7 @@ export function unlockNode(
   }
 
   // Record the unlock
-  const state = getProgressionState(world);
+  const state = getProgressionState(world, true);
   if (!state.unlocked[entityId]) {
     state.unlocked[entityId] = {};
   }

@@ -208,78 +208,101 @@
   ],
   "changes": {
     "fileCounts": {
-      "added": 12,
+      "added": 1,
       "assigned": 0,
-      "changed": 69,
+      "changed": 329,
       "moved": 0,
-      "parts": 35,
+      "parts": 37,
       "removed": 0,
       "unassigned": 0
     },
     "items": [
       {
         "kind": "door",
-        "sentence": "CI runs 5 more files than before.",
+        "sentence": "CI runs 1 more file than before.",
         "subjects": [
           ".github/workflows/ci.yml"
         ]
       },
       {
         "kind": "door",
-        "sentence": "Release runs 5 more files than before.",
+        "sentence": "Release runs 1 more file than before.",
         "subjects": [
           ".github/workflows/release.yml"
         ]
       },
       {
-        "kind": "door",
-        "sentence": "OpenSSF Scorecard (.github/workflows/scorecard.yml) is a new door. It starts on a `branch_protection_rule` event; on a schedule (`29 13 * * 2`), Tuesday at 13:29 UTC; or by hand. It runs no file this map can see.",
+        "kind": "landing",
+        "sentence": "packages/campaign-memory/package.json is now read by packages/campaign-memory/src/journal.test.ts.",
         "subjects": [
-          ".github/workflows/scorecard.yml"
+          "packages/campaign-memory/package.json",
+          "packages/campaign-memory/src/journal.test.ts"
         ]
       },
       {
         "kind": "landing",
-        "sentence": "packages/audio-director/src/index.ts is now read by packages/modules/src/browser-purity.test.ts.",
+        "sentence": "packages/character-profile/package.json is now read by packages/character-profile/src/profile.test.ts.",
         "subjects": [
-          "packages/audio-director/src/index.ts",
-          "packages/modules/src/browser-purity.test.ts"
+          "packages/character-profile/package.json",
+          "packages/character-profile/src/profile.test.ts"
         ]
       },
       {
         "kind": "landing",
-        "sentence": "packages/campaign-memory/src/index.ts is now read by packages/modules/src/browser-purity.test.ts.",
+        "sentence": "packages/core/README.md is now read by packages/core/src/wave27-capabilities.test.ts.",
         "subjects": [
-          "packages/campaign-memory/src/index.ts",
-          "packages/modules/src/browser-purity.test.ts"
+          "packages/core/README.md",
+          "packages/core/src/wave27-capabilities.test.ts"
         ]
       },
       {
         "kind": "landing",
-        "sentence": "packages/character-creation/src/index.ts is now also read by packages/modules/src/browser-purity.test.ts.",
-        "subjects": [
-          "packages/character-creation/src/index.ts",
-          "packages/modules/src/browser-purity.test.ts"
-        ]
-      },
-      {
-        "kind": "landing",
-        "sentence": "And 7 more new writers and readers of places.",
+        "sentence": "And 13 more new writers and readers of places.",
         "subjects": []
       },
       {
         "kind": "counts",
-        "sentence": "12 files added and 69 changed content, across 35 parts.",
+        "sentence": "1 file added and 329 changed content, across 37 parts.",
         "subjects": []
       }
     ],
     "since": {
-      "commit": "5151f2242c196fec6b8fe86bf55d2e59241f4624",
-      "generatedAt": "2026-12-05T18:42:46.253Z"
+      "commit": "1a416557ecffcfca56fd9933812b730960c0f481",
+      "generatedAt": "2026-12-13T00:51:20.623Z"
     },
     "unchanged": false
   },
   "changesTogether": [
+    {
+      "a": "packages/starter-colony/src/content.ts",
+      "b": "packages/starter-detective/src/content.ts",
+      "either": 10,
+      "partLabels": [
+        "starter-colony",
+        "starter-detective"
+      ],
+      "parts": [
+        "starter-colony",
+        "starter-detective"
+      ],
+      "relation": "none",
+      "shared": 10
+    },
+    {
+      "a": "packages/starter-pirate/src/content.ts",
+      "b": "packages/starter-weird-west/src/content.ts",
+      "either": 11,
+      "partLabels": [
+        "starter-pirate",
+        "starter-weird-west"
+      ],
+      "parts": [
+        "starter-pirate",
+        "starter-weird-west"
+      ],
+      "relation": "none",
+      "shared": 10
+    },
     {
       "a": "packages/cli/src/packs-fallout-sink-consequence.test.ts",
       "b": "packages/cli/src/packs-fallout-sink.test.ts",
@@ -324,46 +347,16 @@
       ],
       "relation": "inside",
       "shared": 11
-    },
-    {
-      "a": "packages/ledger-adapter/src/contracts.ts",
-      "b": "packages/ledger-adapter/src/settle/adapter.test.ts",
-      "either": 16,
-      "partLabels": [
-        "ledger-adapter",
-        "ledger-adapter"
-      ],
-      "parts": [
-        "ledger-adapter",
-        "ledger-adapter"
-      ],
-      "relation": "inside",
-      "shared": 10
-    },
-    {
-      "a": "packages/sidecar/src/protocol.ts",
-      "b": "packages/sidecar/src/server.ts",
-      "either": 20,
-      "partLabels": [
-        "sidecar",
-        "sidecar"
-      ],
-      "parts": [
-        "sidecar",
-        "sidecar"
-      ],
-      "relation": "inside",
-      "shared": 12
     }
   ],
   "changesTogetherNote": [
     "12 files changed together with their own tests, as expected.",
-    "Window: 180 days; a pair counts from 10 shared commits, since 55 source files reach 10 revisions; the floor falls to 3 when fewer than 20 do."
+    "Window: 180 days; a pair counts from 10 shared commits, since 60 source files reach 10 revisions; the floor falls to 3 when fewer than 20 do."
   ],
   "changesTogetherWithTests": 12,
-  "commit": "1a416557ecffcfca56fd9933812b730960c0f481",
+  "commit": "0f59a9bda064b6f9cca3f3654e07fb04c488bd9a",
   "defaultBranch": "main",
-  "derived": "40 parts, mostly TypeScript (811 files), JavaScript (13), GDScript (3), CSS (2) and Astro (1). Work enters through 7 doors; CI and Release each reach 35 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.",
+  "derived": "40 parts, mostly TypeScript (812 files), JavaScript (13), GDScript (3), CSS (2) and Astro (1). Work enters through 7 doors; CI and Release each reach 35 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.",
   "doors": [
     {
       "builds": [
@@ -423,7 +416,7 @@
         {
           "boundary": "cli",
           "depth": 0,
-          "files": 71
+          "files": 72
         },
         {
           "boundary": "content-schema",
@@ -732,8 +725,8 @@
         "scripts/gates.test.ts",
         "templates/starter/src/starter.test.ts"
       ],
-      "runsCount": 401,
-      "runsMore": 398,
+      "runsCount": 402,
+      "runsMore": 399,
       "sends": [
         "uploads coverage to Codecov"
       ],
@@ -802,7 +795,7 @@
         {
           "boundary": "cli",
           "depth": 0,
-          "files": 71
+          "files": 72
         },
         {
           "boundary": "content-schema",
@@ -1111,8 +1104,8 @@
         "scripts/gates.test.ts",
         "templates/starter/src/starter.test.ts"
       ],
-      "runsCount": 400,
-      "runsMore": 397,
+      "runsCount": 401,
+      "runsMore": 398,
       "sends": [
         "publishes workspace packages to npm and a container image (on a run by hand, only with dry_run false)"
       ],
@@ -1263,7 +1256,7 @@
         {
           "boundary": "pack-registry",
           "depth": 2,
-          "files": 5
+          "files": 1
         },
         {
           "boundary": "sidecar",
@@ -1348,7 +1341,7 @@
         {
           "boundary": "soundpack-core",
           "depth": 3,
-          "files": 8
+          "files": 1
         }
       ],
       "runs": [
@@ -1468,18 +1461,52 @@
       ]
     },
     {
+      "contract": true,
       "files": [
+        "packages/starter-bounty-hunter/src/content.ts",
+        "packages/starter-colony/src/content.ts",
+        "packages/starter-cyberpunk/src/content.ts",
+        "packages/starter-detective/src/content.ts",
         "packages/starter-fantasy/src/content.ts",
+        "packages/starter-gladiator/src/content.ts",
+        "packages/starter-merchant/src/content.ts",
+        "packages/starter-pirate/src/content.ts",
+        "packages/starter-ronin/src/content.ts",
+        "packages/starter-vampire/src/content.ts",
+        "packages/starter-weird-west/src/content.ts",
+        "packages/starter-zombie/src/content.ts",
         "templates/starter/src/content.ts"
       ],
       "name": "toContentPack",
       "partLabels": [
+        "starter",
+        "starter-bounty-hunter",
+        "starter-colony",
+        "starter-cyberpunk",
+        "starter-detective",
         "starter-fantasy",
-        "starter"
+        "starter-gladiator",
+        "starter-merchant",
+        "starter-pirate",
+        "starter-ronin",
+        "starter-vampire",
+        "starter-weird-west",
+        "starter-zombie"
       ],
       "parts": [
+        "starter",
+        "starter-bounty-hunter",
+        "starter-colony",
+        "starter-cyberpunk",
+        "starter-detective",
         "starter-fantasy",
-        "starter"
+        "starter-gladiator",
+        "starter-merchant",
+        "starter-pirate",
+        "starter-ronin",
+        "starter-vampire",
+        "starter-weird-west",
+        "starter-zombie"
       ]
     }
   ],
@@ -1633,18 +1660,18 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-13T00:51:20.623Z",
+  "generatedAt": "2026-12-26T01:13:03.844Z",
   "limits": [
-    "5 imports could not be resolved: `fixtures/verify_state_digest_vectors.gd` imports `res://framing.gd`; `fixtures/verify_state_digest_vectors.gd` imports `res://sidecar_client.gd`; `packages/cli/src/external-pack.ts` imports a path built at run time; and 2 more.",
-    "21 writes and 34 reads use paths built at run time and are not named here.",
+    "21 imports could not be resolved: `fixtures/verify_state_digest_vectors.gd` imports `res://framing.gd`; `fixtures/verify_state_digest_vectors.gd` imports `res://sidecar_client.gd`; `packages/asset-registry/src/file-store.test.ts` imports `./browser.js`, which is not in this repository; and 18 more.",
+    "12 writes and 44 reads use paths built at run time and are not named here.",
     "1 write goes to places this repository does not track, so it is not listed as generated.",
-    "7 writes and 112 reads go to a path their caller passes, not to this repository.",
+    "11 writes and 124 reads go to a path their caller passes, not to this repository.",
     "16 writes and 13 reads go to the directory the command is run in or a path their caller passes, not to this repository.",
-    "12 writes and 9 reads go to the directory the command is run in, not to this repository.",
+    "14 writes and 10 reads go to the directory the command is run in, not to this repository.",
     "6 writes and 3 reads go to a temporary directory, not to this repository.",
     "4 commands are built at run time and not followed, 3 of them in tests.",
-    "CI runs or checks 442 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 442.",
-    "Release runs or checks 441 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 441."
+    "CI runs or checks 443 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 443.",
+    "Release runs or checks 442 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 442."
   ],
   "mainDoor": ".github/workflows/ci.yml",
   "partLabels": {
@@ -1900,26 +1927,26 @@
   ],
   "summary": null,
   "summaryFrom": null,
-  "testFiles": 399,
+  "testFiles": 400,
   "testedBy": {
     "asset-registry": 6,
     "audio-director": 3,
     "campaign-memory": 7,
     "character-creation": 117,
     "character-profile": 12,
-    "cli": 44,
-    "content-schema": 192,
-    "core": 286,
+    "cli": 45,
+    "content-schema": 193,
+    "core": 289,
     "equipment": 159,
     "image-gen": 6,
     "ledger-adapter": 17,
-    "modules": 240,
+    "modules": 241,
     "ollama": 39,
     "pack-registry": 105,
     "presentation": 6,
     "rumor-system": 3,
     "scripts": 1,
-    "sidecar": 16,
+    "sidecar": 17,
     "soundpack-core": 8,
     "starter": 3,
     "starter-bounty-hunter": 34,
@@ -1937,7 +1964,7 @@
     "terminal-ui": 28
   },
   "testedCodeParts": 33,
-  "unnamedWrites": 21,
+  "unnamedWrites": 12,
   "unread": [
     {
       "place": "docs/c0-alignment/intake-table.json",

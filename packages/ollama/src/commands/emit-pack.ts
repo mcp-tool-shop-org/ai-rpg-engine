@@ -1,9 +1,10 @@
 // Command: emit-pack — walk session YAML + project files into a ContentPack JSON.
 // No LLM. loadContent is the fail-closed gate; --write is refused when invalid.
 
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import { extname, join, relative, resolve } from 'node:path';
 import { loadContent, type ContentPack, type LoadResult } from '@ai-rpg-engine/content-schema';
+import { withinRootReal } from '../apply-preview.js';
 import { parseYamlish } from '../validators.js';
 import { sessionSlug, type SessionArtifacts } from '../session.js';
 
@@ -173,6 +174,12 @@ export function classifyDocument(parsed: unknown, filePath = ''): ClassifiedDoc 
 
 async function walkFiles(root: string): Promise<string[]> {
   const out: string[] = [];
+  const visitedDirs = new Set<string>();
+  try {
+    visitedDirs.add(await realpath(root));
+  } catch {
+    visitedDirs.add(resolve(root));
+  }
   const stack: string[] = [root];
   while (stack.length > 0 && out.length < MAX_FILES) {
     const dir = stack.pop()!;
@@ -191,11 +198,19 @@ async function walkFiles(root: string): Promise<string[]> {
       const full = join(dir, name);
       let info;
       try {
-        info = await stat(full);
+        info = await lstat(full);
       } catch {
         continue;
       }
+      if (info.isSymbolicLink()) continue;
       if (info.isDirectory()) {
+        try {
+          const realDir = await realpath(full);
+          if (visitedDirs.has(realDir)) continue;
+          visitedDirs.add(realDir);
+        } catch {
+          continue;
+        }
         stack.push(full);
         continue;
       }
@@ -565,7 +580,16 @@ export async function assembleContentPack(
   const root = resolve(projectRoot);
   const files = await walkFiles(root);
   const extra = options.extraPaths ?? [];
-  const all = [...new Set([...files, ...extra.map((p) => resolve(root, p))])];
+  const safeExtra: string[] = [];
+  for (const p of extra) {
+    const resolved = resolve(root, p);
+    if (!(await withinRootReal(resolved, root))) {
+      notes.push(`skipped out-of-root extraPath: ${p}`);
+      continue;
+    }
+    safeExtra.push(resolved);
+  }
+  const all = [...new Set([...files, ...safeExtra])];
 
   for (const file of all) {
     let raw: string;

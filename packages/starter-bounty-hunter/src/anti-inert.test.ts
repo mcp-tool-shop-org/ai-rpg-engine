@@ -118,6 +118,24 @@ describe('anti-inert: collar', () => {
     engine.world.entities[PLAYER].resources.warrant = 0;
     expect(rejection(submit(engine, 'collar', {}, ['rookery-runner']))).toContain('not enough warrant');
   });
+
+  it('refuses self-collaring even at low HP with sufficient warrant (F-06413b7f)', () => {
+    const engine = boot();
+    engine.world.entities[PLAYER].resources.hp = 2;
+    engine.world.entities[PLAYER].resources.maxHp = 20;
+    expect(rejection(submit(engine, 'collar', {}, [PLAYER]))).toContain('cannot collar yourself');
+    expect(getPursuitState(engine.world).marks).toEqual([]);
+  });
+
+  it('refuses a target lacking explicit maxHp instead of falling back to current hp (F-06413b7f)', () => {
+    const engine = boot();
+    standWith(engine, 'rookery-runner');
+    const runner = engine.world.entities['rookery-runner'];
+    runner.resources.hp = 2;
+    delete runner.resources.maxHp;
+    expect(rejection(submit(engine, 'collar', {}, ['rookery-runner']))).toContain('no maxHp');
+    expect(getPursuitState(engine.world).marks).toEqual([]);
+  });
 });
 
 describe('anti-inert: impeach', () => {
@@ -163,6 +181,15 @@ describe('anti-inert: informant', () => {
     expect(reason).toContain('costs');
     expect(reason).toMatch(/\d/);
   });
+
+  it('refuses nonexistent target without charging coin or infamy (F-0baa6e48)', () => {
+    const engine = boot();
+    const coin = res(engine, 'coin');
+    const infamy = res(engine, 'infamy');
+    expect(rejection(submit(engine, 'informant', {}, ['ghost-nobody']))).toContain('nobody knows');
+    expect(res(engine, 'coin')).toBe(coin);
+    expect(res(engine, 'infamy')).toBe(infamy);
+  });
 });
 
 describe('anti-inert: fence', () => {
@@ -202,6 +229,14 @@ describe('anti-inert: post-bounty', () => {
     const engine = boot();
     submit(engine, 'post-bounty', {}, ['nightman']);
     expect(rejection(submit(engine, 'post-bounty', {}, ['nightman']))).toContain('already a price');
+  });
+
+  it('refuses nonexistent target without spending warrant (F-0baa6e48)', () => {
+    const engine = boot();
+    const warrant = res(engine, 'warrant');
+    expect(rejection(submit(engine, 'post-bounty', {}, ['ghost-nobody']))).toContain('nobody knows');
+    expect(res(engine, 'warrant')).toBe(warrant);
+    expect(getPursuitState(engine.world).posted).toEqual([]);
   });
 });
 

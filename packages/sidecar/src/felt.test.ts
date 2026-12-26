@@ -103,4 +103,36 @@ describe('FeltPresenter', () => {
     expect(JSON.stringify(payload)).not.toMatch(/Halle does not look up/);
     expect((payload as { asides?: unknown }).asides).toBeUndefined();
   });
+
+  it('guards non-finite world.meta.tick and scales after-text timing to real narration/speaker text (F-bfbb1f6a)', () => {
+    const felt = new FeltPresenter();
+    const w = worldOf();
+    // Play a combat hit at tick=0, then present again with NaN tick — cooldown must NOT be bypassed
+    const hitEvt = bearing({
+      type: 'combat.damage.applied',
+      presentation: { channels: ['objective'], soundCues: ['combat.hit'] },
+    });
+    w.meta.tick = 0;
+    const first = felt.present(w, [hitEvt]);
+    expect(first.audio.filter((c) => c.domain === 'sfx')).toHaveLength(1);
+
+    w.meta.tick = Number.NaN;
+    const second = felt.present(w, [hitEvt]);
+    expect(second.audio.filter((c) => c.domain === 'sfx')).toHaveLength(0);
+
+    // Real text length (10 words -> 4000ms + 100ms = 4100ms) instead of hardcoded 500ms
+    w.meta.tick = 10;
+    const victoryPayload = felt.present(w, [
+      bearing({
+        type: 'combat.encounter.cleared',
+        payload: {
+          text: 'The final guardian collapses into ash across the broken flagstones.',
+        },
+        presentation: { channels: ['objective'], soundCues: ['combat.victory'] },
+      }),
+    ]);
+    const victorySfx = victoryPayload.audio.find((c) => c.domain === 'sfx');
+    expect(victorySfx).toBeDefined();
+    expect(victorySfx!.timing).toBeGreaterThan(1000);
+  });
 });

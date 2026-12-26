@@ -9,6 +9,9 @@ import {
   promptMenu,
   promptOptionalMenu,
   promptMultiSelect,
+  promptConfirm,
+  promptLine,
+  closeReadline,
   paddedMenuIndex,
   queueInputLine,
   drainInputQueue,
@@ -149,5 +152,40 @@ describe('promptMultiSelect group headers (F-3414d208)', () => {
       { min: 1, max: 1 },
     );
     expect(logs.join('\n')).toContain('[Flaws]');
+  });
+});
+
+describe('prompts hardening (F-38b160ab, F-39cbb2df, F-65a48dc9)', () => {
+  beforeEach(() => {
+    drainInputQueue();
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+  });
+
+  afterEach(() => {
+    closeReadline();
+    drainInputQueue();
+    vi.restoreAllMocks();
+  });
+
+  it('F-38b160ab: promptConfirm re-prompts on non-yes/no words like "yellow" and "maybe"', async () => {
+    queueInputLine('yellow');
+    queueInputLine('maybe');
+    queueInputLine('n');
+    expect(await promptConfirm('Continue?', true)).toBe(false);
+
+    queueInputLine('YES');
+    expect(await promptConfirm('Continue?', false)).toBe(true);
+
+    queueInputLine('');
+    expect(await promptConfirm('Continue?', true)).toBe(true);
+  });
+
+  it('F-39cbb2df: concurrent promptLine calls resolve in FIFO order without hanging', async () => {
+    const p1 = promptLine('first> ');
+    const p2 = promptLine('second> ');
+    queueInputLine('alpha');
+    queueInputLine('beta');
+    expect(await Promise.all([p1, p2])).toEqual(['alpha', 'beta']);
   });
 });

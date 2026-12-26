@@ -240,4 +240,39 @@ describe('validateNarrationPlan', () => {
       })).toBe(false);
     });
   });
+
+  describe('null/primitive sfx elements and array rejection (F-0a1719f3)', () => {
+    it('rejects null, primitive, and array elements in sfx[] without throwing', () => {
+      let errors: ReturnType<typeof validateNarrationPlan> = [];
+      expect(() => {
+        errors = validateNarrationPlan({
+          ...validPlan,
+          sfx: [null, 'boom', []],
+        });
+      }).not.toThrow();
+      expect(errors.some((e) => e.field === 'sfx[0]')).toBe(true);
+      expect(errors.some((e) => e.field === 'sfx[1]')).toBe(true);
+      expect(errors.some((e) => e.field === 'sfx[2]')).toBe(true);
+      expect(isValidNarrationPlan({ ...validPlan, sfx: [null] })).toBe(false);
+    });
+
+    it('rejects arrays at root, ambientLayers[i], uiEffects[i], speaker, musicCue, and voiceProfile', () => {
+      expect(validateNarrationPlan([])).toEqual([
+        { field: 'root', message: 'NarrationPlan must be an object' },
+      ]);
+      const errs = validateNarrationPlan({
+        ...validPlan,
+        ambientLayers: [[]],
+        uiEffects: [[]],
+        speaker: [],
+        musicCue: [],
+        voiceProfile: [],
+      });
+      expect(errs.some((e) => e.field === 'ambientLayers[0]')).toBe(true);
+      expect(errs.some((e) => e.field === 'uiEffects[0]')).toBe(true);
+      expect(errs.some((e) => e.field === 'speaker')).toBe(true);
+      expect(errs.some((e) => e.field === 'musicCue')).toBe(true);
+      expect(errs.some((e) => e.field === 'voiceProfile')).toBe(true);
+    });
+  });
 });

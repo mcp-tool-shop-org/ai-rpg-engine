@@ -37,15 +37,19 @@ function isNonNegativeFinite(value: unknown): value is number {
   return isFiniteNumber(value) && value >= 0;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 /** Validate a NarrationPlan, returning errors if any. */
 export function validateNarrationPlan(plan: unknown): ValidationError[] {
   const errors: ValidationError[] = [];
 
-  if (!plan || typeof plan !== 'object') {
+  if (!isPlainObject(plan)) {
     return [{ field: 'root', message: 'NarrationPlan must be an object' }];
   }
 
-  const p = plan as Record<string, unknown>;
+  const p = plan;
 
   if (typeof p.sceneText !== 'string' || p.sceneText.length === 0) {
     errors.push({ field: 'sceneText', message: 'sceneText must be a non-empty string' });
@@ -70,7 +74,11 @@ export function validateNarrationPlan(plan: unknown): ValidationError[] {
     errors.push({ field: 'sfx', message: 'sfx must be an array' });
   } else {
     for (let i = 0; i < p.sfx.length; i++) {
-      const sfx = p.sfx[i] as Record<string, unknown>;
+      const sfx = p.sfx[i];
+      if (!isPlainObject(sfx)) {
+        errors.push({ field: `sfx[${i}]`, message: 'sfx entry must be an object' });
+        continue;
+      }
       if (typeof sfx.effectId !== 'string') {
         errors.push({ field: `sfx[${i}].effectId`, message: 'effectId must be a string' });
       }
@@ -87,8 +95,8 @@ export function validateNarrationPlan(plan: unknown): ValidationError[] {
     errors.push({ field: 'ambientLayers', message: 'ambientLayers must be an array' });
   } else {
     for (let i = 0; i < p.ambientLayers.length; i++) {
-      const layer = p.ambientLayers[i] as Record<string, unknown>;
-      if (!layer || typeof layer !== 'object') {
+      const layer = p.ambientLayers[i];
+      if (!isPlainObject(layer)) {
         errors.push({ field: `ambientLayers[${i}]`, message: 'ambientLayers entry must be an object' });
         continue;
       }
@@ -114,8 +122,8 @@ export function validateNarrationPlan(plan: unknown): ValidationError[] {
     errors.push({ field: 'uiEffects', message: 'uiEffects must be an array' });
   } else {
     for (let i = 0; i < p.uiEffects.length; i++) {
-      const effect = p.uiEffects[i] as Record<string, unknown>;
-      if (!effect || typeof effect !== 'object') {
+      const effect = p.uiEffects[i];
+      if (!isPlainObject(effect)) {
         errors.push({ field: `uiEffects[${i}]`, message: 'uiEffects entry must be an object' });
         continue;
       }
@@ -142,8 +150,8 @@ export function validateNarrationPlan(plan: unknown): ValidationError[] {
   // flowed into audio-director's scheduler as undefined fields instead of
   // being rejected at this documented untrusted-input boundary.
   if (p.speaker !== undefined) {
-    const speaker = p.speaker as Record<string, unknown>;
-    if (!speaker || typeof speaker !== 'object') {
+    const speaker = p.speaker;
+    if (!isPlainObject(speaker)) {
       errors.push({ field: 'speaker', message: 'speaker must be an object when present' });
     } else {
       if (typeof speaker.entityId !== 'string') {
@@ -165,8 +173,8 @@ export function validateNarrationPlan(plan: unknown): ValidationError[] {
   }
 
   if (p.musicCue !== undefined) {
-    const musicCue = p.musicCue as Record<string, unknown>;
-    if (!musicCue || typeof musicCue !== 'object') {
+    const musicCue = p.musicCue;
+    if (!isPlainObject(musicCue)) {
       errors.push({ field: 'musicCue', message: 'musicCue must be an object when present' });
     } else {
       if (!VALID_MUSIC_ACTIONS.includes(musicCue.action as string)) {
@@ -197,8 +205,8 @@ export function validateNarrationPlan(plan: unknown): ValidationError[] {
   }
 
   if (p.voiceProfile !== undefined) {
-    const voiceProfile = p.voiceProfile as Record<string, unknown>;
-    if (!voiceProfile || typeof voiceProfile !== 'object') {
+    const voiceProfile = p.voiceProfile;
+    if (!isPlainObject(voiceProfile)) {
       errors.push({ field: 'voiceProfile', message: 'voiceProfile must be an object when present' });
     } else {
       if (typeof voiceProfile.voiceId !== 'string') {

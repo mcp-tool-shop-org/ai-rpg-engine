@@ -218,19 +218,37 @@ check('.gitignore ignores .signalfire/', () => {
 });
 
 // ---------------------------------------------------------------------------
-// HANDBOOK-SYNC — the REVERSE half of DOCS-02. DOCS-02 (above) asserts every
-// canonical chapter is rendered on the site (forward parity). This adds the
-// reverse guard: a chapter on the public site must have a canonical source,
-// so site-only orphans (content with no maintained source of truth) surface
-// instead of drifting silently. `beginners.md` is the one intentional
-// site-only page (a Starlight getting-started with no canonical counterpart).
-// Neither gate checks per-chapter CONTENT divergence — that needs generation,
-// a separate initiative, not a chapter-set parity check.
+// HANDBOOK-SYNC — the REVERSE half of DOCS-02 PLUS normalized-body parity.
+// DOCS-02 (above) asserts every canonical chapter is rendered on the site
+// (forward parity). This adds:
+//   1. reverse parity: every site chapter (except `beginners.md`) has a
+//      canonical source in `docs/handbook/`.
+//   2. normalized-body parity: strips YAML frontmatter, optional leading `# H1`,
+//      CRLF->LF, trailing whitespace, and `.md` relative link suffixes before
+//      comparing bodies so canonical and site chapters cannot silently diverge.
 // ---------------------------------------------------------------------------
-console.log('HANDBOOK-SYNC site mirror -> canonical (reverse parity)');
+console.log('HANDBOOK-SYNC site mirror <-> canonical (parity + normalized body)');
 const SITE_ONLY = new Set(['beginners.md']);
 const chapters = (dir) =>
   new Set(readdirSync(join(root, dir)).filter((f) => f.endsWith('.md')));
+
+function normalizeHandbookBody(raw) {
+  let body = raw.replace(/\r\n/g, '\n');
+  // Strip leading YAML frontmatter block if present.
+  body = body.replace(/^---\n[\s\S]*?\n---\n+/, '');
+  // Strip optional leading `# H1` title line (Starlight renders `title:` from frontmatter).
+  body = body.replace(/^# [^\n]+\n+/, '');
+  // Normalize `.md` extensions on relative markdown links so site routes match canonical files.
+  body = body.replace(/\]\((?!https?:\/\/|mailto:|#)([^)\s#]+?)\.md(#[^)]*)?\)/g, ']($1$2)');
+  // Trim trailing whitespace per line and collapse leading/trailing blank lines.
+  body = body
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+$/, ''))
+    .join('\n')
+    .trim();
+  return body;
+}
+
 check('docs/handbook and site mirror carry the same chapter set', () => {
   const canon = chapters('docs/handbook');
   const site = chapters('site/src/content/docs/handbook');
@@ -245,6 +263,27 @@ check('docs/handbook and site mirror carry the same chapter set', () => {
     missingFromCanon.length,
     0,
     `chapters in the site mirror with no canonical source: ${missingFromCanon.join(', ')}`,
+  );
+});
+
+check('docs/handbook and site mirror match on normalized body text', () => {
+  const canon = chapters('docs/handbook');
+  const site = chapters('site/src/content/docs/handbook');
+  const diverged = [];
+  for (const f of [...canon].sort()) {
+    if (!site.has(f)) continue;
+    const canonBody = normalizeHandbookBody(read(join('docs/handbook', f)));
+    const siteBody = normalizeHandbookBody(read(join('site/src/content/docs/handbook', f)));
+    if (canonBody !== siteBody) {
+      const cLines = canonBody.split('\n').length;
+      const sLines = siteBody.split('\n').length;
+      diverged.push(`${f} (canon ${cLines} lines vs site ${sLines} lines)`);
+    }
+  }
+  assert.equal(
+    diverged.length,
+    0,
+    `normalized body drift between docs/handbook and site mirror:\n    ${diverged.join('\n    ')}`,
   );
 });
 

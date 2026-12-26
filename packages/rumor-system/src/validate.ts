@@ -46,12 +46,16 @@ export function validateRumor(rumor: unknown): ValidationError[] {
   }
   if (!Array.isArray(r.spreadPath)) {
     errors.push({ field: 'spreadPath', message: 'must be an array' });
+  } else if (!r.spreadPath.every((e) => typeof e === 'string')) {
+    errors.push({ field: 'spreadPath', message: 'entries must be strings' });
   }
   if (!Number.isFinite(r.mutationCount) || (r.mutationCount as number) < 0) {
     errors.push({ field: 'mutationCount', message: 'must be a finite non-negative number' });
   }
   if (!Array.isArray(r.factionUptake)) {
     errors.push({ field: 'factionUptake', message: 'must be an array' });
+  } else if (!r.factionUptake.every((e) => typeof e === 'string')) {
+    errors.push({ field: 'factionUptake', message: 'entries must be strings' });
   }
   if (!(VALID_STATUSES as readonly string[]).includes(r.status as string)) {
     errors.push({ field: 'status', message: `must be one of: ${VALID_STATUSES.join(', ')}` });

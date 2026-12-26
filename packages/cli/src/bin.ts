@@ -59,51 +59,53 @@ export const CHECKPOINT_KEEP = 5;
 
 const CHECKPOINT_FILE_RE = /^checkpoint-(\d+)\.json$/;
 
-function printHelp() {
-  console.log(`ai-rpg-engine v${version} — simulation-first RPG toolkit`);
-  console.log('');
-  console.log('Usage: ai-rpg-engine [command]');
-  console.log('');
-  console.log('Commands:');
-  console.log('  run [path]     Start a game (default). With no path: choose a bundled starter.');
-  console.log('                 With a path: load a scaffolded/built game module at that path.');
-  console.log('                 If a save exists for the selected game, offers Continue / New game.');
-  console.log('  packs          List installed starter ids (id, name, tagline). --json for an array.');
-  console.log('  validate       Validate a content pack JSON file (errors + advisories)');
-  console.log('  scaffold       Write a minimal valid content stub (ability/zone/quest/status/dialogue/entity/item/hazard)');
-  console.log('  profile        Validate a profile/profile-set JSON, or scaffold a starter profile');
-  console.log('  create-starter Scaffold a new starter from template');
-  console.log('  replay         Restore the save and RESUME PLAY. (--replay is accepted but');
-  console.log('                 re-simulation is not supported: the save is restored instead.)');
-  console.log('                 --list-checkpoints lists saved checkpoints, newest first.');
-  console.log('                 --checkpoint <n|file>  restore that checkpoint instead of save.json.');
-  console.log('                 --pack <path|id>  pack for a save whose gameId is not bundled');
-  console.log('                 (create-starter / run <path> saves). A positional save path is');
-  console.log('                 accepted the same way inspect-save takes one.');
-  console.log('  inspect-save   Validate a save through the same checks Continue uses, then');
-  console.log('                 summarize it (world, player, globals, recent events).');
-  console.log('                 With a path: inspect that save file instead of the default.');
-  console.log('                 --json prints the save-summary fields as one JSON object.');
-  console.log('  audit-content  Dev tool: load a combat-content JSON file and print a');
-  console.log('                 content-audit report (encounter/boss/region/project balance).');
-  console.log('                 --json prints the six audit sections as data.');
-  console.log('  version        Print version');
-  console.log('  help           Show this help');
-  console.log('');
-  console.log('Flags:');
-  console.log('  --seed <n>     With run: fix the world seed (replay a specific run exactly).');
-  console.log('                 --seed=<n> is accepted too. Omitted, each new session mints and prints its own.');
-  console.log('  --pack <id>    With run: start that bundled starter (exact meta.id match).');
-  console.log('                 Unknown ids are refused (same voice as a bad --seed).');
-  console.log('  --list-packs   With run: print installed starter ids and exit (no readline).');
-  console.log('  --default-hero With run: skip character creation; keep the pack\'s authored player.');
-  console.log('  --random-hero  With run: skip the wizard; install suggestBuild(catalog, SeededRNG(seed)).');
-  console.log('                 Cannot combine with --default-hero.');
-  console.log('  --json         With validate, inspect-save, audit-content, packs, or profile validate: machine JSON.');
-  console.log('                 Not accepted on interactive run or profile scaffold.');
-  console.log('  --ascii, --plain  7-bit glyphs (also ASCII_ONLY=1 or TERM=dumb). Color stays on NO_COLOR.');
-  console.log('  --version, -v  Print version');
-  console.log('  --help, -h     Show this help');
+function printHelp(log: (msg: string) => void = console.log) {
+  log(`ai-rpg-engine v${version} — simulation-first RPG toolkit`);
+  log('');
+  log('Usage: ai-rpg-engine [command]');
+  log('');
+  log('Commands:');
+  log('  run [path]     Start a game (default). With no path: choose a bundled starter.');
+  log('                 With a path: load a scaffolded/built game module at that path.');
+  log('                 If a save exists for the selected game, offers Continue / New game.');
+  log('  packs          List installed starter ids (id, name, tagline). --json for an array.');
+  log('  sidecar        Run the simulation as a JSON-RPC server (stdio or --listen TCP).');
+  log('                 Use `ai-rpg-engine sidecar --help` for transport and content flags.');
+  log('  validate       Validate a content pack JSON file (errors + advisories)');
+  log('  scaffold       Write a minimal valid content stub (ability/zone/quest/status/dialogue/entity/item/hazard)');
+  log('  profile        Validate a profile/profile-set JSON, or scaffold a starter profile');
+  log('  create-starter Scaffold a new starter from template');
+  log('  replay         Restore the save and RESUME PLAY. (--replay is accepted but');
+  log('                 re-simulation is not supported: the save is restored instead.)');
+  log('                 --list-checkpoints lists saved checkpoints, newest first.');
+  log('                 --checkpoint <n|file>  restore that checkpoint instead of save.json.');
+  log('                 --pack <path|id>  pack for a save whose gameId is not bundled');
+  log('                 (create-starter / run <path> saves). A positional save path is');
+  log('                 accepted the same way inspect-save takes one.');
+  log('  inspect-save   Validate a save through the same checks Continue uses, then');
+  log('                 summarize it (world, player, globals, recent events).');
+  log('                 With a path: inspect that save file instead of the default.');
+  log('                 --json prints the save-summary fields as one JSON object.');
+  log('  audit-content  Dev tool: load a combat-content JSON file and print a');
+  log('                 content-audit report (encounter/boss/region/project balance).');
+  log('                 --json prints the six audit sections as data.');
+  log('  version        Print version');
+  log('  help           Show this help');
+  log('');
+  log('Flags:');
+  log('  --seed <n>     With run: fix the world seed (replay a specific run exactly).');
+  log('                 --seed=<n> is accepted too. Omitted, each new session mints and prints its own.');
+  log('  --pack <id>    With run: start that bundled starter (exact meta.id match).');
+  log('                 Unknown ids are refused (same voice as a bad --seed).');
+  log('  --list-packs   With run: print installed starter ids and exit (no readline).');
+  log('  --default-hero With run: skip character creation; keep the pack\'s authored player.');
+  log('  --random-hero  With run: skip the wizard; install suggestBuild(catalog, SeededRNG(seed)).');
+  log('                 Cannot combine with --default-hero.');
+  log('  --json         With validate, inspect-save, audit-content, packs, or profile validate: machine JSON.');
+  log('                 Not accepted on interactive run or profile scaffold.');
+  log('  --ascii, --plain  7-bit glyphs (also ASCII_ONLY=1 or TERM=dumb). Color stays on NO_COLOR.');
+  log('  --version, -v  Print version');
+  log('  --help, -h     Show this help');
 }
 
 // --- Run seeds (F-SEED-combat-rolls-seed-blind) ------------------------------
@@ -146,7 +148,7 @@ export type ParsedRunArgs =
   | { ok: false; message: string; hint: string; code: 'INVALID_SEED' | 'INVALID_FLAG' | 'INVALID_PACK' };
 
 const RUN_FLAG_HINT =
-  `run accepts --seed <n> or --seed=<n> (0-${MAX_SEED}), --pack <id>, --list-packs, --default-hero, --random-hero, and --ascii. Unknown flags are refused so a typo cannot be mistaken for a pack path.`;
+  `run accepts --seed <n> or --seed=<n> (0-${MAX_SEED}), --pack <id>, --list-packs, --default-hero, --random-hero, --ascii, and --plain. Unknown flags are refused so a typo cannot be mistaken for a pack path.`;
 
 /**
  * Parse `run` arguments: an optional pack path (first non-flag token, as
@@ -218,6 +220,13 @@ export function parseRunArgs(runArgs: string[]): ParsedRunArgs {
       };
     } else if (pathArg === null) {
       pathArg = arg;
+    } else {
+      return {
+        ok: false,
+        code: 'INVALID_FLAG',
+        message: `Unexpected argument "${arg}".`,
+        hint: RUN_FLAG_HINT,
+      };
     }
   }
   if (defaultHero && randomHero) {
@@ -296,10 +305,12 @@ async function main() {
       if (code !== 0) process.exit(code);
       return;
     }
-    case 'scaffold':
-      runScaffold(args.slice(1));
+    case 'scaffold': {
+      const code = runScaffold(args.slice(1));
       closeReadline();
+      if (code !== 0) process.exit(code);
       return;
+    }
     case 'profile': {
       // runProfile returns the exit code (0 ok / 1 errors-or-usage) rather than
       // exiting itself, so it stays unit-testable. The bin turns it into the process code.
@@ -308,20 +319,25 @@ async function main() {
       if (code !== 0) process.exit(code);
       return;
     }
-    case 'create-starter':
-      runCreateStarter(args.slice(1));
+    case 'create-starter': {
+      const code = runCreateStarter(args.slice(1));
       closeReadline();
+      if (code !== 0) process.exit(code);
       return;
+    }
     case 'replay': {
       // F1c: a restored game is PLAYABLE. replayGame() restores and returns
-      // the live session; the shared prompt loop takes over instead of the
-      // old print-summary-and-exit dead end. (--replay re-simulation retired
-      // in v2.7 — see replayGame; resim parity is v2.8 work.)
+      // the live session (or a numeric exit code on error / --list-checkpoints);
+      // the shared prompt loop takes over instead of the old print-summary-and-exit
+      // dead end. (--replay re-simulation retired in v2.7 — see replayGame.)
       const restored = await replayGame(args.slice(1));
-      if (restored) {
-        await playSessions(restored, restored.pack);
-        console.log('\n  Farewell, wanderer.\n');
+      if (typeof restored === 'number') {
+        closeReadline();
+        if (restored !== 0) process.exit(restored);
+        return;
       }
+      await playSessions(restored, restored.pack);
+      console.log('\n  Farewell, wanderer.\n');
       closeReadline();
       process.exit(0);
       return;
@@ -333,7 +349,42 @@ async function main() {
       // exiting itself — the runValidate/runProfile contract.
       const rest = args.slice(1);
       const json = rest.includes('--json') || rest.some((a) => a.startsWith('--json='));
-      const savePath = rest.find((a) => !a.startsWith('-'));
+      for (const arg of rest) {
+        if (!arg.startsWith('-')) continue;
+        if (arg === '--json' || arg.startsWith('--json=') || arg === '--ascii' || arg === '--plain') continue;
+        if (json) {
+          console.log(JSON.stringify({
+            ok: false,
+            code: 'INVALID_FLAG',
+            message: `Unknown flag "${arg}".`,
+            hint: 'inspect-save accepts an optional <path> and --json.',
+          }));
+        } else {
+          console.error(`  ${glyphsFor().errorMark} [INVALID_FLAG] Unknown flag "${arg}".`);
+          console.error('  Hint: inspect-save accepts an optional <path> and --json.');
+        }
+        closeReadline();
+        process.exit(1);
+        return;
+      }
+      const positionals = rest.filter((a) => !a.startsWith('-'));
+      if (positionals.length > 1) {
+        if (json) {
+          console.log(JSON.stringify({
+            ok: false,
+            code: 'INVALID_FLAG',
+            message: `Unexpected extra argument "${positionals[1]}".`,
+            hint: 'inspect-save accepts at most one <path>.',
+          }));
+        } else {
+          console.error(`  ${glyphsFor().errorMark} [INVALID_FLAG] Unexpected extra argument "${positionals[1]}".`);
+          console.error('  Hint: inspect-save accepts at most one <path>.');
+        }
+        closeReadline();
+        process.exit(1);
+        return;
+      }
+      const savePath = positionals[0];
       const code = runInspectSave(savePath, {
         log: (m) => console.log(m),
         error: (m) => console.error(m),
@@ -354,8 +405,8 @@ async function main() {
       return;
     }
     default:
-      console.log(`Unknown command: ${command}`);
-      printHelp();
+      console.error(`Unknown command: ${command}`);
+      printHelp(console.error);
       closeReadline();
       process.exit(1);
   }
@@ -647,8 +698,48 @@ export function renderFrame(
 export type SessionOutcome = 'quit' | 'new-game';
 
 /**
+ * Compaction-safe watermark for slicing newly emitted events off `world.eventLog`.
+ * Tracks the last event id present before an action/round so retention compaction
+ * (`event.log.compacted`) cannot silently drop narration or miss rejections by
+ * shrinking `eventLog.length` below a pre-captured numeric offset.
+ */
+export type EventCursor = {
+  lastEventId: string | null;
+  length: number;
+};
+
+export function captureEventCursor(eventLog: readonly { id?: string }[]): EventCursor {
+  const len = eventLog.length;
+  const last = len > 0 ? eventLog[len - 1] : undefined;
+  return {
+    lastEventId: typeof last?.id === 'string' && last.id.length > 0 ? last.id : null,
+    length: len,
+  };
+}
+
+export function eventsSinceCursor<T extends { id?: string }>(
+  eventLog: readonly T[],
+  cursor: EventCursor | number,
+): T[] {
+  if (typeof cursor === 'number') {
+    if (cursor > eventLog.length) return eventLog.slice(0);
+    return eventLog.slice(cursor);
+  }
+  if (cursor.lastEventId === null) {
+    return eventLog.slice(0);
+  }
+  for (let i = eventLog.length - 1; i >= 0; i--) {
+    if (eventLog[i].id === cursor.lastEventId) {
+      return eventLog.slice(i + 1);
+    }
+  }
+  // Prior marker was compacted away — return surviving post-compaction events.
+  return eventLog.slice(0);
+}
+
+/**
  * FU-2: narrate one action round. The round's events — everything the
- * eventLog gained since `logLenBefore` (the player's action plus the NPC
+ * eventLog gained since `cursorBefore` (the player's action plus the NPC
  * responses it provoked) — are presented as ONE turn, per the presenter's
  * contract ("an eventLog slice since the previous present"), and the styled
  * narration prints on its own line. An empty delta prints nothing.
@@ -662,10 +753,10 @@ export type SessionOutcome = 'quit' | 'new-game';
 export function narrateRound(
   presenter: TurnPresenter,
   engine: Engine,
-  logLenBefore: number,
+  cursorBefore: EventCursor | number,
   print: (line: string) => void,
 ): void {
-  const delta = engine.world.eventLog.slice(logLenBefore);
+  const delta = eventsSinceCursor(engine.world.eventLog, cursorBefore);
   if (delta.length === 0) return;
   const presented = presenter.present(engine.world, delta);
   print(`  ${presented.styledNarration}`);
@@ -786,7 +877,7 @@ async function runSession(engine: Engine, pack: LoadedPack): Promise<SessionOutc
     // rendered on screen (dialogue suppresses the whole extras layer) can
     // therefore never be parsed as a selection.
     const extras = computeExtras(liveEngine, pack);
-    const logLenBefore = liveEngine.world.eventLog.length;
+    const cursorBefore = captureEventCursor(liveEngine.world.eventLog);
     const result = handlePlayerInput(liveEngine, input, { ruleset: pack.ruleset, extras, pack });
     if (result.kind === 'quit') {
       const decision = await confirmUnsavedQuit(liveEngine, dirty);
@@ -820,7 +911,7 @@ async function runSession(engine: Engine, pack: LoadedPack): Promise<SessionOutc
     // finding it in the next frame's log panel (P8-PS-002).
     // 'wait' narrates the world's half (NPC / tick) with no player verb.
     if (result.kind === 'action' || result.kind === 'rejected' || result.kind === 'wait') {
-      narrateRound(presenter, liveEngine, logLenBefore, console.log);
+      narrateRound(presenter, liveEngine, cursorBefore, console.log);
     }
   }
 }
@@ -968,6 +1059,28 @@ function nextCheckpointOrdinal(saveDir: string): number {
   return max + 1;
 }
 
+const SAVE_META_MAX_BYTES = 16 * 1024 * 1024;
+let atomicWriteSeq = 0;
+
+/**
+ * Atomic temp-file + rename write in the destination's own directory so a
+ * crash, signal, or ENOSPC mid-write cannot truncate or corrupt an existing save.
+ */
+function writeFileAtomicSync(dest: string, content: string): void {
+  const tmpPath = `${dest}.tmp-${process.pid}-${++atomicWriteSeq}`;
+  try {
+    fs.writeFileSync(tmpPath, content, 'utf-8');
+    fs.renameSync(tmpPath, dest);
+  } catch (err) {
+    try {
+      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+    } catch {
+      // best-effort cleanup of temp file
+    }
+    throw err;
+  }
+}
+
 /** One checkpoint file's identity + display metadata (listCheckpoints). */
 export type CheckpointInfo = {
   /** Filename within saveDir, e.g. 'checkpoint-004.json'. */
@@ -976,6 +1089,8 @@ export type CheckpointInfo = {
   ordinal: number;
   /** world.meta.tick read from the file's own contents; null when unreadable. */
   tick: number | null;
+  /** world.meta.gameId read from the file's own contents; null when unreadable. */
+  gameId: string | null;
 };
 
 /**
@@ -997,17 +1112,8 @@ export function listCheckpoints(saveDir: string = SAVE_DIR): CheckpointInfo[] {
   for (const f of files) {
     const m = CHECKPOINT_FILE_RE.exec(f);
     if (!m) continue;
-    let tick: number | null = null;
-    try {
-      const parsed = JSON.parse(fs.readFileSync(path.join(saveDir, f), 'utf-8')) as {
-        world?: { state?: { meta?: { tick?: unknown } } };
-      };
-      const t = parsed.world?.state?.meta?.tick;
-      tick = typeof t === 'number' ? t : null;
-    } catch {
-      tick = null;
-    }
-    entries.push({ file: f, ordinal: Number(m[1]), tick });
+    const meta = readSaveFileMeta(path.join(saveDir, f));
+    entries.push({ file: f, ordinal: Number(m[1]), tick: meta.tick, gameId: meta.gameId });
   }
   return entries.sort((a, b) => b.ordinal - a.ordinal);
 }
@@ -1045,7 +1151,7 @@ export function writeCheckpoint(
       fs.mkdirSync(saveDir, { recursive: true });
     }
     const ordinal = nextCheckpointOrdinal(saveDir);
-    fs.writeFileSync(path.join(saveDir, checkpointFileName(ordinal)), serialized, 'utf-8');
+    writeFileAtomicSync(path.join(saveDir, checkpointFileName(ordinal)), serialized);
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     log(`  [CHECKPOINT_WRITE_FAILED] Could not write a checkpoint in ${path.resolve(saveDir)}: ${reason}`);
@@ -1105,9 +1211,14 @@ export type LoadableSlot = {
 
 function readSaveFileMeta(filePath: string): { tick: number | null; gameId: string | null } {
   try {
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile() || stat.size > SAVE_META_MAX_BYTES) {
+      return { tick: null, gameId: null };
+    }
     const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as {
       world?: { state?: { meta?: { tick?: unknown; gameId?: unknown } } };
-    };
+    } | null;
+    if (!parsed || typeof parsed !== 'object') return { tick: null, gameId: null };
     const t = parsed.world?.state?.meta?.tick;
     const g = parsed.world?.state?.meta?.gameId;
     return {
@@ -1134,15 +1245,21 @@ export function listLoadableSlots(saveDir: string = SAVE_DIR): LoadableSlot[] {
 
   const defaultPath = path.join(saveDir, 'save.json');
   if (fs.existsSync(defaultPath)) {
-    const meta = readSaveFileMeta(defaultPath);
-    slots.push({
-      file: 'save.json',
-      path: defaultPath,
-      label: `Current save (save.json)${meta.tick === null ? '' : ` — round ${meta.tick}`}`,
-      tick: meta.tick,
-      kind: 'save',
-      gameId: meta.gameId,
-    });
+    try {
+      if (fs.statSync(defaultPath).isFile()) {
+        const meta = readSaveFileMeta(defaultPath);
+        slots.push({
+          file: 'save.json',
+          path: defaultPath,
+          label: `Current save (save.json)${meta.tick === null ? '' : ` — round ${meta.tick}`}`,
+          tick: meta.tick,
+          kind: 'save',
+          gameId: meta.gameId,
+        });
+      }
+    } catch {
+      // unreadable save.json skipped
+    }
   }
 
   let files: string[] = [];
@@ -1156,6 +1273,11 @@ export function listLoadableSlots(saveDir: string = SAVE_DIR): LoadableSlot[] {
     .sort();
   for (const f of named) {
     const filePath = path.join(saveDir, f);
+    try {
+      if (!fs.statSync(filePath).isFile()) continue;
+    } catch {
+      continue;
+    }
     const meta = readSaveFileMeta(filePath);
     const slotName = f.replace(/\.json$/i, '');
     slots.push({
@@ -1176,7 +1298,7 @@ export function listLoadableSlots(saveDir: string = SAVE_DIR): LoadableSlot[] {
       label: `${c.file}${c.tick === null ? ' — (round unknown)' : ` — round ${c.tick}`}`,
       tick: c.tick,
       kind: 'checkpoint',
-      gameId: readSaveFileMeta(filePath).gameId,
+      gameId: c.gameId,
     });
   }
   return slots;
@@ -1357,7 +1479,7 @@ export function saveGameGuarded(
       fs.mkdirSync(SAVE_DIR, { recursive: true });
     }
     serialized = engine.serialize();
-    fs.writeFileSync(dest, serialized, 'utf-8');
+    writeFileAtomicSync(dest, serialized);
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     log(`  [SAVE_WRITE_FAILED] Could not write ${resolvedPath}: ${reason}`);
@@ -1448,6 +1570,28 @@ export type PlayerInputResult =
  * menu (and outside dialogue) resolves to an appended ability/unlock entry,
  * which is how `use-ability` finally receives its `parameters.abilityId`.
  */
+const PLAYER_REJECTION_EVENTS = new Set([
+  'action.rejected',
+  'ability.rejected',
+  'progression.unlock.rejected',
+]);
+
+function wasSubmissionRejected(
+  delta: readonly { type: string; actorId?: string; payload: Record<string, unknown> }[],
+  playerId: string,
+  verb?: string,
+): boolean {
+  return delta.some((e) => {
+    if (!PLAYER_REJECTION_EVENTS.has(e.type)) return false;
+    if (e.actorId !== undefined && e.actorId !== playerId) return false;
+    if (e.type === 'action.rejected' && verb !== undefined) {
+      const payloadVerb = e.payload.verb;
+      if (typeof payloadVerb === 'string' && payloadVerb !== verb) return false;
+    }
+    return true;
+  });
+}
+
 export function handlePlayerInput(
   engine: Engine,
   rawInput: string,
@@ -1471,8 +1615,12 @@ export function handlePlayerInput(
     return { kind: 'quit' };
   }
   if (firstWord === 'save') {
-    // A single extra token is a named slot (F-b606e4e8). Extra chatter
-    // (`save now please`) still writes the default pointer.
+    if (restTokens.length > 1) {
+      const rawRest = restTokens.join(' ');
+      log(`  [SAVE_SLOT_INVALID] "${rawRest}" is not a valid slot name (spaces are not allowed).`);
+      log('  Hint: use a single token with letters, digits, ".", "_" or "-" (e.g. save chapel-night), or bare "save" for the default slot.');
+      return { kind: 'save', ok: false };
+    }
     const slot = restTokens.length === 1 ? restTokens[0] : undefined;
     return { kind: 'save', ok: saveGameGuarded(engine, log, slot) };
   }
@@ -1529,7 +1677,7 @@ export function handlePlayerInput(
     // fire choice 0; mixed tokens fall through as unknown, never a choose.
     const choiceIndex = /^\d+$/.test(trimmed) ? parseInt(trimmed, 10) : NaN;
     if (!isNaN(choiceIndex) && choiceIndex >= 1) {
-      const logLenBefore = engine.world.eventLog.length;
+      const cursorBefore = captureEventCursor(engine.world.eventLog);
       const ok = runGuardedAction(
         () =>
           engine.submitAction('choose', {
@@ -1541,13 +1689,11 @@ export function handlePlayerInput(
       // Scan only the events this submission appended, and only for a rejected
       // `choose`, so a companion/reactive action rejected in the same window
       // does not trigger a false fall-through.
-      const chooseRejected = engine.world.eventLog
-        .slice(logLenBefore)
-        .some(
-          (e) =>
-            e.type === 'action.rejected' &&
-            (e.payload as { verb?: unknown }).verb === 'choose',
-        );
+      const chooseRejected = eventsSinceCursor(engine.world.eventLog, cursorBefore).some(
+        (e) =>
+          e.type === 'action.rejected' &&
+          (e.payload as { verb?: unknown }).verb === 'choose',
+      );
       if (ok && !chooseRejected) {
         return { kind: 'action', via: 'dialogue-choice' };
       }
@@ -1570,8 +1716,8 @@ export function handlePlayerInput(
   // Numbered menu selection
   const numAction = parseActionSelection(trimmed, engine.world);
   if (numAction) {
-    const logLenBefore = engine.world.eventLog.length;
-    runGuardedAction(
+    const cursorBefore = captureEventCursor(engine.world.eventLog);
+    const ok = runGuardedAction(
       () =>
         engine.submitAction(numAction.verb, {
           targetIds: numAction.targetIds,
@@ -1580,27 +1726,17 @@ export function handlePlayerInput(
         }),
       log,
     );
+    if (!ok) return { kind: 'unknown' };
     // P8-PS-002 (routing half): a menu entry is the UI's own promise — when
     // the engine refuses it anyway (the 'menu offered it, engine rejected it'
     // trap: 'Speak to <npc>' with no dialogue authored, the exact composed
     // finding), the player made no mistake and forfeits nothing. Scan only
-    // this submission's delta, only for the player's own rejected verb (the
-    // dialogue branch's exact discipline for 'choose'), and return the
-    // non-action 'rejected' kind: the refusal still narrates, but no NPC
-    // turns and no world tick follow. The honest MENU-side gate (don't offer
-    // dialogue-less NPCs at all) needs a dialogue-registry read the modules
-    // layer does not expose yet — dialogue-core's registry is closure-private
-    // with no formula/world-state surface — so the cost is gated here, at the
-    // routing layer, instead.
-    const rejected = engine.world.eventLog
-      .slice(logLenBefore)
-      .some(
-        (e) =>
-          e.type === 'action.rejected' &&
-          e.actorId === engine.world.playerId &&
-          (e.payload as { verb?: unknown }).verb === numAction.verb,
-      );
-    if (rejected) return { kind: 'rejected' };
+    // this submission's compaction-safe delta for player rejections and return
+    // the non-action 'rejected' kind so no NPC turns or world tick follow.
+    const delta = eventsSinceCursor(engine.world.eventLog, cursorBefore);
+    if (wasSubmissionRejected(delta, engine.world.playerId, numAction.verb)) {
+      return { kind: 'rejected' };
+    }
     return { kind: 'action', via: 'menu' };
   }
 
@@ -1631,7 +1767,8 @@ export function handlePlayerInput(
       if (extra.group === 'wait') {
         return { kind: 'wait' };
       }
-      runGuardedAction(
+      const cursorBefore = captureEventCursor(engine.world.eventLog);
+      const ok = runGuardedAction(
         () =>
           engine.submitAction(extra.verb, {
             targetIds: extra.targetIds,
@@ -1639,6 +1776,11 @@ export function handlePlayerInput(
           }),
         log,
       );
+      if (!ok) return { kind: 'unknown' };
+      const delta = eventsSinceCursor(engine.world.eventLog, cursorBefore);
+      if (wasSubmissionRejected(delta, engine.world.playerId, extra.verb)) {
+        return { kind: 'rejected' };
+      }
       return { kind: 'action', via: 'extra' };
     }
   }
@@ -1664,7 +1806,8 @@ export function handlePlayerInput(
     // drift, still refuse to submit a pseudo-verb as an engine action.
     if (textAction.verb === 'save') return { kind: 'save', ok: saveGameGuarded(engine, log) };
     if (textAction.verb === 'quit') return { kind: 'quit' };
-    runGuardedAction(
+    const cursorBefore = captureEventCursor(engine.world.eventLog);
+    const ok = runGuardedAction(
       () =>
         engine.submitAction(textAction.verb, {
           targetIds: textAction.targetIds,
@@ -1673,6 +1816,11 @@ export function handlePlayerInput(
         }),
       log,
     );
+    if (!ok) return { kind: 'unknown' };
+    const delta = eventsSinceCursor(engine.world.eventLog, cursorBefore);
+    if (wasSubmissionRejected(delta, engine.world.playerId, textAction.verb)) {
+      return { kind: 'rejected' };
+    }
     return { kind: 'action', via: 'text' };
   }
 
@@ -1767,6 +1915,15 @@ export function parseReplayArgs(args: string[]): ParsedReplayArgs {
       hint: REPLAY_FLAG_HINT,
     };
   }
+  if (checkpoint !== null && savePath !== null) {
+    return {
+      ok: false,
+      code: 'INVALID_FLAG',
+      token: '--checkpoint',
+      message: 'Cannot combine --checkpoint with a positional save path.',
+      hint: 'Pass either --checkpoint <n|file> or a save file path, not both.',
+    };
+  }
   return { ok: true, savePath, pack, checkpoint, listCheckpoints: list, replayFlag };
 }
 
@@ -1815,21 +1972,20 @@ export function findIgnoredReplayArg(args: string[]): string | null {
  * point it at a temp cwd and stub process.exit rather than shelling out).
  * Tests exercising only the restore semantics ignore the returned session.
  */
-export async function replayGame(args: string[] = []): Promise<Session | undefined> {
+export async function replayGame(args: string[] = []): Promise<Session | number> {
   const parsed = parseReplayArgs(args);
   if (!parsed.ok) {
     const mark = glyphsFor().errorMark;
     console.error(`  ${mark} [${parsed.code}] ${parsed.message}`);
     console.error(`  Hint: ${parsed.hint}`);
-    process.exit(1);
-    return; // unreachable; keeps control flow explicit for tests that stub exit
+    return 1;
   }
 
   // F-b369c8c5: --list-checkpoints is informational only — it never restores.
   if (parsed.listCheckpoints) {
     const formatted = formatCheckpointList(listCheckpoints(SAVE_DIR));
     console.log(formatted === '' ? '  No checkpoints yet — save at least once to create one.' : formatted);
-    return undefined;
+    return 0;
   }
 
   // F-b369c8c5: --checkpoint <index|file> swaps which file gets read below;
@@ -1841,23 +1997,27 @@ export async function replayGame(args: string[] = []): Promise<Session | undefin
     if (!resolved) {
       console.error(`  No checkpoint matches "${parsed.checkpoint}".`);
       console.error('  Hint: run "ai-rpg-engine replay --list-checkpoints" to see what is available.');
-      process.exit(1);
-      return; // unreachable; keeps control flow explicit for tests that stub exit
+      return 1;
     }
     saveFile = resolved;
   }
 
   if (!fs.existsSync(saveFile)) {
     console.error('  No save file found.');
-    process.exit(1);
+    return 1;
   }
 
-  let data: any;
+  let data: unknown;
   try {
     data = JSON.parse(fs.readFileSync(saveFile, 'utf-8'));
   } catch {
     console.error('  Save file is corrupted or not valid JSON.');
-    process.exit(1);
+    return 1;
+  }
+
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+    console.error('  Save file is corrupted: root value must be a JSON object.');
+    return 1;
   }
 
   // CLI-002: select the pack whose manifest id matches the SAVED gameId rather
@@ -1866,8 +2026,12 @@ export async function replayGame(args: string[] = []): Promise<Session | undefin
   // F-fef49820: `--pack <path|id>` is the same Continue-path resolution
   // `run <path>` already has — a create-starter save is restorable when the
   // operator points at that module.
-  const savedGameId: string | undefined = data.world?.state?.meta?.gameId;
-  let pack: LoadedPack | undefined = allPacks.find((p) => p.meta.id === savedGameId);
+  const savedGameId = (data as { world?: { state?: { meta?: { gameId?: unknown } } } }).world?.state
+    ?.meta?.gameId;
+  let pack: LoadedPack | undefined =
+    typeof savedGameId === 'string'
+      ? allPacks.find((p) => p.meta.id === savedGameId)
+      : undefined;
   if (parsed.pack) {
     const bundled = allPacks.find((p) => p.meta.id === parsed.pack);
     if (bundled) {
@@ -1880,18 +2044,27 @@ export async function replayGame(args: string[] = []): Promise<Session | undefin
           const mark = glyphsFor().errorMark;
           console.error(`  ${mark} [${err.code}] ${err.message}`);
           console.error(`  Hint: ${err.hint}`);
-          process.exit(1);
-          return;
+          return 1;
         }
         throw err;
       }
     }
+    if (typeof savedGameId === 'string' && savedGameId !== pack.meta.id) {
+      console.error(
+        `  [REPLAY_PACK_MISMATCH] Save gameId "${savedGameId}" does not match --pack "${pack.meta.id}".`,
+      );
+      console.error(
+        '  Hint: pass the pack that created this save, or omit --pack to auto-select a bundled starter.',
+      );
+      return 1;
+    }
   }
   if (!pack) {
-    console.error(`  Cannot load save: no installed pack matches gameId "${savedGameId ?? '(missing)'}".`);
+    console.error(
+      `  Cannot load save: no installed pack matches gameId "${typeof savedGameId === 'string' ? savedGameId : '(missing)'}".`,
+    );
     console.error('  Hint: restore this save with: ai-rpg-engine replay --pack <path> [save.json]');
-    process.exit(1);
-    return;
+    return 1;
   }
 
   if (parsed.replayFlag) {
@@ -1916,7 +2089,7 @@ export async function replayGame(args: string[] = []): Promise<Session | undefin
     if (e instanceof SaveLoadError) {
       console.error(`  Cannot load save [${e.code}]: ${e.message}`);
       console.error(`  Hint: ${e.hint}`);
-      process.exit(1);
+      return 1;
     }
     throw e;
   }

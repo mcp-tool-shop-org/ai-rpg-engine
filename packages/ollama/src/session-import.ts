@@ -1,7 +1,8 @@
 // session import — fill SessionArtifacts from a pack JSON, content.ts, or YAML glob.
 
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
+import { withinRootReal } from './apply-preview.js';
 import {
   addArtifact,
   createSession,
@@ -38,8 +39,8 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 
 async function fileExists(path: string): Promise<boolean> {
   try {
-    await stat(path);
-    return true;
+    const info = await lstat(path);
+    return !info.isSymbolicLink();
   } catch {
     return false;
   }
@@ -125,6 +126,12 @@ export function extractIdsFromContentTs(src: string): Partial<SessionArtifacts> 
 async function globYaml(root: string): Promise<string[]> {
   const out: string[] = [];
   const skip = new Set(['node_modules', 'dist', '.git', '.swarm', 'coverage', 'site']);
+  const visitedDirs = new Set<string>();
+  try {
+    visitedDirs.add(await realpath(root));
+  } catch {
+    visitedDirs.add(resolve(root));
+  }
   const stack = [root];
   while (stack.length && out.length < 400) {
     const dir = stack.pop()!;
@@ -139,11 +146,19 @@ async function globYaml(root: string): Promise<string[]> {
       const full = join(dir, name);
       let info;
       try {
-        info = await stat(full);
+        info = await lstat(full);
       } catch {
         continue;
       }
+      if (info.isSymbolicLink()) continue;
       if (info.isDirectory()) {
+        try {
+          const realDir = await realpath(full);
+          if (visitedDirs.has(realDir)) continue;
+          visitedDirs.add(realDir);
+        } catch {
+          continue;
+        }
         stack.push(full);
         continue;
       }
@@ -179,15 +194,19 @@ async function parseFile(path: string): Promise<Partial<SessionArtifacts>> {
 export async function resolveImportTarget(projectRoot: string, pathArg?: string): Promise<{ path: string; label: string }> {
   const root = resolve(projectRoot);
   if (pathArg && pathArg.length > 0) {
-    return { path: resolve(root, pathArg), label: pathArg };
+    const target = resolve(root, pathArg);
+    if (!(await withinRootReal(target, root))) {
+      throw new Error(`Error: import path escapes project root (${pathArg})`);
+    }
+    return { path: target, label: pathArg };
   }
   for (const rel of CONVENTIONAL_PACKS) {
     const p = join(root, rel);
-    if (await fileExists(p)) return { path: p, label: rel };
+    if ((await withinRootReal(p, root)) && (await fileExists(p))) return { path: p, label: rel };
   }
   for (const rel of CONVENTIONAL_TS) {
     const p = join(root, rel);
-    if (await fileExists(p)) return { path: p, label: rel };
+    if ((await withinRootReal(p, root)) && (await fileExists(p))) return { path: p, label: rel };
   }
   return { path: root, label: '*.yaml' };
 }
@@ -200,9 +219,12 @@ export async function collectImportIds(
   const buckets: Partial<SessionArtifacts> = {};
   let info;
   try {
-    info = await stat(target.path);
+    info = await lstat(target.path);
   } catch {
     return { buckets, source: target.label };
+  }
+  if (info.isSymbolicLink()) {
+    throw new Error(`Error: refusing to import symbolic link (${target.label})`);
   }
   if (info.isDirectory()) {
     const files = await globYaml(target.path);

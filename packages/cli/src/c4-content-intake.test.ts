@@ -628,9 +628,14 @@ describe('sidecar — equals-form value flags', () => {
     expect(lines.join('\n')).toContain('SIDECAR_HOST_WITHOUT_LISTEN');
   });
 
-  it('--host=0.0.0.0 with --listen=0 binds that interface', async () => {
-    const { code, lines } = await run([HOST_PACK, '--listen=0', '--host=0.0.0.0']);
+  it('--host=0.0.0.0 with --listen=0 is refused without --allow-remote, and binds when --allow-remote is passed (F-fc17950d)', async () => {
+    const refused = await run([HOST_PACK, '--listen=0', '--host=0.0.0.0']);
+    expect(refused.code).toBe(1);
+    expect(refused.lines.join('\n')).toContain('SIDECAR_REMOTE_HOST_REFUSED');
+
+    const { code, lines } = await run([HOST_PACK, '--listen=0', '--host=0.0.0.0', '--allow-remote']);
     expect(code).toBeNull();
+    expect(lines.join('\n')).toContain('WARNING');
     expect(await waitForListening(lines)).toContain('listening 0.0.0.0:');
   });
 

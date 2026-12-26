@@ -367,4 +367,106 @@ describe('loadContent', () => {
     expect(r.ok).toBe(false);
     expect(r.errors.some((e) => e.path.includes('precision') || e.path.includes('statMapping'))).toBe(true);
   });
+
+  it('F-4432e397: validates progressionTrees, buildCatalog, factions, and full entityAi subfields', () => {
+    // Malformed shapes caught at boundary
+    expect(loadContent({ progressionTrees: 'nope' } as any).ok).toBe(false);
+    expect(loadContent({ buildCatalog: 'nope' } as any).ok).toBe(false);
+    expect(loadContent({ factions: 'nope' } as any).ok).toBe(false);
+
+    // Invalid buildCatalog (unsatisfiable)
+    const badCatalog = loadContent({
+      buildCatalog: { requiredFlaws: 2, maxTraits: 1, traits: [] },
+    });
+    expect(badCatalog.ok).toBe(false);
+    expect(badCatalog.errors.some((e) => e.path.includes('buildCatalog'))).toBe(true);
+
+    // Invalid progressionTrees (cycle + duplicate tree id)
+    const badTree = loadContent({
+      progressionTrees: [
+        {
+          id: 't1',
+          name: 'T1',
+          currency: 'xp',
+          nodes: [
+            { id: 'a', name: 'A', cost: 1, requires: ['b'], effects: [] },
+            { id: 'b', name: 'B', cost: 1, requires: ['a'], effects: [] },
+          ],
+        },
+        { id: 't1', name: 'Dup', currency: 'xp', nodes: [] },
+      ],
+    });
+    expect(badTree.ok).toBe(false);
+    expect(badTree.errors.some((e) => e.message.includes('circular'))).toBe(true);
+    expect(badTree.errors.some((e) => e.message.includes('duplicate progression tree id'))).toBe(true);
+
+    // Non-finite faction reputation
+    const badFaction = loadContent({
+      factions: {
+        guild: { id: 'guild', name: 'Guild', reputation: Number.NaN, disposition: 'neutral' },
+      },
+    });
+    expect(badFaction.ok).toBe(false);
+    expect(badFaction.errors.some((e) => e.path.includes('factions.guild.reputation'))).toBe(true);
+
+    // Malformed entityAi subfields
+    const badAi = loadContent({
+      entityAi: {
+        guard: {
+          profileId: 'aggressive',
+          goals: 'not-an-array' as any,
+          fears: [42 as any],
+          alertLevel: Number.POSITIVE_INFINITY,
+          knowledge: [] as any,
+        },
+      },
+    });
+    expect(badAi.ok).toBe(false);
+    expect(badAi.errors.some((e) => e.path.includes('entityAi.guard.goals'))).toBe(true);
+    expect(badAi.errors.some((e) => e.path.includes('entityAi.guard.fears'))).toBe(true);
+    expect(badAi.errors.some((e) => e.path.includes('entityAi.guard.alertLevel'))).toBe(true);
+    expect(badAi.errors.some((e) => e.path.includes('entityAi.guard.knowledge'))).toBe(true);
+  });
+
+  it('F-8213f39e: surfaces dialogue and ability-pack advisories on LoadResult', () => {
+    const r = loadContent({
+      entities: [{ id: 'npc', type: 'npc', name: 'NPC' }],
+      dialogues: [
+        {
+          id: 'd1',
+          speakers: ['npc'],
+          entryNodeId: 'start',
+          nodes: {
+            start: { id: 'start', text: 'Hello.' },
+            orphan: { id: 'orphan', text: 'Unreachable.' },
+          },
+        },
+      ],
+      ruleset: {
+        id: 'r',
+        name: 'R',
+        version: '1.0.0',
+        stats: [{ id: 'might', name: 'Might', default: 5 }],
+        resources: [],
+        verbs: [{ id: 'attack', name: 'Attack' }],
+        formulas: [],
+        defaultModules: [],
+        progressionModels: [],
+      },
+      abilities: [
+        {
+          id: 'free-hit',
+          name: 'Free Hit',
+          verb: 'attack',
+          tags: [],
+          target: { type: 'single' },
+          effects: [{ type: 'damage', params: { amount: 5 } }],
+          cooldown: 0,
+        },
+      ],
+    });
+    expect(r.ok).toBe(true);
+    expect(r.advisories.some((a) => a.message.includes('unreachable'))).toBe(true);
+    expect(r.advisories.some((a) => a.message.includes('zero cost and zero cooldown'))).toBe(true);
+  });
 });

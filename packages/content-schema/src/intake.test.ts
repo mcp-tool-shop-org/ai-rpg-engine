@@ -345,15 +345,26 @@ describe('C1/P1 — applyContentPack routes content into a booted world', () => 
     }
   });
 
-  it('one bad zone does not block the good ones, and both facts are reported', () => {
-    const engine = bootEngine();
-    const r = applyContentPack(engine, {
+  it('one bad zone does not block the good ones in lenient mode (atomic: false), and atomic default rolls back', () => {
+    const lenientEngine = bootEngine();
+    const lenient = applyContentPack(
+      lenientEngine,
+      { zones: [{ id: 'good', name: 'Good' }, { name: 'bad' }] } as unknown as ContentPack,
+      { atomic: false },
+    );
+
+    expect(lenient.ok).toBe(false);
+    expect(lenient.applied.zones).toBe(1);
+    expect(lenientEngine.world.zones.good).toBeDefined();
+
+    const atomicEngine = bootEngine();
+    const atomic = applyContentPack(atomicEngine, {
       zones: [{ id: 'good', name: 'Good' }, { name: 'bad' }],
     } as unknown as ContentPack);
 
-    expect(r.ok).toBe(false);
-    expect(r.applied.zones).toBe(1);
-    expect(engine.world.zones.good).toBeDefined();
+    expect(atomic.ok).toBe(false);
+    expect(atomic.applied.zones).toBeUndefined();
+    expect(atomicEngine.world.zones.good).toBeUndefined();
   });
 
   it('THE CONTRACT: every dropped field is named, never silently eaten', () => {
@@ -443,7 +454,8 @@ describe('C1/P1 — applyContentPack routes content into a booted world', () => 
     });
     expect(r.ok).toBe(false);
     expect(r.errors.some((e) => e.message.includes('no-such-zone'))).toBe(true);
-    expect(engine.world.entities['npc-1'].zoneId).toBeUndefined();
+    expect(engine.world.entities['npc-1']?.zoneId).toBeUndefined();
+    expect(engine.world.entities['npc-1']).toBeUndefined();
   });
 
   it('C3/P1 RED: a placement of an unknown entity is REFUSED', () => {
@@ -610,6 +622,7 @@ describe('C1/P1 — session-scoped keys are not pretended to be routable', () =>
       'schemaVersion',
       'meta',
       'manifest',
+      '_debug',
     ]);
     for (const key of ALLOWED_PACK_KEYS) {
       expect(named.has(key), `${key} is neither applied nor named`).toBe(true);
@@ -2054,6 +2067,168 @@ describe('applyContentPack — JSON state validation & upfront clone guard', () 
 
     expect(engine.world.zones['rollback-zone']).toBeUndefined();
     expect('exploding' in engine.world.globals).toBe(false);
+  });
+});
+
+describe('Wave 2 intake hardening — F-12cef80e, F-15abf76a, F-72ad1409, F-73ec5bad, F-94ada3d2, F-b119f384', () => {
+  it('F-12cef80e: rejects non-finite reputations and malformed entityAi fields', () => {
+    const engine = bootEngine();
+    const r = applyContentPack(
+      engine,
+      {
+        entities: [{ id: 'g', type: 'npc', name: 'G' }],
+        entityAi: {
+          g: {
+            profileId: 'aggressive',
+            goals: 'not-an-array' as unknown as string[],
+            fears: [42 as unknown as string, 'fire'],
+            alertLevel: Number.POSITIVE_INFINITY,
+            knowledge: 'nope' as unknown as Record<string, unknown>,
+          },
+        },
+        factions: {
+          bad: { id: 'bad', name: 'Bad', reputation: Number.NaN, disposition: 'neutral' },
+          good: { id: 'good', name: 'Good', reputation: 5, disposition: 'friendly' },
+        },
+      },
+      { profiles: [{ id: 'aggressive' }] },
+    );
+    expect(r.ok).toBe(true);
+    expect(engine.world.entities['g'].ai).toEqual({
+      profileId: 'aggressive',
+      goals: [],
+      fears: ['fire'],
+      alertLevel: 0,
+      knowledge: {},
+    });
+    expect(engine.store.state.factions['bad']).toBeUndefined();
+    expect(engine.store.state.factions['good']?.reputation).toBe(5);
+
+    const world = { factions: {} as Record<string, any> };
+    seedWorldFactionsFromMembership(world, [
+      { factionId: 'inf-fac', reputation: Number.NEGATIVE_INFINITY },
+    ]);
+    expect(world.factions['inf-fac'].reputation).toBe(0);
+  });
+
+  it('F-94ada3d2 & F-b119f384: Object.hasOwn guards prototype keys and handles undefined state.factions', () => {
+    const engine = bootEngine();
+    const r = applyContentPack(engine, {
+      entities: [
+        { id: 'e1', type: 'npc', name: 'E1', ruleProfileId: 'toString', faction: 'constructor' },
+      ],
+      ruleProfiles: {
+        healer: { statMapping: { attack: 'will', precision: 'instinct', resolve: 'will' } },
+      },
+      factions: {
+        order: { id: 'order', name: 'Order', reputation: 1, disposition: 'friendly' },
+      },
+      districts: [
+        { id: 'd1', name: 'D1', zoneIds: [], tags: [], controllingFaction: 'toString' },
+      ],
+    });
+    expect(r.ok).toBe(true);
+    expect(r.dropped.some((d) => d.path.includes('ruleProfileId') && d.detail.includes('toString'))).toBe(true);
+    expect(r.dropped.some((d) => d.path.includes('.faction') && d.detail.includes('constructor'))).toBe(true);
+    expect(r.dropped.some((d) => d.path.includes('controllingFaction') && d.detail.includes('toString'))).toBe(true);
+
+    // Undefined engine.store.state.factions must not throw TypeError
+    const noFactionsEngine = bootEngine();
+    (noFactionsEngine.store.state as unknown as { factions?: unknown }).factions = undefined;
+    expect(() =>
+      applyContentPack(noFactionsEngine, {
+        districts: [{ id: 'd1', name: 'D1', zoneIds: [], tags: [], controllingFaction: 'guild' }],
+      }),
+    ).not.toThrow();
+  });
+
+  it('F-15abf76a: retainResolvedItems error prevents adding partially stripped entity, applied skips 0 counts, and entryGate tolerates non-object conditions', () => {
+    const engine = bootEngine();
+    const r = applyContentPack(
+      engine,
+      {
+        items: [{ id: 'real-item' }],
+        entities: [{ id: 'hero', type: 'player', name: 'Hero', inventory: ['real-item', 'missing-item'] }],
+      },
+      { atomic: false },
+    );
+    expect(r.ok).toBe(false);
+    expect(engine.world.entities['hero']).toBeUndefined();
+    expect(r.applied.entities).toBeUndefined();
+
+    const zone = zoneDefinitionToState({
+      id: 'gated',
+      name: 'Gated',
+      entryGate: {
+        mode: 'hard',
+        conditions: [null as unknown as any, { type: 'has-item', params: { id: 'key' } }],
+      },
+    });
+    expect(zone.entryGate?.conditions).toHaveLength(1);
+    expect(zone.entryGate?.conditions[0].type).toBe('has-item');
+  });
+
+  it('F-72ad1409: atomic rollback restores WorldState and invokes channel rollback hooks on non-throwing channel errors', () => {
+    const engine = bootEngine();
+    const externalRegistry: string[] = [];
+    const r = applyContentPack(
+      engine,
+      {
+        zones: [{ id: 'z1', name: 'Z1' }],
+        districts: [{ id: 'd1', name: 'D1', zoneIds: ['z1'], tags: [] }],
+        encounterAnchors: [{ id: 'a1', zoneId: 'z1', encounterType: 'ambush', enemyIds: [], probability: 0.5, cooldownTurns: 1, tags: [] }],
+      },
+      {
+        channels: [
+          {
+            key: 'districts',
+            apply: () => {
+              externalRegistry.push('d1');
+              return { applied: 1 };
+            },
+            rollback: () => {
+              externalRegistry.length = 0;
+            },
+          },
+          {
+            key: 'encounterAnchors',
+            apply: () => ({
+              applied: 0,
+              errors: [{ path: 'pack.encounterAnchors', message: 'invalid anchor' }],
+            }),
+          },
+        ],
+      },
+    );
+    expect(r.ok).toBe(false);
+    expect(engine.world.zones['z1']).toBeUndefined();
+    expect(r.applied).toEqual({});
+    expect(externalRegistry).toEqual([]);
+  });
+
+  it('F-73ec5bad: consumedKeys and sessionKeysHandled suppress false-positive dropped[] notices', async () => {
+    const { consumedKeysFromSession } = await import('./intake.js');
+    const pack: ContentPack = {
+      zones: [{ id: 'z1', name: 'Z1' }],
+      buildCatalog: { requiredFlaws: 0, maxTraits: 2, traits: [] },
+      progressionTrees: [{ id: 't1', name: 'T1', currency: 'xp', nodes: [] }],
+      dialogues: [{ id: 'd1', speakers: [], entryNodeId: 'n1', nodes: { n1: { id: 'n1', text: 'hi' } } }],
+      quests: [{ id: 'q1', name: 'Q1', stages: [{ id: 's1', name: 'S1' }] }],
+    };
+    const session = extractSessionContent(pack);
+    const r = applyContentPack(bootEngine(), pack, {
+      consumedKeys: consumedKeysFromSession(session),
+    });
+    expect(r.ok).toBe(true);
+    expect(r.dropped).toEqual([]);
+
+    const rSessionOnly = applyContentPack(bootEngine(), pack, {
+      sessionKeysHandled: true,
+    });
+    expect(rSessionOnly.dropped.some((d) => d.path === 'pack.buildCatalog')).toBe(false);
+    expect(rSessionOnly.dropped.some((d) => d.path === 'pack.progressionTrees')).toBe(false);
+    // Unhandled unrouted keys still reported when not in consumedKeys
+    expect(rSessionOnly.dropped.some((d) => d.path === 'pack.dialogues')).toBe(true);
   });
 });
 

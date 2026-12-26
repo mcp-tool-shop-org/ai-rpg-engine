@@ -1,7 +1,8 @@
 // @ai-rpg-engine/modules — built-in mechanical systems
 
 export { makeEvent } from './make-event.js';
-export { traversalCore, emitZoneEnteredForPlacement } from './traversal-core.js';
+export { traversalCore, createTraversalCore, emitZoneEnteredForPlacement } from './traversal-core.js';
+export type { TraversalCoreOptions } from './traversal-core.js';
 export { statusCore, applyStatus, removeStatus, hasStatus, getStatusStacks } from './status-core.js';
 export { combatCore, createCombatCore, COMBAT_STATES, simpleRoll, DEFAULT_STAT_MAPPING } from './combat-core.js';
 export type { CombatFormulas, CombatStatMapping } from './combat-core.js';
@@ -85,10 +86,13 @@ export type {
 export {
   createEnvironmentCore,
   getZoneProperty,
+  getZonePropertyOrDefault,
+  hasZoneProperty,
   setZoneProperty,
   modifyZoneProperty,
   getHazardLog,
   processEnvironmentDecays,
+  runEnvironmentTickStep,
   zoneHasTag,
   entitiesInZone,
 } from './environment-core.js';
@@ -112,6 +116,7 @@ export {
   getFactionBelief,
   factionBelieves,
   getFactionBeliefsAbout,
+  processFactionTick,
 } from './faction-cognition.js';
 export type {
   FactionBelief,
@@ -141,6 +146,7 @@ export {
   isDistrictOnAlert,
   getDistrictThreatLevel,
   ingestDistrictDefinitions,
+  processDistrictTick,
 } from './district-core.js';
 export {
   districtsChannel,
@@ -172,6 +178,7 @@ export {
   ZONE_CONDITIONS,
   ZONE_STATE_KEY,
   ZONE_STATE_THRESHOLDS,
+  ZONE_STATE_HYSTERESIS,
 } from './zone-state.js';
 export type { ZoneCondition, ZoneStateRecord, ZoneStateModuleState } from './zone-state.js';
 export type {
@@ -541,10 +548,13 @@ export {
   recognitionProbability,
   applyZoneItemRecognition,
   equippedItemsFor,
+  createItemRecognition,
+  registerItemRecognitionCatalog,
 } from './item-recognition.js';
 export type {
   ItemRecognitionType,
   ItemRecognitionResult,
+  ItemRecognitionConfig,
 } from './item-recognition.js';
 export {
   isNamedNpc,
@@ -832,7 +842,7 @@ export { createCombatReview, formatCombatTrace } from './combat-review.js';
 export type { CombatTrace, FormulaTrace, FormulaStep, FormulaSource, DamageTrace, InterceptionTrace, CombatOutcome, CombatReviewConfig } from './combat-review.js';
 
 // --- Combat Intent (Phase 6B) ---
-export { createCombatIntent, selectNpcCombatAction, emitDecisionEvent, formatCombatDecision, BUILTIN_PACK_BIASES } from './combat-intent.js';
+export { createCombatIntent, selectNpcCombatAction, getCombatIntentConfig, COMBAT_INTENT_CONFIG_FORMULA, emitDecisionEvent, formatCombatDecision, BUILTIN_PACK_BIASES } from './combat-intent.js';
 export type { CombatIntentType, IntentScore, IntentScoreContribution, CombatDecision, PackBias, CombatIntentConfig, ScoringContext } from './combat-intent.js';
 
 // --- Combat Recovery (Phase 6C) ---

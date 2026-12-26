@@ -88,4 +88,20 @@ describe('F-c53b68ee — GDScript kit is awaitable and watches transport livenes
     expect(src).toMatch(/func disconnect_from_host\(\)/);
     expect(src).toContain('_fail_transport("peer closed")');
   });
+
+  it('enforces GDScript framing and client safety guards (F-c117f0dc, F-25cd9b62, F-7610d24e)', () => {
+    const framingSrc = readFileSync(join(kitDir, 'framing.gd'), 'utf8');
+    expect(framingSrc).toMatch(/const MAX_HEADER_BYTES := 8 \* 1024/);
+    expect(framingSrc).toContain('^(?i)content-length:\\\\s*(\\\\d+)$');
+    expect(framingSrc).toContain('_discard_remaining');
+    expect(framingSrc).toContain('_scan_offset');
+    expect(framingSrc).toContain('duplicate Content-Length header');
+
+    expect(src).toMatch(/const MAX_PATCH_ARRAY_SIZE := 65536/);
+    expect(src).toMatch(/static func _to_array_index\(/);
+    expect(src).toMatch(/if _closed:/);
+    expect(src).toMatch(/var err := _socket\.put_data\(frame\)/);
+    expect(src).toContain('typeof(raw_err) == TYPE_DICTIONARY');
+    expect(src).toContain('if _snapshot_in_flight == 0:');
+  });
 });

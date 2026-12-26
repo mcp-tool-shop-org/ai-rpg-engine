@@ -469,14 +469,13 @@ export function computeSessionStats(
   return stats;
 }
 
-const STATS_RULE = frameRule();
-
 /** The stats block for the finale screen, in the epilogue's section style. */
 export function renderSessionStats(stats: SessionStats): string {
+  const statsRule = frameRule();
   const lines: string[] = [];
-  lines.push(STATS_RULE);
+  lines.push(statsRule);
   lines.push('  THE RUN IN NUMBERS');
-  lines.push(STATS_RULE);
+  lines.push(statsRule);
   lines.push('');
   lines.push(`  Rounds Survived: ${stats.rounds}`);
   lines.push(`  Enemies Defeated: ${stats.enemiesDefeated}`);
@@ -596,8 +595,6 @@ function buildFinaleDistricts(
   return districts;
 }
 
-const END_RULE = frameRule();
-
 /**
  * The full end screen: banner, narrator line, the run's stats tally
  * (computeSessionStats — the audit's "Chronicle Events: 2" finale was too
@@ -612,22 +609,27 @@ export function renderSessionEnd(
   world: WorldState,
   trees: ProgressionTreeDefinition[] = [],
 ): string {
+  const rule = frameRule();
   const lines: string[] = [];
   lines.push('');
-  lines.push(END_RULE);
+  lines.push(rule);
   lines.push(`  ${end.kind === 'victory' ? 'VICTORY' : 'DEFEAT'}`);
-  lines.push(END_RULE);
+  lines.push(rule);
   lines.push('');
   lines.push(`  ${end.narratorLine}`);
   lines.push('');
   lines.push(renderSessionStats(computeSessionStats(world, trees)));
 
   const npcs: FinaleNpcInput[] = Object.values(world.entities)
-    .filter((e) => e.id !== world.playerId && (e.tags.includes('npc') || e.tags.includes('enemy')))
+    .filter(
+      (e) =>
+        e.id !== world.playerId &&
+        (e.tags.includes('npc') || e.tags.includes('enemy') || e.tags.includes('hostile')),
+    )
     .map((e) => ({
       npcId: e.id,
       name: e.name,
-      breakpoint: e.tags.includes('enemy') ? 'hostile' : 'neutral',
+      breakpoint: e.tags.includes('enemy') || e.tags.includes('hostile') ? 'hostile' : 'neutral',
       isCompanion: e.tags.includes('companion') || e.tags.includes('ally'),
     }));
 
@@ -659,9 +661,9 @@ export function renderSessionEnd(
   // small-divider trailer, not a duplicate of the narrative epilogue just
   // shown — "the numbers behind the story you just got."
   lines.push('');
-  lines.push(STATS_RULE);
+  lines.push(rule);
   lines.push("  THE DIRECTOR'S SUMMARY");
-  lines.push(STATS_RULE);
+  lines.push(rule);
   lines.push('');
   lines.push(formatFinaleForDirector(outline));
 

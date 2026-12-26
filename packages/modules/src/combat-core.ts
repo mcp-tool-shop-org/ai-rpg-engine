@@ -11,6 +11,8 @@ import { applyStatus, removeStatus, hasStatus } from './status-core.js';
 import { makeEvent } from './make-event.js';
 import { effectiveStat } from './status-effects.js';
 import { affiliationOf } from './targeting.js';
+import { evaluateConditions } from './condition-eval.js';
+import { hazardBlocksEntry } from './hazard-interpreter.js';
 
 /** Maps generic combat roles to starter-specific stat names */
 export type CombatStatMapping = {
@@ -555,12 +557,24 @@ function guardHandler(
   return events;
 }
 
-/** Pick the safest neighbor zone to flee to. Prefers non-chokepoint zones with allies and no enemies. */
-function selectBestExit(neighbors: string[], world: WorldState, actor: EntityState): string {
-  if (neighbors.length <= 1) return neighbors[0];
-  let bestId = neighbors[0];
-  let bestScore = -1;
+/** Pick the safest reachable neighbor zone to flee to. Prefers non-chokepoint zones with allies and no enemies. */
+function selectBestExit(neighbors: string[], world: WorldState, actor: EntityState): string | undefined {
+  const reachable: string[] = [];
   for (const nid of neighbors) {
+    const nzone = world.zones[nid];
+    if (!nzone) continue;
+    if (nzone.entryGate?.mode === 'hard') {
+      const { met } = evaluateConditions(nzone.entryGate.conditions ?? [], world, actor.id);
+      if (!met) continue;
+    }
+    if (hazardBlocksEntry(world, nid, actor).blocked) continue;
+    reachable.push(nid);
+  }
+  if (reachable.length === 0) return undefined;
+  if (reachable.length === 1) return reachable[0];
+  let bestId = reachable[0];
+  let bestScore = -1;
+  for (const nid of reachable) {
     const nzone = world.zones[nid];
     let score = 0;
     if (!nzone?.tags?.includes('chokepoint')) score += 5;
@@ -597,6 +611,11 @@ function disengageHandler(
   const zoneState = world.zones[actor.zoneId ?? ''];
   if (!zoneState?.neighbors.length) {
     return [makeEvent(action, 'action.rejected', { reason: 'no exit from current zone' })];
+  }
+
+  const bestExit = selectBestExit(zoneState.neighbors, world, actor);
+  if (!bestExit) {
+    return [makeEvent(action, 'action.rejected', { reason: 'no reachable exit' })];
   }
 
   // Stamina cost — see attackHandler's comment (WO-resourceProfile-doc-vs-behavior):
@@ -643,8 +662,11 @@ function disengageHandler(
     }, world));
 
     const fromZoneId = actor.zoneId;
-    const toZoneId = selectBestExit(zoneState.neighbors, world, actor);
+    const toZoneId = bestExit;
     actor.zoneId = toZoneId;
+    if (actor.id === world.playerId) {
+      world.locationId = toZoneId;
+    }
 
     events.push(makeEvent(action, 'combat.disengage.success', {
       entityId: actor.id,

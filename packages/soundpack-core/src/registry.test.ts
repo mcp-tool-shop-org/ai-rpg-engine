@@ -357,4 +357,73 @@ describe('SoundRegistry', () => {
       expect(registry.query({ tags: ['poison'] })).toHaveLength(0);
     });
   });
+
+  describe('non-finite rolls and missing-id entries (F-cc964dd7)', () => {
+    it('clamps NaN / Infinity rolls to 0 across pickVariant, pickAmbientBed, pickMusicStem, and pickMusicSting', () => {
+      const registry = new SoundRegistry();
+      registry.load(CORE_SOUND_PACK);
+      registry.load({
+        name: 'v',
+        version: '1.0.0',
+        description: 'v',
+        author: 't',
+        entries: [
+          {
+            id: 'multi_nan',
+            tags: ['t'],
+            domain: 'sfx',
+            intensity: 'low',
+            mood: ['neutral'],
+            durationClass: 'oneshot',
+            cooldownMs: 0,
+            variants: ['first.wav', 'second.wav'],
+            source: 'file',
+          },
+        ],
+      });
+      expect(registry.pickVariant('multi_nan', Number.NaN)).toBe('first.wav');
+      expect(registry.pickVariant('multi_nan', Number.POSITIVE_INFINITY)).toBe('first.wav');
+      expect(registry.pickAmbientBed({}, Number.NaN)?.id).toBe('ambient_drone');
+      expect(registry.pickMusicStem({}, Number.NaN)?.id).toBe('music_calm');
+      expect(registry.pickMusicSting({}, Number.NaN)?.id).toBe('music_defeat_sting');
+    });
+
+    it('skips entries with missing or non-string id on load() so pickLoop/pickOneshot never throw TypeError', () => {
+      const registry = new SoundRegistry();
+      const badPack = {
+        name: 'missing-id',
+        version: '1.0.0',
+        description: 'bad',
+        author: 't',
+        entries: [
+          {
+            tags: ['t'],
+            domain: 'music',
+            intensity: 'low',
+            mood: ['calm'],
+            durationClass: 'long-loop',
+            cooldownMs: 0,
+            variants: [],
+            source: 'procedural',
+          },
+          {
+            id: 123,
+            tags: ['t'],
+            domain: 'music',
+            intensity: 'low',
+            mood: ['calm'],
+            durationClass: 'oneshot',
+            cooldownMs: 0,
+            variants: [],
+            source: 'procedural',
+          },
+        ],
+      };
+      const res = registry.load(badPack as unknown as Parameters<SoundRegistry['load']>[0]);
+      expect(res.loaded).toBe(0);
+      expect(res.warnings.filter((w) => w.field === 'entries[].id')).toHaveLength(2);
+      expect(() => registry.pickMusicStem({}, 0)).not.toThrow();
+      expect(() => registry.pickMusicSting({}, 0)).not.toThrow();
+    });
+  });
 });

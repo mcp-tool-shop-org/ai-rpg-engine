@@ -1,8 +1,25 @@
 // Profile serialization — save/load to JSON
 
 import type { ItemChronicleEvent } from '@ai-rpg-engine/equipment';
+import { EQUIPMENT_SLOTS } from '@ai-rpg-engine/equipment';
 import type { CharacterProfile } from './types.js';
 import { PROFILE_VERSION } from './types.js';
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function validateFiniteNumberRecord(
+  record: Record<string, unknown>,
+  fieldPath: string,
+  errors: string[],
+): void {
+  for (const [key, val] of Object.entries(record)) {
+    if (typeof val !== 'number' || !Number.isFinite(val)) {
+      errors.push(`Missing or invalid ${fieldPath}.${key}`);
+    }
+  }
+}
 
 // All chronicle event kinds, typed exhaustively against equipment's
 // ItemChronicleEvent (F-08afa14a): `Record<ItemChronicleEvent, true>` fails to
@@ -73,23 +90,85 @@ export function deserializeProfile(json: string): {
   // — the same "corrupt input loads clean, then produces a sticky NaN with no
   // signal" failure class the numeric progression-subfield checks below
   // (CP-03) exist to eliminate, just previously unguarded for the array case.
-  if (typeof obj['build'] !== 'object' || obj['build'] === null || Array.isArray(obj['build'])) {
+  if (!isPlainRecord(obj['build'])) {
     errors.push('Missing or invalid build');
+  } else {
+    const build = obj['build'];
+    if (typeof build['name'] !== 'string') errors.push('Missing or invalid build.name');
+    if (typeof build['archetypeId'] !== 'string') errors.push('Missing or invalid build.archetypeId');
+    if (typeof build['backgroundId'] !== 'string') errors.push('Missing or invalid build.backgroundId');
+    if (!Array.isArray(build['traitIds'])) {
+      errors.push('Missing or invalid build.traitIds');
+    } else {
+      for (let i = 0; i < build['traitIds'].length; i++) {
+        if (typeof build['traitIds'][i] !== 'string') {
+          errors.push(`Missing or invalid build.traitIds[${i}]`);
+        }
+      }
+    }
+    if (build['disciplineId'] !== undefined && typeof build['disciplineId'] !== 'string') {
+      errors.push('Missing or invalid build.disciplineId');
+    }
+    if (build['portraitRef'] !== undefined && typeof build['portraitRef'] !== 'string') {
+      errors.push('Missing or invalid build.portraitRef');
+    }
+    if (build['statAllocations'] !== undefined) {
+      if (!isPlainRecord(build['statAllocations'])) {
+        errors.push('Missing or invalid build.statAllocations');
+      } else {
+        validateFiniteNumberRecord(build['statAllocations'], 'build.statAllocations', errors);
+      }
+    }
   }
-  if (typeof obj['stats'] !== 'object' || obj['stats'] === null || Array.isArray(obj['stats'])) {
+
+  if (!isPlainRecord(obj['stats'])) {
     errors.push('Missing or invalid stats');
+  } else {
+    validateFiniteNumberRecord(obj['stats'], 'stats', errors);
   }
-  if (typeof obj['resources'] !== 'object' || obj['resources'] === null || Array.isArray(obj['resources'])) {
+
+  if (!isPlainRecord(obj['resources'])) {
     errors.push('Missing or invalid resources');
+  } else {
+    validateFiniteNumberRecord(obj['resources'], 'resources', errors);
   }
-  if (typeof obj['loadout'] !== 'object' || obj['loadout'] === null || Array.isArray(obj['loadout'])) {
+
+  if (!isPlainRecord(obj['loadout'])) {
     errors.push('Missing or invalid loadout');
+  } else {
+    const loadout = obj['loadout'];
+    if (!isPlainRecord(loadout['equipped'])) {
+      errors.push('Missing or invalid loadout.equipped');
+    } else {
+      const equipped = loadout['equipped'];
+      for (const slot of EQUIPMENT_SLOTS) {
+        if (!Object.hasOwn(equipped, slot)) {
+          errors.push(`Missing or invalid loadout.equipped.${slot}`);
+        } else {
+          const val = equipped[slot];
+          if (val !== null && typeof val !== 'string') {
+            errors.push(`Missing or invalid loadout.equipped.${slot}`);
+          }
+        }
+      }
+      for (const [slot, val] of Object.entries(equipped)) {
+        if (val !== null && typeof val !== 'string') {
+          errors.push(`Missing or invalid loadout.equipped.${slot}`);
+        }
+      }
+    }
+    if (!Array.isArray(loadout['inventory'])) {
+      errors.push('Missing or invalid loadout.inventory');
+    } else {
+      for (let i = 0; i < loadout['inventory'].length; i++) {
+        if (typeof loadout['inventory'][i] !== 'string') {
+          errors.push(`Missing or invalid loadout.inventory[${i}]`);
+        }
+      }
+    }
   }
-  if (
-    typeof obj['progression'] !== 'object' ||
-    obj['progression'] === null ||
-    Array.isArray(obj['progression'])
-  ) {
+
+  if (!isPlainRecord(obj['progression'])) {
     errors.push('Missing or invalid progression');
   }
 
@@ -147,11 +226,96 @@ export function deserializeProfile(json: string): {
     }
   }
 
-  // Required arrays
-  if (!Array.isArray(obj['tags'])) errors.push('Missing or invalid tags');
-  if (!Array.isArray(obj['injuries'])) errors.push('Missing or invalid injuries');
-  if (!Array.isArray(obj['milestones'])) errors.push('Missing or invalid milestones');
-  if (!Array.isArray(obj['reputation'])) errors.push('Missing or invalid reputation');
+  // Required arrays + element validation (F-1c5a381c)
+  if (!Array.isArray(obj['tags'])) {
+    errors.push('Missing or invalid tags');
+  } else {
+    for (let i = 0; i < obj['tags'].length; i++) {
+      if (typeof obj['tags'][i] !== 'string') {
+        errors.push(`Missing or invalid tags[${i}]`);
+      }
+    }
+  }
+
+  if (!Array.isArray(obj['injuries'])) {
+    errors.push('Missing or invalid injuries');
+  } else {
+    for (let i = 0; i < obj['injuries'].length; i++) {
+      const entry = obj['injuries'][i];
+      if (!isPlainRecord(entry)) {
+        errors.push(`Missing or invalid injuries[${i}]`);
+        continue;
+      }
+      if (typeof entry['id'] !== 'string') errors.push(`Missing or invalid injuries[${i}].id`);
+      if (typeof entry['name'] !== 'string') errors.push(`Missing or invalid injuries[${i}].name`);
+      if (typeof entry['description'] !== 'string') errors.push(`Missing or invalid injuries[${i}].description`);
+      if (typeof entry['sustainedAt'] !== 'string') errors.push(`Missing or invalid injuries[${i}].sustainedAt`);
+      if (typeof entry['healed'] !== 'boolean') errors.push(`Missing or invalid injuries[${i}].healed`);
+      if (entry['healedAt'] !== undefined && typeof entry['healedAt'] !== 'string') {
+        errors.push(`Missing or invalid injuries[${i}].healedAt`);
+      }
+      if (!isPlainRecord(entry['statPenalties'])) {
+        errors.push(`Missing or invalid injuries[${i}].statPenalties`);
+      } else {
+        validateFiniteNumberRecord(entry['statPenalties'], `injuries[${i}].statPenalties`, errors);
+      }
+      if (!isPlainRecord(entry['resourcePenalties'])) {
+        errors.push(`Missing or invalid injuries[${i}].resourcePenalties`);
+      } else {
+        validateFiniteNumberRecord(entry['resourcePenalties'], `injuries[${i}].resourcePenalties`, errors);
+      }
+      if (!Array.isArray(entry['grantedTags'])) {
+        errors.push(`Missing or invalid injuries[${i}].grantedTags`);
+      } else {
+        for (let j = 0; j < entry['grantedTags'].length; j++) {
+          if (typeof entry['grantedTags'][j] !== 'string') {
+            errors.push(`Missing or invalid injuries[${i}].grantedTags[${j}]`);
+          }
+        }
+      }
+    }
+  }
+
+  if (!Array.isArray(obj['milestones'])) {
+    errors.push('Missing or invalid milestones');
+  } else {
+    for (let i = 0; i < obj['milestones'].length; i++) {
+      const entry = obj['milestones'][i];
+      if (!isPlainRecord(entry)) {
+        errors.push(`Missing or invalid milestones[${i}]`);
+        continue;
+      }
+      if (typeof entry['id'] !== 'string') errors.push(`Missing or invalid milestones[${i}].id`);
+      if (typeof entry['label'] !== 'string') errors.push(`Missing or invalid milestones[${i}].label`);
+      if (typeof entry['description'] !== 'string') errors.push(`Missing or invalid milestones[${i}].description`);
+      if (typeof entry['at'] !== 'string') errors.push(`Missing or invalid milestones[${i}].at`);
+      if (!Array.isArray(entry['tags'])) {
+        errors.push(`Missing or invalid milestones[${i}].tags`);
+      } else {
+        for (let j = 0; j < entry['tags'].length; j++) {
+          if (typeof entry['tags'][j] !== 'string') {
+            errors.push(`Missing or invalid milestones[${i}].tags[${j}]`);
+          }
+        }
+      }
+    }
+  }
+
+  if (!Array.isArray(obj['reputation'])) {
+    errors.push('Missing or invalid reputation');
+  } else {
+    for (let i = 0; i < obj['reputation'].length; i++) {
+      const entry = obj['reputation'][i];
+      if (!isPlainRecord(entry)) {
+        errors.push(`Missing or invalid reputation[${i}]`);
+        continue;
+      }
+      if (typeof entry['factionId'] !== 'string') errors.push(`Missing or invalid reputation[${i}].factionId`);
+      if (typeof entry['value'] !== 'number' || !Number.isFinite(entry['value'])) {
+        errors.push(`Missing or invalid reputation[${i}].value`);
+      }
+    }
+  }
 
   // Required scalar / plain-object fields (CP-04). A save missing these
   // deserialized as a "valid" but corrupt profile before this check existed.
@@ -189,6 +353,23 @@ export function deserializeProfile(json: string): {
       needsTraitEvolutionRepair = true;
     } else if (!Array.isArray(prog['traitEvolutions'])) {
       errors.push('Missing or invalid progression.traitEvolutions');
+    } else {
+      for (let i = 0; i < prog['traitEvolutions'].length; i++) {
+        const entry = prog['traitEvolutions'][i];
+        if (!isPlainRecord(entry)) {
+          errors.push(`Missing or invalid progression.traitEvolutions[${i}]`);
+          continue;
+        }
+        if (typeof entry['originalTraitId'] !== 'string') {
+          errors.push(`Missing or invalid progression.traitEvolutions[${i}].originalTraitId`);
+        }
+        if (typeof entry['evolvedTraitId'] !== 'string') {
+          errors.push(`Missing or invalid progression.traitEvolutions[${i}].evolvedTraitId`);
+        }
+        if (typeof entry['evolvedAt'] !== 'string') {
+          errors.push(`Missing or invalid progression.traitEvolutions[${i}].evolvedAt`);
+        }
+      }
     }
   }
   // (If progression itself was not an object, the earlier check already errored.)

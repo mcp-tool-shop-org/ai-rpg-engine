@@ -648,4 +648,73 @@ describe('AudioDirector', () => {
       expect(reSorted).toEqual(scheduled);
     });
   });
+
+  describe('music stop without trackId, batch cooldown dedup, clock safety, and speaker timing (F-a9978e13, F-c7d7f1ac, F-0a1719f3)', () => {
+    it('musicCue stop with omitted trackId clears activeMusicId and activeLayers without bogus crossfade stop on next play (F-a9978e13)', () => {
+      const director = new AudioDirector();
+      director.schedule(makePlan({ musicCue: { action: 'play', trackId: 'theme_a', fadeMs: 500 } }), 0);
+      expect(director.getActiveMusic()).toBe('theme_a');
+
+      director.schedule(makePlan({ musicCue: { action: 'stop', fadeMs: 300 } }), 1000);
+      expect(director.getActiveMusic()).toBeNull();
+      expect(director.getActiveLayers().has('theme_a')).toBe(false);
+
+      const next = director.schedule(makePlan({ musicCue: { action: 'play', trackId: 'theme_b', fadeMs: 400 } }), 2000);
+      expect(next.filter((c) => c.domain === 'music' && c.action === 'stop')).toHaveLength(0);
+      expect(director.getActiveMusic()).toBe('theme_b');
+    });
+
+    it('warns and skips musicCue play/crossfade with omitted trackId instead of setting activeMusicId to empty string (F-a9978e13)', () => {
+      const warnings: { field: string; message: string }[] = [];
+      const director = new AudioDirector({ onWarn: (w) => warnings.push(w) });
+      const cmds = director.schedule(makePlan({ musicCue: { action: 'play', fadeMs: 200 } }), 0);
+      expect(cmds.filter((c) => c.domain === 'music')).toHaveLength(0);
+      expect(director.getActiveMusic()).toBeNull();
+      expect(warnings.some((w) => w.field === 'musicCue.trackId')).toBe(true);
+    });
+
+    it('deduplicates duplicate SFX cues within a single NarrationPlan batch and guards NaN/regressing clock (F-c7d7f1ac)', () => {
+      const director = new AudioDirector({ defaultCooldownMs: 2000 });
+      const plan = makePlan({
+        sfx: [
+          { effectId: 'hit', timing: 'immediate', intensity: 0.5 },
+          { effectId: 'hit', timing: 'with-text', intensity: 0.7 },
+        ],
+      });
+      const cmds = director.schedule(plan, 1000);
+      expect(cmds.filter((c) => c.domain === 'sfx' && c.action === 'play')).toHaveLength(1);
+
+      // NaN must not bypass cooldown; clock regression must not permanently lock.
+      expect(director.isOnCooldown('hit', Number.NaN)).toBe(true);
+      expect(director.isOnCooldown('hit', 1500)).toBe(true);
+      expect(director.isOnCooldown('hit', 500)).toBe(false);
+    });
+
+    it('uses speaker.text/speed for after-text timing and trims whitespace in speech duration (F-c7d7f1ac)', () => {
+      const director = new AudioDirector();
+      const plan = makePlan({
+        sceneText: '   short   ',
+        speaker: {
+          entityId: 'npc',
+          voiceId: 'v1',
+          emotion: 'calm',
+          speed: 0.5,
+          text: '  one two three four five six seven eight nine ten  ',
+        },
+        sfx: [{ effectId: 'chime', timing: 'after-text', intensity: 0.5 }],
+      });
+      const cmds = director.schedule(plan, 0);
+      const chime = cmds.find((c) => c.domain === 'sfx');
+      // 10 words at 75 wpm (150 * 0.5) = 8000ms + 100ms = 8100ms
+      expect(chime?.timing).toBe(8100);
+    });
+
+    it('throws structured root error on array plan and does not crash on null sfx element (F-0a1719f3)', () => {
+      const director = new AudioDirector();
+      expect(() => director.schedule([] as unknown as NarrationPlan, 0)).toThrow(/NarrationPlan/);
+      expect(() =>
+        director.schedule(makePlan({ sfx: [null as unknown as NarrationPlan['sfx'][number]] }), 0),
+      ).not.toThrow();
+    });
+  });
 });

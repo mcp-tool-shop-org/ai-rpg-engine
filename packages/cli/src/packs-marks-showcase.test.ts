@@ -117,14 +117,17 @@ function thiefTakerRound(
   round: number,
   visits: Map<string, number>,
   betrayed: { count: number },
+  acceptedAtRound: Map<string, number>,
 ): void {
   const live = getPersistedOpportunities(engine.world);
 
   // Finish what is ripe. Every third resolution is a betrayal instead — which
   // is what makes this pack's fallout content reachable, and what the whole
-  // `betray` op was added for.
+  // `betray` op was added for. Compare in ROUNDS (matching `turnsRemaining`'s
+  // per-world-tick unit rather than `world.meta.tick`, which advances on every
+  // NPC turn in combat).
   const ripe = live
-    .filter((o) => o.status === 'accepted' && engine.world.meta.tick - (o.acceptedAtTick ?? 0) >= HOLD_TICKS)
+    .filter((o) => o.status === 'accepted' && round - (acceptedAtRound.get(o.id) ?? round) >= HOLD_TICKS)
     .sort((a, b) => a.id.localeCompare(b.id))[0];
   if (ripe) {
     const canBetray = Boolean(ripe.sourceNpcId ?? ripe.sourceFactionId);
@@ -151,6 +154,7 @@ function thiefTakerRound(
     .filter((o) => o.status === 'available')
     .sort((a, b) => a.id.localeCompare(b.id));
   if (available.length > 0 && accepted < 1) {
+    acceptedAtRound.set(available[0].id, round);
     engine.submitAction('opportunity', { toolId: available[0].id, parameters: { op: 'accept' } });
     return;
   }
@@ -178,6 +182,7 @@ function playShowcase(): Showcase {
   const fresh = pack.createGame(SHOWCASE_SEED).world;
   const visits = new Map<string, number>();
   const betrayed = { count: 0 };
+  const acceptedAtRound = new Map<string, number>();
   const fullHp = engine.world.entities[engine.world.playerId]?.resources?.hp ?? 0;
   const pursuitTrail: Showcase['pursuitTrail'] = [];
 
@@ -185,7 +190,7 @@ function playShowcase(): Showcase {
     const me = engine.world.entities[engine.world.playerId];
     if (!me) break;
     if (fullHp > 0 && me.resources) me.resources.hp = fullHp;
-    thiefTakerRound(engine, round, visits, betrayed);
+    thiefTakerRound(engine, round, visits, betrayed, acceptedAtRound);
     runHostileRound(engine, pack, { log: NOOP });
     const { state, because } = pursuitState(engine.world);
     pursuitTrail.push({ round, state, because });

@@ -47,8 +47,8 @@ export function createProfile(
   packId: string,
   id?: string,
   portraits?: PortraitOps,
+  now = 'tick:0',
 ): CharacterProfile {
-  const now = new Date().toISOString();
   const isolated = structuredClone(build);
   if (!isolated.portraitRef && portraits) {
     const ensured = portraits.ensure(isolated);
@@ -85,9 +85,13 @@ export function createProfile(
   };
 }
 
-/** Update the timestamp on a profile. Returns a new profile. */
-export function touch(profile: CharacterProfile): CharacterProfile {
-  return { ...profile, updatedAt: new Date().toISOString() };
+/**
+ * Update the timestamp on a profile. Returns a new profile.
+ * Deterministic (F-988766d5): preserves `profile.updatedAt` unless an explicit
+ * `now` timestamp is provided (never reads wall-clock `Date`).
+ */
+export function touch(profile: CharacterProfile, now?: string): CharacterProfile {
+  return { ...profile, updatedAt: now ?? profile.updatedAt };
 }
 
 /** Increment the turn counter. */

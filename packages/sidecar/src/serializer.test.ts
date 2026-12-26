@@ -325,4 +325,27 @@ describe('applyPatches treats the patch path as untrusted', () => {
     ]);
     expect(root).toEqual({ entities: { hero: { name: 'Ada' } }, list: ['a', 'b'] });
   });
+
+  it('ignores non-numeric/negative array remove indices, primitive roots, and uses Object.hasOwn in diffState (F-60f7dc1e)', () => {
+    // Non-numeric / negative / out-of-bounds array remove must not splice index 0 or tail
+    const arrRoot = applyPatches({ items: ['a', 'b', 'c'] }, [
+      { op: 'remove', path: ['items', 'not-a-number'] },
+      { op: 'remove', path: ['items', -1] },
+      { op: 'remove', path: ['items', 99] },
+      { op: 'remove', path: ['items', 1] },
+    ]);
+    expect(arrRoot).toEqual({ items: ['a', 'c'] });
+
+    // Null or primitive root with path.length === 1 must not throw TypeError
+    expect(() => applyPatches(null, [{ op: 'set', path: ['a'], value: 1 }])).not.toThrow();
+    expect(() => applyPatches(42, [{ op: 'set', path: ['a'], value: 1 }])).not.toThrow();
+    expect(() => applyPatches('str', [{ op: 'remove', path: ['a'] }])).not.toThrow();
+
+    // Removing own keys named like Object.prototype properties must emit `remove`, not prototype function `set`
+    const patches = diffState({ toString: 'custom', constructor: 'own', keep: 1 }, { keep: 1 });
+    expect(patches).toEqual([
+      { op: 'remove', path: ['constructor'] },
+      { op: 'remove', path: ['toString'] },
+    ]);
+  });
 });

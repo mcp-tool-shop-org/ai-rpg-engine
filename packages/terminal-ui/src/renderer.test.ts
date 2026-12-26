@@ -4,8 +4,8 @@
 // smoke coverage for the render* functions and parseActionSelection so the
 // package has a real regression net going forward.
 
-import { describe, it, expect, afterEach } from 'vitest';
-import { createTestEngine } from '@ai-rpg-engine/core';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
+import { createTestEngine, ENGINE_EVENT_TYPES } from '@ai-rpg-engine/core';
 import type { EntityState, ResolvedEvent, ZoneState } from '@ai-rpg-engine/core';
 import {
   parseTextInput,
@@ -18,6 +18,7 @@ import {
   buildActionList,
   visibleDialogueChoices,
   formatEventLine,
+  SILENT_EVENT_TYPES,
   textBar,
   DIALOGUE_LOOKBACK,
   SCREEN_WIDTH,
@@ -29,6 +30,24 @@ import {
 } from './renderer.js';
 import { detectColorEnabled, makePalette, stripAnsi } from './styles.js';
 import { detectAsciiOnly, glyphsFor, ASCII_GLYPHS, UNICODE_GLYPHS } from './glyphs.js';
+
+// Pin Unicode-capable TERM for tests that assert default Unicode glyphs even when
+// the host runner invokes Vitest under TERM=dumb (F-b17f8e6d removed env.VITEST
+// short-circuiting from production detection).
+let origTerm: string | undefined;
+let origAscii: string | undefined;
+beforeAll(() => {
+  origTerm = process.env.TERM;
+  origAscii = process.env.ASCII_ONLY;
+  if (process.env.TERM === 'dumb') process.env.TERM = 'xterm-256color';
+  delete process.env.ASCII_ONLY;
+});
+afterAll(() => {
+  if (origTerm === undefined) delete process.env.TERM;
+  else process.env.TERM = origTerm;
+  if (origAscii === undefined) delete process.env.ASCII_ONLY;
+  else process.env.ASCII_ONLY = origAscii;
+});
 
 function makeWorld() {
   const zones: ZoneState[] = [
@@ -302,7 +321,6 @@ describe('render functions — smoke coverage', () => {
   });
 
   it('renderEventLog renders known event types and returns "" for none', () => {
-    const world = makeWorld();
     expect(renderEventLog([])).toBe('');
     const text = renderEventLog([
       { id: 'e1', tick: 0, type: 'combat.contact.hit', payload: {} },
@@ -1809,8 +1827,10 @@ describe('Stage D — color layer detection (NO_COLOR / TTY contract)', () => {
     expect(detectColorEnabled({}, { isTTY: true })).toBe(true);
   });
 
-  it('disables color under a test runner even with a TTY', () => {
-    expect(detectColorEnabled({ VITEST: 'true' }, { isTTY: true })).toBe(false);
+  it('does not short-circuit TTY/TERM detection when VITEST is set in env (F-b17f8e6d)', () => {
+    expect(detectColorEnabled({ VITEST: 'true' }, { isTTY: true })).toBe(true);
+    expect(detectColorEnabled({ VITEST: 'true', TERM: 'dumb' }, { isTTY: true })).toBe(false);
+    expect(detectColorEnabled({ VITEST: 'true' }, { isTTY: false })).toBe(false);
   });
 
   it('a disabled palette is pure identity; an enabled one wraps and empty strings pass through', () => {
@@ -1929,8 +1949,13 @@ describe('wrapToWidth / clipToWidth / frameRule (F-9916b83c, F-fe70f1bf)', () =>
 });
 
 describe('ASCII glyph layer (F-99681db1)', () => {
-  const prevAscii = process.env.ASCII_ONLY;
-  const prevTerm = process.env.TERM;
+  let prevAscii: string | undefined;
+  let prevTerm: string | undefined;
+
+  beforeEach(() => {
+    prevAscii = process.env.ASCII_ONLY;
+    prevTerm = process.env.TERM;
+  });
 
   afterEach(() => {
     if (prevAscii === undefined) delete process.env.ASCII_ONLY;
@@ -1939,12 +1964,12 @@ describe('ASCII glyph layer (F-99681db1)', () => {
     else process.env.TERM = prevTerm;
   });
 
-  it('detectAsciiOnly: ASCII_ONLY=1 and TERM=dumb; NO_COLOR does not flip glyphs', () => {
+  it('detectAsciiOnly: ASCII_ONLY=1 and TERM=dumb; NO_COLOR does not flip glyphs; VITEST does not mask TERM=dumb (F-b17f8e6d)', () => {
     expect(detectAsciiOnly({ ASCII_ONLY: '1' })).toBe(true);
     expect(detectAsciiOnly({ ASCII_ONLY: '0' })).toBe(false);
     expect(detectAsciiOnly({ TERM: 'dumb' })).toBe(true);
     expect(detectAsciiOnly({ NO_COLOR: '1' })).toBe(false);
-    expect(detectAsciiOnly({ VITEST: 'true', TERM: 'dumb' })).toBe(false);
+    expect(detectAsciiOnly({ VITEST: 'true', TERM: 'dumb' })).toBe(true);
     expect(detectAsciiOnly({ VITEST: 'true', ASCII_ONLY: '1' })).toBe(true);
   });
 
@@ -2086,5 +2111,151 @@ describe('dialogue choice padStart (F-da435841)', () => {
     const actions = renderActions(world, PLAIN);
     expect(actions).toContain('[ 1] Move to Back Alley');
     expect(actions).toContain('[10]');
+  });
+});
+
+describe('Wave 2 hardening regressions (F-1fb2ff49, F-5a5bf5f9, F-a1ae86a9, F-a8272e28, F-d9b7579e, F-db8f1527)', () => {
+  it('F-1fb2ff49: textBar, HUD vitals/stats, and world.entity.inspected guard non-finite numbers', () => {
+    expect(textBar(NaN, 10, 10)).toBe('');
+    expect(textBar(Infinity, 10, 10)).toBe('');
+    expect(textBar(5, NaN, 10)).toBe('');
+    expect(textBar(5, Infinity, 10)).toBe('');
+
+    const world = makeWorld();
+    world.entities['hero'].resources = { hp: NaN, maxHp: 20, stamina: NaN };
+    world.entities['hero'].stats = { might: NaN, instinct: 4 };
+    const scene = renderScene(world, PLAIN);
+    expect(scene).not.toContain('NaN');
+    expect(scene).toContain('HP 0/20');
+    expect(scene).toContain('Instinct 4');
+    expect(scene).not.toContain('Might');
+
+    const inspected = formatEventLine({
+      id: 'e1',
+      tick: 1,
+      type: 'world.entity.inspected',
+      payload: { name: 'Wolf', resources: { hp: NaN, maxHp: NaN } },
+    });
+    expect(inspected).toBe('> Wolf');
+    expect(inspected).not.toContain('NaN');
+  });
+
+  it('F-5a5bf5f9: speaker names containing $ replacement tokens render literally in dialogue', () => {
+    const world = makeWorld();
+    world.modules['dialogue-core'] = { activeDialogue: 'dollar-talk' };
+    (world as { eventLog: ResolvedEvent[] }).eventLog = [
+      {
+        id: 'e1',
+        tick: 1,
+        type: 'dialogue.node.entered',
+        payload: { speaker: 'Boss $& $$ $1', text: 'Pay up.', choices: [] },
+      },
+    ];
+    const colored = renderDialogue(world, COLORED)!;
+    expect(stripAnsi(colored)).toContain('Boss $& $$ $1: "Pay up."');
+  });
+
+  it('F-d9b7579e: sparse/empty event and dialogue payloads never emit "undefined" or NaN menu widths', () => {
+    const emptyEvents: ResolvedEvent[] = [
+      { id: 'e1', tick: 1, type: 'world.zone.entered', payload: {} },
+      { id: 'e2', tick: 1, type: 'world.zone.gate.refused', payload: {} },
+      { id: 'e3', tick: 1, type: 'world.zone.gate.warned', payload: {} },
+      { id: 'e4', tick: 1, type: 'combat.damage.applied', payload: {} },
+      { id: 'e5', tick: 1, type: 'combat.entity.defeated', payload: {} },
+      { id: 'e6', tick: 1, type: 'combat.guard.start', payload: {} },
+      { id: 'e7', tick: 1, type: 'combat.guard.absorbed', payload: {} },
+      { id: 'e8', tick: 1, type: 'combat.guard.broken', payload: {} },
+      { id: 'e9', tick: 1, type: 'combat.counter.off_balance', payload: {} },
+      { id: 'e10', tick: 1, type: 'combat.companion.intercepted', payload: {} },
+      { id: 'e11', tick: 1, type: 'combat.disengage.success', payload: {} },
+      { id: 'e12', tick: 1, type: 'combat.disengage.fail', payload: {} },
+      { id: 'e13', tick: 1, type: 'status.periodic.damage', payload: {} },
+      { id: 'e14', tick: 1, type: 'status.periodic.heal', payload: {} },
+      { id: 'e15', tick: 1, type: 'item.used', payload: {} },
+      { id: 'e16', tick: 1, type: 'item.acquired', payload: {} },
+      { id: 'e17', tick: 1, type: 'resource.changed', payload: {} },
+      { id: 'e18', tick: 1, type: 'dialogue.started', payload: {} },
+      { id: 'e19', tick: 1, type: 'dialogue.choice.selected', payload: {} },
+    ];
+    for (const ev of emptyEvents) {
+      const line = formatEventLine(ev);
+      expect(line).not.toBeNull();
+      expect(line).not.toContain('undefined');
+      expect(line).not.toContain('NaN');
+    }
+
+    const world = makeWorld();
+    world.modules['dialogue-core'] = { activeDialogue: 'sparse' };
+    (world as { eventLog: ResolvedEvent[] }).eventLog = [
+      {
+        id: 'd1',
+        tick: 1,
+        type: 'dialogue.node.entered',
+        payload: { choices: [{ id: 'c1', text: 'Continue' }] },
+      },
+    ];
+    const rendered = renderDialogue(world, PLAIN)!;
+    expect(rendered).not.toContain('undefined');
+    expect(rendered).not.toContain('NaN');
+    expect(rendered).toContain('[1] Continue');
+  });
+
+  it('F-db8f1527 & F-a8272e28: formatEventLine honors ascii:true and Identity separator uses glyphsFor().midDot', () => {
+    const line = formatEventLine(
+      { id: 'e1', tick: 1, type: 'resource.changed', payload: { resource: 'hp', previous: 10, current: 7 } },
+      { ascii: true },
+    );
+    expect(line).toBe('> hp: 10 -> 7');
+
+    const world = makeWorld();
+    world.entities['hero'].custom = { title: 'Ash Knight', archetypeId: 'grave-walker' };
+    const asciiScene = renderScene(world, { color: false, ascii: true });
+    expect(asciiScene).toContain('Identity: Ash Knight - Grave Walker');
+    for (const ch of asciiScene) {
+      expect(ch.codePointAt(0)!).toBeLessThanOrEqual(127);
+    }
+  });
+
+  it('F-a1ae86a9: every ENGINE_EVENT_TYPES entry either renders a player line or is pinned in SILENT_EVENT_TYPES', () => {
+    const uncategorized: string[] = [];
+    for (const type of ENGINE_EVENT_TYPES) {
+      const payload = type === 'combat.encounter.cleared' ? { outcome: 'retreat' } : {};
+      const rendered = formatEventLine({ id: 'e1', tick: 1, type, payload });
+      const silent = SILENT_EVENT_TYPES.has(type);
+      if (rendered === null && !silent) uncategorized.push(type);
+      if (rendered !== null && silent) {
+        throw new Error(`Event "${type}" both renders ("${rendered}") and is listed in SILENT_EVENT_TYPES`);
+      }
+      if (rendered !== null) {
+        expect(rendered).not.toContain('undefined');
+        expect(rendered).not.toContain('NaN');
+      }
+    }
+    expect(uncategorized).toEqual([]);
+
+    expect(
+      formatEventLine({
+        id: 'h1',
+        tick: 1,
+        type: 'hazard.damage.applied',
+        payload: { hazardName: 'Poison Mist', amount: 3, currentHp: 7 },
+      }),
+    ).toBe('> Poison Mist deals 3 damage (HP: 7)');
+    expect(
+      formatEventLine({
+        id: 'm1',
+        tick: 1,
+        type: 'module.round.failed',
+        payload: { moduleId: 'ai', reason: 'boom' },
+      }),
+    ).toBe('> Module error (ai): boom');
+    expect(
+      formatEventLine({
+        id: 'z1',
+        tick: 1,
+        type: 'world.zone.state.changed',
+        payload: { zoneName: 'Dockward', from: 'calm', to: 'locked_down' },
+      }),
+    ).toBe('> Dockward shifts from Calm to Locked Down.');
   });
 });

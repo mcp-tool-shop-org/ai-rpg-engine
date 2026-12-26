@@ -7,7 +7,7 @@ sidebar:
 
 A guide to building simulation-driven RPG worlds — from first room to experiment-driven balancing.
 
-Current release: **v4.0.0**, a major release because every `canonicalHash` value changes (integer-scaled pre-image, `digest_spec_version: 2`). It adds the `passive` and `follower` intent profiles, the sidecar's `sim/resyncRequired` notice after a load, whole-world checks on every sidecar write, and player-only zone-entry presentation. See the [CHANGELOG](https://github.com/mcp-tool-shop-org/ai-rpg-engine/blob/main/CHANGELOG.md) for the upgrade notes.
+Current release: **v4.1.1** (`digest_spec_version: 2` integer-scaled canonical state digest, six built-in intent profiles including `passive` and `follower`, negotiated sidecar `felt` audio payloads, and browser-pure SHA-256). See the [CHANGELOG](https://github.com/mcp-tool-shop-org/ai-rpg-engine/blob/main/CHANGELOG.md) for upgrade notes.
 
 ---
 
@@ -164,6 +164,10 @@ build → simulate → analyze → tune → experiment
 45. [Iron Colosseum (Gladiator Historical)](./45-iron-colosseum.md)
 46. [Jade Veil (Feudal Mystery)](./46-jade-veil.md)
 62. [Salt Road Ledger (Mercantile)](./62-salt-road-ledger.md)
+63. [Running the Instrument](./63-running-the-instrument.md)
+64. [Lighting a Dormant Layer](./64-lighting-a-dormant-layer.md)
+65. [Consequences That Leave Marks](./65-consequences-that-leave-marks.md)
+66. [Visual Clients](./66-visual-clients.md) — sidecar, felt, Godot dimetric harbour, lever ownership
 
 ### Part VII — Character Systems
 
@@ -178,7 +182,6 @@ build → simulate → analyze → tune → experiment
 32. [Save Files](./32-save-files.md)
 33. [Deterministic Replay](./33-deterministic-replay.md)
 34. [Observability](./34-observability.md)
-66. [Visual Clients](./66-visual-clients.md) — sidecar, felt, Godot dimetric harbour, lever ownership
 
 ### Part IX — Live Systems
 
@@ -190,8 +193,8 @@ build → simulate → analyze → tune → experiment
 40. [Economy, Scarcity & Trade](./40-economy-trade.md)
 41. [Crafting, Salvage & Item Transformation](./41-crafting-salvage.md)
 42. [Quest Webs & Emergent Opportunities](./42-quest-webs.md)
+42a. [Social Leverage & Opportunities](./42a-social-leverage-opportunities.md)
 43. [Endgames & Campaign Conclusions](./43-endgames.md)
-64. [Lighting a Dormant Layer](./64-lighting-a-dormant-layer.md)
 
 ### Part X — Composition
 
@@ -221,6 +224,11 @@ See also: [Profile Roadmap](../profile-roadmap.md) — the original "why profile
 - [B. Schema Reference](./appendix-b-schema-reference.md)
 - [C. Module API Reference](./appendix-c-module-api.md)
 - [D. CLI Reference](./appendix-d-cli-reference.md)
+
+### Optional Adapters
+
+60. [XRPL Ledger Adapter](./60-xrpl-ledger-adapter.md)
+61. [XRPL NFT Gear](./61-xrpl-nft-gear.md)
 
 ---
 

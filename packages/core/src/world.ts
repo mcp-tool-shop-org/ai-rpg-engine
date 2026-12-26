@@ -124,6 +124,30 @@ export class SaveLoadError extends Error {
   }
 }
 
+/** Prototype-pollution keys forbidden in world state containers (F-11608dc8 / F-bb57d141). */
+const FORBIDDEN_CONTAINER_KEYS: ReadonlySet<string> = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+]);
+
+function isForbiddenKey(key: string): boolean {
+  return FORBIDDEN_CONTAINER_KEYS.has(key);
+}
+
+function assertSafeKey(kind: string, key: string): void {
+  if (isForbiddenKey(key)) {
+    throw new Error(`Invalid ${kind} key "${key}": prototype property names are forbidden.`);
+  }
+}
+
+function findForbiddenOwnKey(obj: object): string | undefined {
+  for (const key of Object.getOwnPropertyNames(obj)) {
+    if (isForbiddenKey(key)) return key;
+  }
+  return undefined;
+}
+
 /** One-word description of a JSON value for error messages. */
 function describeJsonValue(v: unknown): string {
   if (v === null) return 'null';
@@ -160,6 +184,12 @@ export function assertSaveMetaShape(meta: unknown): void {
   if (typeof m.gameId !== 'string') fail('gameId', 'a string', m.gameId);
   if (typeof m.activeRuleset !== 'string') fail('activeRuleset', 'a string', m.activeRuleset);
   if (!Array.isArray(m.activeModules)) fail('activeModules', 'an array', m.activeModules);
+  for (let i = 0; i < (m.activeModules as unknown[]).length; i++) {
+    const entry = (m.activeModules as unknown[])[i];
+    if (typeof entry !== 'string') {
+      fail(`activeModules[${i}]`, 'a string', entry);
+    }
+  }
   // seed/tick complete the save-meta validation matrix (v2.5 PC-3), mirroring
   // the rngState guard (C3): engine-produced saves always carry finite numbers
   // here, so a mismatch means a corrupt or foreign save. Unvalidated, a
@@ -221,10 +251,26 @@ export function assertSaveStateShape(state: WorldState): void {
       hint: hint ?? 'The save file is corrupt or was not produced by this engine. Restore from a backup.',
     });
   };
+  const badRootKey = findForbiddenOwnKey(s);
+  if (badRootKey !== undefined) {
+    throw new SaveLoadError({
+      code: 'SAVE_MALFORMED',
+      message: `Save state contains forbidden prototype key "${badRootKey}".`,
+      hint: 'The save file is corrupt or crafted. Restore from a backup.',
+    });
+  }
   for (const field of ['entities', 'zones', 'quests', 'factions', 'globals', 'modules'] as const) {
     const v = s[field];
     if (typeof v !== 'object' || v === null || Array.isArray(v)) {
       fail(field, 'a plain object', v);
+    }
+    const badKey = findForbiddenOwnKey(v as object);
+    if (badKey !== undefined) {
+      throw new SaveLoadError({
+        code: 'SAVE_MALFORMED',
+        message: `Save ${field} contains forbidden prototype key "${badKey}".`,
+        hint: 'The save file is corrupt or crafted. Restore from a backup.',
+      });
     }
   }
   for (const field of ['eventLog', 'pending'] as const) {
@@ -239,7 +285,7 @@ export function assertSaveStateShape(state: WorldState): void {
   // otherwise every player lookup silently returns undefined downstream.
   // '' is the pre-player constructor default and stays valid (a fresh store
   // serialized before a player entity exists is a legitimate save).
-  if (s.playerId !== '' && !((s.playerId as string) in (s.entities as Record<string, unknown>))) {
+  if (s.playerId !== '' && !Object.hasOwn(s.entities as Record<string, unknown>, s.playerId as string)) {
     throw new SaveLoadError({
       code: 'SAVE_MALFORMED',
       message: `Save playerId "${s.playerId as string}" does not match any entity in the save.`,
@@ -343,22 +389,48 @@ export const MODULE_PRE_VERSIONING_SENTINEL = '0.0.0';
  * @throws SaveLoadError code SAVE_MODULE_MIGRATION_FAILED when a hook throws —
  *   named module + both versions in the message, never a raw stack.
  */
-export function migrateModuleStates(state: WorldState, modules: readonly EngineModule[]): void {
+export function migrateModuleStates(
+  state: WorldState,
+  modules: readonly EngineModule[],
+  moduleNamespaces?: ReadonlyMap<string, readonly string[]> | Readonly<Record<string, readonly string[]>>,
+): void {
   const persisted = state.meta.moduleVersions;
+  const resolveKeys = (modId: string): readonly string[] => {
+    let registered: readonly string[] | undefined;
+    if (moduleNamespaces instanceof Map) {
+      registered = moduleNamespaces.get(modId);
+    } else if (moduleNamespaces && Object.hasOwn(moduleNamespaces, modId)) {
+      registered = (moduleNamespaces as Readonly<Record<string, readonly string[]>>)[modId];
+    }
+    return registered && registered.length > 0 ? registered : [modId];
+  };
+
   for (const mod of modules) {
-    const slice = state.modules[mod.id];
-    if (slice === undefined) continue; // nothing persisted — namespace init owns this case
-    const from = persisted?.[mod.id] ?? MODULE_PRE_VERSIONING_SENTINEL;
+    const keys = resolveKeys(mod.id);
+    const from =
+      persisted && Object.hasOwn(persisted, mod.id)
+        ? persisted[mod.id]
+        : MODULE_PRE_VERSIONING_SENTINEL;
     if (from === mod.version) continue; // in sync — migrate must NOT fire
     if (!mod.migrateState) continue; // documented: hookless drift loads as-is
-    try {
-      state.modules[mod.id] = mod.migrateState(slice, from);
-    } catch (err) {
-      throw new SaveLoadError({
-        code: 'SAVE_MODULE_MIGRATION_FAILED',
-        message: `Module "${mod.id}" failed to migrate its saved state from version ${from} to ${mod.version}: ${err instanceof Error ? err.message : String(err)}`,
-        hint: `The "${mod.id}" module's migrateState hook threw while upgrading this save. Update the module to handle saves from version ${from}, or restore from a backup made with a compatible module version.`,
-      });
+    for (const key of keys) {
+      if (!Object.hasOwn(state.modules, key)) continue;
+      const slice = state.modules[key];
+      if (slice === undefined) continue; // nothing persisted — namespace init owns this case
+      try {
+        const migrated = mod.migrateState(slice, from);
+        if (migrated === undefined) {
+          delete state.modules[key];
+        } else {
+          state.modules[key] = migrated;
+        }
+      } catch (err) {
+        throw new SaveLoadError({
+          code: 'SAVE_MODULE_MIGRATION_FAILED',
+          message: `Module "${mod.id}" failed to migrate its saved state from version ${from} to ${mod.version}: ${err instanceof Error ? err.message : String(err)}`,
+          hint: `The "${mod.id}" module's migrateState hook threw while upgrading this save. Update the module to handle saves from version ${from}, or restore from a backup made with a compatible module version.`,
+        });
+      }
     }
   }
   // Re-stamp only after every migration succeeded (all-or-nothing: a throw
@@ -449,15 +521,18 @@ export class WorldStore {
    * Re-adding an id still replaces (last definition wins).
    */
   addEntity(entity: EntityState): void {
+    assertSafeKey('entity', entity.id);
     this.state.entities[entity.id] = structuredClone(entity);
   }
 
   getEntity(id: string): EntityState | undefined {
-    return this.state.entities[id];
+    return Object.hasOwn(this.state.entities, id) ? this.state.entities[id] : undefined;
   }
 
   removeEntity(id: string): void {
-    delete this.state.entities[id];
+    if (Object.hasOwn(this.state.entities, id)) {
+      delete this.state.entities[id];
+    }
   }
 
   /** Get all entities in a zone */
@@ -478,21 +553,25 @@ export class WorldStore {
    * later mutations (F-71ec5dcd). Re-adding an id still replaces.
    */
   addZone(zone: ZoneState): void {
+    assertSafeKey('zone', zone.id);
     this.state.zones[zone.id] = structuredClone(zone);
   }
 
   getZone(id: string): ZoneState | undefined {
-    return this.state.zones[id];
+    return Object.hasOwn(this.state.zones, id) ? this.state.zones[id] : undefined;
   }
 
   // --- Resource operations ---
 
   getResource(entityId: string, resourceId: string): number {
-    return this.state.entities[entityId]?.resources?.[resourceId] ?? 0;
+    const entity = this.getEntity(entityId);
+    if (!entity?.resources || !Object.hasOwn(entity.resources, resourceId)) return 0;
+    return entity.resources[resourceId] ?? 0;
   }
 
   modifyResource(entityId: string, resourceId: string, delta: number): number {
-    const entity = this.state.entities[entityId];
+    assertSafeKey('resource', resourceId);
+    const entity = this.getEntity(entityId);
     if (!entity) {
       this.emitEvent('resource.modify.missed', {
         entityId,
@@ -505,7 +584,7 @@ export class WorldStore {
     if (!entity.resources || typeof entity.resources !== 'object' || Array.isArray(entity.resources)) {
       entity.resources = {};
     }
-    const current = entity.resources[resourceId] ?? 0;
+    const current = Object.hasOwn(entity.resources, resourceId) ? (entity.resources[resourceId] ?? 0) : 0;
     // Clamp into the ruleset-declared range when this store was built with a
     // ruleset that bounds the resource (v2.5 C7 — there was no upper clamp).
     // Without a ruleset, or for a resource the ruleset does not declare, the
@@ -521,9 +600,9 @@ export class WorldStore {
   // --- Stat operations ---
 
   getStat(entityId: string, statId: string): number {
-    const entity = this.state.entities[entityId];
+    const entity = this.getEntity(entityId);
     if (!entity) return 0;
-    const value = entity.stats?.[statId] ?? 0;
+    const value = entity.stats && Object.hasOwn(entity.stats, statId) ? (entity.stats[statId] ?? 0) : 0;
     // Honor ruleset stat bounds when declared (v2.5 C7 — bounds were ignored
     // and `value` was a dead intermediate). Undeclared stats, declared stats
     // without min/max, and stores built without a ruleset return the raw
@@ -538,20 +617,24 @@ export class WorldStore {
   // --- Global state ---
 
   getGlobal(key: string): ScalarValue | undefined {
-    return this.state.globals[key];
+    return Object.hasOwn(this.state.globals, key) ? this.state.globals[key] : undefined;
   }
 
   setGlobal(key: string, value: ScalarValue): void {
+    assertSafeKey('global', key);
     this.state.globals[key] = value;
   }
 
   // --- Module state ---
 
   getModuleState<T = unknown>(moduleId: string): T | undefined {
-    return this.state.modules[moduleId] as T | undefined;
+    return Object.hasOwn(this.state.modules, moduleId)
+      ? (this.state.modules[moduleId] as T)
+      : undefined;
   }
 
   setModuleState(moduleId: string, state: unknown): void {
+    assertSafeKey('module', moduleId);
     this.state.modules[moduleId] = state;
   }
 
@@ -626,6 +709,9 @@ export class WorldStore {
       minKeptTick = ticks > 0 ? minTick : undefined;
     } else {
       const sealed = policy.sealedThroughTick;
+      if (typeof sealed !== 'number' || !Number.isFinite(sealed)) {
+        return undefined;
+      }
       kept = log.filter((e) => e && typeof e.tick === 'number' && e.tick > sealed);
       minKeptTick = sealed + 1;
     }
@@ -742,7 +828,7 @@ export class WorldStore {
 
   setPlayerLocation(zoneId: string): void {
     this.state.locationId = zoneId;
-    const entity = this.state.entities[this.state.playerId];
+    const entity = this.getEntity(this.state.playerId);
     if (entity) {
       entity.zoneId = zoneId;
     }
@@ -811,7 +897,26 @@ export class WorldStore {
       contentPacks: [],
     };
     const store = new WorldStore({ manifest, seed: migratedState.meta.seed, ruleset });
-    Object.assign(store.state, migratedState);
+    // Copy only allowlisted WorldState fields in canonical key order instead
+    // of blind Object.assign, preventing own '__proto__' keys or unknown
+    // properties from mutating the prototype or leaking onto store.state (F-bb57d141).
+    store.state.meta = migratedState.meta;
+    store.state.playerId = migratedState.playerId;
+    store.state.locationId = migratedState.locationId;
+    store.state.entities = migratedState.entities;
+    store.state.zones = migratedState.zones;
+    store.state.quests = migratedState.quests;
+    store.state.factions = migratedState.factions;
+    store.state.globals = migratedState.globals;
+    store.state.modules = migratedState.modules;
+    store.state.eventLog = migratedState.eventLog;
+    store.state.pending = migratedState.pending;
+    if (migratedState.narrator !== undefined) {
+      store.state.narrator = migratedState.narrator;
+    }
+    if (migratedState.ruleProfiles !== undefined) {
+      store.state.ruleProfiles = migratedState.ruleProfiles;
+    }
 
     // idCounter rides along in meta via the Object.assign above. Back-compat:
     // a legacy save predating the field would resume at 0 and collide with ids

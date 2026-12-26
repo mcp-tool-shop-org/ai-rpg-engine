@@ -105,7 +105,7 @@ import {
   isCompanionRecruitable,
   formatPartyStatusLine,
 } from '@ai-rpg-engine/modules';
-import { frameRule, wrapToWidth, clipToWidth, SCREEN_WIDTH } from '@ai-rpg-engine/terminal-ui';
+import { frameRule, wrapToWidth, clipToWidth, SCREEN_WIDTH, glyphsFor } from '@ai-rpg-engine/terminal-ui';
 import { getAbilityCatalog } from './turns.js';
 import { describeActionError } from './guard.js';
 
@@ -189,7 +189,7 @@ export function buildAbilityActions(
           verb: ability.verb,
           targetIds: [target.id],
           parameters: { abilityId: ability.id },
-          label: `${ability.name} → ${target.id === world.playerId ? 'yourself' : target.name}`,
+          label: `${ability.name} ${glyphsFor().arrow} ${target.id === world.playerId ? 'yourself' : target.name}`,
           group: 'ability',
         });
       }
@@ -556,7 +556,7 @@ export function buildRepairActions(world: WorldState): ExtraAction[] {
         verb: 'repair',
         targetIds: [itemId],
         parameters: { recipeId: recipe.id },
-        label: `${recipe.name} → ${itemId.replace(/-/g, ' ')}`,
+        label: `${recipe.name} ${glyphsFor().arrow} ${itemId.replace(/-/g, ' ')}`,
         group: 'crafting',
       });
     }
@@ -618,7 +618,7 @@ export function buildModifyActions(world: WorldState): ExtraAction[] {
         verb: 'modify',
         targetIds: [itemId],
         parameters: { recipeId: recipe.id },
-        label: `${recipe.name} → ${itemId.replace(/-/g, ' ')}`,
+        label: `${recipe.name} ${glyphsFor().arrow} ${itemId.replace(/-/g, ' ')}`,
         group: 'crafting',
       });
     }
@@ -1160,13 +1160,13 @@ export function buildJournalActions(): ExtraAction[] {
   return [{ verb: JOURNAL_MENU_VERB, label: JOURNAL_MENU_LABEL, group: 'journal' }];
 }
 
-const JOURNAL_RULE = frameRule();
-
 /** One active quest's journal lines: banner, stage position + hook, objectives. */
 function journalQuestLines(instance: QuestState, def: QuestDefinition | undefined): string[] {
+  const g = glyphsFor();
+  const r2 = `${g.rule}${g.rule}`;
   const lines: string[] = [''];
   const name = def?.name ?? instance.questId;
-  lines.push(...wrapToWidth(`  ── ${name} ──`));
+  lines.push(...wrapToWidth(`  ${r2} ${name} ${r2}`));
 
   const stage: QuestStage | undefined = def?.stages.find((s) => s.id === instance.currentStage);
   if (!def || !stage) {
@@ -1181,10 +1181,10 @@ function journalQuestLines(instance: QuestState, def: QuestDefinition | undefine
   const progress = required !== undefined
     ? ` (${Math.min(questProgressCount(instance, stage.id), required)}/${required})`
     : '';
-  const hook = stage.description ? ` — ${stage.description}` : '';
+  const hook = stage.description ? ` ${g.emDash} ${stage.description}` : '';
   lines.push(...wrapToWidth(`  Stage ${stageIndex}/${def.stages.length}: ${stage.name}${progress}${hook}`));
   for (const objective of stage.objectives ?? []) {
-    lines.push(`    • ${objective}`);
+    lines.push(`    ${g.bullet} ${objective}`);
   }
   return lines;
 }
@@ -1204,10 +1204,13 @@ export function renderJournal(world: WorldState): string {
   const completed = instances.filter((q) => q.status === 'completed');
   const failed = instances.filter((q) => q.status === 'failed');
 
+  const g = glyphsFor();
+  const r2 = `${g.rule}${g.rule}`;
+  const journalRule = frameRule();
   const lines: string[] = [];
-  lines.push(JOURNAL_RULE);
-  lines.push(`  ${clipToWidth(`JOURNAL — ACTIVE QUESTS (${active.length}) · COMPLETED (${completed.length})`, SCREEN_WIDTH - 2)}`);
-  lines.push(JOURNAL_RULE);
+  lines.push(journalRule);
+  lines.push(`  ${clipToWidth(`JOURNAL ${g.emDash} ACTIVE QUESTS (${active.length}) ${g.midDot} COMPLETED (${completed.length})`, SCREEN_WIDTH - 2)}`);
+  lines.push(journalRule);
 
   if (instances.length === 0) {
     lines.push('');
@@ -1227,16 +1230,16 @@ export function renderJournal(world: WorldState): string {
       lines.push(...journalQuestLines(instance, defs.get(instance.questId)));
     } catch (err) {
       lines.push('');
-      lines.push(...wrapToWidth(`  ── ${instance.questId} ──`));
+      lines.push(...wrapToWidth(`  ${r2} ${instance.questId} ${r2}`));
       lines.push(...wrapToWidth(`  [quest entry failed: ${describeActionError(err)}]`));
     }
   }
 
   if (completed.length > 0) {
     lines.push('');
-    lines.push('  ── Completed ──');
+    lines.push(`  ${r2} Completed ${r2}`);
     for (const instance of completed) {
-      lines.push(`  • ${defs.get(instance.questId)?.name ?? instance.questId}`);
+      lines.push(`  ${g.bullet} ${defs.get(instance.questId)?.name ?? instance.questId}`);
     }
   }
 
@@ -1245,9 +1248,9 @@ export function renderJournal(world: WorldState): string {
   // the status, so a save that carries one still renders honestly.
   if (failed.length > 0) {
     lines.push('');
-    lines.push('  ── Failed ──');
+    lines.push(`  ${r2} Failed ${r2}`);
     for (const instance of failed) {
-      lines.push(`  • ${defs.get(instance.questId)?.name ?? instance.questId}`);
+      lines.push(`  ${g.bullet} ${defs.get(instance.questId)?.name ?? instance.questId}`);
     }
   }
 
@@ -1297,8 +1300,6 @@ export function buildDebugActions(
   return [{ verb: DEBUG_MENU_VERB, label: DEBUG_MENU_LABEL, group: 'debug' }];
 }
 
-const DEBUG_RULE = frameRule();
-
 /**
  * Render every registered inspector's output (Engine.getInspectors — the 14
  * per-starter inspectors that previously had zero consumers): label + id as a
@@ -1313,11 +1314,14 @@ const DEBUG_RULE = frameRule();
 export function renderInspectorReport(
   engine: Pick<Engine, 'getInspectors' | 'world'>,
 ): string {
+  const g = glyphsFor();
+  const r2 = `${g.rule}${g.rule}`;
+  const debugRule = frameRule();
   const inspectors = engine.getInspectors();
   const lines: string[] = [];
-  lines.push(DEBUG_RULE);
-  lines.push(`  ${clipToWidth(`DEBUG — SIMULATION INSPECTORS (${inspectors.length})`, SCREEN_WIDTH - 2)}`);
-  lines.push(DEBUG_RULE);
+  lines.push(debugRule);
+  lines.push(`  ${clipToWidth(`DEBUG ${g.emDash} SIMULATION INSPECTORS (${inspectors.length})`, SCREEN_WIDTH - 2)}`);
+  lines.push(debugRule);
 
   if (inspectors.length === 0) {
     lines.push('');
@@ -1327,7 +1331,7 @@ export function renderInspectorReport(
 
   for (const inspector of inspectors) {
     lines.push('');
-    lines.push(`  ── ${inspector.label} (${inspector.id}) ──`);
+    lines.push(`  ${r2} ${inspector.label} (${inspector.id}) ${r2}`);
     try {
       const value = inspector.inspect(engine.world);
       const body = JSON.stringify(value, null, 2) ?? String(value);

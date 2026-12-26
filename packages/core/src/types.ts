@@ -431,6 +431,8 @@ export type ModuleRegistrationContext = {
   debug: DebugRegistry;
   formulas: FormulaRegistryAccess;
   lifecycle: LifecycleRegistry;
+  /** Read the currently active WorldState (available during register/init/onRound). */
+  getWorld?: () => WorldState;
 };
 
 // Registry interfaces — will be fleshed out in Step 5

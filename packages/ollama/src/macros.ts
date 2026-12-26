@@ -131,6 +131,7 @@ import { createLocationPack } from './commands/create-location-pack.js';
 import { createEncounterPack } from './commands/create-encounter-pack.js';
 import { critiqueContent } from './commands/critique-content.js';
 import { suggestNext } from './commands/suggest-next.js';
+import { withinRootReal } from './apply-preview.js';
 import { assembleContentPack, defaultPackWritePath, formatEmitPackReport, packJson } from './commands/emit-pack.js';
 
 export type ScaffoldKind = 'room' | 'faction' | 'district' | 'location-pack' | 'encounter-pack';
@@ -202,6 +203,11 @@ export async function scaffoldAndCritique(
   // sandbox-confines the path; this macro still never writes without an
   // explicit caller-supplied target.
   if (input.scaffoldWritePath) {
+    const sandboxRoot = input.projectRoot ?? process.cwd();
+    if (!(await withinRootReal(input.scaffoldWritePath, sandboxRoot))) {
+      failStep(progress, `Error: scaffoldWritePath escapes project root (${input.scaffoldWritePath})`, onProgress);
+      return buildMacroResult(progress);
+    }
     await mkdir(dirname(input.scaffoldWritePath), { recursive: true });
     await writeFile(input.scaffoldWritePath, yaml, 'utf-8');
   }
@@ -262,9 +268,17 @@ export async function scaffoldAndCritique(
       );
     } else if (assembled.load.ok) {
       const writePath = defaultPackWritePath(input.projectRoot);
-      await mkdir(dirname(writePath), { recursive: true });
-      await writeFile(writePath, packJson(assembled.pack), 'utf-8');
-      advanceStep(progress, formatEmitPackReport(assembled), onProgress);
+      if (!(await withinRootReal(writePath, input.projectRoot))) {
+        skipStep(
+          progress,
+          `emit-pack: refused write path escaping project root (${writePath})`,
+          onProgress,
+        );
+      } else {
+        await mkdir(dirname(writePath), { recursive: true });
+        await writeFile(writePath, packJson(assembled.pack), 'utf-8');
+        advanceStep(progress, formatEmitPackReport(assembled), onProgress);
+      }
     } else {
       // Mirror the CLI's own fail-closed guard (cli.ts emit-pack handler):
       // skip the write and surface the errors instead of persisting an

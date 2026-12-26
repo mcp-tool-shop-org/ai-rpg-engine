@@ -169,4 +169,25 @@ describe('validateSerializedBuild', () => {
     const r = validateSerializedBuild(serializeBuild(validBuild));
     expect(r.ok).toBe(true);
   });
+
+  it('F-2a34d311: rejects non-finite statAllocations and reports BUILD_MALFORMED for version 1e400', () => {
+    const badAlloc = '{"name":"X","archetypeId":"a","backgroundId":"b","traitIds":[],"statAllocations":{"str":1e400}}';
+    expect(validateSerializedBuild(badAlloc).ok).toBe(false);
+    try {
+      deserializeBuild(badAlloc);
+      throw new Error('expected throw');
+    } catch (err) {
+      expect(err).toBeInstanceOf(BuildLoadError);
+      expect((err as BuildLoadError).code).toBe('BUILD_MALFORMED');
+    }
+
+    const badVer = '{"name":"X","archetypeId":"a","backgroundId":"b","traitIds":[],"version":1e400}';
+    try {
+      deserializeBuild(badVer);
+      throw new Error('expected throw');
+    } catch (err) {
+      expect(err).toBeInstanceOf(BuildLoadError);
+      expect((err as BuildLoadError).code).toBe('BUILD_MALFORMED');
+    }
+  });
 });

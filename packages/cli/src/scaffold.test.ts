@@ -127,9 +127,9 @@ describe('runScaffold (CLI entry)', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it('writes a stub to the named --out file and does not exit on success', () => {
+  it('writes a stub to the named --out file and returns 0 on success', () => {
     const outFile = path.join(tmpDir, 'q.json');
-    runScaffold(['quest', 'rescue-the-mayor', `--out=${outFile}`]);
+    expect(runScaffold(['quest', 'rescue-the-mayor', `--out=${outFile}`])).toBe(0);
     expect(exitSpy).not.toHaveBeenCalled();
     expect(fs.existsSync(outFile)).toBe(true);
     const result = loadContentFromFile(outFile);
@@ -138,27 +138,27 @@ describe('runScaffold (CLI entry)', () => {
 
   it('accepts space-form --out <file> and does not print CLI_OUT_EMPTY', () => {
     const outFile = path.join(tmpDir, 'space.json');
-    runScaffold(['zone', 'harbor-district', '--out', outFile]);
+    expect(runScaffold(['zone', 'harbor-district', '--out', outFile])).toBe(0);
     expect(exitSpy).not.toHaveBeenCalled();
     const combined = errSpy.mock.calls.map((c) => String(c[0])).join('\n');
     expect(combined).not.toMatch(/CLI_OUT_EMPTY/);
     expect(fs.existsSync(outFile)).toBe(true);
   });
 
-  it('exits nonzero with a structured error on an unknown kind', () => {
-    expect(() => runScaffold(['monster', 'grumpkin', `--out=${path.join(tmpDir, 'x.json')}`])).toThrow(
-      /__exit__/,
-    );
+  it('returns 1 with a structured error on an unknown kind without calling process.exit', () => {
+    expect(runScaffold(['monster', 'grumpkin', `--out=${path.join(tmpDir, 'x.json')}`])).toBe(1);
+    expect(exitSpy).not.toHaveBeenCalled();
     const combined = errSpy.mock.calls.map((c) => String(c[0])).join('\n');
     expect(combined).toMatch(/kind/i);
   });
 
-  it('exits nonzero when name is missing', () => {
-    expect(() => runScaffold(['zone'])).toThrow(/__exit__/);
+  it('returns 1 when name is missing', () => {
+    expect(runScaffold(['zone'])).toBe(1);
+    expect(exitSpy).not.toHaveBeenCalled();
   });
 
-  it('--help prints scaffold usage and does not exit nonzero', () => {
-    runScaffold(['--help']);
+  it('--help prints scaffold usage and returns 0', () => {
+    expect(runScaffold(['--help'])).toBe(0);
     const combined = logSpy.mock.calls.map((c) => String(c[0])).join('\n');
     expect(combined).toMatch(/scaffold/i);
     expect(combined).toMatch(/ability|zone|quest|status|dialogue|entity|item|hazard/);
@@ -168,10 +168,16 @@ describe('runScaffold (CLI entry)', () => {
   });
 
   it('unknown kind lists all eight kinds', () => {
-    expect(() => runScaffold(['monster', 'grumpkin'])).toThrow(/__exit__/);
+    expect(runScaffold(['monster', 'grumpkin'])).toBe(1);
     const combined = errSpy.mock.calls.map((c) => String(c[0])).join('\n');
     expect(combined).toMatch(/entity/);
     expect(combined).toMatch(/item/);
     expect(combined).toMatch(/hazard/);
+  });
+
+  it('rejects unknown flags and extra positional args (F-a03e7911)', () => {
+    expect(runScaffold(['zone', 'harbor', '--bogus'])).toBe(1);
+    expect(runScaffold(['zone', 'harbor', 'extra'])).toBe(1);
+    expect(exitSpy).not.toHaveBeenCalled();
   });
 });

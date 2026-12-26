@@ -268,4 +268,54 @@ describe('validatePackRubric', () => {
     expect(() => { result = validatePackRubric(good, [good, neighbour]); }).not.toThrow();
     expect(result.checks.find((c) => c.dimension === 'distinct-verbs')?.passed).toBe(true);
   });
+
+  it('F-b2f07f86: checkDistinctFactionTopology guards non-array districts, null elements, and null/empty controllingFaction', () => {
+    const nonArray = makePack('non-array-districts');
+    (nonArray as { districts?: unknown }).districts = 'not-an-array';
+    expect(() => validatePackRubric(nonArray)).not.toThrow();
+    expect(
+      validatePackRubric(nonArray).checks.find((c) => c.dimension === 'distinct-faction-topology')?.passed,
+    ).toBe(false);
+
+    const malformed = makePack('malformed-districts');
+    (malformed as { districts?: unknown }).districts = [
+      null,
+      { id: 'a', controllingFaction: null },
+      { id: 'b', controllingFaction: '' },
+    ];
+    expect(() => validatePackRubric(malformed)).not.toThrow();
+    expect(
+      validatePackRubric(malformed).checks.find((c) => c.dimension === 'distinct-faction-topology')?.passed,
+    ).toBe(false);
+  });
+
+  it('F-8c626575: soft audio check is excluded from hardScore/ok; narrative fantasy deduplicates and avoids + collisions', () => {
+    // 3 hard passes + 1 soft audio pass => score 4, hardScore 3, ok false
+    const threeHard = makePack('three-hard', {
+      verbs: [{ id: 'move', name: 'Move' }], // fail
+      resources: [
+        { id: 'hp', name: 'HP', min: 0, max: 100, default: 50 },
+        { id: 'stamina', name: 'Stamina', min: 0, max: 10, default: 10 }, // passes resource-pressure, fails failure-mode
+      ],
+      genres: ['mystery'], // pass
+      tones: ['noir'], // pass
+      districts: [], // fail
+    });
+    const res = validatePackRubric(threeHard, [threeHard]);
+    expect(res.checks.find((c) => c.dimension === 'distinct-audio-palette')?.soft).toBe(true);
+    expect(res.hardScore).toBe(3);
+    expect(res.ok).toBe(false);
+
+    // Duplicate genres collapse to the same set
+    const a = makePack('a', { genres: ['fantasy'] });
+    const dup = makePack('dup', { genres: ['fantasy', 'fantasy'] });
+    const dupRes = validatePackRubric(dup, [a, dup]);
+    expect(dupRes.checks.find((c) => c.dimension === 'distinct-narrative-fantasy')?.passed).toBe(false);
+
+    // '+' inside a genre string cannot collide with two separate genres
+    const plusOne = makePack('p1', { genres: ['a+b' as any] });
+    const twoSep = makePack('p2', { genres: ['a' as any, 'b' as any] });
+    const sepRes = validatePackRubric(plusOne, [plusOne, twoSep]);
+    expect(sepRes.checks.find((c) => c.dimension === 'distinct-narrative-fantasy')?.passed).toBe(true);
+  });
 });

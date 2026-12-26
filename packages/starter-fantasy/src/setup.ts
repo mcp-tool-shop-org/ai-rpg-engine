@@ -19,11 +19,10 @@ import {
   registerStatusDefinitions,
   applyStatus,
   removeStatus,
-  aggressiveProfile,
-  cautiousProfile,
+  BUILTIN_INTENT_PROFILES,
+  getRegisteredIntentProfiles,
 } from '@ai-rpg-engine/modules';
 import { createEquipmentCore } from '@ai-rpg-engine/equipment';
-import * as engineModules from '@ai-rpg-engine/modules';
 import type { PresentationRule, IntentProfile } from '@ai-rpg-engine/modules';
 import { applyContentPack, seedWorldFactionsFromMembership } from '@ai-rpg-engine/content-schema';
 import {
@@ -61,38 +60,15 @@ const undeadHostilePerception: PresentationRule = {
   }),
 };
 
-// ─── Intent profiles (F1-cs-a) ──────────────────────────────────────────────
-// Every hostile entity in content.ts declares an ai.profileId. The cognition
-// config must supply an IntentProfile for each declared id: cognition-core
-// builds its profileMap from `cognition.profiles`, and with an empty map no
-// enemy ever resolves an intent — enemies simply never act. `territorial` and
-// `calculating` are newer built-ins; resolve them from the installed modules
-// build when present, otherwise back the same id with the closest established
-// behavior so every declared id still resolves.
-function resolveBuiltinProfile(
-  id: 'territorial' | 'calculating',
-  fallbackEvaluate: IntentProfile['evaluate'],
-): IntentProfile {
-  const candidate = (engineModules as unknown as Record<string, unknown>)[`${id}Profile`] as
-    | IntentProfile
-    | undefined;
-  if (candidate && candidate.id === id && typeof candidate.evaluate === 'function') {
-    return candidate;
-  }
-  return { id, evaluate: fallbackEvaluate };
-}
-
 /**
- * Intent profiles wired into this pack's cognition config:
+ * All built-in intent profiles from @ai-rpg-engine/modules (aggressive,
+ * cautious, territorial, calculating, passive, follower).
+ * Authored entity assignments in content.ts:
  * - ash-ghoul → aggressive (brute that hurls itself at the living)
  * - crypt-warden → territorial (boss bound to defend the crypt)
  * - crypt-stalker → cautious (ambusher that observes before striking)
  */
-export const fantasyIntentProfiles: IntentProfile[] = [
-  aggressiveProfile,
-  cautiousProfile,
-  resolveBuiltinProfile('territorial', aggressiveProfile.evaluate),
-];
+export const fantasyIntentProfiles: IntentProfile[] = [...BUILTIN_INTENT_PROFILES];
 
 export function createGame(seed?: number): Engine {
   registerStatusDefinitions(fantasyStatusDefinitions);
@@ -208,7 +184,7 @@ export function createGame(seed?: number): Engine {
   // content-schema. This factory still wires named catalogs at construction;
   // apply copies EntityBlueprint.relations/custom/resistances/faction/ruleProfileId
   // (F-cf3fc257) and resolves aiProfile from pack.entityAi / options.profiles.
-  const applied = applyContentPack(engine, pack, { profiles: fantasyIntentProfiles, unresolvedAiProfile: 'fail' });
+  const applied = applyContentPack(engine, pack, { profiles: getRegisteredIntentProfiles(engine), unresolvedAiProfile: 'fail' });
   if (!applied.ok) {
     const detail = applied.errors.map((e) => `${e.path}: ${e.message}`).join('\n');
     throw new Error(`applyContentPack failed:\n${detail}`);

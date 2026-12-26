@@ -54,7 +54,7 @@ export const PACK_GENRE_LABELS: Record<PackGenre, string> = {
 };
 
 export function genreLabel(genre: PackGenre): string {
-  return PACK_GENRE_LABELS[genre];
+  return Object.hasOwn(PACK_GENRE_LABELS, genre) ? PACK_GENRE_LABELS[genre] : genre;
 }
 
 export type PackDifficulty = 'beginner' | 'intermediate' | 'advanced';
@@ -205,6 +205,11 @@ export type PackEntry = {
    * (DiscoverInstalledPacksOptions.createGame, or Engine+applyContentPack).
    */
   needsRuntimeHost?: boolean;
+  /**
+   * Diagnostic error recorded when `mod.toContentPack()` threw during module
+   * lifting (F-40ae713a). Surfaced rather than silently discarded.
+   */
+  contentLoadError?: string;
 };
 
 /**
@@ -238,6 +243,12 @@ export type DiscoverFrom = {
   nodeResolution?: string[];
 };
 
+export type DiscoverGateContext = {
+  engineVersion: string;
+  registeredModuleIds?: readonly string[];
+  manifest?: { engineVersion?: unknown; modules?: unknown; contentHash?: unknown };
+};
+
 export type DiscoverInstalledPacksOptions = {
   from: DiscoverFrom;
   /**
@@ -246,6 +257,28 @@ export type DiscoverInstalledPacksOptions = {
    * applyContentPack here. Absent ⇒ the JSON entry lists as needsRuntimeHost.
    */
   createGame?: (pack: PackContent, seed?: number) => Engine;
+  /**
+   * Load-gate context enforced against every discovered pack by default
+   * (F-eb5e2ffc). When omitted, a default context runs `key-allowlist` and
+   * validates any authored manifest against the current engine version.
+   */
+  gate?: DiscoverGateContext;
+  /**
+   * Explicitly bypass the load gate during discovery. Defaults to `false`
+   * (fail-closed).
+   */
+  skipGate?: boolean;
+  /**
+   * Allowlisted root directories for `from.moduleUrls` (F-8c87b57f). When
+   * provided, every `file:` URL or filesystem path must resolve strictly inside
+   * one of these directories.
+   */
+  allowedRoots?: readonly string[];
+  /**
+   * Allowlisted package names, prefixes (ending in `/`), or RegExp patterns for
+   * `from.nodeResolution` (F-8c87b57f). Defaults to `['@ai-rpg-engine/']`.
+   */
+  allowedPackages?: readonly (string | RegExp)[];
 };
 
 // --- Pack Summary (for display) ---
@@ -306,6 +339,8 @@ export type RubricCheck = {
   dimension: RubricDimension;
   passed: boolean;
   detail: string;
+  /** True when the check is advisory/soft and excluded from the hard pass threshold (F-8c626575). */
+  soft?: boolean;
 };
 
 export type RubricResult = {
@@ -313,4 +348,6 @@ export type RubricResult = {
   ok: boolean;
   checks: RubricCheck[];
   score: number;
+  /** Passing non-soft (hard) checks out of 6, excluding soft/always-pass dimensions (F-8c626575). */
+  hardScore: number;
 };

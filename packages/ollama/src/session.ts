@@ -4,6 +4,7 @@
 
 import { readFile, writeFile, unlink, stat, mkdir, readdir, rename } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { withinRootReal } from './apply-preview.js';
 import type { CritiqueIssue } from './parsers.js';
 import type { BuildState } from './chat-build-planner.js';
 import type { TuningState } from './chat-balance-analyzer.js';
@@ -915,6 +916,9 @@ export async function exportSession(
   const json = JSON.stringify(session, null, 2) + '\n';
   if (!destPath) return { json };
   const resolved = resolve(projectRoot, destPath);
+  if (!(await withinRootReal(resolved, projectRoot))) {
+    throw new Error(`Error: export path escapes project root (${resolved})`);
+  }
   await mkdir(dirname(resolved), { recursive: true });
   await writeFile(resolved, json, 'utf-8');
   return { json, path: resolved };

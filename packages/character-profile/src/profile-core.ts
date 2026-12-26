@@ -488,6 +488,7 @@ function ensureProfile(
       config.packId ?? 'unknown',
       entity.id,
       config.portraits,
+      `tick:${tick}`,
     );
   profile = seedReputationFromEntity(profile, entity);
   profile = stampTick(profile, tick);

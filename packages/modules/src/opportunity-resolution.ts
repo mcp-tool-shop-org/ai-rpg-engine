@@ -412,8 +412,11 @@ function getBountyFallout(
       // you in to explain, and evaluatePressureLinkedOpportunities turns a
       // live faction-summons into a `faction-job` — the work that makes it
       // right. You took their money and let the clock run out, so now there is
-      // a conversation, and the conversation has a job attached.
-      if (faction) {
+      // a conversation, and the conversation has a job attached. Only an
+      // accepted bounty (`acceptedAtTick !== undefined`) represents an advance
+      // the player took; an unclaimed notice-board posting simply costs minor
+      // standing as the mark slips away.
+      if (faction && opp.acceptedAtTick !== undefined) {
         effects.push({
           type: 'spawn-pressure',
           kind: 'faction-summons',
@@ -422,6 +425,8 @@ function getBountyFallout(
           urgency: BOUNTY_LAPSE_ESCALATION_URGENCY,
           tags: ['pursuit', 'bounty'],
         });
+      } else if (faction) {
+        effects.push({ type: 'reputation', factionId: faction, delta: -2 });
       }
       break;
     case 'declined':

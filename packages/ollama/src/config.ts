@@ -44,16 +44,52 @@ export function clampTimeoutMs(raw: number | undefined): number {
   return Math.min(Math.floor(raw), MAX_OLLAMA_TIMEOUT_MS);
 }
 
+const CLOUD_MODEL_RE = /-cloud\b|:cloud\b/i;
+
+function validateOllamaBaseUrl(raw: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch (cause) {
+    throw new Error(`Invalid Ollama baseUrl "${raw}": expected an http:// or https:// URL`, { cause });
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(
+      `Invalid Ollama baseUrl scheme "${parsed.protocol}": only http: and https: are allowed`,
+    );
+  }
+  const host = parsed.hostname.toLowerCase().replace(/\.+$/, '');
+  if (host === 'ollama.com' || host.endsWith('.ollama.com')) {
+    throw new Error(
+      `Refusing Ollama Cloud endpoint "${host}" (zero Ollama Cloud spend policy). Point AI_RPG_ENGINE_OLLAMA_URL / --url at a local Ollama daemon.`,
+    );
+  }
+  return raw;
+}
+
+function validateOllamaModel(model: string): string {
+  if (CLOUD_MODEL_RE.test(model)) {
+    throw new Error(
+      `Refusing cloud-routed Ollama model "${model}" (matches -cloud / :cloud; zero Ollama Cloud spend policy). Pick a local model instead.`,
+    );
+  }
+  return model;
+}
+
 export function resolveConfig(overrides?: Partial<OllamaConfig>): OllamaConfig {
+  const baseUrl = validateOllamaBaseUrl(
+    overrides?.baseUrl
+    ?? process.env['AI_RPG_ENGINE_OLLAMA_URL']
+    ?? DEFAULTS.baseUrl,
+  );
+  const model = validateOllamaModel(
+    overrides?.model
+    ?? process.env['AI_RPG_ENGINE_OLLAMA_MODEL']
+    ?? DEFAULTS.model,
+  );
   return {
-    baseUrl:
-      overrides?.baseUrl
-      ?? process.env['AI_RPG_ENGINE_OLLAMA_URL']
-      ?? DEFAULTS.baseUrl,
-    model:
-      overrides?.model
-      ?? process.env['AI_RPG_ENGINE_OLLAMA_MODEL']
-      ?? DEFAULTS.model,
+    baseUrl,
+    model,
     timeoutMs: clampTimeoutMs(
       overrides?.timeoutMs
       ?? resolveTimeoutMs(process.env['AI_RPG_ENGINE_OLLAMA_TIMEOUT_MS']),

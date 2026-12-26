@@ -154,8 +154,26 @@ export function combineAbortSignals(timeoutMs: number, caller?: AbortSignal): Ab
  * not running or a misconfigured URL, so name both the attempted URL and the
  * concrete fixes rather than returning a bare "fetch failed".
  */
+function sanitizeBaseUrl(baseUrl: string): string {
+  try {
+    return new URL(baseUrl).origin;
+  } catch {
+    return '(invalid url)';
+  }
+}
+
+const ERROR_EXCERPT_MAX = 300;
+const CONTROL_CHAR_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g;
+
+function sanitizeErrorBody(text: string): string {
+  const cleaned = text.replace(CONTROL_CHAR_RE, '');
+  return cleaned.length > ERROR_EXCERPT_MAX
+    ? `${cleaned.slice(0, ERROR_EXCERPT_MAX)}…`
+    : cleaned;
+}
+
 function offlineHint(baseUrl: string): string {
-  return `Could not reach the Ollama server at ${baseUrl}. `
+  return `Could not reach the Ollama server at ${sanitizeBaseUrl(baseUrl)}. `
     + 'Is it running? Start it with "ollama serve", '
     + 'or point at a different host via AI_RPG_ENGINE_OLLAMA_URL.';
 }
@@ -403,6 +421,7 @@ export function createClient(config: OllamaConfig, options?: OllamaClientOptions
       try {
         res = await fetch(url, {
           method: 'GET',
+          redirect: 'manual',
           signal: AbortSignal.timeout(timeoutMs),
         });
       } catch (err) {
@@ -416,6 +435,11 @@ export function createClient(config: OllamaConfig, options?: OllamaClientOptions
         return { ok: false, error: outcome.error };
       }
 
+      if (res.status >= 300 && res.status < 400) {
+        await cancelBody(res);
+        return { ok: false, error: `Ollama returned unexpected redirect (HTTP ${res.status}); refusing to follow redirects` };
+      }
+
       if (!res.ok) {
         if (attempt < maxAttempts && res.status >= 500) {
           await cancelBody(res);
@@ -424,7 +448,7 @@ export function createClient(config: OllamaConfig, options?: OllamaClientOptions
           continue;
         }
         const read = await readGenerateBody(res);
-        const text = read.ok ? read.text : '(no body)';
+        const text = read.ok ? sanitizeErrorBody(read.text) : '(no body)';
         if (!read.ok) return { ok: false, error: `Ollama HTTP ${res.status}: ${read.error}` };
         return { ok: false, error: `Ollama HTTP ${res.status}: ${text}` };
       }
@@ -468,6 +492,7 @@ export function createClient(config: OllamaConfig, options?: OllamaClientOptions
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
+          redirect: 'manual',
           signal: combineAbortSignals(timeoutMs, input.signal),
         });
       } catch (err) {
@@ -478,6 +503,11 @@ export function createClient(config: OllamaConfig, options?: OllamaClientOptions
           continue;
         }
         return outcome;
+      }
+
+      if (res.status >= 300 && res.status < 400) {
+        await cancelBody(res);
+        return { ok: false, error: `Ollama returned unexpected redirect (HTTP ${res.status}); refusing to follow redirects` };
       }
 
       if (!res.ok) {
@@ -492,7 +522,7 @@ export function createClient(config: OllamaConfig, options?: OllamaClientOptions
         const notPulled = modelNotFoundError(res.status, text, config.model);
         if (notPulled) return { ok: false, error: notPulled };
         if (!read.ok) return { ok: false, error: `Ollama HTTP ${res.status}: ${read.error}` };
-        return { ok: false, error: `Ollama HTTP ${res.status}: ${text}` };
+        return { ok: false, error: `Ollama HTTP ${res.status}: ${sanitizeErrorBody(text)}` };
       }
 
       // Stream tokens. Do not retry after the first chunk — that would

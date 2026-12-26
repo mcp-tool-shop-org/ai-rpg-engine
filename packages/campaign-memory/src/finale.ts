@@ -316,15 +316,22 @@ export function buildFinaleOutline(
       ? npcRecords[npcRecords.length - 1].description
       : undefined;
 
-    // Check if NPC died in chronicle
+    // Check if NPC died in chronicle, and resolve companion-joined vs
+    // companion-departed history so departed companions reach companionFates
+    // and buildEpilogueSeeds' 'departed' branch (F-b5775251).
     const diedRecord = npcRecords.find((r) => r.category === 'death' && r.targetId === npc.npcId);
-    const departedRecord = npcRecords.find((r) =>
-      r.category === 'companion-departed' && (r.actorId === npc.npcId || r.targetId === npc.npcId),
-    );
+    let lastJoinedIdx = -1;
+    let lastDepartedIdx = -1;
+    for (let i = 0; i < npcRecords.length; i++) {
+      const r = npcRecords[i];
+      if (r.category === 'companion-joined') lastJoinedIdx = i;
+      else if (r.category === 'companion-departed') lastDepartedIdx = i;
+    }
+    const departedLast = lastDepartedIdx !== -1 && lastDepartedIdx > lastJoinedIdx;
 
     let outcome = breakpointToOutcome(npc.breakpoint);
     if (diedRecord) outcome = 'dead';
-    else if (departedRecord && !npc.isCompanion) outcome = 'departed';
+    else if (departedLast) outcome = 'departed';
 
     const fate: NpcFate = {
       npcId: npc.npcId,
@@ -335,7 +342,7 @@ export function buildFinaleOutline(
     };
 
     npcFates.push(fate);
-    if (npc.isCompanion) {
+    if (npc.isCompanion || departedLast) {
       companionFates.push(fate);
     }
   }

@@ -86,28 +86,51 @@ resources: [
 
 ### 2. `src/content.ts` — Entities and world
 
-Define your manifest, player, enemies, NPCs, and zones. Zones need `id`, `roomId`, `name`, `tags`, and `neighbors`.
+Define your manifest, player, enemies, NPCs, zones, and `pack` / `toContentPack()`. `ZoneDefinition` uses `id`, `name`, `tags`, and `neighbors` (no `roomId`).
 
 ### 3. `src/setup.ts` — Composition root
 
-This is where the composition contract lives:
+This is where the composition contract lives. Export `[...BUILTIN_INTENT_PROFILES]` from `@ai-rpg-engine/modules`, pass them to `cognition: { profiles }`, and boot the world via `applyContentPack` with `unresolvedAiProfile: 'fail'`:
 
 ```typescript
+import { applyContentPack } from '@ai-rpg-engine/content-schema';
+import {
+  BUILTIN_INTENT_PROFILES,
+  getRegisteredIntentProfiles,
+} from '@ai-rpg-engine/modules';
+import type { IntentProfile } from '@ai-rpg-engine/modules';
+import { manifest, pack } from './content.js';
+
+export const myIntentProfiles: IntentProfile[] = [...BUILTIN_INTENT_PROFILES];
+
 const combat = buildCombatStack({
   statMapping: { attack: 'brawn', precision: 'reflex', resolve: 'nerve' },
   playerId: 'player',
   recovery: { safeZoneTags: ['safe'] },
+  cognition: { profiles: myIntentProfiles },
 });
 
 const engine = new Engine({
+  manifest,
+  seed: seed ?? 42,
+  ruleset: myRuleset,
   modules: [
     traversalCore,
     statusCore,
-    ...combat.modules,    // ← the full combat stack (9 modules)
+    ...combat.modules,    // ← the full combat stack
     // YOUR MODULES HERE
     createMyCustomPressure(),
   ],
 });
+
+const applied = applyContentPack(engine, pack, {
+  profiles: getRegisteredIntentProfiles(engine),
+  unresolvedAiProfile: 'fail',
+});
+if (!applied.ok) {
+  const detail = applied.errors.map((e) => `${e.path}: ${e.message}`).join('\n');
+  throw new Error(`applyContentPack failed:\n${detail}`);
+}
 ```
 
 ### 4. `src/starter.test.ts` — Smoke test
@@ -145,11 +168,17 @@ If your combat costs resources (stamina for attacks, mana for abilities), config
 ```typescript
 buildCombatStack({
   statMapping: { attack: 'brawn', precision: 'reflex', resolve: 'nerve' },
+  playerId: 'player',
   resourceProfile: {
-    spends: [
-      { verbId: 'attack', costStat: 'stamina', amount: 2 },
-      { verbId: 'use-ability', costStat: 'mana', amount: 5 },
+    packId: 'my-game',
+    gains: [
+      { trigger: 'attack-hit', resourceId: 'tension', amount: 2 },
     ],
+    spends: [
+      { action: 'attack', resourceId: 'stamina', amount: 2, effects: { damageBonus: 1 } },
+    ],
+    drains: [],
+    aiModifiers: [],
   },
 });
 ```

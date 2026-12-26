@@ -44,6 +44,65 @@ export function wouldExceedQuota(
   return false;
 }
 
+/**
+ * Feasibility pre-check BEFORE evicting any unpinned entries (F-e2508f74, F-9076c282).
+ *
+ * Throws {@link OverQuotaError} immediately — leaving the entire cache intact —
+ * when:
+ * - `quota.maxCount < 1` or `incomingBytes > quota.maxBytes` (impossible even in an empty store)
+ * - `policy === 'reject'` and adding the blob exceeds `quota`
+ * - an evicting policy cannot fit the incoming blob alongside protected/pinned assets
+ *   even if every unpinned asset were evicted.
+ */
+export function assertQuotaFeasible(
+  all: readonly AssetMetadata[],
+  quota: StoreQuota,
+  incomingBytes: number,
+  keepHashes?: readonly string[],
+): void {
+  const totalCount = all.length;
+  const totalBytes = all.reduce((s, m) => s + m.sizeBytes, 0);
+
+  if (
+    (quota.maxCount !== undefined && quota.maxCount < 1) ||
+    (quota.maxBytes !== undefined && incomingBytes > quota.maxBytes)
+  ) {
+    throw new OverQuotaError({
+      sizeBytes: totalBytes + incomingBytes,
+      count: totalCount + 1,
+      quota,
+    });
+  }
+
+  if (!isEvictingPolicy(quota.policy)) {
+    if (wouldExceedQuota(totalCount, totalBytes, quota, 1, incomingBytes)) {
+      throw new OverQuotaError({
+        sizeBytes: totalBytes + incomingBytes,
+        count: totalCount + 1,
+        quota,
+      });
+    }
+    return;
+  }
+
+  const keep = keepHashes && keepHashes.length > 0 ? new Set(keepHashes) : undefined;
+  let protectedCount = 0;
+  let protectedBytes = 0;
+  for (const m of all) {
+    if (isProtectedAsset(m, keep)) {
+      protectedCount++;
+      protectedBytes += m.sizeBytes;
+    }
+  }
+  if (wouldExceedQuota(protectedCount, protectedBytes, quota, 1, incomingBytes)) {
+    throw new OverQuotaError({
+      sizeBytes: totalBytes + incomingBytes,
+      count: totalCount + 1,
+      quota,
+    });
+  }
+}
+
 /** True when quota eviction must skip this asset (F-0b108b56). */
 export function isProtectedAsset(
   meta: AssetMetadata,

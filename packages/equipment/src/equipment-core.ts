@@ -136,6 +136,8 @@ export type EquipmentStatusOps = {
 /** Persistence shape: per-entity loadouts, keyed by entity id. */
 export type EquipmentModuleState = {
   loadouts: Record<string, Loadout>;
+  /** Entity ids that have already completed starting-kit auto-wear (F-a5528497). */
+  autoWornIds?: string[];
 };
 
 /**
@@ -185,10 +187,30 @@ const AUTO_WEAR = new WeakMap<object, AutoWearRuntime>();
 
 function bindAutoWear(world: WorldState, catalog: ItemCatalog, statuses: EquipmentStatusOps): AutoWearRuntime {
   const existing = AUTO_WEAR.get(world);
-  if (existing) return existing;
+  if (existing) {
+    existing.catalog = catalog;
+    existing.statuses = statuses;
+    return existing;
+  }
   const runtime: AutoWearRuntime = { catalog, statuses, worn: new Set() };
   AUTO_WEAR.set(world, runtime);
   return runtime;
+}
+
+function hasAutoWorn(state: EquipmentModuleState, runtime: AutoWearRuntime, entityId: string): boolean {
+  return (
+    runtime.worn.has(entityId) ||
+    (Array.isArray(state.autoWornIds) && state.autoWornIds.includes(entityId))
+  );
+}
+
+function markAutoWorn(state: EquipmentModuleState, runtime: AutoWearRuntime, entityId: string): void {
+  runtime.worn.add(entityId);
+  if (!Array.isArray(state.autoWornIds)) {
+    state.autoWornIds = [entityId];
+  } else if (!state.autoWornIds.includes(entityId)) {
+    state.autoWornIds.push(entityId);
+  }
 }
 
 /**
@@ -250,8 +272,8 @@ export function ensureStartingLoadouts(world: WorldState): void {
   if (!runtime) return;
   const state = getEquipmentState(world);
   for (const id of Object.keys(world.entities).sort()) {
-    if (runtime.worn.has(id)) continue;
-    runtime.worn.add(id);
+    if (hasAutoWorn(state, runtime, id)) continue;
+    markAutoWorn(state, runtime, id);
     // An existing loadout means the player (or an earlier snapshot) already
     // owns this entity's slots — don't refill emptied ones from inventory.
     if (state.loadouts[id]) continue;
@@ -582,6 +604,10 @@ function equipHandler(
   // loadout/inventory/equipment mutated behind a rejected action.
 
   // Swap: retire the displaced item's status first so the log reads in order.
+  // Snapshot actor.statuses before mutating so a throwing statuses.apply
+  // restores the displaced item's status atomically (F-9d9eabe8).
+  const statusesSnapshot =
+    displacedId && displacedId !== item.id ? structuredClone(actor.statuses) : undefined;
   let displaced: ItemDefinition | undefined;
   if (displacedId && displacedId !== item.id) {
     displaced = findItem(catalog, displacedId);
@@ -596,13 +622,21 @@ function equipHandler(
   }
 
   // The stat carrier: one status per equipped item; effectiveStat aggregates.
-  const applied = statuses.apply(
-    actor,
-    equipStatusId(item.id),
-    tick,
-    { stacking: 'replace', sourceId: actor.id, data: { itemId: item.id, slot: item.slot } },
-    world,
-  );
+  let applied: ResolvedEvent;
+  try {
+    applied = statuses.apply(
+      actor,
+      equipStatusId(item.id),
+      tick,
+      { stacking: 'replace', sourceId: actor.id, data: { itemId: item.id, slot: item.slot } },
+      world,
+    );
+  } catch (err) {
+    if (statusesSnapshot !== undefined) {
+      actor.statuses = statusesSnapshot;
+    }
+    throw err;
+  }
   applied.payload.description = `Equipped: ${item.name}.${statSummary(item)}`;
   applied.payload.itemId = item.id;
   applied.payload.slot = item.slot;
@@ -822,6 +856,18 @@ export function createEquipmentCore(config: EquipmentCoreConfig): EngineModule {
         bindAutoWear(world as WorldState, config.catalog, config.statuses);
         return { loadouts: {} } satisfies EquipmentModuleState;
       });
+    },
+
+    init(ctx) {
+      // Bind runtime catalog/statuses onto the active world (works on BOTH
+      // fresh Engine construction AND Engine.deserialize where the namespace
+      // already existed in the save and the default factory did not run — F-a5528497).
+      const world = ctx.getWorld?.();
+      if (!world) return;
+      const catalog = ctx.formulas.has(EQUIPMENT_CATALOG_FORMULA)
+        ? ((ctx.formulas.get(EQUIPMENT_CATALOG_FORMULA)() as ItemCatalog | undefined) ?? config.catalog)
+        : config.catalog;
+      bindAutoWear(world, catalog, config.statuses);
     },
   };
 }

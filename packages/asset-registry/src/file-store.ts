@@ -15,6 +15,7 @@ import { matchesFilter, unionTags, cloneMetadata } from './filter.js';
 import {
   OverQuotaError,
   wouldExceedQuota,
+  assertQuotaFeasible,
   sortOldestFirst,
   reserveQuota,
   applyPinFlags,
@@ -23,29 +24,31 @@ import {
   stampAccessed,
 } from './quota.js';
 
+const SHARD_RE = /^[a-f0-9]{2}$/;
+let atomicSeq = 0;
+
 /**
- * Runtime shape check for a parsed metadata sidecar (F-4d8f612a). The sidecar
- * is a JSON boundary like every other load path in this domain — a file that
- * parses but is wrong-shaped (hand-edited, legacy, partially written) must be
- * treated as corrupt HERE, not returned under a blind `as AssetMetadata` cast
- * so the first caller to touch a missing field (e.g. matchesFilter's
- * `meta.tags.includes(...)`) raw-throws far from the root cause.
- * Optional fields (width/height/source) are only checked when present.
+ * Runtime shape check for a parsed metadata sidecar (F-4d8f612a, F-a920595e, F-fa70326c).
+ * Validates hash format (64-char lowercase SHA-256 hex), non-negative finite sizeBytes,
+ * string-only tags array, and finite non-negative optional width/height.
  */
 function isAssetMetadataShape(v: unknown): v is AssetMetadata {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return false;
   const m = v as Record<string, unknown>;
   return (
     typeof m.hash === 'string' &&
+    isValidHash(m.hash) &&
     typeof m.kind === 'string' &&
     (VALID_ASSET_KINDS as readonly string[]).includes(m.kind) &&
     typeof m.mimeType === 'string' &&
     typeof m.sizeBytes === 'number' &&
     Number.isFinite(m.sizeBytes) &&
+    m.sizeBytes >= 0 &&
     Array.isArray(m.tags) &&
+    m.tags.every((t) => typeof t === 'string') &&
     typeof m.createdAt === 'string' &&
-    (m.width === undefined || typeof m.width === 'number') &&
-    (m.height === undefined || typeof m.height === 'number') &&
+    (m.width === undefined || (typeof m.width === 'number' && Number.isFinite(m.width) && m.width >= 0)) &&
+    (m.height === undefined || (typeof m.height === 'number' && Number.isFinite(m.height) && m.height >= 0)) &&
     (m.source === undefined || typeof m.source === 'string') &&
     (m.pinned === undefined || typeof m.pinned === 'boolean') &&
     (m.keep === undefined || typeof m.keep === 'boolean') &&
@@ -53,30 +56,143 @@ function isAssetMetadataShape(v: unknown): v is AssetMetadata {
   );
 }
 
+/** True when `candidate` sits strictly inside `realRoot`. */
+function isContainedPath(realRoot: string, candidate: string): boolean {
+  const rel = path.relative(realRoot, candidate);
+  return rel.length > 0 && !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
 export class FileAssetStore implements AssetStore {
+  /** Async mutex serializing mutating store operations (F-6876faf5). */
+  private writeQueue: Promise<void> = Promise.resolve();
+
   constructor(
     private readonly root: string,
     private readonly quota?: StoreQuota,
   ) {}
 
-  // Security (v2.5 audit A5): every public method that accepts a hash MUST
-  // reject anything that is not a SHA-256 hex digest BEFORE it reaches
-  // path.join — a "hash" like '../../x' would otherwise resolve outside the
-  // store root (read oracle on get/getMeta/has, arbitrary unlink on delete).
-
-  private shardDir(hash: string): string {
-    return path.join(this.root, hash.slice(0, 2));
+  private withLock<T>(fn: () => Promise<T>): Promise<T> {
+    const prev = this.writeQueue;
+    let release!: () => void;
+    this.writeQueue = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return prev.then(fn).finally(release);
   }
 
-  private dataPath(hash: string): string {
-    return path.join(this.shardDir(hash), `${hash}.bin`);
+  /** Canonical root path, or null when the root does not exist yet or is not a directory. */
+  private async resolveRoot(): Promise<string | null> {
+    try {
+      const real = await fs.realpath(this.root);
+      const stat = await fs.stat(real);
+      return stat.isDirectory() ? real : null;
+    } catch {
+      return null;
+    }
   }
 
-  private metaPath(hash: string): string {
-    return path.join(this.shardDir(hash), `${hash}.json`);
+  /**
+   * Verify a shard directory is a non-symlink directory contained inside `realRoot`.
+   */
+  private async verifyShardDir(realRoot: string, shardPath: string): Promise<string | null> {
+    try {
+      const lstat = await fs.lstat(shardPath);
+      if (lstat.isSymbolicLink() || !lstat.isDirectory()) return null;
+      const real = await fs.realpath(shardPath);
+      return isContainedPath(realRoot, real) ? real : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Verify a regular file (never a symlink) contained inside `realRoot`,
+   * returning its real path and byte size.
+   */
+  private async verifyRegularFile(
+    realRoot: string,
+    filePath: string,
+  ): Promise<{ realPath: string; size: number } | null> {
+    try {
+      const lstat = await fs.lstat(filePath);
+      if (lstat.isSymbolicLink() || !lstat.isFile()) return null;
+      const real = await fs.realpath(filePath);
+      if (!isContainedPath(realRoot, real)) return null;
+      return { realPath: real, size: lstat.size };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Ensure `<root>/<shard>` exists as a real, non-symlink directory contained
+   * inside the store root before writing.
+   */
+  private async ensureSafeShardDir(hash: string): Promise<{ realRoot: string; shardPath: string }> {
+    await fs.mkdir(this.root, { recursive: true });
+    const realRoot = await this.resolveRoot();
+    if (!realRoot) {
+      throw new Error(`[asset-registry] store root is not a valid directory: ${this.root}`);
+    }
+    const shardPath = path.join(realRoot, hash.slice(0, 2));
+    try {
+      const lstat = await fs.lstat(shardPath);
+      if (lstat.isSymbolicLink() || !lstat.isDirectory()) {
+        throw new Error(`[asset-registry] refusing to follow symlink or non-directory shard: ${shardPath}`);
+      }
+      const realShard = await fs.realpath(shardPath);
+      if (!isContainedPath(realRoot, realShard)) {
+        throw new Error(`[asset-registry] shard directory escapes store root: ${shardPath}`);
+      }
+      return { realRoot, shardPath: realShard };
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code !== 'ENOENT') throw err;
+    }
+    await fs.mkdir(shardPath, { recursive: true });
+    const verified = await this.verifyShardDir(realRoot, shardPath);
+    if (!verified) {
+      throw new Error(`[asset-registry] created shard failed containment check: ${shardPath}`);
+    }
+    return { realRoot, shardPath: verified };
+  }
+
+  /**
+   * Refuse overwriting an existing symlink at `targetPath`, then atomically
+   * write to a unique sibling temp file and rename into place (F-6876faf5, F-fae05ab2).
+   */
+  private async writeFileAtomic(realRoot: string, targetPath: string, data: Uint8Array | string): Promise<void> {
+    try {
+      const existing = await fs.lstat(targetPath);
+      if (existing.isSymbolicLink() || !existing.isFile()) {
+        throw new Error(`[asset-registry] refusing to overwrite symlink or non-file: ${targetPath}`);
+      }
+      const realTarget = await fs.realpath(targetPath);
+      if (!isContainedPath(realRoot, realTarget)) {
+        throw new Error(`[asset-registry] target file escapes store root: ${targetPath}`);
+      }
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code !== 'ENOENT') throw err;
+    }
+
+    const dir = path.dirname(targetPath);
+    const tmpName = `.${path.basename(targetPath)}.tmp-${process.pid}-${Date.now()}-${++atomicSeq}`;
+    const tmpPath = path.join(dir, tmpName);
+    try {
+      await fs.writeFile(tmpPath, data, { flag: 'wx' });
+      await fs.rename(tmpPath, targetPath);
+    } catch (err) {
+      await fs.unlink(tmpPath).catch(() => {});
+      throw err;
+    }
   }
 
   async put(data: Uint8Array, input: AssetInput): Promise<AssetMetadata> {
+    return this.withLock(() => this.putUnlocked(data, input));
+  }
+
+  private async putUnlocked(data: Uint8Array, input: AssetInput): Promise<AssetMetadata> {
     const hash = hashBytes(data);
 
     // Dedup — same bytes reuse the stored asset. Union incoming tags so a
@@ -84,24 +200,29 @@ export class FileAssetStore implements AssetStore {
     // (F-930e6b5b). Other metadata stays first-writer-wins.
     // F-628ee72f: read the sidecar even when the blob is missing, so a
     // hash-hit can restore the .bin instead of rewriting only JSON.
-    const existing = await this.readSidecar(hash);
+    const existing = await this.readSidecarUnlocked(hash);
     if (existing) {
-      // Rewrite when the blob is missing OR no longer matches its hash
-      // (crash/split, deleted .bin, swapped file). Tag union still runs.
-      const intact = await this.get(hash, { verify: true, touch: false });
+      const intact = await this.readBlobVerifiedUnlocked(hash);
+      const { realRoot, shardPath } = await this.ensureSafeShardDir(hash);
       if (!intact) {
-        const dir = this.shardDir(hash);
-        await fs.mkdir(dir, { recursive: true });
-        await fs.writeFile(this.dataPath(hash), data);
+        await this.writeFileAtomic(realRoot, path.join(shardPath, `${hash}.bin`), data);
       }
       const mergedTags = unionTags(existing.tags, input.tags);
-      if (!mergedTags) return cloneMetadata(existing);
-      const merged: AssetMetadata = { ...existing, tags: mergedTags };
-      await fs.writeFile(this.metaPath(hash), JSON.stringify(merged, null, 2));
+      const needsPin =
+        tagsRequestPin(mergedTags ?? existing.tags) &&
+        (existing.pinned !== true || existing.keep !== true);
+      if (!mergedTags && !needsPin) return cloneMetadata(existing);
+      const base: AssetMetadata = { ...existing, tags: mergedTags ?? [...existing.tags] };
+      const merged = needsPin ? applyPinFlags(base, true) : base;
+      await this.writeFileAtomic(
+        realRoot,
+        path.join(shardPath, `${hash}.json`),
+        JSON.stringify(merged, null, 2),
+      );
       return cloneMetadata(merged);
     }
 
-    await this.enforceQuota(data.length);
+    await this.enforceQuotaUnlocked(data.length);
 
     const now = new Date().toISOString();
     const metadata: AssetMetadata = {
@@ -111,8 +232,6 @@ export class FileAssetStore implements AssetStore {
       width: input.width,
       height: input.height,
       sizeBytes: data.length,
-      // Copy tags on put so the sidecar snapshot is not aliased to the
-      // caller's array across the mkdir/write awaits (F-b2b8a190).
       tags: input.tags ? [...input.tags] : [],
       createdAt: now,
       accessedAt: now,
@@ -120,80 +239,115 @@ export class FileAssetStore implements AssetStore {
     };
     const stored = tagsRequestPin(metadata.tags) ? applyPinFlags(metadata, true) : metadata;
 
-    const dir = this.shardDir(hash);
-    await fs.mkdir(dir, { recursive: true });
-    await fs.writeFile(this.dataPath(hash), data);
-    await fs.writeFile(this.metaPath(hash), JSON.stringify(stored, null, 2));
+    const { realRoot, shardPath } = await this.ensureSafeShardDir(hash);
+    await this.writeFileAtomic(realRoot, path.join(shardPath, `${hash}.bin`), data);
+    await this.writeFileAtomic(
+      realRoot,
+      path.join(shardPath, `${hash}.json`),
+      JSON.stringify(stored, null, 2),
+    );
 
     return cloneMetadata(stored);
   }
 
-  async get(hash: string, opts?: AssetGetOptions): Promise<Uint8Array | null> {
+  private async readBlobVerifiedUnlocked(hash: string): Promise<Uint8Array | null> {
+    const bytes = await this.readBlobUnlocked(hash);
+    if (!bytes) return null;
+    return hashBytes(bytes) === hash ? bytes : null;
+  }
+
+  private async readBlobUnlocked(hash: string): Promise<Uint8Array | null> {
     if (!isValidHash(hash)) return null;
+    const realRoot = await this.resolveRoot();
+    if (!realRoot) return null;
+    const shard = await this.verifyShardDir(realRoot, path.join(realRoot, hash.slice(0, 2)));
+    if (!shard) return null;
+    const file = await this.verifyRegularFile(realRoot, path.join(shard, `${hash}.bin`));
+    if (!file) return null;
     try {
-      const buf = await fs.readFile(this.dataPath(hash));
-      const bytes = new Uint8Array(buf);
-      // Integrity on read (v2.5 audit A4): with `verify`, prove the bytes
-      // still match their content address before serving them. Opt-in so hot
-      // paths keep skipping the extra hash.
-      if (opts?.verify && hashBytes(bytes) !== hash) return null;
-      if (opts?.touch !== false) await this.stampNow(hash);
-      return bytes;
+      const buf = await fs.readFile(file.realPath);
+      return new Uint8Array(buf);
     } catch {
       return null;
     }
   }
 
-  /** Sidecar only — does not require the blob (used by put to repair ghosts). */
-  private async readSidecar(hash: string): Promise<AssetMetadata | null> {
+  async get(hash: string, opts?: AssetGetOptions): Promise<Uint8Array | null> {
     if (!isValidHash(hash)) return null;
+    const bytes = await this.readBlobUnlocked(hash);
+    if (!bytes) return null;
+    if (opts?.verify && hashBytes(bytes) !== hash) return null;
+    if (opts?.touch !== false) {
+      await this.withLock(() => this.stampNowUnlocked(hash));
+    }
+    return bytes;
+  }
+
+  /** Sidecar only — does not require the blob (used by put to repair ghosts). */
+  private async readSidecarUnlocked(hash: string): Promise<AssetMetadata | null> {
+    if (!isValidHash(hash)) return null;
+    const realRoot = await this.resolveRoot();
+    if (!realRoot) return null;
+    const shard = await this.verifyShardDir(realRoot, path.join(realRoot, hash.slice(0, 2)));
+    if (!shard) return null;
+    const file = await this.verifyRegularFile(realRoot, path.join(shard, `${hash}.json`));
+    if (!file) return null;
     let parsed: unknown;
     try {
-      const json = await fs.readFile(this.metaPath(hash), 'utf-8');
+      const json = await fs.readFile(file.realPath, 'utf-8');
       parsed = JSON.parse(json);
     } catch {
       return null;
     }
-    return isAssetMetadataShape(parsed) ? cloneMetadata(parsed) : null;
+    if (!isAssetMetadataShape(parsed) || parsed.hash !== hash) return null;
+    return cloneMetadata(parsed);
   }
 
   async getMeta(hash: string): Promise<AssetMetadata | null> {
-    const meta = await this.readSidecar(hash);
+    const meta = await this.readSidecarUnlocked(hash);
     if (!meta) return null;
-    // F-628ee72f: a sidecar without bytes is corrupt, not a live asset.
-    if (!(await this.has(hash))) return null;
+    if (!(await this.hasUnlocked(hash))) return null;
     return meta;
   }
 
-  /**
-   * NOTE: has() only guarantees the `.bin` BLOB exists — it does not confirm
-   * the metadata sidecar is present or well-shaped, so `has(h) === true` does
-   * NOT imply `getMeta(h)` will succeed. The reverse is also false: getMeta
-   * and list require BOTH files, so a leftover sidecar without a blob is
-   * treated as corrupt (F-4d8f612a, F-628ee72f).
-   */
   async has(hash: string): Promise<boolean> {
-    if (!isValidHash(hash)) return false;
-    try {
-      await fs.access(this.dataPath(hash));
-      return true;
-    } catch {
-      return false;
-    }
+    return this.hasUnlocked(hash);
   }
 
-  async list(filter?: AssetFilter): Promise<AssetMetadata[]> {
-    const results: AssetMetadata[] = [];
+  private async hasUnlocked(hash: string): Promise<boolean> {
+    if (!isValidHash(hash)) return false;
+    const realRoot = await this.resolveRoot();
+    if (!realRoot) return false;
+    const shard = await this.verifyShardDir(realRoot, path.join(realRoot, hash.slice(0, 2)));
+    if (!shard) return false;
+    const file = await this.verifyRegularFile(realRoot, path.join(shard, `${hash}.bin`));
+    return file !== null;
+  }
+
+  /**
+   * Scan all valid entries in the store, verifying shard format, sidecar
+   * filename match, symlink safety, realpath containment, and actual .bin size
+   * (F-a920595e, F-fae05ab2, F-fa70326c).
+   */
+  private async listWithActualSizesUnlocked(
+    filter?: AssetFilter,
+  ): Promise<Array<{ meta: AssetMetadata; actualBytes: number }>> {
+    const results: Array<{ meta: AssetMetadata; actualBytes: number }> = [];
+    const realRoot = await this.resolveRoot();
+    if (!realRoot) return results;
 
     let shards: string[];
     try {
-      shards = await fs.readdir(this.root);
+      shards = await fs.readdir(realRoot);
     } catch {
       return results;
     }
 
     for (const shard of shards) {
-      const shardPath = path.join(this.root, shard);
+      if (!SHARD_RE.test(shard)) continue;
+      const shardPath = await this.verifyShardDir(realRoot, path.join(realRoot, shard));
+      if (!shardPath) continue;
+
       let files: string[];
       try {
         files = await fs.readdir(shardPath);
@@ -203,29 +357,27 @@ export class FileAssetStore implements AssetStore {
 
       for (const file of files) {
         if (!file.endsWith('.json')) continue;
+        const stem = file.slice(0, -'.json'.length);
+        if (!isValidHash(stem) || stem.slice(0, 2) !== shard) continue;
+
+        const sidecar = await this.verifyRegularFile(realRoot, path.join(shardPath, file));
+        if (!sidecar) continue;
+
         let parsed: unknown;
         try {
-          const json = await fs.readFile(path.join(shardPath, file), 'utf-8');
+          const json = await fs.readFile(sidecar.realPath, 'utf-8');
           parsed = JSON.parse(json);
         } catch {
-          // Skip unreadable or non-JSON sidecars (I/O error / parse failure).
           continue;
         }
-        // Skip valid-JSON-but-wrong-shaped sidecars too (F-4d8f612a) — BEFORE
-        // matchesFilter, so a malformed entry is excluded consistently whether
-        // or not a filter was passed. Previously an unfiltered list() returned
-        // the malformed object while a filtered list() silently swallowed
-        // matchesFilter's TypeError in this catch — same file, two behaviors.
         if (!isAssetMetadataShape(parsed)) continue;
-        // F-628ee72f: skip a sidecar whose blob is missing — list must not
-        // advertise metadata for unreadable bytes.
-        try {
-          await fs.access(path.join(shardPath, `${parsed.hash}.bin`));
-        } catch {
-          continue;
-        }
+        if (parsed.hash !== stem || parsed.hash.slice(0, 2) !== shard) continue;
+
+        const blob = await this.verifyRegularFile(realRoot, path.join(shardPath, `${parsed.hash}.bin`));
+        if (!blob) continue;
+
         if (!filter || matchesFilter(parsed, filter)) {
-          results.push(cloneMetadata(parsed));
+          results.push({ meta: cloneMetadata(parsed), actualBytes: blob.size });
         }
       }
     }
@@ -233,59 +385,94 @@ export class FileAssetStore implements AssetStore {
     return results;
   }
 
+  async list(filter?: AssetFilter): Promise<AssetMetadata[]> {
+    const entries = await this.listWithActualSizesUnlocked(filter);
+    return entries.map((e) => e.meta);
+  }
+
   async delete(hash: string): Promise<boolean> {
+    return this.withLock(() => this.deleteUnlocked(hash));
+  }
+
+  private async deleteUnlocked(hash: string): Promise<boolean> {
     if (!isValidHash(hash)) return false;
+    const realRoot = await this.resolveRoot();
+    if (!realRoot) return false;
+    const shard = await this.verifyShardDir(realRoot, path.join(realRoot, hash.slice(0, 2)));
+    if (!shard) return false;
+
     let existed = false;
-    try {
-      await fs.unlink(this.dataPath(hash));
-      existed = true;
-    } catch {
-      // Blob already gone.
+    const binPath = path.join(shard, `${hash}.bin`);
+    const jsonPath = path.join(shard, `${hash}.json`);
+
+    if (await this.verifyRegularFile(realRoot, binPath)) {
+      try {
+        await fs.unlink(binPath);
+        existed = true;
+      } catch {
+        // Blob already gone.
+      }
     }
-    try {
-      await fs.unlink(this.metaPath(hash));
-      existed = true;
-    } catch {
-      // Sidecar already gone.
+    if (await this.verifyRegularFile(realRoot, jsonPath)) {
+      try {
+        await fs.unlink(jsonPath);
+        existed = true;
+      } catch {
+        // Sidecar already gone.
+      }
     }
     if (!existed) return false;
 
-    // Try to remove empty shard directory
-    const dir = this.shardDir(hash);
     try {
-      const remaining = await fs.readdir(dir);
-      if (remaining.length === 0) await fs.rmdir(dir);
+      const remaining = await fs.readdir(shard);
+      if (remaining.length === 0) await fs.rmdir(shard);
     } catch {
-      // Shard dir already gone or not empty
+      // Shard dir already gone or not empty.
     }
 
     return true;
   }
 
   async count(): Promise<number> {
-    const all = await this.list();
-    return all.length;
+    const entries = await this.listWithActualSizesUnlocked();
+    return entries.length;
   }
 
   async totalBytes(): Promise<number> {
-    const all = await this.list();
-    return all.reduce((s, m) => s + m.sizeBytes, 0);
+    const entries = await this.listWithActualSizesUnlocked();
+    return entries.reduce((s, e) => s + e.actualBytes, 0);
   }
 
   async evictUntil(quota: StoreQuota, keepHashes?: readonly string[]): Promise<number> {
-    const all = await this.list();
-    const ordered = sortOldestFirst(all, keepHashes, quota.policy);
-    let count = all.length;
-    let bytes = all.reduce((s, m) => s + m.sizeBytes, 0);
+    return this.withLock(() => this.evictUntilUnlocked(quota, keepHashes));
+  }
+
+  private async evictUntilUnlocked(
+    quota: StoreQuota,
+    keepHashes?: readonly string[],
+    preloaded?: Array<{ meta: AssetMetadata; actualBytes: number }>,
+  ): Promise<number> {
+    const entries = preloaded ?? (await this.listWithActualSizesUnlocked());
+    const sizeByHash = new Map<string, number>();
+    const metas: AssetMetadata[] = [];
+    let bytes = 0;
+    for (const e of entries) {
+      sizeByHash.set(e.meta.hash, e.actualBytes);
+      metas.push({ ...e.meta, sizeBytes: e.actualBytes });
+      bytes += e.actualBytes;
+    }
+
+    const ordered = sortOldestFirst(metas, keepHashes, quota.policy);
+    let count = metas.length;
     let n = 0;
     for (const meta of ordered) {
       const overCount = quota.maxCount !== undefined && count > quota.maxCount;
       const overBytes = quota.maxBytes !== undefined && bytes > quota.maxBytes;
       if (!overCount && !overBytes) break;
-      const deleted = await this.delete(meta.hash);
+      const deleted = await this.deleteUnlocked(meta.hash);
       if (deleted) {
         count--;
-        bytes -= meta.sizeBytes;
+        bytes -= sizeByHash.get(meta.hash) ?? meta.sizeBytes;
         n++;
       }
     }
@@ -293,54 +480,98 @@ export class FileAssetStore implements AssetStore {
   }
 
   async pin(hash: string): Promise<boolean> {
-    const existing = await this.readSidecar(hash);
-    if (!existing || !(await this.has(hash))) return false;
-    const merged = applyPinFlags(existing, true);
-    await fs.writeFile(this.metaPath(hash), JSON.stringify(merged, null, 2));
-    return true;
+    return this.withLock(async () => {
+      const existing = await this.readSidecarUnlocked(hash);
+      if (!existing || !(await this.hasUnlocked(hash))) return false;
+      const { realRoot, shardPath } = await this.ensureSafeShardDir(hash);
+      const merged = applyPinFlags(existing, true);
+      await this.writeFileAtomic(
+        realRoot,
+        path.join(shardPath, `${hash}.json`),
+        JSON.stringify(merged, null, 2),
+      );
+      return true;
+    });
   }
 
   async unpin(hash: string): Promise<boolean> {
-    const existing = await this.readSidecar(hash);
-    if (!existing || !(await this.has(hash))) return false;
-    const merged = applyPinFlags(existing, false);
-    await fs.writeFile(this.metaPath(hash), JSON.stringify(merged, null, 2));
-    return true;
+    return this.withLock(async () => {
+      const existing = await this.readSidecarUnlocked(hash);
+      if (!existing || !(await this.hasUnlocked(hash))) return false;
+      const { realRoot, shardPath } = await this.ensureSafeShardDir(hash);
+      const merged = applyPinFlags(existing, false);
+      await this.writeFileAtomic(
+        realRoot,
+        path.join(shardPath, `${hash}.json`),
+        JSON.stringify(merged, null, 2),
+      );
+      return true;
+    });
   }
 
   async touch(hash: string): Promise<boolean>;
   async touch(hashes: readonly string[]): Promise<number>;
   async touch(hash: string | readonly string[]): Promise<boolean | number> {
-    if (typeof hash === 'string') return this.stampNow(hash);
-    let n = 0;
-    for (const h of hash) {
-      if (await this.stampNow(h)) n++;
-    }
-    return n;
+    return this.withLock(async () => {
+      if (typeof hash === 'string') return this.stampNowUnlocked(hash);
+      let n = 0;
+      for (const h of hash) {
+        if (await this.stampNowUnlocked(h)) n++;
+      }
+      return n;
+    });
   }
 
-  private async stampNow(hash: string): Promise<boolean> {
+  private async stampNowUnlocked(hash: string): Promise<boolean> {
     if (!isValidHash(hash)) return false;
-    const existing = await this.readSidecar(hash);
-    if (!existing || !(await this.has(hash))) return false;
+    const existing = await this.readSidecarUnlocked(hash);
+    if (!existing || !(await this.hasUnlocked(hash))) return false;
     const merged = stampAccessed(existing, new Date().toISOString());
     try {
-      await fs.writeFile(this.metaPath(hash), JSON.stringify(merged, null, 2));
+      const { realRoot, shardPath } = await this.ensureSafeShardDir(hash);
+      await this.writeFileAtomic(
+        realRoot,
+        path.join(shardPath, `${hash}.json`),
+        JSON.stringify(merged, null, 2),
+      );
       return true;
     } catch {
       return false;
     }
   }
 
-  /** New-blob puts only — hash-hits never consume quota (CAS identity). */
-  private async enforceQuota(incomingBytes: number): Promise<void> {
+  /**
+   * New-blob puts only — hash-hits never consume quota (CAS identity).
+   * Single directory walk (F-bcdf47b4), feasibility pre-check before eviction
+   * (F-e2508f74), and actual .bin sizes for quota accounting (F-fa70326c).
+   */
+  private async enforceQuotaUnlocked(incomingBytes: number): Promise<void> {
     const quota = this.quota;
     if (!quota) return;
+    const entries = await this.listWithActualSizesUnlocked();
+    const metasWithActualSizes = entries.map((e) => ({ ...e.meta, sizeBytes: e.actualBytes }));
+
+    // Pre-check feasibility BEFORE evicting anything.
+    assertQuotaFeasible(metasWithActualSizes, quota, incomingBytes);
+
+    let count = metasWithActualSizes.length;
+    let bytes = metasWithActualSizes.reduce((s, m) => s + m.sizeBytes, 0);
+
     if (isEvictingPolicy(quota.policy)) {
-      await this.evictUntil(reserveQuota(quota, incomingBytes));
+      const target = reserveQuota(quota, incomingBytes);
+      const ordered = sortOldestFirst(metasWithActualSizes, undefined, target.policy);
+      for (const meta of ordered) {
+        const overCount = target.maxCount !== undefined && count > target.maxCount;
+        const overBytes = target.maxBytes !== undefined && bytes > target.maxBytes;
+        if (!overCount && !overBytes) break;
+        const deleted = await this.deleteUnlocked(meta.hash);
+        if (deleted) {
+          count--;
+          bytes -= meta.sizeBytes;
+        }
+      }
     }
-    const count = await this.count();
-    const bytes = await this.totalBytes();
+
     if (wouldExceedQuota(count, bytes, quota, 1, incomingBytes)) {
       throw new OverQuotaError({
         sizeBytes: bytes + incomingBytes,

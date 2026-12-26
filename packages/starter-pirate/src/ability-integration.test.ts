@@ -22,10 +22,6 @@ import { beforeEach } from 'vitest';
 // effect amount would not have been caught by its own "integration" test,
 // which kept passing against a frozen hand-copied duplicate.
 import {
-  broadside,
-  dirtyFighting,
-  seaShanty,
-  rumCourage,
   pirateAbilities as allPirateAbilities,
   pirateStatusDefinitions as pirateStatusDefs,
 } from './content.js';

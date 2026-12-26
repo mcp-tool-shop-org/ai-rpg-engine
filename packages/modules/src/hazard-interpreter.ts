@@ -116,14 +116,31 @@ type RegistryEntry = {
 };
 
 const registry = new Map<string, RegistryEntry>();
+const worldRegistry = new WeakMap<WorldState, RegistryEntry>();
 
-/** Exposed for tests: drop a pack's registered typed hazards. */
-export function unregisterTypedHazards(gameId: string): void {
-  registry.delete(gameId);
+function isWorldStateTarget(target: WorldState | string): target is WorldState {
+  return typeof target === 'object' && target !== null;
+}
+
+function getRegistryEntry(world: WorldState): RegistryEntry | undefined {
+  return worldRegistry.get(world) ?? registry.get(world.meta.gameId);
+}
+
+/** Exposed for tests: drop a pack's or world's registered typed hazards. */
+export function unregisterTypedHazards(target: WorldState | string): void {
+  if (isWorldStateTarget(target)) {
+    worldRegistry.delete(target);
+  } else {
+    registry.delete(target);
+  }
 }
 
 /**
  * Register typed hazards for a booted world.
+ *
+ * Accepts either a `WorldState` (preferred — strictly isolated per engine
+ * instance, never cross-contaminating sibling worlds sharing a `gameId`) or a
+ * legacy `gameId` string.
  *
  * Merge semantics match `mergeEncounterSpawnContent`: specs are added, an id
  * already registered WINS (code is the more specific authority), and a zone's
@@ -131,12 +148,13 @@ export function unregisterTypedHazards(gameId: string): void {
  * twice does not double its hazards.
  */
 export function registerTypedHazards(
-  gameId: string,
+  target: WorldState | string,
   specs: readonly HazardSpec[],
   byZone: Record<string, string[]>,
   knownStatusIds: readonly string[] = [],
 ): { skippedIds: string[] } {
-  const entry: RegistryEntry = registry.get(gameId) ?? {
+  const existing = isWorldStateTarget(target) ? worldRegistry.get(target) : registry.get(target);
+  const entry: RegistryEntry = existing ?? {
     specsById: new Map(),
     byZone: {},
     knownStatusIds: new Set(),
@@ -151,12 +169,16 @@ export function registerTypedHazards(
   }
   for (const [zoneId, ids] of Object.entries(byZone)) entry.byZone[zoneId] = [...ids];
   for (const id of knownStatusIds) entry.knownStatusIds.add(id);
-  registry.set(gameId, entry);
+  if (isWorldStateTarget(target)) {
+    worldRegistry.set(target, entry);
+  } else {
+    registry.set(target, entry);
+  }
   return { skippedIds };
 }
 
 export function getTypedHazardsForZone(world: WorldState, zoneId: string): HazardSpec[] {
-  const entry = registry.get(world.meta.gameId);
+  const entry = getRegistryEntry(world);
   if (!entry) return [];
   return (entry.byZone[zoneId] ?? [])
     .map((id) => entry.specsById.get(id))
@@ -478,7 +500,7 @@ export function applyTypedHazards(
           }
 
           case 'status': {
-            const entry = registry.get(world.meta.gameId);
+            const entry = getRegistryEntry(world);
             // ⚠ LIVE RESOLUTION, exactly as C1's module-id check resolves against a
             // booted engine rather than a static catalog. A hazard naming a status
             // no pack declares is the hazard equivalent of C0's phantom module ids —
@@ -550,8 +572,10 @@ export function applyTypedHazards(
     }
   } finally {
     // Restored even if an effect throws, so one bad hazard cannot wedge the cap
-    // shut for the rest of the session.
-    depthByWorld.set(worldId, depth);
+    // shut for the rest of the session. Delete when returning to 0 so the map
+    // does not leak an entry per world instance (F-1a10346d).
+    if (depth === 0) depthByWorld.delete(worldId);
+    else depthByWorld.set(worldId, depth);
   }
 
   return { events, applications };
@@ -580,7 +604,7 @@ function pureRoll(seed: number, tick: number, salt: string): number {
  */
 export function runTypedHazardStep(engine: Engine): HazardApplication[] {
   const world = engine.store.state;
-  if (!registry.has(world.meta.gameId)) return [];
+  if (!getRegistryEntry(world)) return [];
   const out: HazardApplication[] = [];
   for (const entity of Object.values(world.entities)) {
     if (!entity.zoneId) continue;
@@ -651,10 +675,30 @@ function getHazardStepState(world: WorldState): HazardStepState {
  * a poison swamp should take the poison, which is what makes a hazard a property
  * of the world rather than a scripted event about the protagonist.
  */
+/** Rebase the persisted typed-hazard eventLog cursor after event.log.compacted. */
+export function rebaseTypedHazardCursor(world: WorldState, droppedCount: number): void {
+  if (droppedCount <= 0) return;
+  const existing = world.modules[HAZARD_STATE_KEY] as HazardStepState | undefined;
+  if (!existing) return;
+  existing.cursor = Math.max(0, existing.cursor - droppedCount);
+}
+
 export function runTypedHazardEntryStep(engine: Engine): HazardApplication[] {
   const world = engine.store.state;
   const state = getHazardStepState(world);
   const log = world.eventLog;
+
+  if (state.cursor > log.length) {
+    let totalDropped = 0;
+    for (const ev of log) {
+      if (ev.type === 'event.log.compacted' && typeof ev.payload?.droppedCount === 'number') {
+        totalDropped += ev.payload.droppedCount;
+      }
+    }
+    state.cursor = totalDropped > 0
+      ? Math.min(log.length, Math.max(0, state.cursor - totalDropped))
+      : 0;
+  }
 
   const entries: Array<{ zoneId: string; entityId: string; previousZoneId?: string }> = [];
   for (let i = state.cursor; i < log.length; i++) {
@@ -673,7 +717,7 @@ export function runTypedHazardEntryStep(engine: Engine): HazardApplication[] {
   }
   state.cursor = log.length;
 
-  if (!registry.has(world.meta.gameId)) return [];
+  if (!getRegistryEntry(world)) return [];
 
   const out: HazardApplication[] = [];
   for (const { zoneId, entityId, previousZoneId } of entries) {

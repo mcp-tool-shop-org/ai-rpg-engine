@@ -450,7 +450,8 @@ export function registerResourceListeners(
         const roll = simpleRoll(event.tick, entityId, `resist-${statusId}`, world.meta.seed);
         if (roll <= (spend.effects.resistChance ?? 0)) {
           entity.resources[spend.resourceId] = current - spend.amount;
-          removeStatus(entity, statusId, event.tick);
+          const removeEvt = removeStatus(entity, statusId, event.tick);
+          if (removeEvt) ctx.events.emit?.(removeEvt);
         }
       }
     });

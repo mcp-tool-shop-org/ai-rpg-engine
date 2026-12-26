@@ -197,4 +197,32 @@ describe('PackRegistry', () => {
     expect(() => filterPacks({ tone: 'dark' })).not.toThrow();
     expect(filterPacks({ tone: 'dark' })).toHaveLength(0);
   });
+
+  it('F-14659fe8: genreLabel and getPackSummaries do not leak Object.prototype properties', async () => {
+    const { genreLabel } = await import('./types.js');
+    expect(genreLabel('toString' as any)).toBe('toString');
+    expect(genreLabel('constructor' as any)).toBe('constructor');
+    expect(genreLabel('__proto__' as any)).toBe('__proto__');
+
+    registerPack(makePack({ id: 'proto-genre', genres: ['toString' as any, 'fantasy'] }));
+    const [summary] = getPackSummaries();
+    expect(summary.genreLabels).toEqual(['toString', 'Fantasy']);
+  });
+
+  it('F-a962d232: registerPack checks manifest.id === meta.id & string arrays; getPackSummaries copies arrays', () => {
+    const mismatch = makePack({ id: 'pack-a' });
+    mismatch.manifest.id = 'pack-b';
+    expect(() => registerPack(mismatch)).toThrow(/manifest\.id.*must match meta\.id/);
+
+    const badTags = makePack({ id: 'bad-tags', tags: ['ok', 42 as any] });
+    expect(() => registerPack(badTags)).toThrow(/meta\.tags\[1\] must be a string/);
+
+    const good = makePack({ id: 'immutable-summary', genres: ['fantasy'], tones: ['dark'] });
+    registerPack(good);
+    const [summary] = getPackSummaries();
+    summary.genres.push('horror');
+    summary.tones.push('noir');
+    expect(getPack('immutable-summary')!.meta.genres).toEqual(['fantasy']);
+    expect(getPack('immutable-summary')!.meta.tones).toEqual(['dark']);
+  });
 });
