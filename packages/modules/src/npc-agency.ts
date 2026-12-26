@@ -1382,6 +1382,7 @@ export function formatNpcProfileForDirector(
   const divider = opts?.ascii ? '-'.repeat(60) : DIVIDER;
   const dash = opts?.ascii ? '--' : '—';
   const arrow = opts?.ascii ? '->' : '→';
+  const norm = (s: string) => (opts?.ascii ? s.replace(/\u2014/g, '--') : s);
   const lines: string[] = [];
   lines.push('');
   lines.push(divider);
@@ -1408,7 +1409,7 @@ export function formatNpcProfileForDirector(
         : '';
       const target = targetLabel ? ` ${arrow} ${targetLabel}` : '';
       lines.push(`    [${pct}%] ${goal.label} (${goal.verb}${target})`);
-      lines.push(`           ${goal.reason}`);
+      lines.push(`           ${norm(goal.reason)}`);
     }
   } else {
     lines.push(`  Goals: (none ${dash} NPC is idle)`);
@@ -1418,14 +1419,14 @@ export function formatNpcProfileForDirector(
     lines.push('');
     lines.push('  Known rumors:');
     for (const rumor of profile.knownRumors) {
-      lines.push(`    - ${rumor}`);
+      lines.push(`    - ${norm(rumor)}`);
     }
   }
 
   if (lastAction) {
     lines.push('');
-    lines.push(`  Last action: ${lastAction.action.description}`);
-    lines.push(`  Hint: ${lastAction.narratorHint}`);
+    lines.push(`  Last action: ${norm(lastAction.action.description)}`);
+    lines.push(`  Hint: ${norm(lastAction.narratorHint)}`);
   }
 
   if (obligations && obligations.obligations.length > 0) {

@@ -109,7 +109,7 @@ District metrics change through multiple systems:
 
 The narrator receives a single-line district descriptor in the scene context:
 
-```
+```text
 District: Chapel Grounds: calm and watchful
 ```
 
@@ -121,7 +121,7 @@ The system prompt instructs Claude to weave this into environmental descriptions
 
 Overview of all districts with mood:
 
-```
+```text
   DISTRICTS
 
   Chapel Grounds (chapel-grounds) — "calm and watchful"
@@ -141,7 +141,7 @@ Deep inspection with mood, modifiers, raw metrics, and more.
 
 When districts change during a session, the recap includes a DISTRICT CHANGES section:
 
-```
+```text
   DISTRICT CHANGES
 
   Chapel Grounds: "calm and watchful" → "on edge, jumpy"
@@ -155,7 +155,7 @@ Changes are detected by comparing mood descriptors and looking for metric shifts
 
 The `/map` command shows mood descriptors alongside each district:
 
-```
+```text
   Chapel Grounds (chapel-grounds) — "calm and watchful"
     Threat: 15 | Stability: 7 | Surveillance: 30
 ```

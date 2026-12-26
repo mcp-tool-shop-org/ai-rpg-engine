@@ -37,9 +37,9 @@ function quantity(n: number): string {
   return SMALL_QTY[n] ?? String(n);
 }
 
-/** `merchant_1` → `merchant`, `town_guard` → `town guard`, `npc:iron-guard-1` → `iron guard`. */
+/** `merchant_1` → `merchant`, `town_guard` → `town guard`, `faction:npc:iron-guard-1` → `iron guard`. */
 function humanizeId(id: string): string {
-  const base = id.includes(':') ? id.slice(id.indexOf(':') + 1) : id;
+  const base = id.includes(':') ? id.slice(id.lastIndexOf(':') + 1) : id;
   return base
     .split(/[_\-\s]+/)
     .filter(Boolean)
@@ -81,22 +81,135 @@ function isMutated(rumor: Rumor): boolean {
 const INDEX_LABEL_BEFORE_NUM =
   /(?:\b(?:day|turn|tick|room|floor|level|tier|act|chapter|stage|ward|gate|district|sector|zone|block|cell|rank|grade|mark|phase|round|wave|year|hour|minute|second|no)\.?|#)\s*$/i;
 
-const KILLED_OBJECT_RE =
-  /\bkilled\b(\s+)(?:(?:a|an|the)\s+)?([A-Za-z][A-Za-z'-]*(?:\s+[A-Za-z][A-Za-z'-]*)*?)(\s+(?:in|at|on|by|near|from|with|for|of|to|under|over|into|inside|outside|before|after|during|behind|beside|between|through|across|around|against|without|within)\b.*|[.,!?;:]+.*|$)/i;
+const TAIL_BOUNDARY_WORDS =
+  'in|at|on|by|near|from|with|for|of|to|under|over|into|inside|outside|before|after|during|behind|beside|between|through|across|around|against|without|within|and|or|but|while|when|where|that|which|who|whom|whose';
+
+const KILLED_OBJECT_RE = new RegExp(
+  `\\bkilled\\b(\\s+)(?:(?:a|an|the)\\s+)?([A-Za-z][A-Za-z'-]*(?:\\s+[A-Za-z][A-Za-z'-]*)*?)(\\s+(?:${TAIL_BOUNDARY_WORDS})\\b.*|[.,!?;:]+.*|$)`,
+  'i',
+);
+
+const QUANTITY_NOUN_PHRASE_RE = new RegExp(
+  `^(\\s+)((?!(?:${TAIL_BOUNDARY_WORDS})\\b)[A-Za-z][A-Za-z'-]*(?:\\s+[A-Za-z][A-Za-z'-]*)*?)(?=\\s+(?:${TAIL_BOUNDARY_WORDS})\\b|[.,!?;:]+|$)`,
+  'i',
+);
+
+const UNCOUNTABLE_NOUNS = new Set([
+  'damage',
+  'gold',
+  'silver',
+  'copper',
+  'mana',
+  'hp',
+  'xp',
+  'stamina',
+  'health',
+  'armor',
+  'armour',
+  'food',
+  'water',
+  'ammo',
+  'loot',
+  'blood',
+  'iron',
+  'wood',
+  'stone',
+  'steel',
+  'fuel',
+  'cargo',
+  'reputation',
+  'news',
+  'chaos',
+  'debris',
+  'series',
+  'species',
+  'sheep',
+  'deer',
+  'fish',
+  'elk',
+]);
+
+const IRREGULAR_PLURAL_TO_SINGULAR: Record<string, string> = {
+  wolves: 'wolf',
+  thieves: 'thief',
+  knives: 'knife',
+  wives: 'wife',
+  lives: 'life',
+  leaves: 'leaf',
+  loaves: 'loaf',
+  halves: 'half',
+  calves: 'calf',
+  shelves: 'shelf',
+  selves: 'self',
+  sheaves: 'sheaf',
+  staves: 'staff',
+  dwarves: 'dwarf',
+  elves: 'elf',
+  men: 'man',
+  women: 'woman',
+  children: 'child',
+  people: 'person',
+  mice: 'mouse',
+  geese: 'goose',
+  teeth: 'tooth',
+  feet: 'foot',
+  oxen: 'ox',
+  heroes: 'hero',
+};
+
+const IRREGULAR_SINGULAR_TO_PLURAL: Record<string, string> = {
+  wolf: 'wolves',
+  thief: 'thieves',
+  knife: 'knives',
+  wife: 'wives',
+  life: 'lives',
+  leaf: 'leaves',
+  loaf: 'loaves',
+  half: 'halves',
+  calf: 'calves',
+  shelf: 'shelves',
+  self: 'selves',
+  sheaf: 'sheaves',
+  dwarf: 'dwarves',
+  elf: 'elves',
+  man: 'men',
+  woman: 'women',
+  child: 'children',
+  person: 'people',
+  mouse: 'mice',
+  goose: 'geese',
+  tooth: 'teeth',
+  foot: 'feet',
+  ox: 'oxen',
+  hero: 'heroes',
+};
+
+function matchWordCase(source: string, replacement: string): string {
+  if (source === source.toUpperCase() && source !== source.toLowerCase()) {
+    return replacement.toUpperCase();
+  }
+  const first = source.charAt(0);
+  if (first === first.toUpperCase() && first !== first.toLowerCase()) {
+    return replacement.charAt(0).toUpperCase() + replacement.slice(1);
+  }
+  return replacement;
+}
 
 function singularizeNoun(word: string): string {
   if (word.length <= 2) return word;
+  if (word.includes('-')) {
+    const idx = word.lastIndexOf('-');
+    return `${word.slice(0, idx + 1)}${singularizeNoun(word.slice(idx + 1))}`;
+  }
   const lower = word.toLowerCase();
-  if (
-    lower.endsWith('ss') ||
-    lower.endsWith('us') ||
-    lower.endsWith('is') ||
-    lower === 'news' ||
-    lower === 'chaos' ||
-    lower === 'debris' ||
-    lower === 'series' ||
-    lower === 'species'
-  ) {
+  if (UNCOUNTABLE_NOUNS.has(lower)) return word;
+  if (Object.hasOwn(IRREGULAR_PLURAL_TO_SINGULAR, lower)) {
+    return matchWordCase(word, IRREGULAR_PLURAL_TO_SINGULAR[lower]!);
+  }
+  if (Object.hasOwn(IRREGULAR_SINGULAR_TO_PLURAL, lower)) {
+    return word;
+  }
+  if (lower.endsWith('ss') || lower.endsWith('us') || lower.endsWith('is')) {
     return word;
   }
   if (lower.endsWith('ies') && word.length > 3) {
@@ -113,7 +226,18 @@ function singularizeNoun(word: string): string {
 
 function pluralizeNoun(word: string): string {
   if (word.length === 0) return word;
+  if (word.includes('-')) {
+    const idx = word.lastIndexOf('-');
+    return `${word.slice(0, idx + 1)}${pluralizeNoun(word.slice(idx + 1))}`;
+  }
   const lower = word.toLowerCase();
+  if (UNCOUNTABLE_NOUNS.has(lower)) return word;
+  if (Object.hasOwn(IRREGULAR_SINGULAR_TO_PLURAL, lower)) {
+    return matchWordCase(word, IRREGULAR_SINGULAR_TO_PLURAL[lower]!);
+  }
+  if (Object.hasOwn(IRREGULAR_PLURAL_TO_SINGULAR, lower)) {
+    return word;
+  }
   if (lower.endsWith('s')) return word;
   if (/(?:ch|sh|x|z)$/i.test(word)) return `${word}es`;
   if (/[^aeiou]y$/i.test(word)) return `${word.slice(0, -1)}ies`;
@@ -147,21 +271,22 @@ function replaceQuantityNumber(text: string, value: number, originalValue: unkno
 
   const prefix = text.slice(0, target.index);
   let suffix = text.slice(target.index + target.length);
-  if (value === 1) {
-    suffix = suffix.replace(/^(\s+)([A-Za-z][A-Za-z'-]*)/, (_full, ws: string, noun: string) => {
-      return `${ws}${singularizeNoun(noun)}`;
+  const origNum = Number(target.numStr);
+  if (value === 1 || origNum === 1) {
+    suffix = suffix.replace(QUANTITY_NOUN_PHRASE_RE, (_full, ws: string, nounPhrase: string) => {
+      return `${ws}${adjustTrailingNoun(nounPhrase, value)}`;
     });
   }
   return `${prefix}${String(value)}${suffix}`;
 }
 
-function interpolateValue(text: string, rumor: Rumor): string {
+function interpolateValue(text: string, rumor: Rumor): { text: string; negated: boolean } {
   const mutated = isMutated(rumor);
 
   if (typeof rumor.value === 'number') {
     const numValue = rumor.value;
     const replaced = replaceQuantityNumber(text, numValue, rumor.originalValue);
-    if (replaced !== null) return replaced;
+    if (replaced !== null) return { text: replaced, negated: false };
 
     if (mutated) {
       const orig = typeof rumor.originalValue === 'number' ? rumor.originalValue : numValue;
@@ -169,34 +294,59 @@ function interpolateValue(text: string, rumor: Rumor): string {
       const qty = quantity(numValue);
       if (KILLED_OBJECT_RE.test(text)) {
         const verb = exaggerated ? 'slaughtered' : 'fought';
-        return text.replace(
-          KILLED_OBJECT_RE,
-          (_full, space: string, nounPhrase: string, tail: string) =>
-            `${verb}${space}${qty} ${adjustTrailingNoun(nounPhrase, numValue)}${tail}`,
-        );
+        return {
+          text: text.replace(
+            KILLED_OBJECT_RE,
+            (_full, space: string, nounPhrase: string, tail: string) =>
+              `${verb}${space}${qty} ${adjustTrailingNoun(nounPhrase, numValue)}${tail}`,
+          ),
+          negated: false,
+        };
       }
       if (/\bkilled\b/i.test(text)) {
         const verb = exaggerated ? 'slaughtered' : 'fought';
-        return text.replace(/\bkilled\b/i, `${verb} ${qty}`);
+        return { text: text.replace(/\bkilled\b/i, `${verb} ${qty}`), negated: false };
       }
-      return `${text} (${numValue})`;
+      return { text: `${text} (${numValue})`, negated: false };
     }
-    return text;
+    return { text, negated: false };
   }
 
   if (typeof rumor.value === 'boolean' && mutated && rumor.value !== rumor.originalValue) {
-    if (rumor.value === false) {
-      return text.replace(/\bkilled\b/i, 'spared').replace(/\bhelped\b/i, 'harmed');
-    }
-    return text.replace(/\bspared\b/i, 'killed').replace(/\bharmed\b/i, 'helped');
+    const rewritten =
+      rumor.value === false
+        ? text.replace(/\bkilled\b/i, 'spared').replace(/\bhelped\b/i, 'harmed')
+        : text.replace(/\bspared\b/i, 'killed').replace(/\bharmed\b/i, 'helped');
+    return { text: rewritten, negated: rewritten !== text };
   }
 
-  return text;
+  return { text, negated: false };
 }
 
 function capitalizeSpoken(text: string): string {
   if (text.length === 0) return text;
   return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function formatRumorInternal(
+  rumor: Rumor,
+  opts?: FormatRumorOptions,
+): { view: PlayerRumorView; negated: boolean } {
+  const resolve = opts?.resolveName ?? humanizeId;
+  const withNames = rewriteIds(rumor.claim, rumor, resolve);
+  const { text, negated } = interpolateValue(withNames, rumor);
+  return {
+    view: {
+      spoken: capitalizeSpoken(text),
+      status: rumor.status,
+      confidencePct: Math.round(rumor.confidence * 100),
+      charge: rumor.emotionalCharge,
+      factions: [...rumor.factionUptake],
+      hops: Math.max(0, rumor.spreadPath.length - 1),
+      mutated: isMutated(rumor),
+    },
+    negated,
+  };
 }
 
 /**
@@ -205,18 +355,7 @@ function capitalizeSpoken(text: string): string {
  * prints this (not `rumor.claim`) sees the README mutation example.
  */
 export function formatRumorForPlayer(rumor: Rumor, opts?: FormatRumorOptions): PlayerRumorView {
-  const resolve = opts?.resolveName ?? humanizeId;
-  const withNames = rewriteIds(rumor.claim, rumor, resolve);
-  const spoken = capitalizeSpoken(interpolateValue(withNames, rumor));
-  return {
-    spoken,
-    status: rumor.status,
-    confidencePct: Math.round(rumor.confidence * 100),
-    charge: rumor.emotionalCharge,
-    factions: [...rumor.factionUptake],
-    hops: Math.max(0, rumor.spreadPath.length - 1),
-    mutated: isMutated(rumor),
-  };
+  return formatRumorInternal(rumor, opts).view;
 }
 
 export type FormatRumorBoardOptions = FormatRumorOptions & {
@@ -301,7 +440,7 @@ export function formatRumorBoard(
       if (r.sourceId) witnesses.add(r.sourceId);
       for (const id of r.spreadPath) witnesses.add(id);
     }
-    const view = formatRumorForPlayer(top, opts);
+    const { view, negated } = formatRumorInternal(top, opts);
     const valueInverted = isValueInverted(top);
     const denied = top.status === 'dead' || valueInverted;
     const stance = resolveBoardStance(top.id, opts);
@@ -318,7 +457,12 @@ export function formatRumorBoard(
     };
     if (hasStanceInput) line.stance = stance;
     if (denied) {
-      line.denialLine = valueInverted ? view.spoken : `No longer credited: ${view.spoken}`;
+      line.denialLine =
+        valueInverted && negated
+          ? view.spoken
+          : top.status === 'dead'
+            ? `No longer credited: ${view.spoken}`
+            : `Disputed: ${view.spoken}`;
     }
     lines.push(line);
   }

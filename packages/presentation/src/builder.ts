@@ -306,7 +306,7 @@ function dialogueAsides(event: NarrationSourceEvent): string[] {
   const asides: string[] = [];
   const push = (key: string): void => {
     const value = payload?.[key];
-    if (typeof value === 'string' && value.trim().length > 0) asides.push(value);
+    if (typeof value === 'string' && value.trim().length > 0) asides.push(value.trim());
   };
   push('textureHint');
   push('dialogueBias');
@@ -346,7 +346,7 @@ function selectActiveDialogueEvent(
  * Derive a SpeakerCue from an already-selected active dialogue node.
  */
 function speakerFromDialogueEvent(event: NarrationSourceEvent): SpeakerCue {
-  const text = event.payload?.text as string;
+  const text = (event.payload?.text as string).trim();
   const rawSpeaker = event.payload?.speaker;
   // dialogue-core carries the speaker DISPLAY NAME (no entity id) — use it
   // for entityId, and derive a stable per-speaker voice id from it. A TTS
@@ -355,7 +355,7 @@ function speakerFromDialogueEvent(event: NarrationSourceEvent): SpeakerCue {
   const name = trimmedSpeaker.length > 0 ? trimmedSpeaker : 'narrator';
   const voiceSlug = name
     .toLowerCase()
-    .replace(/[\s-]+/g, '-')
+    .replace(/[^\p{L}\p{N}]+/gu, '-')
     .replace(/^-+|-+$/g, '');
   // dialogueHint is a manner/delivery fragment ("evasive, deflecting,
   // changing subject") — exactly what SpeakerCue.emotion wants, and it is
@@ -450,7 +450,7 @@ export function buildNarrationPlan(input: BuildNarrationPlanInput): NarrationPla
 
   const rawSceneText = typeof input.sceneText === 'string' ? input.sceneText : '';
   const trimmed = rawSceneText.trim();
-  const sceneText = trimmed.length > 0 ? rawSceneText : '…';
+  const sceneText = trimmed.length > 0 ? trimmed : '…';
 
   const sfx: SfxCue[] = collectSoundCues(events).map((cue) => {
     const resolved = resolve(cue);
@@ -485,11 +485,14 @@ export function buildNarrationPlan(input: BuildNarrationPlanInput): NarrationPla
     }
   }
   if (zoneEnteredEvent) {
-    const tone = zoneEnteredEvent.payload?.tone;
+    const rawTone = zoneEnteredEvent.payload?.tone;
+    const trimmedTone = typeof rawTone === 'string' ? rawTone.trim() : '';
+    const tone = trimmedTone.length > 0 ? trimmedTone : undefined;
     const zoneIdRaw = zoneEnteredEvent.payload?.zoneId;
-    const zoneId = typeof zoneIdRaw === 'string' && zoneIdRaw.length > 0 ? zoneIdRaw : undefined;
+    const trimmedZoneId = typeof zoneIdRaw === 'string' ? zoneIdRaw.trim() : '';
+    const zoneId = trimmedZoneId.length > 0 ? trimmedZoneId : undefined;
     const resolved =
-      typeof tone === 'string' && tone.length > 0 && input.resolveZoneMood
+      tone !== undefined && input.resolveZoneMood
         ? input.resolveZoneMood(tone, zoneId)
         : undefined;
     musicCue = {

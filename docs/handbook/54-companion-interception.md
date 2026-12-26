@@ -1,4 +1,4 @@
-# 54 — Companion Interception
+# Chapter 54 — Companion Interception
 
 Companion interception determines whether an ally steps in to absorb an
 attack aimed at a protected target (the player or a backline entity). The

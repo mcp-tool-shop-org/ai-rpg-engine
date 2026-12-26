@@ -252,6 +252,34 @@ describe('getProfileSummary', () => {
       'Feverish Surge (iron will +2, move speed -1, max stamina -3)',
     ]);
   });
+
+  it('F-922be00c: strips all colon-delimited namespace prefixes in profile summary and penalty keys', () => {
+    let profile = createProfile(
+      {
+        ...testBuild,
+        archetypeId: 'pack:class:iron_warden',
+        backgroundId: 'world:origin:street_urchin',
+        disciplineId: 'guild:path:blood_alchemist',
+      },
+      testStats,
+      testResources,
+      testTags,
+      'fantasy',
+    );
+    profile = addInjury(profile, {
+      name: 'Hexed Nerve',
+      description: 'Lingering shock.',
+      statPenalties: { 'core:stat:iron_will': -2 },
+      resourcePenalties: { 'core:res:maxHp': -4 },
+      grantedTags: [],
+      sustainedAt: 'turn-12',
+    });
+    const summary = getProfileSummary(profile);
+    expect(summary.archetype).toBe('Iron Warden');
+    expect(summary.background).toBe('Street Urchin');
+    expect(summary.discipline).toBe('Blood Alchemist');
+    expect(summary.activeInjuries).toEqual(['Hexed Nerve (iron will -2, max hp -4)']);
+  });
 });
 
 describe('deterministic timestamps (F-988766d5) & package manifest (F-e055547e)', () => {

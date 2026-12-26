@@ -2524,5 +2524,97 @@ describe('Wave 2 intake hardening — F-12cef80e, F-15abf76a, F-72ad1409, F-73ec
     expect(placementAdv!.message).toContain('bad\\x1b[31m\\nnpc');
     expect(placementAdv!.message).toContain('1 of 1 converted entity');
   });
+
+  it('F-6aad746c: sanitizes control/ANSI characters in duplicate and unrecognized channel keys', () => {
+    const engine = bootEngine();
+    const dirtyUnknown = 'bogus\x1b[31m\nkey';
+    const r = applyContentPack(
+      engine,
+      { districts: [] },
+      {
+        channels: [
+          { key: 'districts', apply: () => ({ applied: 0 }) },
+          { key: 'districts', apply: () => ({ applied: 0 }) },
+          { key: dirtyUnknown, apply: () => ({ applied: 0 }) },
+        ],
+      },
+    );
+    const unknownAdv = r.advisories.find((a) => a.path.includes('bogus'));
+    expect(unknownAdv).toBeDefined();
+    expect(unknownAdv!.path).toBe('channels.bogus\\x1b[31m\\nkey');
+    expect(unknownAdv!.message).toContain('bogus\\x1b[31m\\nkey');
+    expect(unknownAdv!.message).not.toContain('\x1b');
+    expect(unknownAdv!.message).not.toContain('\n');
+
+    const dirtyDup = 'dup\x1b[32m\nchan';
+    const r2 = applyContentPack(
+      engine,
+      {},
+      {
+        channels: [
+          { key: dirtyDup, apply: () => ({ applied: 0 }) },
+          { key: dirtyDup, apply: () => ({ applied: 0 }) },
+        ],
+      },
+    );
+    const dupAdv = r2.advisories.find((a) => a.message.includes('duplicate intake channel key'));
+    expect(dupAdv).toBeDefined();
+    expect(dupAdv!.path).toBe('channels.dup\\x1b[32m\\nchan');
+    expect(dupAdv!.message).toContain('dup\\x1b[32m\\nchan');
+    expect(dupAdv!.message).not.toContain('\x1b');
+    expect(dupAdv!.message).not.toContain('\n');
+  });
+
+  it('F-9d9b93ce: ATOMIC_ROLLBACK reports channel rollback failures and clears pre-rollback slice advisories', () => {
+    const engine = bootEngine();
+    const r = applyContentPack(
+      engine,
+      {
+        zones: [{ id: 'z1', name: 'Z1' }],
+        entities: [
+          { id: 'p1', type: 'player', name: 'Hero 1' },
+          { id: 'p2', type: 'player', name: 'Hero 2' },
+        ],
+        districts: [{ id: 'd1', name: 'D1', zoneIds: ['z1'], tags: [] }],
+        encounterAnchors: [
+          {
+            id: 'a1',
+            zoneId: 'z1',
+            encounterType: 'ambush',
+            enemyIds: [],
+            probability: 1,
+            cooldownTurns: 1,
+            tags: [],
+          },
+        ],
+      },
+      {
+        channels: [
+          {
+            key: 'districts',
+            apply: () => ({ applied: 1 }),
+            rollback: () => {
+              throw new Error('registry locked');
+            },
+          },
+          {
+            key: 'encounterAnchors',
+            apply: () => {
+              throw new Error('boom');
+            },
+          },
+        ],
+      },
+    );
+    expect(r.ok).toBe(false);
+    expect(engine.world.zones['z1']).toBeUndefined();
+    expect(r.errors.some((e) => e.code === 'channel_rollback_failed')).toBe(true);
+    expect(r.advisories.some((a) => a.path === 'pack.placements')).toBe(false);
+    expect(r.advisories.some((a) => a.path === 'pack.playerId')).toBe(false);
+    const rbAdv = r.advisories.find((a) => a.code === 'ATOMIC_ROLLBACK');
+    expect(rbAdv).toBeDefined();
+    expect(rbAdv!.message).toContain('external intake channel rollbacks failed');
+    expect(rbAdv!.message).not.toContain('no state was persisted');
+  });
 });
 

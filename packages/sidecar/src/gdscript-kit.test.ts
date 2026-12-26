@@ -178,4 +178,28 @@ describe('F-c53b68ee — GDScript kit is awaitable and watches transport livenes
     expect(src).toContain('if typeof(raw_path) != TYPE_ARRAY:');
     expect(src).toContain('static func _safe_int(');
   });
+
+  it('guards non-Dictionary snapshots and drops stale/duplicate numeric-id errors (F-22ac12f9, F-689b09e7)', () => {
+    // F-689b09e7: stale/duplicate non-null id guard must precede msg.has("error"),
+    // while preserving id: null protocol error emission via rpc_error.
+    const onMsgStart = src.indexOf('func _on_message(msg: Dictionary) -> void:');
+    const staleGuardIdx = src.indexOf('if id != null and pending_rec == null:', onMsgStart);
+    const errorBranchIdx = src.indexOf('if msg.has("error"):', onMsgStart);
+    expect(staleGuardIdx).toBeGreaterThan(onMsgStart);
+    expect(errorBranchIdx).toBeGreaterThan(staleGuardIdx);
+
+    // F-22ac12f9: _apply_snapshot must validate TYPE_DICTIONARY before mutating state,
+    // emit rpc_error(-32603, ...), and drain _snapshot_in_flight / queued ticks.
+    const snapStart = src.indexOf('func _apply_snapshot(result: Variant) -> void:');
+    const dictCheckIdx = src.indexOf('if typeof(result) != TYPE_DICTIONARY:', snapStart);
+    const mutateIdx = src.indexOf('mirrored_state = apply_patches({},', snapStart);
+    const snapEnd = src.indexOf('func _flush_queued_ticks()', snapStart);
+    const snapBody = src.slice(snapStart, snapEnd);
+    expect(dictCheckIdx).toBeGreaterThan(snapStart);
+    expect(mutateIdx).toBeGreaterThan(dictCheckIdx);
+    expect(snapBody).toContain('rpc_error.emit(-32603, "invalid snapshot response: expected Dictionary, received %s" % kind, null)');
+    expect(snapBody).toContain('if _snapshot_in_flight > 0:');
+    expect(snapBody).toContain('if _snapshot_in_flight == 0:');
+    expect(snapBody).toContain('_flush_queued_ticks()');
+  });
 });

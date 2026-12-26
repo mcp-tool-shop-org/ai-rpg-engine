@@ -5,7 +5,7 @@ sidebar:
   order: 62
 ---
 
-> Part X — On-Ledger Play (optional)
+> Part VI — Starter Examples
 
 The eleventh starter, and the first authored backwards from a system rather than a genre. `@ai-rpg-engine/starter-merchant` exists because the [ledger adapter](./60-xrpl-ledger-adapter.md) had accumulated capabilities that no shipped pack was shaped to use: escrow was plumbing, unique gear was a sword with a receipt, and `reconcile()` was something a test called. Salt Road Ledger makes those the game.
 

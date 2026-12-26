@@ -2,20 +2,25 @@
 title: "Chapter 36 — AI-Assisted Worldbuilding"
 description: "Using the Ollama package to scaffold, diagnose, and repair simulation content"
 sidebar:
-  order: 31
+  order: 36
 ---
 
+# Chapter 36 — AI-Assisted Worldbuilding
 
-> Part VIII — Future Directions
+> Part IX — Live Systems
 
 The `@ai-rpg-engine/ollama` package connects to a local [Ollama](https://ollama.ai) instance to assist with content creation and simulation inspection. It never mutates engine state directly — AI assists, the engine governs.
 
 ## Install & prerequisites
 
-The studio ships as its own `ai` command:
+The studio ships as its own `ai` CLI and as an importable library. Both require a running local Ollama instance (default: `http://localhost:11434`):
 
 ```bash
+# Global CLI
 npm install -g @ai-rpg-engine/ollama
+
+# Or as a project library dependency
+npm install @ai-rpg-engine/ollama
 
 # start a local Ollama daemon and pull the default model first
 ollama serve
@@ -37,14 +42,6 @@ Three rules govern the AI layer:
 1. **Stdout-first.** All output goes to stdout by default. Use `--write <path>` only when you're ready to persist.
 2. **Schema before trust.** Generated YAML is validated against engine schemas. Invalid output is flagged, not silently accepted.
 3. **Soft failure.** Commands return `{ ok: false, error }` instead of throwing. The tool never crashes your pipeline.
-
-## Install
-
-```bash
-npm install @ai-rpg-engine/ollama
-```
-
-Requires a running Ollama instance (default: `http://localhost:11434`).
 
 ## Three Workflows
 

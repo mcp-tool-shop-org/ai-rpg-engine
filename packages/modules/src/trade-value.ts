@@ -263,25 +263,35 @@ function buildReason(modifiers: ValueModifiers, isContraband: boolean): string {
 // --- Formatting ---
 
 /** Director-facing value breakdown */
-export function formatValueBreakdownForDirector(result: ItemValueResult): string {
+export function formatValueBreakdownForDirector(
+  result: ItemValueResult,
+  opts?: { ascii?: boolean },
+): string {
+  const dash = opts?.ascii ? '--' : '—';
+  const reason = opts?.ascii ? result.reason.replace(/\u2014/g, '--') : result.reason;
   const m = result.modifiers;
   const lines = [
     `  Value: ${result.baseValue} -> ${result.finalValue}`,
     `    Scarcity: x${m.scarcityMultiplier.toFixed(1)} | Faction: x${m.factionAttitude.toFixed(2)}`,
     `    Provenance: x${m.provenanceNotoriety.toFixed(1)} | Contraband: x${m.contrabandPenalty.toFixed(1)}`,
     `    Prosperity: x${m.districtProsperity.toFixed(2)} | Pressure: x${m.pressureModifier.toFixed(2)}`,
-    `    Advice: ${result.tradeAdvice} — ${result.reason}`,
+    `    Advice: ${result.tradeAdvice} ${dash} ${reason}`,
   ];
   return lines.join('\n');
 }
 
 /** Narrator-facing trade advice (~15 tokens) */
-export function formatTradeAdviceForNarrator(result: ItemValueResult): string {
+export function formatTradeAdviceForNarrator(
+  result: ItemValueResult,
+  opts?: { ascii?: boolean },
+): string {
+  const dash = opts?.ascii ? '--' : '—';
+  const reason = opts?.ascii ? result.reason.replace(/\u2014/g, '--') : result.reason;
   switch (result.tradeAdvice) {
-    case 'sell-here': return `worth ${result.finalValue} here (${result.reason})`;
-    case 'sell-elsewhere': return `poor price here — better elsewhere`;
+    case 'sell-here': return `worth ${result.finalValue} here (${reason})`;
+    case 'sell-elsewhere': return `poor price here ${dash} better elsewhere`;
     case 'hold': return `fair price at ${result.finalValue}`;
-    case 'risky': return `risky trade — ${result.reason}`;
-    case 'untradeable': return result.reason;
+    case 'risky': return `risky trade ${dash} ${reason}`;
+    case 'untradeable': return reason;
   }
 }

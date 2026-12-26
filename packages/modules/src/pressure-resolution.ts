@@ -651,7 +651,7 @@ export function formatFalloutForDirector(
   if (fallout.effects.length > 0) {
     parts.push('    Effects:');
     for (const e of fallout.effects) {
-      parts.push(`      - ${formatEffectBrief(e)}`);
+      parts.push(`      - ${formatEffectBrief(e, opts)}`);
     }
   }
 
@@ -663,7 +663,8 @@ export function formatFalloutForNarrator(fallout: PressureFallout): string {
   return `${fallout.resolution.pressureKind} ${fallout.resolution.resolutionType}: ${fallout.summary}`;
 }
 
-function formatEffectBrief(effect: FalloutEffect): string {
+function formatEffectBrief(effect: FalloutEffect, opts?: { ascii?: boolean }): string {
+  const norm = (s: string) => (opts?.ascii ? s.replace(/\u2014/g, '--') : s);
   switch (effect.type) {
     case 'reputation':
       return `rep ${effect.delta > 0 ? '+' : ''}${effect.delta} with ${effect.factionId}`;
@@ -672,7 +673,7 @@ function formatEffectBrief(effect: FalloutEffect): string {
     case 'district':
       return `${effect.metric} ${effect.delta > 0 ? '+' : ''}${effect.delta} in ${effect.districtId}`;
     case 'rumor':
-      return `rumor: "${effect.claim}" (${effect.valence})`;
+      return `rumor: "${norm(effect.claim)}" (${effect.valence})`;
     case 'spawn-pressure':
       return `chain: ${effect.kind} from ${effect.sourceFactionId}`;
     case 'milestone-tag':
@@ -682,7 +683,7 @@ function formatEffectBrief(effect: FalloutEffect): string {
     case 'economy-shift':
       return `${effect.category} ${effect.delta > 0 ? '+' : ''}${effect.delta} in ${effect.districtId} (${effect.cause})`;
     case 'spawn-opportunity':
-      return `spawns ${effect.kind} opportunity: ${effect.description}`;
+      return `spawns ${effect.kind} opportunity: ${norm(effect.description)}`;
   }
 }
 

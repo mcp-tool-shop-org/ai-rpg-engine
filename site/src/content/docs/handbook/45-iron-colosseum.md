@@ -7,7 +7,7 @@ sidebar:
 
 # Chapter 45 — Iron Colosseum (Gladiator Historical Demo)
 
-> Part VI — Starter Worlds
+> Part VI — Starter Examples
 
 A walkthrough of the gladiator historical starter.
 

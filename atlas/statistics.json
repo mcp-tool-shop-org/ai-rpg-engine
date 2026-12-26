@@ -152,12 +152,12 @@
         "importsAndCoChanges": [],
         "importsOnly": []
       },
-      "cohesion": 0.796067,
+      "cohesion": 0.792647,
       "cohesionDropped": false,
       "confidence": "full",
       "highWater": 0.796067,
       "name": "cli",
-      "qualifyingSourceCommits": 122,
+      "qualifyingSourceCommits": 123,
       "rebaseline": null
     },
     {
@@ -235,7 +235,7 @@
       "confidence": "low",
       "highWater": null,
       "name": "core",
-      "qualifyingSourceCommits": 28,
+      "qualifyingSourceCommits": 29,
       "rebaseline": null
     },
     {
@@ -1008,8 +1008,8 @@
         "path": "SHIP_GATE.md"
       },
       {
-        "commits": 25,
-        "lines": 957,
+        "commits": 26,
+        "lines": 974,
         "path": "atlas/README.md"
       },
       {
@@ -1018,18 +1018,18 @@
         "path": "atlas/boundaries.yaml"
       },
       {
-        "commits": 25,
-        "lines": 6770,
+        "commits": 26,
+        "lines": 6840,
         "path": "atlas/page.json"
       },
       {
-        "commits": 25,
-        "lines": 55136,
+        "commits": 26,
+        "lines": 55772,
         "path": "atlas/statistics.json"
       },
       {
-        "commits": 25,
-        "lines": 161064,
+        "commits": 26,
+        "lines": 161076,
         "path": "atlas/structure.json"
       },
       {
@@ -2038,8 +2038,8 @@
         "path": "packages/cli/src/create-starter.ts"
       },
       {
-        "commits": 25,
-        "lines": 2302,
+        "commits": 26,
+        "lines": 2304,
         "path": "packages/cli/src/director.test.ts"
       },
       {
@@ -2563,8 +2563,8 @@
         "path": "packages/core/src/engine.ts"
       },
       {
-        "commits": 3,
-        "lines": 1466,
+        "commits": 4,
+        "lines": 1494,
         "path": "packages/core/src/event-vocabulary.test.ts"
       },
       {
@@ -6558,9 +6558,9 @@
     "level": "full",
     "reason": "at least 30 qualifying commits, and at least 20 source files reach 10 revisions"
   },
-  "generatedAt": "2026-12-26T03:24:19.844Z",
+  "generatedAt": "2026-12-26T03:50:56.460Z",
   "generatedFrom": {
-    "commit": "d1a23b3d7edc97339a649aeee0c6b6e78da7906a"
+    "commit": "6069a9b794c4161011a5c35f4c7b1df95b1827af"
   },
   "packageImports": {
     "filesWithLeftOutImports": 0,
@@ -6931,43 +6931,43 @@
     {
       "a": "atlas/README.md",
       "b": "atlas/page.json",
-      "either": 13,
-      "shared": 13,
+      "either": 14,
+      "shared": 14,
       "strength": 1
     },
     {
       "a": "atlas/README.md",
       "b": "atlas/statistics.json",
-      "either": 13,
-      "shared": 13,
+      "either": 14,
+      "shared": 14,
       "strength": 1
     },
     {
       "a": "atlas/README.md",
       "b": "atlas/structure.json",
-      "either": 13,
-      "shared": 13,
+      "either": 14,
+      "shared": 14,
       "strength": 1
     },
     {
       "a": "atlas/page.json",
       "b": "atlas/statistics.json",
-      "either": 13,
-      "shared": 13,
+      "either": 14,
+      "shared": 14,
       "strength": 1
     },
     {
       "a": "atlas/page.json",
       "b": "atlas/structure.json",
-      "either": 13,
-      "shared": 13,
+      "either": 14,
+      "shared": 14,
       "strength": 1
     },
     {
       "a": "atlas/statistics.json",
       "b": "atlas/structure.json",
-      "either": 13,
-      "shared": 13,
+      "either": 14,
+      "shared": 14,
       "strength": 1
     },
     {
@@ -8198,9 +8198,9 @@
     {
       "a": "packages/cli/src/director.test.ts",
       "b": "packages/cli/src/director.ts",
-      "either": 16,
+      "either": 17,
       "shared": 11,
-      "strength": 0.6875
+      "strength": 0.647059
     },
     {
       "a": "packages/cli/src/menu.test.ts",
@@ -9984,16 +9984,16 @@
     "floor": "strong",
     "floorHeld": false,
     "floorTrigger": null,
-    "headDate": "2026-12-25T22:21:19-05:00",
-    "inScopeFiles": 1462,
+    "headDate": "2026-12-25T22:24:29-05:00",
+    "inScopeFiles": 1464,
     "pinnedStart": null,
     "priorFloor": "strong",
-    "qualifyingCommits": 451,
+    "qualifyingCommits": 452,
     "qualifyingMinimum": 30,
     "revisions": 5,
     "shared": 10,
     "sharedFloorUsed": 10,
-    "since": "2026-06-29T03:21:19.000Z",
+    "since": "2026-06-29T03:24:29.000Z",
     "sourceExtensions": [
       ".js",
       ".mjs",

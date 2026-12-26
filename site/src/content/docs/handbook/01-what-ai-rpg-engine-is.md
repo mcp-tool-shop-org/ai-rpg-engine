@@ -63,7 +63,7 @@ All 12 run on the same engine without changing the core runtime. Each one demons
 
 ## The Core Thesis
 
-```
+```text
 simulation truth
 + modular rules
 + authored content

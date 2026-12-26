@@ -5,7 +5,7 @@ sidebar:
   order: 52
 ---
 
-# 52 — Defeat Flow
+# Chapter 52 — Defeat Flow
 
 When an entity's HP hits zero the engine emits `combat.entity.defeated`. That
 single event triggers a cascade of in-combat reactions: morale shifts, tactical
@@ -14,7 +14,7 @@ chapter covers the full pipeline.
 
 ## Defeat Pipeline
 
-```
+```text
 hit → HP check → combat.entity.defeated
   ├─ morale cascade (cognition-core)
   │    ├─ will-mitigated delta
@@ -41,7 +41,7 @@ hit → HP check → combat.entity.defeated
 
 All morale shifts from ally/enemy defeat use will mitigation:
 
-```
+```text
 willMitigation = max(0.3, 1 - (will - 3) * 0.1)
 delta = round(rawDelta * willMitigation)
 ```

@@ -199,6 +199,8 @@ export class AudioDirector {
     // is not touched (OPEN F-a360ad62).
     // F-a9978e13: stop with omitted trackId (`''`) stops the current activeMusicId;
     // play/crossfade with omitted/empty trackId warns and is skipped.
+    // F-c0609f86: intensify/soften with omitted/empty trackId target activeMusicId
+    // when active, or warn and drop when no music track is active.
     const crossfadeStops: AudioCommand[] = [];
     const droppedMusic = new Set<AudioCommand>();
     const rewrittenMusic = new Map<AudioCommand, AudioCommand>();
@@ -217,6 +219,22 @@ export class AudioDirector {
         } else {
           this.activeLayers.delete(cmd.resourceId);
           if (this.activeMusicId === cmd.resourceId) this.activeMusicId = null;
+        }
+        continue;
+      }
+      if (cmd.action === 'intensify' || cmd.action === 'soften') {
+        if (cmd.resourceId === '') {
+          if (this.activeMusicId !== null) {
+            rewrittenMusic.set(cmd, { ...cmd, resourceId: this.activeMusicId });
+          } else {
+            const warning: ScheduleWarning = {
+              field: 'musicCue.trackId',
+              message: `musicCue with action "${cmd.action}" requires an active music track or non-empty trackId (skipped)`,
+            };
+            this.lastWarnings.push(warning);
+            this.onWarn?.(warning);
+            droppedMusic.add(cmd);
+          }
         }
         continue;
       }

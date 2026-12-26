@@ -20,7 +20,7 @@ How actors think.
 
 ## The Belief Model
 
-```
+```text
 belief: player_hostile
 confidence: 0.7
 source: combat.contact.hit
@@ -65,7 +65,7 @@ The `@ai-rpg-engine/campaign-memory` package extends cognition with persistent, 
 
 **Memory Consolidation** models how memories fade:
 
-```
+```text
 vivid → faded → dim → forgotten
 ```
 

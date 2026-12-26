@@ -66,7 +66,16 @@ import {
   auditProjectCombat,
   formatAuditForDirector,
 } from '@ai-rpg-engine/modules';
-import { applyGlyphPunctuation, glyphsFor, UNICODE_GLYPHS } from '@ai-rpg-engine/terminal-ui';
+import {
+  applyGlyphPunctuation,
+  clipToWidth,
+  frameRule,
+  glyphsFor,
+  resolveRenderWidth,
+  UNICODE_GLYPHS,
+  withGlyphs,
+  wrapToWidth,
+} from '@ai-rpg-engine/terminal-ui';
 import { CLI_JSON_FILE_MAX_BYTES, readBoundedRegularFileSync } from './bounded-read.js';
 import { parseJsonFlag } from './cli-flags.js';
 
@@ -468,10 +477,19 @@ export function loadAuditContentFile(filePath: string): LoadAuditContentResult {
 // Report — the 6 content-audit formatters, composed
 // ---------------------------------------------------------------------------
 
-const DIVIDER = '='.repeat(60);
+const EMBEDDED_RULE_RE = /^\s*[-\u2500\u2550]{10,}\s*$/;
 
-function sectionHeader(title: string): string {
-  return `-- ${title} --`;
+function sectionHeader(title: string, width: number): string {
+  const r = glyphsFor().rule;
+  const r2 = `${r}${r}`;
+  return `  ${clipToWidth(`${r2} ${title} ${r2}`, Math.max(1, width - 2))}`;
+}
+
+function normalizeAuditBlock(block: string, divider: string): string {
+  return block
+    .split('\n')
+    .map((line) => (EMBEDDED_RULE_RE.test(line) ? divider : applyGlyphPunctuation(line)))
+    .join('\n');
 }
 
 /**
@@ -481,12 +499,19 @@ function sectionHeader(title: string): string {
  */
 export function buildContentAuditReport(loaded: AuditContentLoaded): string {
   const { entities, player, encounters, bossDefinitions, districts, statMapping, world } = loaded;
+  const width = resolveRenderWidth();
+  const divider = frameRule({ width });
   const lines: string[] = [];
 
-  lines.push(DIVIDER);
-  lines.push('  CONTENT AUDIT REPORT');
-  lines.push('  (dev tool over authored combat content — not the player Ledger)');
-  lines.push(DIVIDER);
+  lines.push(divider);
+  lines.push(`  ${clipToWidth('CONTENT AUDIT REPORT', Math.max(1, width - 2))}`);
+  lines.push(
+    ...wrapToWidth(
+      `  (dev tool over authored combat content ${glyphsFor().emDash} not the player Ledger)`,
+      width,
+    ),
+  );
+  lines.push(divider);
   lines.push(
     `  Entities: ${Object.keys(entities).length} | Encounters: ${encounters.length} | ` +
       `Boss defs: ${bossDefinitions.length} | Districts: ${districts.length}`,
@@ -494,43 +519,53 @@ export function buildContentAuditReport(loaded: AuditContentLoaded): string {
 
   // 1. SUMMARY — summarizeCombatContent -> formatCombatSummaryForDirector
   lines.push('');
-  lines.push(sectionHeader('SUMMARY'));
-  lines.push(formatCombatSummaryForDirector(summarizeCombatContent(encounters, entities, player, bossDefinitions, statMapping)));
+  lines.push(sectionHeader('SUMMARY', width));
+  lines.push(
+    normalizeAuditBlock(
+      formatCombatSummaryForDirector(summarizeCombatContent(encounters, entities, player, bossDefinitions, statMapping)),
+      divider,
+    ),
+  );
 
   // 2. PROJECT AUDIT — auditProjectCombat -> formatAuditForDirector
   lines.push('');
-  lines.push(sectionHeader('PROJECT AUDIT'));
-  lines.push(formatAuditForDirector(auditProjectCombat(encounters, entities, world, bossDefinitions, player, statMapping)));
+  lines.push(sectionHeader('PROJECT AUDIT', width));
+  lines.push(
+    normalizeAuditBlock(
+      formatAuditForDirector(auditProjectCombat(encounters, entities, world, bossDefinitions, player, statMapping)),
+      divider,
+    ),
+  );
 
   // 3. REGIONS (optional) — summarizeRegionCombat -> formatRegionCombatForDirector, per district
   if (districts.length > 0) {
     lines.push('');
-    lines.push(sectionHeader('REGIONS'));
+    lines.push(sectionHeader('REGIONS', width));
     for (const district of districts) {
       const overview = summarizeRegionCombat(district.id, encounters, entities, world, player, bossDefinitions, statMapping);
       lines.push('');
-      lines.push(formatRegionCombatForDirector(overview));
+      lines.push(normalizeAuditBlock(formatRegionCombatForDirector(overview), divider));
     }
   }
 
   // 4. ENCOUNTER ANALYSIS — analyzeEncounter -> formatEncounterForDirector, per encounter
   if (encounters.length > 0) {
     lines.push('');
-    lines.push(sectionHeader('ENCOUNTER ANALYSIS'));
+    lines.push(sectionHeader('ENCOUNTER ANALYSIS', width));
     for (const encounter of encounters) {
       lines.push('');
-      lines.push(formatEncounterForDirector(analyzeEncounter(encounter, entities, player, statMapping)));
+      lines.push(normalizeAuditBlock(formatEncounterForDirector(analyzeEncounter(encounter, entities, player, statMapping)), divider));
     }
   }
 
   // 5. ENCOUNTER DETAIL — buildEncounterDetail -> formatEncounterDetailForDirector, per encounter
   if (encounters.length > 0) {
     lines.push('');
-    lines.push(sectionHeader('ENCOUNTER DETAIL'));
+    lines.push(sectionHeader('ENCOUNTER DETAIL', width));
     for (const encounter of encounters) {
       const detail = buildEncounterDetail(encounter, entities, player, { world, bossDefs: bossDefinitions, statMapping });
       lines.push('');
-      lines.push(formatEncounterDetailForDirector(detail));
+      lines.push(normalizeAuditBlock(formatEncounterDetailForDirector(detail), divider));
     }
   }
 
@@ -538,15 +573,15 @@ export function buildContentAuditReport(loaded: AuditContentLoaded): string {
   const bossProfiles = bossDefinitions.length > 0 ? getEncounterBosses(encounters, bossDefinitions, entities) : [];
   if (bossProfiles.length > 0) {
     lines.push('');
-    lines.push(sectionHeader('BOSSES'));
+    lines.push(sectionHeader('BOSSES', width));
     for (const profile of bossProfiles) {
       lines.push('');
-      lines.push(formatBossProfileForDirector(profile));
+      lines.push(normalizeAuditBlock(formatBossProfileForDirector(profile), divider));
     }
   }
 
   lines.push('');
-  lines.push(DIVIDER);
+  lines.push(divider);
   return lines.join('\n');
 }
 
@@ -734,7 +769,9 @@ export function runAuditContent(args: string[], deps: AuditContentDeps = default
 
   let report: string;
   try {
-    report = buildContentAuditReport(loaded);
+    report = forceAscii
+      ? withGlyphs(true, () => buildContentAuditReport(loaded))
+      : buildContentAuditReport(loaded);
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     error(`${g.errorMark} Content-audit report failed: ${reason}`);

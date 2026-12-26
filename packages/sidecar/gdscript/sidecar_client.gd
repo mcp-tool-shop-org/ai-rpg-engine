@@ -329,6 +329,8 @@ func _on_message(msg: Dictionary) -> void:
 		return
 	var id: Variant = _normalize_rpc_id(msg.get("id", null))
 	var pending_rec: Variant = _pending.get(id, null)
+	if id != null and pending_rec == null:
+		return
 	var method: String = _pending_method(id)
 	_pending.erase(id)
 	if msg.has("error"):
@@ -410,7 +412,15 @@ func _handle_notification(method: String, params: Variant) -> void:
 
 
 func _apply_snapshot(result: Variant) -> void:
-	var snap: Dictionary = result if typeof(result) == TYPE_DICTIONARY else {}
+	if typeof(result) != TYPE_DICTIONARY:
+		var kind := "null" if result == null else ("array" if typeof(result) == TYPE_ARRAY else "type %d" % typeof(result))
+		rpc_error.emit(-32603, "invalid snapshot response: expected Dictionary, received %s" % kind, null)
+		if _snapshot_in_flight > 0:
+			_snapshot_in_flight -= 1
+		if _snapshot_in_flight == 0:
+			_flush_queued_ticks()
+		return
+	var snap := result as Dictionary
 	var seq := _safe_int(snap.get("snapshotSeq", null), applied_snapshot_seq + 1)
 	if not has_baseline or seq >= applied_snapshot_seq:
 		mirrored_state = apply_patches({}, snap.get("delta", []))

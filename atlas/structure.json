@@ -758,7 +758,7 @@
           "path": "packages/audio-director/package.json"
         },
         {
-          "hash": "98aee004c56b5ccaa18b4f1b7a58840f2054b7913b3ea17c519c2f5ba5dbd680",
+          "hash": "6bc0b8d516c96f50d7b7604f2fc9b3934ddeee573391a565c39e1e934f64f578",
           "importNames": [
             {
               "form": "import",
@@ -819,7 +819,7 @@
               "line": 114
             }
           ],
-          "hash": "f699c5210c4e62bfbfb30a8b02a666b0c609c567f33d672f3c7c5152fb61ba65",
+          "hash": "fb9d8e70462e86d98aa203d7ac3d160da2193393dfe25813781461eefe07d9b6",
           "importNames": [
             {
               "form": "import",
@@ -1020,7 +1020,7 @@
           "path": "packages/campaign-memory/package.json"
         },
         {
-          "hash": "83eaecd9b6d14caf1385497e50c4c27ea49bcd7b44cd08b0a53c76132228e545",
+          "hash": "867e67b752da2c29276363169a4e18a4761c65aa516ca39da7af97d60457e660",
           "importNames": [
             {
               "form": "import",
@@ -1064,7 +1064,7 @@
             "formatFinaleForDirector",
             "formatFinaleForTerminal"
           ],
-          "hash": "072167714c253910d277e2a7167b817a313ae57881442aacea616b54a4c16aad",
+          "hash": "187bc3dcc2d9e87bed1eb72b5246a1278695b3f8a17fd1456106d794377122a6",
           "importOrder": [
             "packages/campaign-memory/src/types.ts",
             "packages/campaign-memory/src/journal.ts"
@@ -1285,7 +1285,7 @@
           "path": "packages/campaign-memory/src/memory-bank.ts"
         },
         {
-          "hash": "f0c0fde506e03e0b618307553465ff8179ca3a3f272f35f1098820733b7010a0",
+          "hash": "ab3475d92f6c5869e9e6b595765ae2b082e00964688326888f5465f1e28d17b6",
           "importNames": [
             {
               "form": "import",
@@ -1402,7 +1402,7 @@
               "line": 338
             }
           ],
-          "hash": "d2bfd64f8b51bb3ca41b071adff9bf49f131c96dd219d2bb3b6614b1b939cfff",
+          "hash": "5db96aaa278eb7398567c79ea194c3a33b681c921772658c7b0ab07dfd2b5365",
           "importNames": [
             {
               "form": "import",
@@ -1519,7 +1519,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 9,
+      "testedBy": 10,
       "unresolvedSites": 0
     },
     {
@@ -1842,7 +1842,7 @@
           "path": "packages/character-creation/src/resolve.ts"
         },
         {
-          "hash": "a9b35f3e87b80c42fe5b7fa1a755b8f29a65e091b3b112003cba525caf496631",
+          "hash": "d95817fa2c897fdfdb58a19dc80d18fadd5256f79d1ff3c609f4c47569d9257e",
           "importNames": [
             {
               "form": "import",
@@ -1900,7 +1900,7 @@
               "line": 83
             }
           ],
-          "hash": "c48e970e362f5205bfccf1ed7cff297297a648c1897305f17a66ce9b106bb611",
+          "hash": "dd70ff894f16c0c91a2052427525bf7a659299a725dff5df79414f8381765197",
           "importsFiles": [
             "packages/character-creation/src/types.ts"
           ],
@@ -2426,7 +2426,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 125,
+      "testedBy": 126,
       "unresolvedSites": 0
     },
     {
@@ -3016,7 +3016,7 @@
           "path": "packages/character-profile/src/profile-core.ts"
         },
         {
-          "hash": "1944f76bcbb298592a90ebdb1227f5e2994e8b5dce8d4bb53e379899be7235bc",
+          "hash": "eab017387f6f583a3a0352fcd5ccb350a135ade30e9874fcff0ccceb002c502f",
           "importNames": [
             {
               "form": "import",
@@ -3085,7 +3085,7 @@
             "setCustom",
             "touch"
           ],
-          "hash": "3abe6845b041ec89a84df38faa1e251999505a2b58035144547e0c50905abfa8",
+          "hash": "61dd5bd24abe02cea261e278f1d464d47fb2a07d769e9067d2a22b984ac52d36",
           "importNames": [
             {
               "form": "import",
@@ -3520,7 +3520,7 @@
           "path": "packages/cli/src/__fixtures__/forge-passive-roles-pack.json"
         },
         {
-          "hash": "8b9b45b7b7909ba42b2b17ebade7284fe27e5efe4a6a86d0e4ab886c9d9e0871",
+          "hash": "1cb9a6d66ccd431dca6d7f5e99a6662c4246e729a96a21b5e090fb39bf4bdde9",
           "importNames": [
             {
               "form": "import",
@@ -3576,30 +3576,30 @@
             {
               "in": "loadAuditContentFile",
               "kind": "catch",
-              "line": 228
+              "line": 237
             },
             {
               "in": "loadAuditContentFile",
               "kind": "catch",
-              "line": 244
+              "line": 253
             },
             {
               "in": "runAuditContent",
               "kind": "catch",
-              "line": 692
+              "line": 727
             },
             {
               "in": "runAuditContent",
               "kind": "catch",
-              "line": 718
+              "line": 753
             },
             {
               "in": "runAuditContent",
               "kind": "catch",
-              "line": 738
+              "line": 775
             }
           ],
-          "hash": "0c8da912fd31e58c92b61024146721166e1c16c690c2b658361a522ab8ce797b",
+          "hash": "5ddde70044d0172a199c6e87608da1b230b49983f1500782b79e182f1e02ee8c",
           "importNames": [
             {
               "form": "import",
@@ -3706,10 +3706,25 @@
                   "name": "applyGlyphPunctuation"
                 },
                 {
+                  "name": "clipToWidth"
+                },
+                {
+                  "name": "frameRule"
+                },
+                {
                   "name": "glyphsFor"
                 },
                 {
+                  "name": "resolveRenderWidth"
+                },
+                {
                   "name": "UNICODE_GLYPHS"
+                },
+                {
+                  "name": "withGlyphs"
+                },
+                {
+                  "name": "wrapToWidth"
                 }
               ],
               "purl": "pkg:npm/%40ai-rpg-engine/terminal-ui",
@@ -4027,120 +4042,120 @@
             {
               "in": "runGame",
               "kind": "throw",
-              "line": 1098
+              "line": 1100
             },
             {
               "in": "nextCheckpointOrdinal",
               "kind": "catch",
-              "line": 1147
+              "line": 1149
             },
             {
               "in": "readSaveJsonFile",
               "kind": "catch",
-              "line": 1173
+              "line": 1175
             },
             {
               "in": "readSaveJsonFile",
               "kind": "catch",
-              "line": 1190
+              "line": 1192
             },
             {
               "in": "readSaveJsonFile",
               "kind": "catch",
-              "line": 1196
+              "line": 1198
             },
             {
               "in": "writeFileAtomicSync",
               "kind": "catch",
-              "line": 1211
+              "line": 1213
             },
             {
               "in": "writeFileAtomicSync",
               "kind": "catch",
-              "line": 1214
+              "line": 1216
             },
             {
               "in": "writeFileAtomicSync",
               "kind": "throw",
-              "line": 1217
+              "line": 1219
             },
             {
               "in": "listCheckpoints",
               "kind": "catch",
-              "line": 1245
+              "line": 1247
             },
             {
               "in": "pruneCheckpoints",
               "kind": "catch",
-              "line": 1266
+              "line": 1268
             },
             {
               "in": "writeCheckpoint",
               "kind": "catch",
-              "line": 1293
+              "line": 1295
             },
             {
               "in": "readSaveFileMeta",
               "kind": "catch",
-              "line": 1372
+              "line": 1374
             },
             {
               "in": "listLoadableSlots",
               "kind": "catch",
-              "line": 1386
+              "line": 1388
             },
             {
               "in": "listLoadableSlots",
               "kind": "catch",
-              "line": 1405
+              "line": 1407
             },
             {
               "in": "listLoadableSlots",
               "kind": "catch",
-              "line": 1413
+              "line": 1415
             },
             {
               "in": "listLoadableSlots",
               "kind": "catch",
-              "line": 1423
+              "line": 1425
             },
             {
               "in": "loadSessionFromFile",
               "kind": "catch",
-              "line": 1497
+              "line": 1499
             },
             {
               "in": "loadSessionFromFile",
               "kind": "throw",
-              "line": 1503
+              "line": 1505
             },
             {
               "in": "saveGameGuarded",
               "kind": "catch",
-              "line": 1636
+              "line": 1638
             },
             {
               "in": "replayGame",
               "kind": "catch",
-              "line": 2237
+              "line": 2239
             },
             {
               "in": "replayGame",
               "kind": "throw",
-              "line": 2244
+              "line": 2248
             },
             {
               "in": "replayGame",
               "kind": "catch",
-              "line": 2283
+              "line": 2287
             },
             {
               "in": "replayGame",
               "kind": "throw",
-              "line": 2289
+              "line": 2295
             }
           ],
-          "hash": "7ed191291a1fb766daee7bada5dad13a26333c348bbe1b17a908a8530021b4e2",
+          "hash": "eb6fd978a67dd11a924966cdb57bbcc6c988df6df107157eed5d24d3dcea4120",
           "importNames": [
             {
               "form": "import",
@@ -4355,7 +4370,7 @@
             {
               "calls": [
                 {
-                  "branch": "raw === undefined || raw === '' || raw.startsWith('-')",
+                  "branch": "raw === undefined || raw.trim() === '' || raw.startsWith('-…",
                   "line": 214,
                   "name": "map",
                   "target": {
@@ -4419,7 +4434,7 @@
                   }
                 },
                 {
-                  "branch": "raw === undefined || raw === '' || raw.startsWith('-')",
+                  "branch": "raw === undefined || raw.trim() === '' || raw.startsWith('-…",
                   "line": 214,
                   "name": "map",
                   "target": {
@@ -4567,7 +4582,15 @@
                   "via": "runGame"
                 },
                 {
-                  "line": 1093,
+                  "line": 1094,
+                  "name": "sanitizeDiagnosticText",
+                  "target": {
+                    "file": "packages/content-schema/src/index.ts"
+                  },
+                  "via": "runGame"
+                },
+                {
+                  "line": 1094,
                   "name": "applyGlyphPunctuation",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
@@ -4575,7 +4598,31 @@
                   "via": "runGame"
                 },
                 {
-                  "line": 1095,
+                  "line": 1094,
+                  "name": "sanitizeDiagnosticText",
+                  "target": {
+                    "file": "packages/content-schema/src/index.ts"
+                  },
+                  "via": "runGame"
+                },
+                {
+                  "line": 1096,
+                  "name": "applyGlyphPunctuation",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  },
+                  "via": "runGame"
+                },
+                {
+                  "line": 1096,
+                  "name": "sanitizeDiagnosticText",
+                  "target": {
+                    "file": "packages/content-schema/src/index.ts"
+                  },
+                  "via": "runGame"
+                },
+                {
+                  "line": 1097,
                   "name": "closeReadline",
                   "target": {
                     "file": "packages/cli/src/prompts.ts"
@@ -4583,7 +4630,7 @@
                   "via": "runGame"
                 },
                 {
-                  "line": 1390,
+                  "line": 1392,
                   "name": "glyphsFor",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
@@ -4616,42 +4663,6 @@
                     "file": "packages/terminal-ui/src/index.ts"
                   },
                   "via": "formatFrameBanner"
-                },
-                {
-                  "branch": "restorable.length === 1",
-                  "line": 510,
-                  "name": "frameRule",
-                  "target": {
-                    "file": "packages/terminal-ui/src/index.ts"
-                  },
-                  "via": "formatFrameBanner"
-                },
-                {
-                  "branch": "restorable.length === 1",
-                  "line": 511,
-                  "name": "clipToWidth",
-                  "target": {
-                    "file": "packages/terminal-ui/src/index.ts"
-                  },
-                  "via": "formatFrameBanner"
-                },
-                {
-                  "branch": "restorable.length === 1",
-                  "line": 623,
-                  "name": "promptMenu",
-                  "target": {
-                    "file": "packages/cli/src/prompts.ts"
-                  },
-                  "via": "maybeOfferResume"
-                },
-                {
-                  "branch": "restorable.length === 1",
-                  "line": 1476,
-                  "name": "sanitizeDiagnosticText",
-                  "target": {
-                    "file": "packages/content-schema/src/index.ts"
-                  },
-                  "via": "loadSessionFromFile"
                 }
               ],
               "exported": false,
@@ -4823,7 +4834,7 @@
             {
               "calls": [
                 {
-                  "line": 1390,
+                  "line": 1392,
                   "name": "glyphsFor",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
@@ -4855,7 +4866,7 @@
             {
               "calls": [
                 {
-                  "line": 1390,
+                  "line": 1392,
                   "name": "glyphsFor",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
@@ -4916,7 +4927,7 @@
                 },
                 {
                   "branch": "restorable.length === 1",
-                  "line": 1476,
+                  "line": 1478,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -4925,7 +4936,7 @@
                 },
                 {
                   "branch": "restorable.length === 1",
-                  "line": 1494,
+                  "line": 1496,
                   "name": "restoreSessionFromSave",
                   "target": {
                     "file": "packages/cli/src/restore-session.ts"
@@ -4934,7 +4945,7 @@
                 },
                 {
                   "branch": "restorable.length === 1",
-                  "line": 1499,
+                  "line": 1501,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -5245,7 +5256,7 @@
                 },
                 {
                   "branch": "restTokens.length > 1",
-                  "line": 1772,
+                  "line": 1774,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -5254,7 +5265,7 @@
                 },
                 {
                   "branch": "firstWord === 'save'",
-                  "line": 1615,
+                  "line": 1617,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -5263,14 +5274,14 @@
                 },
                 {
                   "branch": "firstWord === 'save'",
-                  "line": 1634,
+                  "line": 1636,
                   "name": "serialize",
                   "target": null,
                   "via": "saveGameGuarded"
                 },
                 {
                   "branch": "firstWord === 'save'",
-                  "line": 1637,
+                  "line": 1639,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -5279,7 +5290,7 @@
                 },
                 {
                   "branch": "firstWord === 'save'",
-                  "line": 1639,
+                  "line": 1641,
                   "name": "glyphsFor",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
@@ -5288,7 +5299,7 @@
                 },
                 {
                   "branch": "firstWord === 'save'",
-                  "line": 1294,
+                  "line": 1296,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -5297,7 +5308,7 @@
                 },
                 {
                   "branch": "firstWord === 'checkpoints'",
-                  "line": 1568,
+                  "line": 1570,
                   "name": "glyphsFor",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
@@ -5306,7 +5317,7 @@
                 },
                 {
                   "branch": "!opts.pack",
-                  "line": 1789,
+                  "line": 1791,
                   "name": "glyphsFor",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
@@ -5315,7 +5326,7 @@
                 },
                 {
                   "branch": "restTokens.length > 1",
-                  "line": 1796,
+                  "line": 1798,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -5324,7 +5335,7 @@
                 },
                 {
                   "branch": "!target",
-                  "line": 1808,
+                  "line": 1810,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -5333,7 +5344,7 @@
                 },
                 {
                   "branch": "firstWord === 'load'",
-                  "line": 1476,
+                  "line": 1478,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -5342,7 +5353,7 @@
                 },
                 {
                   "branch": "firstWord === 'load'",
-                  "line": 1494,
+                  "line": 1496,
                   "name": "restoreSessionFromSave",
                   "target": {
                     "file": "packages/cli/src/restore-session.ts"
@@ -5351,7 +5362,7 @@
                 },
                 {
                   "branch": "firstWord === 'load'",
-                  "line": 1499,
+                  "line": 1501,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -5360,7 +5371,7 @@
                 },
                 {
                   "branch": "firstWord === 'help'",
-                  "line": 1663,
+                  "line": 1665,
                   "name": "getAvailableActions",
                   "target": null,
                   "via": "formatGameHelp"
@@ -5580,7 +5591,7 @@
             {
               "calls": [
                 {
-                  "branch": "raw === undefined || raw === '' || raw.startsWith('-')",
+                  "branch": "raw === undefined || raw.trim() === '' || raw.startsWith('-…",
                   "line": 214,
                   "name": "map",
                   "target": {
@@ -5668,21 +5679,49 @@
                   }
                 },
                 {
-                  "line": 1093,
+                  "line": 1094,
+                  "name": "sanitizeDiagnosticText",
+                  "target": {
+                    "file": "packages/content-schema/src/index.ts"
+                  }
+                },
+                {
+                  "line": 1094,
                   "name": "applyGlyphPunctuation",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
                   }
                 },
                 {
-                  "line": 1095,
+                  "line": 1094,
+                  "name": "sanitizeDiagnosticText",
+                  "target": {
+                    "file": "packages/content-schema/src/index.ts"
+                  }
+                },
+                {
+                  "line": 1096,
+                  "name": "applyGlyphPunctuation",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  }
+                },
+                {
+                  "line": 1096,
+                  "name": "sanitizeDiagnosticText",
+                  "target": {
+                    "file": "packages/content-schema/src/index.ts"
+                  }
+                },
+                {
+                  "line": 1097,
                   "name": "closeReadline",
                   "target": {
                     "file": "packages/cli/src/prompts.ts"
                   }
                 },
                 {
-                  "line": 1390,
+                  "line": 1392,
                   "name": "glyphsFor",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
@@ -5742,41 +5781,6 @@
                     "file": "packages/cli/src/prompts.ts"
                   },
                   "via": "maybeOfferResume"
-                },
-                {
-                  "branch": "restorable.length === 1",
-                  "line": 1476,
-                  "name": "sanitizeDiagnosticText",
-                  "target": {
-                    "file": "packages/content-schema/src/index.ts"
-                  },
-                  "via": "loadSessionFromFile"
-                },
-                {
-                  "branch": "restorable.length === 1",
-                  "line": 1494,
-                  "name": "restoreSessionFromSave",
-                  "target": {
-                    "file": "packages/cli/src/restore-session.ts"
-                  },
-                  "via": "loadSessionFromFile"
-                },
-                {
-                  "branch": "restorable.length === 1",
-                  "line": 1499,
-                  "name": "sanitizeDiagnosticText",
-                  "target": {
-                    "file": "packages/content-schema/src/index.ts"
-                  },
-                  "via": "loadSessionFromFile"
-                },
-                {
-                  "line": 632,
-                  "name": "glyphsFor",
-                  "target": {
-                    "file": "packages/terminal-ui/src/index.ts"
-                  },
-                  "via": "maybeOfferResume"
                 }
               ],
               "exported": false,
@@ -5788,7 +5792,7 @@
             {
               "calls": [
                 {
-                  "line": 1267,
+                  "line": 1269,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -5803,7 +5807,7 @@
             {
               "calls": [
                 {
-                  "line": 1294,
+                  "line": 1296,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -5818,7 +5822,7 @@
             {
               "calls": [
                 {
-                  "line": 1390,
+                  "line": 1392,
                   "name": "glyphsFor",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
@@ -5833,7 +5837,7 @@
             {
               "calls": [
                 {
-                  "line": 1476,
+                  "line": 1478,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -5841,7 +5845,7 @@
                 },
                 {
                   "branch": "!read.ok",
-                  "line": 1479,
+                  "line": 1481,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -5849,14 +5853,14 @@
                 },
                 {
                   "branch": "typeof savedGameId === 'string' && savedGameId !== pack.met…",
-                  "line": 1488,
+                  "line": 1490,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
                   }
                 },
                 {
-                  "line": 1494,
+                  "line": 1496,
                   "name": "restoreSessionFromSave",
                   "target": {
                     "file": "packages/cli/src/restore-session.ts"
@@ -5864,7 +5868,7 @@
                 },
                 {
                   "branch": "e instanceof SaveLoadError",
-                  "line": 1499,
+                  "line": 1501,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -5879,14 +5883,14 @@
             {
               "calls": [
                 {
-                  "line": 1526,
+                  "line": 1528,
                   "name": "glyphsFor",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
                   }
                 },
                 {
-                  "line": 1527,
+                  "line": 1529,
                   "name": "promptMenu",
                   "target": {
                     "file": "packages/cli/src/prompts.ts"
@@ -5894,7 +5898,7 @@
                 },
                 {
                   "branch": "!slot",
-                  "line": 1615,
+                  "line": 1617,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -5902,7 +5906,7 @@
                   "via": "saveGameGuarded"
                 },
                 {
-                  "line": 1628,
+                  "line": 1630,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -5910,13 +5914,13 @@
                   "via": "saveGameGuarded"
                 },
                 {
-                  "line": 1634,
+                  "line": 1636,
                   "name": "serialize",
                   "target": null,
                   "via": "saveGameGuarded"
                 },
                 {
-                  "line": 1637,
+                  "line": 1639,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -5924,7 +5928,7 @@
                   "via": "saveGameGuarded"
                 },
                 {
-                  "line": 1639,
+                  "line": 1641,
                   "name": "glyphsFor",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
@@ -5932,7 +5936,7 @@
                   "via": "saveGameGuarded"
                 },
                 {
-                  "line": 1294,
+                  "line": 1296,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -5948,7 +5952,7 @@
             {
               "calls": [
                 {
-                  "line": 1390,
+                  "line": 1392,
                   "name": "glyphsFor",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
@@ -5957,21 +5961,21 @@
                 },
                 {
                   "branch": "slots.length === 0",
-                  "line": 1555,
+                  "line": 1557,
                   "name": "glyphsFor",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
                   }
                 },
                 {
-                  "line": 1559,
+                  "line": 1561,
                   "name": "promptMenu",
                   "target": {
                     "file": "packages/cli/src/prompts.ts"
                   }
                 },
                 {
-                  "line": 1476,
+                  "line": 1478,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -5980,7 +5984,7 @@
                 },
                 {
                   "branch": "!read.ok",
-                  "line": 1479,
+                  "line": 1481,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -5989,7 +5993,7 @@
                 },
                 {
                   "branch": "typeof savedGameId === 'string' && savedGameId !== pack.met…",
-                  "line": 1488,
+                  "line": 1490,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -5997,7 +6001,7 @@
                   "via": "loadSessionFromFile"
                 },
                 {
-                  "line": 1494,
+                  "line": 1496,
                   "name": "restoreSessionFromSave",
                   "target": {
                     "file": "packages/cli/src/restore-session.ts"
@@ -6006,7 +6010,7 @@
                 },
                 {
                   "branch": "e instanceof SaveLoadError",
-                  "line": 1499,
+                  "line": 1501,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -6022,7 +6026,7 @@
             {
               "calls": [
                 {
-                  "line": 1568,
+                  "line": 1570,
                   "name": "glyphsFor",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
@@ -6038,40 +6042,40 @@
               "calls": [
                 {
                   "branch": "!slot",
-                  "line": 1615,
+                  "line": 1617,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
                   }
                 },
                 {
-                  "line": 1628,
+                  "line": 1630,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
                   }
                 },
                 {
-                  "line": 1634,
+                  "line": 1636,
                   "name": "serialize",
                   "target": null
                 },
                 {
-                  "line": 1637,
+                  "line": 1639,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
                   }
                 },
                 {
-                  "line": 1639,
+                  "line": 1641,
                   "name": "glyphsFor",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
                   }
                 },
                 {
-                  "line": 1294,
+                  "line": 1296,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -6087,12 +6091,12 @@
             {
               "calls": [
                 {
-                  "line": 1663,
+                  "line": 1665,
                   "name": "getAvailableActions",
                   "target": null
                 },
                 {
-                  "line": 1669,
+                  "line": 1671,
                   "name": "glyphsFor",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
@@ -6108,7 +6112,7 @@
               "calls": [
                 {
                   "branch": "restTokens.length > 1",
-                  "line": 1772,
+                  "line": 1774,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -6116,7 +6120,7 @@
                 },
                 {
                   "branch": "firstWord === 'save'",
-                  "line": 1615,
+                  "line": 1617,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -6125,14 +6129,14 @@
                 },
                 {
                   "branch": "firstWord === 'save'",
-                  "line": 1634,
+                  "line": 1636,
                   "name": "serialize",
                   "target": null,
                   "via": "saveGameGuarded"
                 },
                 {
                   "branch": "firstWord === 'save'",
-                  "line": 1637,
+                  "line": 1639,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -6141,7 +6145,7 @@
                 },
                 {
                   "branch": "firstWord === 'save'",
-                  "line": 1639,
+                  "line": 1641,
                   "name": "glyphsFor",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
@@ -6150,7 +6154,7 @@
                 },
                 {
                   "branch": "firstWord === 'save'",
-                  "line": 1294,
+                  "line": 1296,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -6159,7 +6163,7 @@
                 },
                 {
                   "branch": "firstWord === 'checkpoints'",
-                  "line": 1568,
+                  "line": 1570,
                   "name": "glyphsFor",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
@@ -6168,7 +6172,7 @@
                 },
                 {
                   "branch": "!opts.pack",
-                  "line": 1789,
+                  "line": 1791,
                   "name": "glyphsFor",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
@@ -6176,7 +6180,7 @@
                 },
                 {
                   "branch": "restTokens.length > 1",
-                  "line": 1796,
+                  "line": 1798,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -6184,7 +6188,7 @@
                 },
                 {
                   "branch": "!target",
-                  "line": 1808,
+                  "line": 1810,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -6192,7 +6196,7 @@
                 },
                 {
                   "branch": "firstWord === 'load'",
-                  "line": 1476,
+                  "line": 1478,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -6201,7 +6205,7 @@
                 },
                 {
                   "branch": "firstWord === 'load'",
-                  "line": 1494,
+                  "line": 1496,
                   "name": "restoreSessionFromSave",
                   "target": {
                     "file": "packages/cli/src/restore-session.ts"
@@ -6210,7 +6214,7 @@
                 },
                 {
                   "branch": "firstWord === 'load'",
-                  "line": 1499,
+                  "line": 1501,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -6219,14 +6223,14 @@
                 },
                 {
                   "branch": "firstWord === 'help'",
-                  "line": 1663,
+                  "line": 1665,
                   "name": "getAvailableActions",
                   "target": null,
                   "via": "formatGameHelp"
                 },
                 {
                   "branch": "firstWord === 'help'",
-                  "line": 1669,
+                  "line": 1671,
                   "name": "glyphsFor",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
@@ -6234,26 +6238,26 @@
                   "via": "formatGameHelp"
                 },
                 {
-                  "line": 1840,
+                  "line": 1842,
                   "name": "runGuardedAction",
                   "target": {
                     "file": "packages/cli/src/guard.ts"
                   }
                 },
                 {
-                  "line": 1842,
+                  "line": 1844,
                   "name": "submitAction",
                   "target": null
                 },
                 {
-                  "line": 1864,
+                  "line": 1866,
                   "name": "visibleDialogueChoices",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
                   }
                 },
                 {
-                  "line": 1876,
+                  "line": 1878,
                   "name": "parseActionSelection",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
@@ -6261,7 +6265,7 @@
                 },
                 {
                   "branch": "numAction",
-                  "line": 1879,
+                  "line": 1881,
                   "name": "runGuardedAction",
                   "target": {
                     "file": "packages/cli/src/guard.ts"
@@ -6269,19 +6273,19 @@
                 },
                 {
                   "branch": "numAction",
-                  "line": 1881,
+                  "line": 1883,
                   "name": "submitAction",
                   "target": null
                 },
                 {
-                  "line": 1906,
+                  "line": 1908,
                   "name": "buildActionList",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
                   }
                 },
                 {
-                  "line": 1906,
+                  "line": 1908,
                   "name": "parseExtraSelection",
                   "target": {
                     "file": "packages/cli/src/menu.ts"
@@ -6289,7 +6293,7 @@
                 },
                 {
                   "branch": "extra.group === 'debug'",
-                  "line": 1911,
+                  "line": 1913,
                   "name": "renderInspectorReport",
                   "target": {
                     "file": "packages/cli/src/menu.ts"
@@ -6306,7 +6310,7 @@
               "calls": [
                 {
                   "branch": "!parsed.ok",
-                  "line": 2159,
+                  "line": 2161,
                   "name": "glyphsFor",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
@@ -6314,7 +6318,7 @@
                 },
                 {
                   "branch": "!parsed.ok",
-                  "line": 2160,
+                  "line": 2162,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -6322,7 +6326,7 @@
                 },
                 {
                   "branch": "parsed.listCheckpoints",
-                  "line": 1568,
+                  "line": 1570,
                   "name": "glyphsFor",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
@@ -6331,7 +6335,7 @@
                 },
                 {
                   "branch": "!resolved",
-                  "line": 2179,
+                  "line": 2181,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -6339,21 +6343,21 @@
                 },
                 {
                   "branch": "!read.ok",
-                  "line": 2197,
+                  "line": 2199,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
                   }
                 },
                 {
-                  "line": 2228,
+                  "line": 2230,
                   "name": "find",
                   "target": {
                     "file": "packages/cli/src/packs.ts"
                   }
                 },
                 {
-                  "line": 2236,
+                  "line": 2238,
                   "name": "loadExternalPack",
                   "target": {
                     "file": "packages/cli/src/external-pack.ts"
@@ -6361,7 +6365,7 @@
                 },
                 {
                   "branch": "err instanceof PackLoadError",
-                  "line": 2239,
+                  "line": 2241,
                   "name": "glyphsFor",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
@@ -6369,15 +6373,47 @@
                 },
                 {
                   "branch": "err instanceof PackLoadError",
-                  "line": 2240,
+                  "line": 2243,
+                  "name": "sanitizeDiagnosticText",
+                  "target": {
+                    "file": "packages/content-schema/src/index.ts"
+                  }
+                },
+                {
+                  "branch": "err instanceof PackLoadError",
+                  "line": 2243,
                   "name": "applyGlyphPunctuation",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
                   }
                 },
                 {
+                  "branch": "err instanceof PackLoadError",
+                  "line": 2243,
+                  "name": "sanitizeDiagnosticText",
+                  "target": {
+                    "file": "packages/content-schema/src/index.ts"
+                  }
+                },
+                {
+                  "branch": "err instanceof PackLoadError",
+                  "line": 2245,
+                  "name": "applyGlyphPunctuation",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  }
+                },
+                {
+                  "branch": "err instanceof PackLoadError",
+                  "line": 2245,
+                  "name": "sanitizeDiagnosticText",
+                  "target": {
+                    "file": "packages/content-schema/src/index.ts"
+                  }
+                },
+                {
                   "branch": "typeof savedGameId === 'string' && savedGameId !== pack.met…",
-                  "line": 2249,
+                  "line": 2253,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -6385,17 +6421,64 @@
                 },
                 {
                   "branch": "!pack",
-                  "line": 2259,
+                  "line": 2263,
                   "name": "sanitizeDiagnosticText",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
                   }
                 },
                 {
-                  "line": 2282,
+                  "line": 2286,
                   "name": "restoreSessionFromSave",
                   "target": {
                     "file": "packages/cli/src/restore-session.ts"
+                  }
+                },
+                {
+                  "branch": "e instanceof SaveLoadError",
+                  "line": 2290,
+                  "name": "sanitizeDiagnosticText",
+                  "target": {
+                    "file": "packages/content-schema/src/index.ts"
+                  }
+                },
+                {
+                  "branch": "e instanceof SaveLoadError",
+                  "line": 2290,
+                  "name": "applyGlyphPunctuation",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  }
+                },
+                {
+                  "branch": "e instanceof SaveLoadError",
+                  "line": 2290,
+                  "name": "sanitizeDiagnosticText",
+                  "target": {
+                    "file": "packages/content-schema/src/index.ts"
+                  }
+                },
+                {
+                  "branch": "e instanceof SaveLoadError",
+                  "line": 2292,
+                  "name": "applyGlyphPunctuation",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  }
+                },
+                {
+                  "branch": "e instanceof SaveLoadError",
+                  "line": 2292,
+                  "name": "sanitizeDiagnosticText",
+                  "target": {
+                    "file": "packages/content-schema/src/index.ts"
+                  }
+                },
+                {
+                  "line": 2301,
+                  "name": "sanitizeDiagnosticText",
+                  "target": {
+                    "file": "packages/content-schema/src/index.ts"
                   }
                 }
               ],
@@ -8901,7 +8984,7 @@
           "path": "packages/cli/src/create-starter.ts"
         },
         {
-          "hash": "bb730543ff29f53211cdbec9986b050eaab7643e6cc18469914db847260f914d",
+          "hash": "364abfa7b2d967da3af46be49a55a16e0a85d23b2ed87767d2efb24e78dae965",
           "importNames": [
             {
               "form": "import",
@@ -9079,10 +9162,10 @@
             {
               "in": "renderDirectorLedger",
               "kind": "catch",
-              "line": 571
+              "line": 624
             }
           ],
-          "hash": "22ace0f6ec9995d0c14bfea0b7dcf37f0e1ca9ddc3d190008f394eefa4f7226f",
+          "hash": "e8ae742276d58d2ec4487f8a5de08d72ce664d77ff5d118db9c87c744a5e7a94",
           "importNames": [
             {
               "form": "import",
@@ -9284,10 +9367,28 @@
               "line": 109,
               "names": [
                 {
+                  "name": "applyGlyphPunctuation"
+                },
+                {
+                  "name": "BODY_INDENT"
+                },
+                {
+                  "name": "clipToWidth"
+                },
+                {
                   "name": "frameRule"
                 },
                 {
                   "name": "glyphsFor"
+                },
+                {
+                  "name": "resolveRenderWidth"
+                },
+                {
+                  "name": "SCREEN_WIDTH"
+                },
+                {
+                  "name": "wrapToWidth"
                 }
               ],
               "purl": "pkg:npm/%40ai-rpg-engine/terminal-ui",
@@ -9332,7 +9433,7 @@
           "path": "packages/cli/src/director.ts"
         },
         {
-          "hash": "712a08e068ab17114e96ade85a69c6fd1dc32b19c7a37c6dac3d52b2373005f4",
+          "hash": "a237ee3d1ecba96a22af369655397648e625bf62df52054dcd46d11a19c7cc38",
           "importNames": [
             {
               "form": "import",
@@ -9424,6 +9525,9 @@
                 },
                 {
                   "name": "glyphsFor"
+                },
+                {
+                  "name": "wrapToWidth"
                 }
               ],
               "purl": "pkg:npm/%40ai-rpg-engine/terminal-ui",
@@ -9492,10 +9596,10 @@
             {
               "in": "evaluateSessionEnd",
               "kind": "catch",
-              "line": 341
+              "line": 349
             }
           ],
-          "hash": "ca530e07a3e7bdfdab0135b76eb711c61594c7fa84b5b65fc4e9e5dfe0a9c173",
+          "hash": "9bf8b90712401dd7716dd6b646c3f8a13755baf1a0b508a42846b906121612cf",
           "importNames": [
             {
               "form": "import",
@@ -9641,10 +9745,25 @@
               "line": 48,
               "names": [
                 {
+                  "name": "applyGlyphPunctuation"
+                },
+                {
+                  "name": "BODY_INDENT"
+                },
+                {
+                  "name": "clipToWidth"
+                },
+                {
                   "name": "frameRule"
                 },
                 {
                   "name": "glyphsFor"
+                },
+                {
+                  "name": "resolveRenderWidth"
+                },
+                {
+                  "name": "wrapToWidth"
                 }
               ],
               "purl": "pkg:npm/%40ai-rpg-engine/terminal-ui",
@@ -9687,49 +9806,49 @@
             {
               "calls": [
                 {
-                  "line": 226,
+                  "line": 234,
                   "name": "getActivePressures",
                   "target": {
                     "file": "packages/modules/src/index.ts"
                   }
                 },
                 {
-                  "line": 227,
+                  "line": 235,
                   "name": "getResolvedPressures",
                   "target": {
                     "file": "packages/modules/src/index.ts"
                   }
                 },
                 {
-                  "line": 252,
+                  "line": 260,
                   "name": "getPersistedOpportunities",
                   "target": {
                     "file": "packages/modules/src/index.ts"
                   }
                 },
                 {
-                  "line": 253,
+                  "line": 261,
                   "name": "getResolvedOpportunities",
                   "target": {
                     "file": "packages/modules/src/index.ts"
                   }
                 },
                 {
-                  "line": 286,
+                  "line": 294,
                   "name": "getLeverageState",
                   "target": {
                     "file": "packages/modules/src/index.ts"
                   }
                 },
                 {
-                  "line": 309,
+                  "line": 317,
                   "name": "derivePlayerLevel",
                   "target": {
                     "file": "packages/cli/src/menu.ts"
                   }
                 },
                 {
-                  "line": 316,
+                  "line": 324,
                   "name": "buildArcSnapshot",
                   "target": {
                     "file": "packages/modules/src/index.ts"
@@ -9744,7 +9863,7 @@
             {
               "calls": [
                 {
-                  "line": 226,
+                  "line": 234,
                   "name": "getActivePressures",
                   "target": {
                     "file": "packages/modules/src/index.ts"
@@ -9752,7 +9871,7 @@
                   "via": "buildEndgameInputs"
                 },
                 {
-                  "line": 227,
+                  "line": 235,
                   "name": "getResolvedPressures",
                   "target": {
                     "file": "packages/modules/src/index.ts"
@@ -9760,7 +9879,7 @@
                   "via": "buildEndgameInputs"
                 },
                 {
-                  "line": 252,
+                  "line": 260,
                   "name": "getPersistedOpportunities",
                   "target": {
                     "file": "packages/modules/src/index.ts"
@@ -9768,7 +9887,7 @@
                   "via": "buildEndgameInputs"
                 },
                 {
-                  "line": 253,
+                  "line": 261,
                   "name": "getResolvedOpportunities",
                   "target": {
                     "file": "packages/modules/src/index.ts"
@@ -9776,7 +9895,7 @@
                   "via": "buildEndgameInputs"
                 },
                 {
-                  "line": 286,
+                  "line": 294,
                   "name": "getLeverageState",
                   "target": {
                     "file": "packages/modules/src/index.ts"
@@ -9784,7 +9903,7 @@
                   "via": "buildEndgameInputs"
                 },
                 {
-                  "line": 309,
+                  "line": 317,
                   "name": "derivePlayerLevel",
                   "target": {
                     "file": "packages/cli/src/menu.ts"
@@ -9792,7 +9911,7 @@
                   "via": "buildEndgameInputs"
                 },
                 {
-                  "line": 316,
+                  "line": 324,
                   "name": "buildArcSnapshot",
                   "target": {
                     "file": "packages/modules/src/index.ts"
@@ -9800,7 +9919,7 @@
                   "via": "buildEndgameInputs"
                 },
                 {
-                  "line": 340,
+                  "line": 348,
                   "name": "evaluateEndgame",
                   "target": {
                     "file": "packages/modules/src/index.ts"
@@ -9808,7 +9927,7 @@
                 },
                 {
                   "branch": "trigger",
-                  "line": 349,
+                  "line": 357,
                   "name": "formatEndgameForNarrator",
                   "target": {
                     "file": "packages/modules/src/index.ts"
@@ -9823,7 +9942,7 @@
             {
               "calls": [
                 {
-                  "line": 468,
+                  "line": 476,
                   "name": "getCurrency",
                   "target": {
                     "file": "packages/modules/src/index.ts"
@@ -9838,8 +9957,29 @@
             {
               "calls": [
                 {
-                  "line": 474,
+                  "line": 482,
+                  "name": "resolveRenderWidth",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  }
+                },
+                {
+                  "line": 483,
                   "name": "frameRule",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  }
+                },
+                {
+                  "line": 486,
+                  "name": "clipToWidth",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  }
+                },
+                {
+                  "line": 489,
+                  "name": "wrapToWidth",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
                   }
@@ -9853,14 +9993,14 @@
             {
               "calls": [
                 {
-                  "line": 516,
+                  "line": 525,
                   "name": "glyphsFor",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
                   }
                 },
                 {
-                  "line": 511,
+                  "line": 520,
                   "name": "record",
                   "receiver": "CampaignJournal",
                   "target": {
@@ -9876,28 +10016,28 @@
             {
               "calls": [
                 {
-                  "line": 579,
+                  "line": 588,
                   "name": "getAllDistrictIds",
                   "target": {
                     "file": "packages/modules/src/index.ts"
                   }
                 },
                 {
-                  "line": 580,
+                  "line": 589,
                   "name": "getDistrictDefinition",
                   "target": {
                     "file": "packages/modules/src/index.ts"
                   }
                 },
                 {
-                  "line": 581,
+                  "line": 590,
                   "name": "getDistrictState",
                   "target": {
                     "file": "packages/modules/src/index.ts"
                   }
                 },
                 {
-                  "line": 585,
+                  "line": 594,
                   "name": "deriveEconomyDescriptor",
                   "target": {
                     "file": "packages/modules/src/index.ts"
@@ -9912,14 +10052,79 @@
             {
               "calls": [
                 {
-                  "line": 612,
+                  "line": 626,
+                  "name": "applyGlyphPunctuation",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  }
+                },
+                {
+                  "line": 629,
+                  "name": "wrapToWidth",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  }
+                },
+                {
+                  "line": 629,
+                  "name": "BODY_INDENT",
+                  "passed": true,
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  }
+                }
+              ],
+              "exported": false,
+              "invokedAtTopLevel": false,
+              "isDefaultExport": false,
+              "name": "normalizeFinaleBlock"
+            },
+            {
+              "calls": [
+                {
+                  "line": 648,
+                  "name": "resolveRenderWidth",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  }
+                },
+                {
+                  "line": 649,
                   "name": "frameRule",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
                   }
                 },
                 {
-                  "line": 468,
+                  "line": 650,
+                  "name": "glyphsFor",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  }
+                },
+                {
+                  "line": 654,
+                  "name": "clipToWidth",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  }
+                },
+                {
+                  "line": 657,
+                  "name": "applyGlyphPunctuation",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  }
+                },
+                {
+                  "line": 657,
+                  "name": "wrapToWidth",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  }
+                },
+                {
+                  "line": 476,
                   "name": "getCurrency",
                   "target": {
                     "file": "packages/modules/src/index.ts"
@@ -9927,7 +10132,15 @@
                   "via": "computeSessionStats"
                 },
                 {
-                  "line": 474,
+                  "line": 482,
+                  "name": "resolveRenderWidth",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  },
+                  "via": "renderSessionStats"
+                },
+                {
+                  "line": 483,
                   "name": "frameRule",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
@@ -9935,7 +10148,23 @@
                   "via": "renderSessionStats"
                 },
                 {
-                  "line": 226,
+                  "line": 486,
+                  "name": "clipToWidth",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  },
+                  "via": "renderSessionStats"
+                },
+                {
+                  "line": 489,
+                  "name": "wrapToWidth",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  },
+                  "via": "renderSessionStats"
+                },
+                {
+                  "line": 234,
                   "name": "getActivePressures",
                   "target": {
                     "file": "packages/modules/src/index.ts"
@@ -9943,7 +10172,7 @@
                   "via": "buildEndgameInputs"
                 },
                 {
-                  "line": 227,
+                  "line": 235,
                   "name": "getResolvedPressures",
                   "target": {
                     "file": "packages/modules/src/index.ts"
@@ -9951,7 +10180,7 @@
                   "via": "buildEndgameInputs"
                 },
                 {
-                  "line": 252,
+                  "line": 260,
                   "name": "getPersistedOpportunities",
                   "target": {
                     "file": "packages/modules/src/index.ts"
@@ -9959,7 +10188,7 @@
                   "via": "buildEndgameInputs"
                 },
                 {
-                  "line": 253,
+                  "line": 261,
                   "name": "getResolvedOpportunities",
                   "target": {
                     "file": "packages/modules/src/index.ts"
@@ -9967,7 +10196,7 @@
                   "via": "buildEndgameInputs"
                 },
                 {
-                  "line": 286,
+                  "line": 294,
                   "name": "getLeverageState",
                   "target": {
                     "file": "packages/modules/src/index.ts"
@@ -9975,7 +10204,7 @@
                   "via": "buildEndgameInputs"
                 },
                 {
-                  "line": 309,
+                  "line": 317,
                   "name": "derivePlayerLevel",
                   "target": {
                     "file": "packages/cli/src/menu.ts"
@@ -9983,7 +10212,7 @@
                   "via": "buildEndgameInputs"
                 },
                 {
-                  "line": 316,
+                  "line": 324,
                   "name": "buildArcSnapshot",
                   "target": {
                     "file": "packages/modules/src/index.ts"
@@ -9991,7 +10220,7 @@
                   "via": "buildEndgameInputs"
                 },
                 {
-                  "line": 516,
+                  "line": 525,
                   "name": "glyphsFor",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
@@ -9999,7 +10228,7 @@
                   "via": "journalFromEventLog"
                 },
                 {
-                  "line": 511,
+                  "line": 520,
                   "name": "record",
                   "receiver": "CampaignJournal",
                   "target": {
@@ -10008,7 +10237,7 @@
                   "via": "journalFromEventLog"
                 },
                 {
-                  "line": 579,
+                  "line": 588,
                   "name": "getAllDistrictIds",
                   "target": {
                     "file": "packages/modules/src/index.ts"
@@ -10016,7 +10245,7 @@
                   "via": "buildFinaleDistricts"
                 },
                 {
-                  "line": 580,
+                  "line": 589,
                   "name": "getDistrictDefinition",
                   "target": {
                     "file": "packages/modules/src/index.ts"
@@ -10024,7 +10253,7 @@
                   "via": "buildFinaleDistricts"
                 },
                 {
-                  "line": 581,
+                  "line": 590,
                   "name": "getDistrictState",
                   "target": {
                     "file": "packages/modules/src/index.ts"
@@ -10032,39 +10261,19 @@
                   "via": "buildFinaleDistricts"
                 },
                 {
-                  "line": 585,
+                  "line": 594,
                   "name": "deriveEconomyDescriptor",
                   "target": {
                     "file": "packages/modules/src/index.ts"
                   },
                   "via": "buildFinaleDistricts"
-                },
-                {
-                  "line": 645,
-                  "name": "buildFinaleOutline",
-                  "target": {
-                    "file": "packages/campaign-memory/src/index.ts"
-                  }
-                },
-                {
-                  "line": 655,
-                  "name": "formatFinaleForTerminal",
-                  "target": {
-                    "file": "packages/campaign-memory/src/index.ts"
-                  }
-                },
-                {
-                  "line": 668,
-                  "name": "formatFinaleForDirector",
-                  "target": {
-                    "file": "packages/campaign-memory/src/index.ts"
-                  }
                 }
               ],
               "exported": true,
               "invokedAtTopLevel": false,
               "isDefaultExport": false,
-              "name": "renderSessionEnd"
+              "name": "renderSessionEnd",
+              "truncated": true
             }
           ]
         },
@@ -10230,7 +10439,7 @@
               "line": 247
             }
           ],
-          "hash": "4206a7553c986a7fc15c37427cf48ea98da295a96f5903133b840bc7d33fd702",
+          "hash": "87c894473aebc541c3ce3204a1fa3a173fc988ce904dd61f3cbda36a33da43eb",
           "importNames": [
             {
               "form": "import",
@@ -10906,25 +11115,25 @@
             {
               "in": "runInspectSave",
               "kind": "catch",
-              "line": 409
+              "line": 427
             },
             {
               "in": "runInspectSave",
               "kind": "catch",
-              "line": 430
+              "line": 448
             },
             {
               "in": "runInspectSave",
               "kind": "catch",
-              "line": 460
+              "line": 478
             },
             {
               "in": "runInspectSave",
               "kind": "throw",
-              "line": 470
+              "line": 488
             }
           ],
-          "hash": "9d5ffbaa933903985ea5ac7f672504f3e3a4b66943b9d8ed20c5be0c866a6a1d",
+          "hash": "8121f114c20ddbc8a6d1e482b94bd9e1dfbf4e337803f8a1770762c392fffbaa",
           "importNames": [
             {
               "form": "import",
@@ -10990,10 +11199,13 @@
                   "name": "clipToWidth"
                 },
                 {
-                  "name": "SCREEN_WIDTH"
+                  "name": "glyphsFor"
                 },
                 {
-                  "name": "glyphsFor"
+                  "name": "resolveRenderWidth"
+                },
+                {
+                  "name": "wrapToWidth"
                 }
               ],
               "purl": "pkg:npm/%40ai-rpg-engine/terminal-ui",
@@ -11319,70 +11531,70 @@
             {
               "in": "renderJournal",
               "kind": "catch",
-              "line": 1232
+              "line": 1233
             },
             {
               "in": "renderInspectorReport",
               "kind": "catch",
-              "line": 1341
+              "line": 1342
             },
             {
               "in": "buildExtraActions",
               "kind": "catch",
-              "line": 1393
+              "line": 1394
             },
             {
               "in": "buildExtraActions",
               "kind": "catch",
-              "line": 1400
+              "line": 1401
             },
             {
               "in": "buildExtraActions",
               "kind": "catch",
-              "line": 1407
+              "line": 1408
             },
             {
               "in": "buildExtraActions",
               "kind": "catch",
-              "line": 1414
+              "line": 1415
             },
             {
               "in": "buildExtraActions",
               "kind": "catch",
-              "line": 1421
+              "line": 1422
             },
             {
               "in": "buildExtraActions",
               "kind": "catch",
-              "line": 1428
+              "line": 1429
             },
             {
               "in": "buildExtraActions",
               "kind": "catch",
-              "line": 1435
+              "line": 1436
             },
             {
               "in": "buildExtraActions",
               "kind": "catch",
-              "line": 1442
+              "line": 1443
             },
             {
               "in": "buildExtraActions",
               "kind": "catch",
-              "line": 1449
+              "line": 1450
             },
             {
               "in": "buildExtraActions",
               "kind": "catch",
-              "line": 1456
+              "line": 1457
             },
             {
               "in": "buildExtraActions",
               "kind": "catch",
-              "line": 1463
+              "line": 1464
             }
           ],
-          "hash": "050f3f12796051cbb6483aa3203043a7f6b104032ec0db2c6a0af88c12d43801",
+          "hash": "6626771c2c93834dd6105e6d9440aa7105654064da9c64992f62e0f2dcdf6d6f",
           "importNames": [
             {
               "form": "import",
@@ -12166,6 +12378,14 @@
                   }
                 },
                 {
+                  "branch": "!def || !stage",
+                  "line": 1175,
+                  "name": "wrapToWidth",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  }
+                },
+                {
                   "line": 1180,
                   "name": "questProgressRequired",
                   "target": {
@@ -12195,36 +12415,44 @@
             {
               "calls": [
                 {
-                  "line": 1201,
+                  "line": 1202,
                   "name": "getQuestDefinitions",
                   "target": {
                     "file": "packages/modules/src/index.ts"
                   }
                 },
                 {
-                  "line": 1207,
+                  "line": 1208,
                   "name": "glyphsFor",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
                   }
                 },
                 {
-                  "line": 1209,
+                  "line": 1210,
                   "name": "resolveRenderWidth",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
                   }
                 },
                 {
-                  "line": 1210,
+                  "line": 1211,
                   "name": "frameRule",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
                   }
                 },
                 {
-                  "line": 1213,
+                  "line": 1214,
                   "name": "clipToWidth",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  }
+                },
+                {
+                  "branch": "instances.length === 0",
+                  "line": 1219,
+                  "name": "wrapToWidth",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
                   }
@@ -12239,6 +12467,15 @@
                 },
                 {
                   "line": 1169,
+                  "name": "wrapToWidth",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  },
+                  "via": "journalQuestLines"
+                },
+                {
+                  "branch": "!def || !stage",
+                  "line": 1175,
                   "name": "wrapToWidth",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
@@ -12270,14 +12507,14 @@
                   "via": "journalQuestLines"
                 },
                 {
-                  "line": 1235,
+                  "line": 1236,
                   "name": "describeActionError",
                   "target": {
                     "file": "packages/cli/src/guard.ts"
                   }
                 },
                 {
-                  "line": 1235,
+                  "line": 1236,
                   "name": "wrapToWidth",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
@@ -12292,7 +12529,7 @@
             {
               "calls": [
                 {
-                  "line": 1278,
+                  "line": 1279,
                   "name": "applyGlyphPunctuation",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
@@ -12307,43 +12544,65 @@
             {
               "calls": [
                 {
-                  "line": 1318,
+                  "line": 1319,
                   "name": "glyphsFor",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
                   }
                 },
                 {
-                  "line": 1320,
+                  "line": 1321,
                   "name": "resolveRenderWidth",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
                   }
                 },
                 {
-                  "line": 1321,
+                  "line": 1322,
                   "name": "frameRule",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
                   }
                 },
                 {
-                  "line": 1322,
+                  "line": 1323,
                   "name": "getInspectors",
                   "target": null
                 },
                 {
-                  "line": 1325,
+                  "line": 1326,
                   "name": "clipToWidth",
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
                   }
                 },
                 {
-                  "line": 1342,
+                  "branch": "inspectors.length === 0",
+                  "line": 1331,
+                  "name": "wrapToWidth",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  }
+                },
+                {
+                  "line": 1337,
+                  "name": "wrapToWidth",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  }
+                },
+                {
+                  "line": 1343,
                   "name": "describeActionError",
                   "target": {
                     "file": "packages/cli/src/guard.ts"
+                  }
+                },
+                {
+                  "line": 1343,
+                  "name": "wrapToWidth",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
                   }
                 }
               ],
@@ -12355,7 +12614,7 @@
             {
               "calls": [
                 {
-                  "line": 1392,
+                  "line": 1393,
                   "name": "getAbilityCatalog",
                   "target": {
                     "file": "packages/cli/src/turns.ts"
@@ -12394,7 +12653,7 @@
                   "via": "buildAbilityActions"
                 },
                 {
-                  "line": 1394,
+                  "line": 1395,
                   "name": "describeActionError",
                   "target": {
                     "file": "packages/cli/src/guard.ts"
@@ -12409,7 +12668,7 @@
                   "via": "buildUnlockActions"
                 },
                 {
-                  "line": 1401,
+                  "line": 1402,
                   "name": "describeActionError",
                   "target": {
                     "file": "packages/cli/src/guard.ts"
@@ -12448,7 +12707,7 @@
                   "via": "buildBuyActions"
                 },
                 {
-                  "line": 1408,
+                  "line": 1409,
                   "name": "describeActionError",
                   "target": {
                     "file": "packages/cli/src/guard.ts"
@@ -12487,7 +12746,7 @@
                   "via": "buildSellActions"
                 },
                 {
-                  "line": 1415,
+                  "line": 1416,
                   "name": "describeActionError",
                   "target": {
                     "file": "packages/cli/src/guard.ts"
@@ -12534,7 +12793,7 @@
                   "via": "buildCraftActions"
                 },
                 {
-                  "line": 1429,
+                  "line": 1430,
                   "name": "describeActionError",
                   "target": {
                     "file": "packages/cli/src/guard.ts"
@@ -12550,7 +12809,7 @@
             {
               "calls": [
                 {
-                  "line": 1547,
+                  "line": 1548,
                   "name": "getCurrency",
                   "target": {
                     "file": "packages/modules/src/index.ts"
@@ -12565,14 +12824,14 @@
             {
               "calls": [
                 {
-                  "line": 1574,
+                  "line": 1575,
                   "name": "getPartyState",
                   "target": {
                     "file": "packages/modules/src/index.ts"
                   }
                 },
                 {
-                  "line": 1580,
+                  "line": 1581,
                   "name": "formatPartyStatusLine",
                   "target": {
                     "file": "packages/modules/src/index.ts"
@@ -13686,7 +13945,7 @@
             "packCatalogEntries",
             "runPacksCommand"
           ],
-          "hash": "aa8ca615a4c10f3b09b7d0baaf85696e49d9cc3ba47ac18aed6a0f70e0618d44",
+          "hash": "b47e16539da20ff408789b64da5c18d4918810ddae94990231ecf0b036ed13bc",
           "importNames": [
             {
               "form": "import",
@@ -14227,7 +14486,7 @@
           "testFramework": "vitest"
         },
         {
-          "entry": "promptMultiSelect",
+          "entry": "promptMenu",
           "entryRule": 4,
           "exports": [
             "closeReadline",
@@ -14244,14 +14503,23 @@
             "promptText",
             "queueInputLine"
           ],
-          "hash": "d21bd05dec0b8fe35667f4f694cb66ee56ca4152b486fee4621a7cfeedf22a2a",
+          "hash": "f617238fcab469f4a2a8f2b36a698ef1c6788976d3736ef6ecb9b69e6bc69033",
           "importNames": [
             {
               "form": "import",
               "line": 15,
               "names": [
                 {
+                  "name": "BODY_INDENT"
+                },
+                {
                   "name": "glyphsFor"
+                },
+                {
+                  "name": "resolveRenderWidth"
+                },
+                {
+                  "name": "wrapToWidth"
                 }
               ],
               "purl": "pkg:npm/%40ai-rpg-engine/terminal-ui",
@@ -14273,8 +14541,61 @@
             {
               "calls": [
                 {
-                  "line": 237,
-                  "name": "glyphsFor",
+                  "line": 184,
+                  "name": "resolveRenderWidth",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  }
+                },
+                {
+                  "line": 191,
+                  "name": "wrapToWidth",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  }
+                }
+              ],
+              "exported": false,
+              "invokedAtTopLevel": false,
+              "isDefaultExport": false,
+              "name": "printMenuItems"
+            },
+            {
+              "calls": [
+                {
+                  "line": 184,
+                  "name": "resolveRenderWidth",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  },
+                  "via": "printMenuItems"
+                },
+                {
+                  "line": 191,
+                  "name": "wrapToWidth",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  },
+                  "via": "printMenuItems"
+                },
+                {
+                  "line": 221,
+                  "name": "resolveRenderWidth",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  }
+                },
+                {
+                  "line": 229,
+                  "name": "wrapToWidth",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  }
+                },
+                {
+                  "line": 229,
+                  "name": "BODY_INDENT",
+                  "passed": true,
                   "target": {
                     "file": "packages/terminal-ui/src/index.ts"
                   }
@@ -14283,7 +14604,62 @@
               "exported": true,
               "invokedAtTopLevel": false,
               "isDefaultExport": false,
+              "name": "promptMenu"
+            },
+            {
+              "calls": [
+                {
+                  "line": 259,
+                  "name": "glyphsFor",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  }
+                },
+                {
+                  "line": 184,
+                  "name": "resolveRenderWidth",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  },
+                  "via": "printMenuItems"
+                },
+                {
+                  "line": 191,
+                  "name": "wrapToWidth",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  },
+                  "via": "printMenuItems"
+                }
+              ],
+              "exported": true,
+              "invokedAtTopLevel": false,
+              "isDefaultExport": false,
               "name": "promptMultiSelect"
+            },
+            {
+              "calls": [
+                {
+                  "line": 184,
+                  "name": "resolveRenderWidth",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  },
+                  "via": "printMenuItems"
+                },
+                {
+                  "line": 191,
+                  "name": "wrapToWidth",
+                  "target": {
+                    "file": "packages/terminal-ui/src/index.ts"
+                  },
+                  "via": "printMenuItems"
+                }
+              ],
+              "exported": true,
+              "invokedAtTopLevel": false,
+              "isDefaultExport": false,
+              "name": "promptOptionalMenu"
             }
           ]
         },
@@ -15607,6 +15983,118 @@
           "testFramework": "vitest"
         },
         {
+          "hash": "7c755cfbdbc07291062d277f341a0ebf92bb87ddd272292b22300e717a021d64",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 5,
+              "names": [
+                {
+                  "name": "describe"
+                },
+                {
+                  "name": "it"
+                },
+                {
+                  "name": "expect"
+                },
+                {
+                  "name": "vi"
+                },
+                {
+                  "name": "beforeAll"
+                },
+                {
+                  "name": "afterAll"
+                },
+                {
+                  "name": "beforeEach"
+                },
+                {
+                  "name": "afterEach"
+                }
+              ],
+              "purl": "pkg:npm/vitest",
+              "specifier": "vitest",
+              "typeOnly": false
+            },
+            {
+              "form": "import",
+              "line": 11,
+              "names": [
+                {
+                  "name": "createGame"
+                }
+              ],
+              "purl": "pkg:npm/%40ai-rpg-engine/starter-fantasy",
+              "specifier": "@ai-rpg-engine/starter-fantasy",
+              "typeOnly": false
+            },
+            {
+              "form": "import",
+              "line": 12,
+              "names": [
+                {
+                  "name": "SCREEN_WIDTH"
+                },
+                {
+                  "name": "withGlyphs"
+                }
+              ],
+              "purl": "pkg:npm/%40ai-rpg-engine/terminal-ui",
+              "specifier": "@ai-rpg-engine/terminal-ui",
+              "typeOnly": false
+            }
+          ],
+          "importOrder": [
+            "packages/starter-fantasy/src/index.ts",
+            "packages/terminal-ui/src/index.ts",
+            "packages/cli/src/endgame.ts",
+            "packages/cli/src/director.ts",
+            "packages/cli/src/prompts.ts",
+            "packages/cli/src/history.ts",
+            "packages/cli/src/menu.ts",
+            "packages/cli/src/inspect.ts",
+            "packages/cli/src/audit-content.ts",
+            "packages/cli/src/external-pack.ts",
+            "packages/cli/src/bin.ts",
+            "packages/cli/src/packs.ts"
+          ],
+          "importsFiles": [
+            "packages/cli/src/audit-content.ts",
+            "packages/cli/src/bin.ts",
+            "packages/cli/src/director.ts",
+            "packages/cli/src/endgame.ts",
+            "packages/cli/src/external-pack.ts",
+            "packages/cli/src/history.ts",
+            "packages/cli/src/inspect.ts",
+            "packages/cli/src/menu.ts",
+            "packages/cli/src/packs.ts",
+            "packages/cli/src/prompts.ts",
+            "packages/starter-fantasy/src/index.ts",
+            "packages/terminal-ui/src/index.ts"
+          ],
+          "packages": [
+            {
+              "manifest": "packages/cli/package.json",
+              "purl": "pkg:npm/%40ai-rpg-engine/starter-fantasy"
+            },
+            {
+              "manifest": "packages/cli/package.json",
+              "purl": "pkg:npm/%40ai-rpg-engine/terminal-ui"
+            },
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/vitest"
+            }
+          ],
+          "path": "packages/cli/src/wave17-visual-polish.test.ts",
+          "spawns": [
+            "packages/cli/src/bin.ts"
+          ],
+          "testFramework": "vitest"
+        },
+        {
           "hash": "ff849c996e8199a8bf8a765b1c6447c3b696a44944e5537c36ebd5f3a957dcf7",
           "importNames": [
             {
@@ -16012,7 +16500,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 50,
+      "testedBy": 51,
       "unresolvedNamed": [
         {
           "path": "packages/cli/src/external-pack.ts",
@@ -16252,7 +16740,7 @@
           "path": "packages/content-schema/src/diagnostic.ts"
         },
         {
-          "hash": "8cdc76a0c0023a7557bfe95808555351590c95cfff34a8a324c026aa768bd729",
+          "hash": "ba877a359a0b23d22974076f70a35546c5ae62983996fafb32084587e062b3ff",
           "importNames": [
             {
               "form": "import",
@@ -16323,7 +16811,7 @@
               "line": 653
             }
           ],
-          "hash": "5af455baf0f5c556bf057959c32589e8776890da4b0d0e38dbea79691272cb27",
+          "hash": "70388803da81daf50cdf04765328b9da4c6fffe5f841a6f117565030aa72f7e9",
           "importNames": [
             {
               "form": "import",
@@ -16374,7 +16862,7 @@
           "reexportsOnly": true
         },
         {
-          "hash": "a7c76d5eeaf4c475ee20f3287791ffd53dc6015b1e96221b231d0c6f938cf3ca",
+          "hash": "6ae350536ad3fe3aa8ad41fc4ef0e93f475363e0265eee8629a75b042cd5ad54",
           "importNames": [
             {
               "form": "import",
@@ -16457,65 +16945,65 @@
             {
               "in": "applyContentPack",
               "kind": "throw",
-              "line": 908
+              "line": 913
             },
             {
               "in": "applyContentPack",
               "kind": "catch",
-              "line": 911
+              "line": 916
             },
             {
               "in": "applyContentPack",
               "kind": "catch",
-              "line": 1375
+              "line": 1381
             },
             {
               "in": "applyContentPack",
               "kind": "catch",
-              "line": 1408
+              "line": 1414
             },
             {
               "in": "rollbackChannels",
               "kind": "catch",
-              "line": 1431
+              "line": 1438
             },
             {
               "in": "applyContentPack",
               "kind": "catch",
-              "line": 1448
+              "line": 1457
             },
             {
               "in": "applyContentPack",
               "kind": "throw",
-              "line": 1459
+              "line": 1468
             },
             {
               "in": "deepCloneItemValue",
               "kind": "throw",
-              "line": 2183
+              "line": 2202
             },
             {
               "in": "registerItemCatalog",
               "kind": "catch",
-              "line": 2227
+              "line": 2246
             },
             {
               "in": "registerItemCatalog",
               "kind": "throw",
-              "line": 2232
-            },
-            {
-              "in": "registerItemCatalog",
-              "kind": "catch",
               "line": 2251
             },
             {
               "in": "registerItemCatalog",
+              "kind": "catch",
+              "line": 2270
+            },
+            {
+              "in": "registerItemCatalog",
               "kind": "throw",
-              "line": 2257
+              "line": 2276
             }
           ],
-          "hash": "191286a3061978da0608f2dd77739db78b7cd6236c546a4aee7c2ebfd39ee885",
+          "hash": "77935282bbe9b07aa544c3fba3d9732310eb7859cffb6f4bf5eea0b219da694c",
           "importNames": [
             {
               "form": "import",
@@ -16635,7 +17123,7 @@
           "path": "packages/content-schema/src/json-schema.ts"
         },
         {
-          "hash": "601607d13d6e2f8e12113a14abe32234262a7b5911708d8ad363a0643a8e427d",
+          "hash": "f5963d123cdf7e5eac1e95d3887a726a61fb418e4e797954cf49d1fa99912f23",
           "importNames": [
             {
               "form": "import",
@@ -16690,7 +17178,7 @@
               "line": 147
             }
           ],
-          "hash": "27f56e441eb10f3de24f776ab094e9b4a28d13d735b8a8f5742b68cf21e9ad6a",
+          "hash": "7402d1e72f2ba1922370b369013886a5a74096ac4cb37ed617a05356cc165692",
           "importOrder": [
             "packages/content-schema/src/refs.ts",
             "packages/content-schema/src/validate.ts",
@@ -16706,7 +17194,7 @@
           "path": "packages/content-schema/src/loader-node.ts"
         },
         {
-          "hash": "563a0e40f7b52602488e28a088486a9258c4559d3a33dd45946ff705afa87707",
+          "hash": "2ca8b3c0706b58ccd8905ba230a38f9d93ff38d666c91a7170157c398f6f9330",
           "importNames": [
             {
               "form": "import",
@@ -16744,7 +17232,7 @@
           "exports": [
             "loadContent"
           ],
-          "hash": "124e2e7f6a2bd2da611a375f36cc2f8abe3880336c6072e37f15fb759cc38bac",
+          "hash": "18d6bfab3903667c07db27dc15bbff1393cb699341e2983ae5bf7711c4fe6eea",
           "importOrder": [
             "packages/content-schema/src/refs.ts",
             "packages/content-schema/src/validate.ts",
@@ -17210,7 +17698,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 227,
+      "testedBy": 229,
       "unresolvedSites": 0
     },
     {
@@ -18929,7 +19417,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 316,
+      "testedBy": 318,
       "unresolvedSites": 0
     },
     {
@@ -19640,7 +20128,7 @@
           "path": "docs/feature-architecture.md"
         },
         {
-          "hash": "1533b0d7a38ff6338eae6d1af18e4cc07a64f1cb31e3839225d393be143ea2a2",
+          "hash": "1e83f2e8f268288433fd9dffbd58500ad3958ffa65ece6799e55ad9d846eae93",
           "path": "docs/handbook/01-what-ai-rpg-engine-is.md"
         },
         {
@@ -19648,15 +20136,15 @@
           "path": "docs/handbook/02-engine-philosophy.md"
         },
         {
-          "hash": "725a99acf8bad0daee387f911480d71629d7522d48214e93cb8825982f0c8b20",
+          "hash": "1eae84640869f99d9fa6a9c07d7191ed55db65e60bbb5c31becbbfc60688824b",
           "path": "docs/handbook/03-quick-start.md"
         },
         {
-          "hash": "28e2f490bdcd4d189269af855b8f3718f1dd1df9fac5b0cee0a57065afc9e171",
+          "hash": "326f4dcea7c49e5b112de4256c23bee5e01c1f5ea62d15ecf7510781cd3f1e5a",
           "path": "docs/handbook/04-simulation-core.md"
         },
         {
-          "hash": "8e16f528a3c9e87dbc1a4f832a11d088a21b1dacd1cf362e684123ccc554d40c",
+          "hash": "0dae3a87623f58f6c7f9b0c6d7b45ad2154f5a4d7472792c76d84387eb66a5b7",
           "path": "docs/handbook/05-event-system.md"
         },
         {
@@ -19664,11 +20152,11 @@
           "path": "docs/handbook/06-modules.md"
         },
         {
-          "hash": "192a46b48274e21dc59e59ab4dbb30944bc9051dc33fe520932c447ebb5a201e",
+          "hash": "445b376a31f399cde981aeb8170587aeae8919199fa09bb27a02b5311cb6807a",
           "path": "docs/handbook/07-rulesets.md"
         },
         {
-          "hash": "b86da9670db116e0831769f5ad6b4f62ca49ee86988d17c227014683a1ca080c",
+          "hash": "c558d1206a1e738ad1691360545d9236f6c58d8181448d763e9c5915f98073bc",
           "path": "docs/handbook/08-ai-cognition.md"
         },
         {
@@ -19676,11 +20164,11 @@
           "path": "docs/handbook/09-perception-layers.md"
         },
         {
-          "hash": "9f9e6eb9212761f014ba2518cc9417d8ed116485e6cb9876e9d6c8187bd19ce8",
+          "hash": "48afbe1df1f63c62bfc6ee615ad17d7ba3ca339385e61e079b673d958e96cc13",
           "path": "docs/handbook/10-environment-simulation.md"
         },
         {
-          "hash": "a2aab9374484370c1ae89d2aa244cc4582a9d9d040057d3984c5663fb4ef4fb7",
+          "hash": "2fccd59f5406ca8283d2dae781151faf8d9f32433f15ac9e54b09a4c4824a245",
           "path": "docs/handbook/11-progression-system.md"
         },
         {
@@ -19688,15 +20176,15 @@
           "path": "docs/handbook/12-narrative-authority.md"
         },
         {
-          "hash": "26a76d2e1f3dab1a8a151a844b27359dbdb87a6488e322f74d1a335d0a368338",
+          "hash": "d09c02ab3fcb077eba22eb586c2a8f69c8cd431c280c7b33ab958a273d25a588",
           "path": "docs/handbook/13-content-files.md"
         },
         {
-          "hash": "e685c1030ed93a15f4612df6816435a4100b906778f530b2248cc908f9e0062e",
+          "hash": "39061e58df10212f60e779b8c9abd0908bd2f832d594c8becf9bce45349ace2d",
           "path": "docs/handbook/14-rooms-and-zones.md"
         },
         {
-          "hash": "3ed30988eda51c26a6a9c11ed58bcaf7103e0acc1b459e81fe177aea7a8cfd9b",
+          "hash": "e2d582c687efbb538dae9d214d4e9ba65dd8cfe53950a0dad9ee77d79768ed0c",
           "path": "docs/handbook/15-entities.md"
         },
         {
@@ -19704,7 +20192,7 @@
           "path": "docs/handbook/16-dialogue-trees.md"
         },
         {
-          "hash": "288fc27bbfbde97771260ca0c8c8ef4addac5386bd607a465a9b5870839a3e95",
+          "hash": "6fd81d4dea84206811a6f06b210ff5eeac1d22fa349bddb6c0ecc0f822644500",
           "path": "docs/handbook/17-items-and-status-effects.md"
         },
         {
@@ -19716,51 +20204,51 @@
           "path": "docs/handbook/19-testing-modules.md"
         },
         {
-          "hash": "87afbc20f5a231adb5d3984606f417015f9bf0fa5b731ae75acc18f8dc437cc0",
+          "hash": "d9b03bb7f2ac08bab73951bcd0c89eb477b73a44968e2b3bbd55921dd2071f44",
           "path": "docs/handbook/20-chapel-threshold.md"
         },
         {
-          "hash": "8ab34ca3e6a489d9a4da350da1f3740075d25ad9bbd495be51f3a3431254db7c",
+          "hash": "3744bac3e500c3116512ea44791ecbd9b80b32a32dafe0f0583e386fbb2e6574",
           "path": "docs/handbook/21-neon-lockbox.md"
         },
         {
-          "hash": "0864bd9f162864a92ec24b481bf6ddfaea1a9328fdef84f134c6908c7d21e4fc",
+          "hash": "b59e2591a2323f8d920e643607ad8d8a45b1f6826d12fc49d410272d45aaa496",
           "path": "docs/handbook/22-gaslight-detective.md"
         },
         {
-          "hash": "5bc8f9857d690114ecf4281cab1c991a8ce043e1a0b633468a8a4f1592d8a57b",
+          "hash": "24b94290f3d5dd68ac0396e850056e561df27081ec006c28df4084415ca8e318",
           "path": "docs/handbook/23-black-flag-requiem.md"
         },
         {
-          "hash": "550c48c6d8ed367c0bde77b1977a2e6e6cfa093a3fe23d7272bdb6c6c73546ef",
+          "hash": "63ef7fbd6dc09a1b0cb887d8464fa0e893aec506c44e7eb57d7eb3b0329434a6",
           "path": "docs/handbook/24-ashfall-dead.md"
         },
         {
-          "hash": "7d485617d23c69c321527f9644d252d452e1373cd87efc3cf7dc2c9eeabece8d",
+          "hash": "2691854f3ca8c9480d5e45ba28a7c8233effca8262d35216548769815afb45b7",
           "path": "docs/handbook/25-dust-devils-bargain.md"
         },
         {
-          "hash": "a67cc5f893e8c3d86a295526fc8b2db14ddb6552042be073165453b04bc44383",
+          "hash": "5fab552a87b37647e82b1c83b3cee93bd771e2ad7dedf5409524d18dc8edb2a8",
           "path": "docs/handbook/26-signal-loss.md"
         },
         {
-          "hash": "8b3163795c0437ebb31d205175f4109645736e34419e2abf4c30abd5f0bbaf38",
+          "hash": "b9b8ef74068debe7de3781d31736b3d28f9eff2124873ffe24a1c2534e73c12b",
           "path": "docs/handbook/27-character-creation.md"
         },
         {
-          "hash": "c6a4cc6dc9e0c56686d933f5ff3235168adccbf36cf4eebe3d3d3e6c1e16e709",
+          "hash": "259b85b89707d58f10c9c183467863a650dcf5fa765e7fed6d0ca7802cb4e421",
           "path": "docs/handbook/28-asset-registry.md"
         },
         {
-          "hash": "10300622339883c1e9c571d3f411bf4486660ab83267dd864efd6b339b728435",
+          "hash": "cca722c418e0dda67adda7faeff8a396b4dbb9d8275f0d3361e3c2c97dcadc5b",
           "path": "docs/handbook/29-image-generation.md"
         },
         {
-          "hash": "ee822b4532fcf7267807fc5d2ea52a72139d5198ea8d5eae7e508b4a1e438a52",
+          "hash": "7c6aa221a527d5b2e8686b13a1c6c32fa0ec0799ea6aef5abf66203a6a8f7d7a",
           "path": "docs/handbook/30-equipment.md"
         },
         {
-          "hash": "856bebf503e54d0c7e983c4b416ab35ccd3d07e17ee29a4461f6e86fe33a3dc9",
+          "hash": "b075fea599582b45a4aa382895cd5c770f10cfd51b146bbbebcd1f2d7c8f436a",
           "path": "docs/handbook/31-character-profiles.md"
         },
         {
@@ -19768,43 +20256,43 @@
           "path": "docs/handbook/32-save-files.md"
         },
         {
-          "hash": "82f89de8e997c1801a27f0a589eb9d290f800819ec573c04b89ad578a3dee900",
+          "hash": "1534e59614e56fb0609ccedbb7fc813c3658333507586a8525a2929a559a06e9",
           "path": "docs/handbook/33-deterministic-replay.md"
         },
         {
-          "hash": "02e4bd0c7ab288063133f78d597acfd0c4e8da0839149e85d4d684d4e12cbcb0",
+          "hash": "3e0179761d52efce2b736a872ca239fc0eecf50263c8f4957ec5bbc9a18be344",
           "path": "docs/handbook/34-observability.md"
         },
         {
-          "hash": "73838eb3ccc3ec6d791cd9351342d528bed7775d2689e769fd577044ee67656c",
+          "hash": "13191a36a874da6297519524f0ca8f237c69f4aa2a4c6769beee303f1b09df1c",
           "path": "docs/handbook/35-planned-systems.md"
         },
         {
-          "hash": "d27d998d41d2eff527f58576f97b1c7dbcb5c255b715d390eb0a9c4908fc13e3",
+          "hash": "490748a7a36b8504eda7bfad952a9f17c5d89f4cde3b27e35dbbfd10cea500f9",
           "path": "docs/handbook/36-ai-worldbuilding.md"
         },
         {
-          "hash": "ba61afd93249c471c88fd3f1d6166c6e3fd3036a992b530adb442549b7475723",
+          "hash": "4c882660b05d84db7520107c2710e3cc13d472f48de0cdc57cd57805ae8b2e47",
           "path": "docs/handbook/37-npc-agency.md"
         },
         {
-          "hash": "c29221cb20f2526c2c8cdc575ea7da7b189224f96d5b0aba74ef669b9f2207f2",
+          "hash": "b3b255342e18b7a81918f73c27a08d93c9c12dd744e77b95c7043051af4d17c6",
           "path": "docs/handbook/38-district-life.md"
         },
         {
-          "hash": "3ae2b42157273a93deac348fd9e33cf348d2cb7e7b9c1bd4ce3641d06eed2dac",
+          "hash": "4391ffae28e3d655c777075a9359d93bdea67d28a69a832a9aa28c6cc93e5db4",
           "path": "docs/handbook/39-companions.md"
         },
         {
-          "hash": "8158ffe8f75884bfe901d21b271689526f59b009d8a4053cbae6bea2d185a1c6",
+          "hash": "c374299c9c0d4b8ff526367f768fd599aa8e43e944b185e05091bb825ef1b7f5",
           "path": "docs/handbook/40-economy-trade.md"
         },
         {
-          "hash": "27ad03df27a9c62f61d23ac15fefbd87242703ad7fa4c923ecf9aecb705cee33",
+          "hash": "94a6195a2628d32f3b5d7f8e626e3ada17dc811160905c33427fd99102680103",
           "path": "docs/handbook/41-crafting-salvage.md"
         },
         {
-          "hash": "6d546a990d0636fe794b7286adbfbcd3bf2392a5309b7614d21f2de720c55e1c",
+          "hash": "5752a2da7bf8bd75c10e665e5a5cb9d3ff65188b745d02564e75fc0a6f5f5c8d",
           "path": "docs/handbook/42-quest-webs.md"
         },
         {
@@ -19812,27 +20300,27 @@
           "path": "docs/handbook/42a-social-leverage-opportunities.md"
         },
         {
-          "hash": "58e9571ca18545b99d1f48d2f099513358fca037bba943500c6647f70ae17894",
+          "hash": "39335c308c8cc5d3e98511168f19c4683d0ce4519c4d5445ca9e20e4fb16941d",
           "path": "docs/handbook/43-endgames.md"
         },
         {
-          "hash": "69f3ac874141e458ef776bd9497d3795f3dbbe0fff19dce25f9e9e060b11d858",
+          "hash": "a25c7662cdcbacd04307cab06c2614ce73d3d297eafd8fc9235f86174561732c",
           "path": "docs/handbook/44-crimson-court.md"
         },
         {
-          "hash": "70410de6dbfe64fbed2e4383108b501314b77550d592433ef47bfdd783723af7",
+          "hash": "c6c3aa1fca74818a16d5b331499f9ea2ec47ec72570a0beb926a3f6f38f723d0",
           "path": "docs/handbook/45-iron-colosseum.md"
         },
         {
-          "hash": "314f536ef292417e5e643a46ac372ddebcf598a865fca55aa0506153d7ac54f4",
+          "hash": "9d76547df8e5dbfc9ca7682a22f4b1e7c03265c92152878f2f0d1d4398bcb390",
           "path": "docs/handbook/46-jade-veil.md"
         },
         {
-          "hash": "f98e086597dfbc76b41b1691a490cd9f88c108e9af37f2aa7f9027e2080def8e",
+          "hash": "60e0d3e970b73858ea16381e61e34b48a57b2376dc0ac9da2a8fecfe4e322e6e",
           "path": "docs/handbook/47-combat-system.md"
         },
         {
-          "hash": "093bed6c05f8fa1ad3a863c4b439bbc9370cae93d84d59e86719b58792532e48",
+          "hash": "0c51a02f975c96b4cbc908fefdd6bc605d7763684d69bba39699c8e3f5565a67",
           "path": "docs/handbook/48-abilities-system.md"
         },
         {
@@ -19840,7 +20328,7 @@
           "path": "docs/handbook/49-combat-tactics.md"
         },
         {
-          "hash": "01c4aa202a51c44acbc7770ce93531f86f5339fdd12102a8a3b5453e2538fcc9",
+          "hash": "65d06a852849f2d5107a2f31bb20d3150b9c444caf47c3e59e206cb2b500ce27",
           "path": "docs/handbook/49a-combat-overview.md"
         },
         {
@@ -19852,63 +20340,63 @@
           "path": "docs/handbook/51-zone-positioning.md"
         },
         {
-          "hash": "b1d2e5e20d0e1e9d42d5f711b4c6369e3b36d4158a1114e87f2a90342381e59a",
+          "hash": "7cf44fd8c8fd92d750e78172eba0bca27df16c86ac514e95c08b471406e5108a",
           "path": "docs/handbook/52-defeat-flow.md"
         },
         {
-          "hash": "a8eec154888db7714269cae7f0ab15ce6f2fd172a8e4cca738f5b713f2b3fa11",
+          "hash": "96e76a9cf9531e0824cdbeb93586c63bdb4dcbb8167e6b26c83b9368c7c76a73",
           "path": "docs/handbook/53-precision-vs-force.md"
         },
         {
-          "hash": "5104ff0d6d9af8a41c006dca298e76c4d6c1045c6fe12a5a1074f0d097df8d2c",
+          "hash": "283f59d952eb16f5157469ad22f3b50819fef68fd8f644c57877359cdc2f1351",
           "path": "docs/handbook/54-companion-interception.md"
         },
         {
-          "hash": "250e6bef1f94f0b39c9b7d49ac8c5eeb4c9f40048b94461c4ea33053b5c1d1d3",
+          "hash": "0ad5410bce60061bec86556c2e7766c0675488aef77ef0cad0ee0bbf523f873a",
           "path": "docs/handbook/55-combat-pack-guide.md"
         },
         {
-          "hash": "1cf942821f40a40e38e6d016dd6d5653e6a15f37ea1dc0d1940112dc5bc1f533",
+          "hash": "bb84fd96dc3ea2f4fa112961b84c9efa273a3ccab747fd6c7abc75782f303adb",
           "path": "docs/handbook/56-tuning-philosophy.md"
         },
         {
-          "hash": "173b2c8a07edb86f6b4ae8108c56efe90119123e92169c39f2668f05bdbeb441",
+          "hash": "4ee76f96061b80f1937428017d98662a400e688072726339bdddb36481652867",
           "path": "docs/handbook/57-composition-guide.md"
         },
         {
-          "hash": "fdf5e768211aff137afb2690c6d88969f8dec38b1e4bc7604f0acbb0e34a8406",
+          "hash": "8934c15f29c2e1ef7f2cc2bcaa65618d67aad4ce8b846041044a9f1895c03e6b",
           "path": "docs/handbook/58-create-your-own-starter.md"
         },
         {
-          "hash": "9aacabd82e9f8c8957425e856c131d18fcee1de0830274a482531143fcf3ed78",
+          "hash": "66d85f2fcdff91e3f48e398c3ef7b11cdc0f2f44eb31556669b2f7c3e1008c71",
           "path": "docs/handbook/59-plugin-profiles.md"
         },
         {
-          "hash": "b5bfd4626df448ccf7ddc5e0a599c82fe735edb61cd2264d15932587ff726057",
+          "hash": "18a70d04d4f5f8a49bbff38e48d6f8d75e51c14c807d72a751a212657914b07d",
           "path": "docs/handbook/60-xrpl-ledger-adapter.md"
         },
         {
-          "hash": "65152a44b137343a201084888a4e596e35496b49d0e84cfe3325655964d9fa9d",
+          "hash": "c3c360f623e309109b41a6febb3e9f2c6817efab13919fee9f52414548ee6f3a",
           "path": "docs/handbook/61-xrpl-nft-gear.md"
         },
         {
-          "hash": "7b97f1b0979bc0dddcfe4e54aea42b1a4dbae3c753103140dd494d7ba024970e",
+          "hash": "f0306259d19019a6ada9f399902e35ded40c0028b2ff9b0c368de5d3fd03474c",
           "path": "docs/handbook/62-salt-road-ledger.md"
         },
         {
-          "hash": "b4c6325d2a2de0319c52421b00fc0d7121a84889253bad36365d637fc15b5ab5",
+          "hash": "f05581bee8c4aa24a60b179af8e4d0ede7cd1b0da1b555f08ad0362c85f9e70a",
           "path": "docs/handbook/63-running-the-instrument.md"
         },
         {
-          "hash": "d673323bf4ced15168e9fa7f449dc29f18e2ad573b4abac4b82d545e70ccc6d1",
+          "hash": "b8a5392396e1805b3476527e26e657600e33c015aaa81a9cf969374a81f02b18",
           "path": "docs/handbook/64-lighting-a-dormant-layer.md"
         },
         {
-          "hash": "0811c85c03b28f5a0d7fa294aeffab4ef48324bad19c6cc1f203a24d4c6f7a4d",
+          "hash": "cc3076f6bce71cfe196f3dc37113477730820b56576dd40cf25e18a73f602ed8",
           "path": "docs/handbook/65-consequences-that-leave-marks.md"
         },
         {
-          "hash": "6f46e0801af0c769fb309aca3acd8fc4f4f80b2f125d1283a048cc898ee2dd58",
+          "hash": "28ed58f13f17825468f159f61a34ad95ece32ad38488e664f77bfb2607d3223a",
           "path": "docs/handbook/66-visual-clients.md"
         },
         {
@@ -19924,11 +20412,11 @@
           "path": "docs/handbook/appendix-c-module-api.md"
         },
         {
-          "hash": "4a90dbfd1f7f7c4e60dfeceea81e1ff5b76139c84e23c343add7d3d1a593949e",
+          "hash": "f091fd698bba6f590eff88482dc73683e816935da9f40fb0f586b2bcebb2dd31",
           "path": "docs/handbook/appendix-d-cli-reference.md"
         },
         {
-          "hash": "77862f64324caeac151c526d0f7426bac774a1b496db030cc550a55235817dfd",
+          "hash": "94c6612dce1b4b6711d65c6bf9287d46df2ed8480102751e6bf170367dd731cd",
           "path": "docs/handbook/index.md"
         },
         {
@@ -20798,7 +21286,7 @@
           "path": "packages/equipment/src/loadout.ts"
         },
         {
-          "hash": "14e07690e23688a3f504c8fe1891e73793ea798a1e9631c67c3c0ffe06b5f89c",
+          "hash": "5421a9bbc0212d7011d8dad92291d526d6c19b8431363cb1b5f576ebdc02be0d",
           "importNames": [
             {
               "form": "import",
@@ -20846,7 +21334,7 @@
             "isFactionalItem",
             "normalizeProvenance"
           ],
-          "hash": "5c6605d0e5904e46fb86ef23d794d6c608c325da79cabe4ba78092374c074eb9",
+          "hash": "8439b175278a882b6007c1e4daa39e97c490812e8edef97cb1d78ee576912e41",
           "importsFiles": [
             "packages/equipment/src/types.ts"
           ],
@@ -20933,7 +21421,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 180,
+      "testedBy": 182,
       "unresolvedSites": 0
     },
     {
@@ -21272,17 +21760,27 @@
             {
               "in": "generateInner",
               "kind": "catch",
-              "line": 1122
+              "line": 1115
+            },
+            {
+              "in": "generateInner",
+              "kind": "throw",
+              "line": 1120
+            },
+            {
+              "in": "generateInner",
+              "kind": "catch",
+              "line": 1131
             }
           ],
-          "hash": "aee040df973d623efda2291dacada5a90bbd2d0c4387b1fd358e948c1261b8ff",
+          "hash": "e119963c3c43c9a433ae5a16324e05fad324e4cb65ea031957eeb643d14a0227",
           "importsFiles": [
             "packages/image-gen/src/types.ts"
           ],
           "path": "packages/image-gen/src/comfyui-provider.ts"
         },
         {
-          "hash": "4495d77544199782e0d578c145ad572c1491a51fd79372a359d5e825fcb8c18e",
+          "hash": "964edc658e9fe57ee4be2f1bb7cd132abe99c4b552b80929b70f0dd7706482b9",
           "importNames": [
             {
               "form": "import",
@@ -21531,7 +22029,7 @@
           "path": "packages/image-gen/src/pipeline.ts"
         },
         {
-          "hash": "ce6733c8d01110d51a732453496bd1d4272d4beef7a63871b51d2c4e9b6e02a2",
+          "hash": "45c83add1712b0e2f3186e2eedeabf1eef55d00ab9863297a375a923d417d4f5",
           "importNames": [
             {
               "form": "import",
@@ -21566,14 +22064,17 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "c49735fa4071c4121a36158de8cf01e23b68ca365bd3409eca049941b2abe402",
+          "exports": [
+            "placeholderColorForHue"
+          ],
+          "hash": "b982db7bb0d69992e525702551386b33f40170c112f15e26d3ceb8ad06aafac4",
           "importsFiles": [
             "packages/image-gen/src/types.ts"
           ],
           "path": "packages/image-gen/src/placeholder-provider.ts"
         },
         {
-          "hash": "b19ac6725cb26c5f2b79b4126160cb86c441e55b8cecb129df2188db1ff11389",
+          "hash": "1bbf97e2d34bf467299bae2f722baaf17ad8e553f504d3fe3839576f72fb77bf",
           "importNames": [
             {
               "form": "import",
@@ -21621,7 +22122,7 @@
             "resolvedSceneStyle",
             "sanitize"
           ],
-          "hash": "265367250682c11b2a8f1b66153081285d03e066fbe335bac97558ee4d844c22",
+          "hash": "3da976a8266927ad9084951bff58a536bd78bf60d0060dcef74de7f5108311da",
           "importOrder": [
             "packages/image-gen/src/types.ts",
             "packages/image-gen/src/styles.ts"
@@ -25028,7 +25529,7 @@
             "scoreAbilityUse",
             "selectNpcAbilityAction"
           ],
-          "hash": "8d20ffa283a899138794e6771486e8eca60b0e81fdc009c6f19f6a9f662aeea4",
+          "hash": "775884f32e76f84bb7bf6781699f4a8340a6323e805b5ea16d969e3502f4c58d",
           "importNames": [
             {
               "form": "import",
@@ -26930,7 +27431,7 @@
             "getCombatIntentConfig",
             "selectNpcCombatAction"
           ],
-          "hash": "230d9f6958ce959821dc400f6e0f5be5ed9676e48d162c412431715fb3481d22",
+          "hash": "2fea28e9f78bd213064f87cbf3076b17e7ceda5c9a6df9c87d03179f1a71aff0",
           "importNames": [
             {
               "form": "import",
@@ -27933,7 +28434,7 @@
               "line": 564
             }
           ],
-          "hash": "8d14dd83c77a34d89e32c9674fab877b3c3c7f99ad528711d46b6942bcf9017b",
+          "hash": "64fefdbfc0af3e483a0e4e83c44535bc21f23946f7d9d14883be6b6e85f5c481",
           "importNames": [
             {
               "form": "import",
@@ -28883,7 +29384,7 @@
             "resolveModify",
             "resolveRepair"
           ],
-          "hash": "af125260ea670cefe7f1988b450d30d23c68f151640d2c3a7002789b5e6f7894",
+          "hash": "48e6609b0c479d68b432f6efd130825a1f21c0df97c8c4b8c969d60162979afb",
           "importNames": [
             {
               "form": "import",
@@ -30035,7 +30536,7 @@
             "formatEndgameForNarrator",
             "resetEndgameCounter"
           ],
-          "hash": "ea8aaf513d9397634187fab3f248b875a1e904e47182e9963ca7519015191b6f",
+          "hash": "1661ab2a0902efc32edadfcdccf330b19e238049af898f1df14306c9d1eb915d",
           "importsFiles": [
             "packages/modules/src/arc-detection.ts",
             "packages/modules/src/npc-agency.ts"
@@ -32531,7 +33032,7 @@
             "tickConsequenceChain",
             "tickObligations"
           ],
-          "hash": "660c9c4581e0d0bd80bec661ce9b25418229cdb1aed8574bd487ad6f92dbf79f",
+          "hash": "48477b97ed0b0f486b4a6ae9ea86c372655e4ad2d1406b65cbed8fb21bbb4fe2",
           "importNames": [
             {
               "form": "import",
@@ -32828,7 +33329,7 @@
             "setPersistedOpportunities",
             "tickOpportunities"
           ],
-          "hash": "21049bd1e8ecb550ff5c0901d93564ab9f52a8f0a212fb5018ba5fc5d8183d93",
+          "hash": "d46b6ccafe3eb6a1370cd9169d0fd8820775fa53a2d0d2ab157aa27ef479e2c6",
           "importNames": [
             {
               "form": "import",
@@ -32963,7 +33464,7 @@
             "formatOpportunityFalloutForNarrator",
             "getResolvedOpportunities"
           ],
-          "hash": "e58ae1a1f69d9b817081e17999d0fb7f213ac7630bce912e9c5da984ec16436d",
+          "hash": "1a81046a4f501aebd06a5a42c2ad538aeec1c0c5f933bc84131655d69f527c7c",
           "importNames": [
             {
               "form": "import",
@@ -33685,7 +34186,7 @@
             "formatFalloutForDirector",
             "formatFalloutForNarrator"
           ],
-          "hash": "55a5f773071c850978826d240efbb694634c9666f869e4a74f27f2eab84fc52a",
+          "hash": "98b7168691be26f6bd3b66d26d12a91597a2a4aa50fbd45bce001476abcdf912",
           "importOrder": [
             "packages/modules/src/pressure-system.ts",
             "packages/modules/src/player-rumor.ts",
@@ -33773,7 +34274,7 @@
             "makePressure",
             "tickPressures"
           ],
-          "hash": "405e464ef7776a8704efaa89c0bbaa1eca083f147788c4ef2934e19e654cd474",
+          "hash": "281c28305356e18602a48ed794d405878b0bf69990a2484c182f7cf020b1b45f",
           "importNames": [
             {
               "form": "import",
@@ -35811,7 +36312,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "5dc94db2e0744a75381915c8d6c740c9f8916e969a6ac3252e3afb3efab6379c",
+          "hash": "cc2a27988023bd9c267305b5a9898dee42de379f5bc1136aeda4e5781db03601",
           "importNames": [
             {
               "form": "import",
@@ -35876,7 +36377,7 @@
             "formatStrategicMapForDirector",
             "formatStrategicMapForPlayer"
           ],
-          "hash": "288e48a8d1edfe3bf48b0dff9b57c7ea5ce603a9a9c4839e7ea3ee5c01afa0ff",
+          "hash": "1129d61658d4db94e521f2dafeaabee3014657e6951dd4ee676cf97b0055aa53",
           "importNames": [
             {
               "form": "import",
@@ -36237,7 +36738,7 @@
             "inferSupplyCategory",
             "quoteBuyPrice"
           ],
-          "hash": "f1a45f7000e3ae59c74f23dcf3ad36635ee0f6db2d5268f0ac3db54d657e56b6",
+          "hash": "9924ee9bed1f60877e83860a16788ee4110e8304c16161a935f1c37f52f34300",
           "importNames": [
             {
               "form": "import",
@@ -36346,7 +36847,7 @@
             "formatTradeAdviceForNarrator",
             "formatValueBreakdownForDirector"
           ],
-          "hash": "9cb6d60f91570f080865788ee8fac64158fbd42bb095cfb5371e944b561797b7",
+          "hash": "620db9c9bf70292c2c7169ae7fcaa6f87d3df7343e60519f45c53adb2c3fc445",
           "importsFiles": [
             "packages/modules/src/economy-core.ts",
             "packages/modules/src/pressure-system.ts"
@@ -36941,6 +37442,112 @@
             }
           ],
           "path": "packages/modules/src/wave14-modules-amend.test.ts",
+          "testFramework": "vitest"
+        },
+        {
+          "hash": "daa099296f0bf77d4fd6ac58d841ecbeec76e94ca7fe7f6743c7c8d8faf9cee6",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 3,
+              "names": [
+                {
+                  "name": "describe"
+                },
+                {
+                  "name": "it"
+                },
+                {
+                  "name": "expect"
+                }
+              ],
+              "purl": "pkg:npm/vitest",
+              "specifier": "vitest",
+              "typeOnly": false
+            },
+            {
+              "form": "import",
+              "line": 4,
+              "names": [
+                {
+                  "name": "createTestEngine"
+                }
+              ],
+              "purl": "pkg:npm/%40ai-rpg-engine/core",
+              "specifier": "@ai-rpg-engine/core",
+              "typeOnly": false
+            },
+            {
+              "form": "import",
+              "line": 5,
+              "names": [
+                {
+                  "name": "EntityState",
+                  "type": true
+                },
+                {
+                  "name": "WorldState",
+                  "type": true
+                }
+              ],
+              "purl": "pkg:npm/%40ai-rpg-engine/core",
+              "specifier": "@ai-rpg-engine/core",
+              "typeOnly": true
+            }
+          ],
+          "importOrder": [
+            "packages/core/src/index.ts",
+            "packages/modules/src/opportunity-core.ts",
+            "packages/modules/src/combat-summary.ts",
+            "packages/modules/src/combat-roles.ts",
+            "packages/modules/src/strategic-map.ts",
+            "packages/modules/src/endgame-detection.ts",
+            "packages/modules/src/crafting-recipes.ts",
+            "packages/modules/src/crafting-core.ts",
+            "packages/modules/src/npc-agency.ts",
+            "packages/modules/src/trade-core.ts",
+            "packages/modules/src/district-core.ts",
+            "packages/modules/src/economy-core.ts",
+            "packages/modules/src/environment-core.ts",
+            "packages/modules/src/pressure-system.ts",
+            "packages/modules/src/opportunity-resolution.ts",
+            "packages/modules/src/pressure-resolution.ts",
+            "packages/modules/src/trade-value.ts",
+            "packages/modules/src/ability-intent.ts",
+            "packages/modules/src/combat-intent.ts"
+          ],
+          "importsFiles": [
+            "packages/core/src/index.ts",
+            "packages/modules/src/ability-intent.ts",
+            "packages/modules/src/combat-intent.ts",
+            "packages/modules/src/combat-roles.ts",
+            "packages/modules/src/combat-summary.ts",
+            "packages/modules/src/crafting-core.ts",
+            "packages/modules/src/crafting-recipes.ts",
+            "packages/modules/src/district-core.ts",
+            "packages/modules/src/economy-core.ts",
+            "packages/modules/src/endgame-detection.ts",
+            "packages/modules/src/environment-core.ts",
+            "packages/modules/src/npc-agency.ts",
+            "packages/modules/src/opportunity-core.ts",
+            "packages/modules/src/opportunity-resolution.ts",
+            "packages/modules/src/pressure-resolution.ts",
+            "packages/modules/src/pressure-system.ts",
+            "packages/modules/src/strategic-map.ts",
+            "packages/modules/src/trade-core.ts",
+            "packages/modules/src/trade-value.ts"
+          ],
+          "packages": [
+            {
+              "manifest": "packages/modules/package.json",
+              "purl": "pkg:npm/%40ai-rpg-engine/core"
+            },
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/vitest"
+            }
+          ],
+          "path": "packages/modules/src/wave17-modules-amend.test.ts",
           "testFramework": "vitest"
         },
         {
@@ -37741,7 +38348,7 @@
           "path": "packages/modules/src/world-stack.ts"
         },
         {
-          "hash": "aea2ef830c3000af397cf6c6594441f347f165cbc9cd5588bb2d842d926d9ef5",
+          "hash": "bb0d2b9fc4dcf2b8d460c9ff61cfd7d111c3ec4841db4865de00fa9123a65816",
           "importNames": [
             {
               "form": "import",
@@ -38062,7 +38669,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 266,
+      "testedBy": 268,
       "unresolvedSites": 0
     },
     {
@@ -38684,15 +39291,15 @@
             {
               "in": "process",
               "kind": "catch",
-              "line": 552
+              "line": 553
             },
             {
               "in": "capturePlanFromOutput",
               "kind": "catch",
-              "line": 1301
+              "line": 1302
             }
           ],
-          "hash": "1fa9c72987417fed6b128140ec5e062b242d2499c3e746807fadc5a9deff663d",
+          "hash": "7399dcfabbbc1dd09d0855e0dcf06d4842c733b1c6d0a2b909d5c2630746333d",
           "importOrder": [
             "packages/ollama/src/client.ts",
             "packages/ollama/src/chat-types.ts",
@@ -39291,7 +39898,7 @@
           "path": "packages/ollama/src/chat-router.ts"
         },
         {
-          "hash": "4835e37d47b0702c349f6c312e57f5b5ee5a249eef0f8aac6a8fcb36bf5b451d",
+          "hash": "5d9e22823e05641238c00349175de867d290ef0ba675689d1b42439614e78bc0",
           "importNames": [
             {
               "form": "import",
@@ -39353,6 +39960,7 @@
           "exports": [
             "beginThinking",
             "formatChatTurn",
+            "formatChatTurnLabel",
             "formatExitStagedWarning",
             "formatResumeInFlightBanner",
             "formatTranscriptPretty",
@@ -39364,50 +39972,50 @@
             {
               "in": "persistTranscriptAtExit",
               "kind": "catch",
-              "line": 172
+              "line": 207
             },
             {
               "in": "runChatShell",
               "kind": "catch",
-              "line": 216
+              "line": 252
             },
             {
               "in": "runChatShell",
               "kind": "catch",
-              "line": 261
+              "line": 298
             },
             {
               "in": "runChatShell",
               "kind": "catch",
-              "line": 305
+              "line": 344
             },
             {
               "in": "handleSlashCommand",
               "kind": "catch",
-              "line": 737
+              "line": 784
             },
             {
               "in": "handleSlashCommand",
               "kind": "catch",
-              "line": 1185
+              "line": 1253
             },
             {
               "in": "handleSlashCommand",
               "kind": "catch",
-              "line": 1195
+              "line": 1263
             },
             {
               "in": "handleSlashCommand",
               "kind": "catch",
-              "line": 1208
+              "line": 1276
             },
             {
               "in": "handleSlashCommand",
               "kind": "catch",
-              "line": 1249
+              "line": 1328
             }
           ],
-          "hash": "7caa202cd08897a50fad32e45ed018e6076627f8eedb20f2e0fcb05db840b113",
+          "hash": "ebf75bf647d2e5a57436a1977fc04d7dff37a3381ff675a2264ed6ac505eff3a",
           "importOrder": [
             "packages/ollama/src/client.ts",
             "packages/ollama/src/chat-engine.ts",
@@ -39449,7 +40057,7 @@
           "path": "packages/ollama/src/chat-shell.ts"
         },
         {
-          "hash": "f262aeb6defd2f755ee10c6569adeff84ab677eb81d4ff8d089df0f56034122b",
+          "hash": "1538c4fa971f6ebd44759127b4df53260e799975c331c05442164326afcc87b9",
           "importNames": [
             {
               "form": "import",
@@ -39524,7 +40132,7 @@
             "setDisplayMode",
             "truncate"
           ],
-          "hash": "a35dcb078081257bb3521ab50ec70eee42752f499061baff65293385390dda35",
+          "hash": "9e343d07e774d9a6dba98bbc51c07fcfdd2e0a110d9e5d885f0e2d137e5c6c0a",
           "importOrder": [
             "packages/ollama/src/session.ts",
             "packages/ollama/src/chat-experiments.ts",
@@ -40129,7 +40737,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "5df275110f784029f096722b0ece1590d51e9bbf3449af7e08705fa3d1696ba6",
+          "hash": "61ed1e261b78a8079706b897d0468883f29d60a60e3f97786b3bc68d804ccb14",
           "importNames": [
             {
               "form": "import",
@@ -40222,110 +40830,120 @@
             {
               "in": "runCli",
               "kind": "catch",
-              "line": 533
+              "line": 557
             },
             {
               "in": "runCliInner",
               "kind": "throw",
-              "line": 694
+              "line": 698
             },
             {
               "in": "runCliInner",
               "kind": "throw",
-              "line": 709
+              "line": 716
+            },
+            {
+              "in": "runCliInner",
+              "kind": "throw",
+              "line": 736
+            },
+            {
+              "in": "runCliInner",
+              "kind": "throw",
+              "line": 751
             },
             {
               "in": "runCliInner",
               "kind": "catch",
-              "line": 750
+              "line": 792
             },
             {
               "in": "runCliInner",
               "kind": "catch",
-              "line": 776
+              "line": 818
             },
             {
               "in": "runCliInner",
               "kind": "catch",
-              "line": 908
+              "line": 950
             },
             {
               "in": "runCliInner",
               "kind": "throw",
-              "line": 971
+              "line": 1013
             },
             {
               "in": "runCliInner",
               "kind": "catch",
-              "line": 972
+              "line": 1014
             },
             {
               "in": "runCliInner",
               "kind": "throw",
-              "line": 1164
+              "line": 1206
             },
             {
               "in": "runCliInner",
               "kind": "catch",
-              "line": 1165
+              "line": 1207
             },
             {
               "in": "runCliInner",
               "kind": "throw",
-              "line": 1191
+              "line": 1233
             },
             {
               "in": "runCliInner",
               "kind": "catch",
-              "line": 1192
+              "line": 1234
             },
             {
               "in": "runCliInner",
               "kind": "throw",
-              "line": 1346
+              "line": 1388
             },
             {
               "in": "runCliInner",
               "kind": "catch",
-              "line": 1347
+              "line": 1389
             },
             {
               "in": "runCliInner",
               "kind": "throw",
-              "line": 1526
+              "line": 1568
             },
             {
               "in": "runCliInner",
               "kind": "catch",
-              "line": 1527
+              "line": 1569
             },
             {
               "in": "runCliInner",
               "kind": "throw",
-              "line": 1655
+              "line": 1697
             },
             {
               "in": "runCliInner",
               "kind": "catch",
-              "line": 1656
+              "line": 1698
             },
             {
               "in": "runCliInner",
               "kind": "throw",
-              "line": 1743
+              "line": 1785
             },
             {
               "in": "runCliInner",
               "kind": "throw",
-              "line": 1775
+              "line": 1817
             },
             {
               "in": "runCliInner",
               "kind": "throw",
-              "line": 1837
+              "line": 1879
             }
           ],
-          "hash": "08370e48a6e539c365b53fb530d3c0474ff8967c33721e73a59992cbd8c72f6a",
+          "hash": "59a37f4d57ee59b973eb76f007e04075bda3eb8e44065ebf440b3f8ab74b07f5",
           "importOrder": [
             "packages/ollama/src/config.ts",
             "packages/ollama/src/client.ts",
@@ -41706,7 +42324,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "205a86d92977bae1dafbcdbc6b84c78d018a943c33c0d0152cf9f49d4c21580d",
+          "hash": "2afb5dc2270bb7049e8db3b5619857098d3521dcfc546653f52fce3460c69383",
           "importNames": [
             {
               "form": "import",
@@ -44039,7 +44657,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "396099d6f58e2301e9e54dd37633c974a72fa1dd3f0fee9b9fccabc78ad6e6c3",
+          "hash": "18f3b7546095db6d53f7c96f54a770b51e8e0a16a01d7565d068da10b9fbfcca",
           "importNames": [
             {
               "form": "import",
@@ -44226,62 +44844,67 @@
               "line": 255
             },
             {
-              "in": "collectSpecs",
+              "in": "checkSpecArray",
               "kind": "throw",
-              "line": 265
+              "line": 264
+            },
+            {
+              "in": "checkSpecArray",
+              "kind": "throw",
+              "line": 271
             },
             {
               "in": "collectSpecs",
               "kind": "throw",
-              "line": 274
+              "line": 285
             },
             {
               "in": "jsonFilePath",
               "kind": "catch",
-              "line": 292
+              "line": 304
             },
             {
               "in": "jsonFilePath",
               "kind": "throw",
-              "line": 293
+              "line": 305
             },
             {
               "in": "enforceDiscoveryGate",
               "kind": "throw",
-              "line": 471
+              "line": 484
             },
             {
               "in": "packEntryFromJsonFile",
               "kind": "throw",
-              "line": 485
+              "line": 498
             },
             {
               "in": "discoverInstalledPacks",
               "kind": "catch",
-              "line": 550
+              "line": 563
             },
             {
               "in": "discoverInstalledPacks",
               "kind": "throw",
-              "line": 551
+              "line": 564
             },
             {
               "in": "discoverInstalledPacks",
               "kind": "throw",
-              "line": 565
+              "line": 578
             },
             {
               "in": "discoverInstalledPacks",
               "kind": "catch",
-              "line": 585
+              "line": 598
             },
             {
               "in": "discoverInstalledPacks",
               "kind": "throw",
-              "line": 589
+              "line": 602
             }
           ],
-          "hash": "51c690b6294128c1bff9ec42dbb7fe57b24546bdf90946648afc7793a8f61ed3",
+          "hash": "18f8efb0e9630b3225f7281ed38e18eda82fae201894772a873311f1165db504",
           "importNames": [
             {
               "form": "import",
@@ -44317,7 +44940,7 @@
             },
             {
               "form": "dynamic",
-              "line": 482,
+              "line": 495,
               "names": [
                 {
                   "name": "loadContentFromFile"
@@ -44632,7 +45255,7 @@
           "path": "packages/pack-registry/src/registry.ts"
         },
         {
-          "hash": "acad25be80de1003bd246ec9f9d41ad4a86ae48fb3a02ad6e287e54eefcb8db3",
+          "hash": "42c1780e056d875d259d5ea1e3c113fffd43be4629dc0ff8baf8c13fb9d06783",
           "importNames": [
             {
               "form": "import",
@@ -44670,7 +45293,7 @@
           "exports": [
             "validatePackRubric"
           ],
-          "hash": "a426f8c7cbe819cf02c4313de1c07def440f3c408b051e11c60da094510f992e",
+          "hash": "4297f7be976c2992a297f2e811fe130a8062eee2192f7e1ba2bf4e06b29b7d09",
           "importNames": [
             {
               "form": "import",
@@ -44823,7 +45446,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 113,
+      "testedBy": 114,
       "unresolvedNamed": [
         {
           "path": "packages/pack-registry/src/discover.test.ts",
@@ -44894,7 +45517,7 @@
           "path": "packages/presentation/package.json"
         },
         {
-          "hash": "b6a20c72a232a588c376724e5dc9d243cd202c6258a330d30f5410ccf371fa37",
+          "hash": "f2d13fc76855cb3b732455715c33a0857d16024a631289bc697abb9c0c3086fe",
           "importNames": [
             {
               "form": "import",
@@ -44936,7 +45559,7 @@
             "deriveTone",
             "deriveUrgency"
           ],
-          "hash": "aa472914192fec505d12ce77fb2a30b8c8f5b937292b2544eec7e45e62ac7767",
+          "hash": "3e9131eb28ced67fbeb80966bcda239ccfac28568924e5d681b23210a24396c5",
           "importsFiles": [
             "packages/presentation/src/types.ts"
           ],
@@ -45363,7 +45986,7 @@
           "path": "packages/rumor-system/src/engine.ts"
         },
         {
-          "hash": "f4d0a2c1cdfd948d94fe6bede8192c14448beb6ac18712a444a39f9328dafa8d",
+          "hash": "bec1c0ebf714cea7a73724221a83ff616cea289b1b17cd358d59d8bd8d747468",
           "importNames": [
             {
               "form": "import",
@@ -45402,7 +46025,7 @@
             "formatRumorBoard",
             "formatRumorForPlayer"
           ],
-          "hash": "25021eeb3099a5b436fb549deb4455e85a5c5212508f89eff0d7e932be102beb",
+          "hash": "a9783bafb181e58201a0283db81da21e33888e25b4fcfb5376f37ddbf976f2ee",
           "importsFiles": [
             "packages/rumor-system/src/types.ts"
           ],
@@ -45781,7 +46404,7 @@
             "try_canonical_json",
             "try_canonical_state_hash"
           ],
-          "hash": "75d821545d9015495925d46978175f69d678668ab1e4e4efe7fecc5f7e35ba75",
+          "hash": "77c11d0fcfbf9a4ffb85ab62a5bc7ebcfc854bb809176926b2f159962fa74720",
           "importsFiles": [
             "packages/sidecar/gdscript/framing.gd"
           ],
@@ -46137,7 +46760,7 @@
           "path": "packages/sidecar/src/framing.ts"
         },
         {
-          "hash": "c990bceaf1292db8e49ac4addee92f746417ab43fa68d33464068bd36439b00d",
+          "hash": "4c7d33a11db051f3bc24a5bb0ec314717a97866cd713b164d136c3010e0e82d5",
           "importNames": [
             {
               "form": "import",
@@ -46977,7 +47600,7 @@
           "path": "site/src/content.config.ts"
         },
         {
-          "hash": "c51d33ebe42ddc67243302ead5e3a9bcf8e0dd9848bbfa324ecc8c8dafcf3026",
+          "hash": "5e2e6ae1ed77de9a652a7a100daeb6610f555934775b29943cf5350bee50b58a",
           "path": "site/src/content/docs/handbook/01-what-ai-rpg-engine-is.md"
         },
         {
@@ -46985,15 +47608,15 @@
           "path": "site/src/content/docs/handbook/02-engine-philosophy.md"
         },
         {
-          "hash": "1549ed1ccb74e296e7076859bf3a64663d2c49666e12711e1d8d6fb16093ae76",
+          "hash": "dd09cdf3f158eac6890d0a62ae63b4bfd4c8f799d45146c1387884e867300b3b",
           "path": "site/src/content/docs/handbook/03-quick-start.md"
         },
         {
-          "hash": "c0561c45e0e6ed70c38162ef3dd9ae2fd30b9d065dcb1cf00c75fd30720c24c5",
+          "hash": "cc07091e3ed2ca943e52f43a369e9075a1ab566308ffa91854817f4a09e62c0c",
           "path": "site/src/content/docs/handbook/04-simulation-core.md"
         },
         {
-          "hash": "8117d0bb0381590f17d316b4bbe4715015d09c8576cdcafa1b094ac490f0b1b4",
+          "hash": "76cdb7cde5951037ead194e27b578497c2856fb956af335420ee82c8a12d892e",
           "path": "site/src/content/docs/handbook/05-event-system.md"
         },
         {
@@ -47001,11 +47624,11 @@
           "path": "site/src/content/docs/handbook/06-modules.md"
         },
         {
-          "hash": "d3fc094ac72b03ac8af0a4922ee371b4d692b75597194d058d105e9a824f6e21",
+          "hash": "5a31ac38790e3dd66bd7bc47ebb98db8d6431db86c533b64c356f8fd441bffca",
           "path": "site/src/content/docs/handbook/07-rulesets.md"
         },
         {
-          "hash": "5e5077a402b5da6dc9ca1e08375b0552a9accc74e30fc92d8fa2ba1ca90db8c1",
+          "hash": "b25616bb659c05245caadccc76fc683b715b23efb40266b6b0c0e9eb8b25308c",
           "path": "site/src/content/docs/handbook/08-ai-cognition.md"
         },
         {
@@ -47013,11 +47636,11 @@
           "path": "site/src/content/docs/handbook/09-perception-layers.md"
         },
         {
-          "hash": "2f20b8ad3a28b3e1951dd8a5201ef4cbe38fcd295021f12d8b30ab498c7d6c79",
+          "hash": "fdfc916081e6c7f4414bdd9543c902de173e21dbd5a2b87efb439b4924a87e64",
           "path": "site/src/content/docs/handbook/10-environment-simulation.md"
         },
         {
-          "hash": "cfdc81629ee84c76f5fb93d6ecd75dc1271862212a33422b5d4c96516728a841",
+          "hash": "8c6b4726cf181a9f28a4939845284a42961065b03e04c8686782c1981d5d0e32",
           "path": "site/src/content/docs/handbook/11-progression-system.md"
         },
         {
@@ -47025,15 +47648,15 @@
           "path": "site/src/content/docs/handbook/12-narrative-authority.md"
         },
         {
-          "hash": "d1caa273cfc7f15d5351635e63330b24a40e9109184fcf617aa976ce625329c6",
+          "hash": "016d9cb030ecafbe63e45ac201bb17527bedb0baa28153775ea6e30df507854e",
           "path": "site/src/content/docs/handbook/13-content-files.md"
         },
         {
-          "hash": "c5bbad241f3b70c85b49619e78d8215aa42f86236e56e3fc2313249bb12f517b",
+          "hash": "4b20a46296b96c449434c9e92a44ff0bcbdae3398e74dda75a6007c10ef8ee21",
           "path": "site/src/content/docs/handbook/14-rooms-and-zones.md"
         },
         {
-          "hash": "5ab86587a2cf7e3a7a42b9598baed9e67af6e7c2188aa793b5e7974908b91bdf",
+          "hash": "a741f6a12604163717000f9912aa4d3b2610bdd03b54f1a2dbb2b1711bd61f8a",
           "path": "site/src/content/docs/handbook/15-entities.md"
         },
         {
@@ -47041,7 +47664,7 @@
           "path": "site/src/content/docs/handbook/16-dialogue-trees.md"
         },
         {
-          "hash": "1126708a7cb85c5f9120f0ea3efe4a0dd7f519f856e9bdaf2d3c3d42b4c57b27",
+          "hash": "2acb68d0d1040e6117852a9a4f54ec7d28a1021e987721d1a7d63ee85cd8434e",
           "path": "site/src/content/docs/handbook/17-items-and-status-effects.md"
         },
         {
@@ -47053,51 +47676,51 @@
           "path": "site/src/content/docs/handbook/19-testing-modules.md"
         },
         {
-          "hash": "47e6873c1f6c9a586d2b33aa29cd825ab61680b4ef8f831bb28d897a6bdc6673",
+          "hash": "b635af1660e58f6f958d3631d1799e09b5652fbf979d0095cbbf867bd3ac3e8f",
           "path": "site/src/content/docs/handbook/20-chapel-threshold.md"
         },
         {
-          "hash": "52687b0940e1055a9c78652d22fa4881342fc58a8b97b99e5a16bb6dd4febf80",
+          "hash": "b633641d3134826096510db9feaa1affba35314bd4a3759f892bdc8af4bb6f0b",
           "path": "site/src/content/docs/handbook/21-neon-lockbox.md"
         },
         {
-          "hash": "40506f1f37abfbb6cd274cca48436c3391789909fb45140d10bcf551ad5a5b44",
+          "hash": "2fb25e820562c4000013904182eb95225d4ff0aaad2d0a2da82183bd221a93da",
           "path": "site/src/content/docs/handbook/22-gaslight-detective.md"
         },
         {
-          "hash": "23323a973fbebd77241e7f962122b9e33ebd7b821ba97b0cda5d4e71f6e69f51",
+          "hash": "eb7973b87c6f96179c3da249cd71041903f3cc3c9e612c1c2b58c59fd9a31822",
           "path": "site/src/content/docs/handbook/23-black-flag-requiem.md"
         },
         {
-          "hash": "8f557f7df4f857abc3e32ef24458e363289e054eba8b67ecd1ccb15ef7d1fe1c",
+          "hash": "00e9206758f3b717149ed8edcee35c2f661ff2232bd630d5e27555f84c506751",
           "path": "site/src/content/docs/handbook/24-ashfall-dead.md"
         },
         {
-          "hash": "8b8e694ff3ce458945f64ca8decc4348004ee972e60216112069fede43f7cfb7",
+          "hash": "b04b736710d36e0885a830e23b6b01b07920e48a8a6f889a3719f2a47bfc8bb6",
           "path": "site/src/content/docs/handbook/25-dust-devils-bargain.md"
         },
         {
-          "hash": "2f75d84397f7308c692e9a73ddee50399d21410fb1a2fd93c701161d79b8a1f0",
+          "hash": "e3263f8b39c621357b59367b1dc7203fdb45f07ddc1e87be3440ad8e4a5ed75d",
           "path": "site/src/content/docs/handbook/26-signal-loss.md"
         },
         {
-          "hash": "c9dcd4894882bc4d1dc96d079d0e8fc9262d0fac4205a4417acff3a888db3f11",
+          "hash": "b58d504d8626d1628a8c6fa3e1ec88526259ea0205b7b35b2fcb4b9a6086f58d",
           "path": "site/src/content/docs/handbook/27-character-creation.md"
         },
         {
-          "hash": "815c0639dc83877773235ef8186c892cf37023639f1e52e7c279d121d887be30",
+          "hash": "350bfb895c37879d165c1a9f5732b01bc2d95bb9819f93a3de85ef17c5f68be7",
           "path": "site/src/content/docs/handbook/28-asset-registry.md"
         },
         {
-          "hash": "0e493d26359019eb15637cc207047bbae7cb80daaf1e41c59f8ee8a01a39b23c",
+          "hash": "1aa3c45b206e6955548ad8a5b8fe806de7bdd8cb988f698f12ee38a421d84917",
           "path": "site/src/content/docs/handbook/29-image-generation.md"
         },
         {
-          "hash": "0c2f6d498640578231b5574d4d95ad36b8d8514cf07d4ac90438ee352d074d49",
+          "hash": "267e39c44e3b7de4170c5da32198cd8e734d47e34c808cc2c9c09572280820b6",
           "path": "site/src/content/docs/handbook/30-equipment.md"
         },
         {
-          "hash": "0ec8938c33d8577e4e31ecdc54a4d84e4f8f22ae2f29cceccacd303f68be92c4",
+          "hash": "0ea3ad6cf2976dad995694567e7caafb5870562e0979112af58839bd3efe3686",
           "path": "site/src/content/docs/handbook/31-character-profiles.md"
         },
         {
@@ -47105,43 +47728,43 @@
           "path": "site/src/content/docs/handbook/32-save-files.md"
         },
         {
-          "hash": "8bf6a34c217be68a18314e51274a186a739e8c8726595716e23a10968e024c17",
+          "hash": "53a9a78c34050cd93d7cc8cbd0da1ae9b4baf6af311489a9b23360d589b836be",
           "path": "site/src/content/docs/handbook/33-deterministic-replay.md"
         },
         {
-          "hash": "e3c07b29181e48b9ddfda5b3156c1815c82b9120aefc3821d3c09b44d7187d66",
+          "hash": "d7ebdac2722511e6742dee77560634f5dc3404d56dc44b4b88472b9d7e7caeb3",
           "path": "site/src/content/docs/handbook/34-observability.md"
         },
         {
-          "hash": "d605bf78acab65b31ebe069d0293bbc9e823bf317e9147910e522f97013ee95a",
+          "hash": "fa356078ac07c3925915bc0a7b62cf56911c1004e303cfe3d939cc1cad5e3dd7",
           "path": "site/src/content/docs/handbook/35-planned-systems.md"
         },
         {
-          "hash": "c5e05ff8a96a967cae6344ca70c6656552b76177cb032d8e4d1f448e97f921b1",
+          "hash": "eae47663a08c3242ee5d3b96c9b624ec6fd435976153e53c5a65f061ecaad156",
           "path": "site/src/content/docs/handbook/36-ai-worldbuilding.md"
         },
         {
-          "hash": "b4038bd6b2946a84cdba69b28d2999242eab0f6cb2d0cb671048d2177bb97d75",
+          "hash": "caefb4687a33b530dfea246a8bb35c9c0be9e6d405a232dd91ea9151c9e077b0",
           "path": "site/src/content/docs/handbook/37-npc-agency.md"
         },
         {
-          "hash": "76ccd3277b8b9e72d0b9fd1bec9dc6f47026f36b51d58d71d7953ab9b2de4291",
+          "hash": "98d73c8f464d7a0aea3a339678c5d26b01272ff99a855bef6a1f2ff3dbc13af8",
           "path": "site/src/content/docs/handbook/38-district-life.md"
         },
         {
-          "hash": "475aaa66a12911de4274b3de954ec0637ff485684808bdae12c79bb744b8ecba",
+          "hash": "1007ebe30e549e2d089780ec8f978d9eb66b41e50c53c9de30ac7172bcfcce3c",
           "path": "site/src/content/docs/handbook/39-companions.md"
         },
         {
-          "hash": "a9d81ba9ffcef89c10ca80be5a271488907d64d439b43aba17826ebfbd9dbcb5",
+          "hash": "23afdb2927d49982ab0edeb1fec6642965f3d3b313fe81fba56a27c263883279",
           "path": "site/src/content/docs/handbook/40-economy-trade.md"
         },
         {
-          "hash": "742d4ca8fad5d17ba9a39b1ab381639515445af2ba4f5961520edae1885a23ce",
+          "hash": "1990de6b0ca837531ce2d71905f699d13a04907329c1d5748e224a6435d559c3",
           "path": "site/src/content/docs/handbook/41-crafting-salvage.md"
         },
         {
-          "hash": "9a12e2754b513b21f8690bdad965ee25c49c527e3a07668f4acae5b6d8cf5500",
+          "hash": "a185b7b00ebdc38be82c2379669da40d05474939890c85151e77e8ab12181ae4",
           "path": "site/src/content/docs/handbook/42-quest-webs.md"
         },
         {
@@ -47149,27 +47772,27 @@
           "path": "site/src/content/docs/handbook/42a-social-leverage-opportunities.md"
         },
         {
-          "hash": "1191b46c4f6e69bcb7d4c1464709886f26c997638e00ffd0df0a14ac259a93c7",
+          "hash": "7ddde87ec5f8153f7a53af76bc8dbe5c8c4647664e841b5be873af83b306ca55",
           "path": "site/src/content/docs/handbook/43-endgames.md"
         },
         {
-          "hash": "5f9a8bc91d2aea83377214e41af2e3764741d7529ae5d5792d52639fbae42cae",
+          "hash": "feaf4534de36a4d988fa8ab8ae4d36b45f5a51798abba905c873f855555ad811",
           "path": "site/src/content/docs/handbook/44-crimson-court.md"
         },
         {
-          "hash": "558ba17dd1557491953402952cadb6f2275e55a7864655b0c4d8648e87b1d5b2",
+          "hash": "fb4b66607b0843757da125a4a323e834fb47c884e5be736805b5b4de119ca93f",
           "path": "site/src/content/docs/handbook/45-iron-colosseum.md"
         },
         {
-          "hash": "c16ddd353fec3e864ad678479dcc005bd5a442dd3adf83d9abb9f0d8a43d71b6",
+          "hash": "317a7118a7726414e0e1cff139e78acfa72a9e7e9ebcd0d357d3c43d9b81f3c1",
           "path": "site/src/content/docs/handbook/46-jade-veil.md"
         },
         {
-          "hash": "9635ec239c3c441303c0b6d0114b68c9300b25437892691698dbdd8bd36018b5",
+          "hash": "0aaf75bb3eeeba66b28c0a5848623e45fb3c8303c18a00cac17ef7a5516b89d2",
           "path": "site/src/content/docs/handbook/47-combat-system.md"
         },
         {
-          "hash": "ccea01bed41731ec2a8a8db78f275d6e43bd30ca2882052d189e85b611ac4b19",
+          "hash": "00ac1e92666025a2d27c3c6292ab08f1f4526b7c4e339993f9f168e36c276b74",
           "path": "site/src/content/docs/handbook/48-abilities-system.md"
         },
         {
@@ -47177,7 +47800,7 @@
           "path": "site/src/content/docs/handbook/49-combat-tactics.md"
         },
         {
-          "hash": "2d844edc367fe3ec6f82b811db370326d6b19705cc652ae07f72803febf12ce3",
+          "hash": "b7014eb455d40665a0c6b1b0f9ead6816454b561c8f2b3330c17a791ad3db198",
           "path": "site/src/content/docs/handbook/49a-combat-overview.md"
         },
         {
@@ -47189,15 +47812,15 @@
           "path": "site/src/content/docs/handbook/51-zone-positioning.md"
         },
         {
-          "hash": "2451b45f4de38f0d349ab552b1b146738b335df6fb94693e885427ba9fe65338",
+          "hash": "ed59efe94b52f19b0007c7f05ab05902fbb849a972bf85171d7925824bbe3153",
           "path": "site/src/content/docs/handbook/52-defeat-flow.md"
         },
         {
-          "hash": "4d52a1f9ff294b9ff3403e378db3132adab53b805a86b17e9a266e769346b9e2",
+          "hash": "2fdac5c10abc3bbdb3791f3d76fcf08e865b04ecf0f088637871a5628673871d",
           "path": "site/src/content/docs/handbook/53-precision-vs-force.md"
         },
         {
-          "hash": "c8c21c4e7f5ce0768785a3f78234aec4a7064106f0fc6b4e4baac38020529aa0",
+          "hash": "dbedf1f7c03b552df35fb9cf4a522d13548ee359de2ac755ebda67bbef6e6900",
           "path": "site/src/content/docs/handbook/54-companion-interception.md"
         },
         {
@@ -47205,11 +47828,11 @@
           "path": "site/src/content/docs/handbook/55-combat-pack-guide.md"
         },
         {
-          "hash": "627664abd513ab33858fc83a15b9a468260c04aff6855513384b6a207f93ab0f",
+          "hash": "149d7a0a0ef16421e7499ff76887b8b1e50adb458a45f8675ebcf31e189d385a",
           "path": "site/src/content/docs/handbook/56-tuning-philosophy.md"
         },
         {
-          "hash": "1d2edfc82f37b6886ecc2b5400b59fddec794f13851b3f2633e7b39b94441f65",
+          "hash": "17483124fa2ddaf9ef36b6f1d1bf5904279121ec6789202cf1fffb0ef080a533",
           "path": "site/src/content/docs/handbook/57-composition-guide.md"
         },
         {
@@ -47217,35 +47840,35 @@
           "path": "site/src/content/docs/handbook/58-create-your-own-starter.md"
         },
         {
-          "hash": "b3ea68071ce6262d8a50f6ba99ca7d9478084ef0ca84e8a06841306160cb03ee",
+          "hash": "151e396336e1fe2fd8a9b6622b75b55320ae1160fc92c81fad208af68fc4cbab",
           "path": "site/src/content/docs/handbook/59-plugin-profiles.md"
         },
         {
-          "hash": "386090f1e7f251ea3660dad213aa3013cf5d4897ce813bfbf3ac435f2e4a5f80",
+          "hash": "585e19c0e06624474f26c2d499c04b22d40edc2b510a4625b5c7d6ca097ac423",
           "path": "site/src/content/docs/handbook/60-xrpl-ledger-adapter.md"
         },
         {
-          "hash": "89aa75ca55e5481129ec5f5833095e1093eb664eb7b04077f771b2fb301f4e84",
+          "hash": "d30df5e3f32d157c590c97683cccd6dfa78d4473e5987850bf5d1c1073be8f7a",
           "path": "site/src/content/docs/handbook/61-xrpl-nft-gear.md"
         },
         {
-          "hash": "ddd1179d06144ed118b4f66dc3e2d32918d7e8afa687436cd3ab76a8bfe1a93e",
+          "hash": "f7409199aa30622176083cc147abf9a186194c04c6c55d3580358ad0c9f46b8d",
           "path": "site/src/content/docs/handbook/62-salt-road-ledger.md"
         },
         {
-          "hash": "0196c373d3b2191e2acfc0e1bbbff357e57c1788ca08629fceadc84c3f3c77ae",
+          "hash": "a0f3957fc16c6948b87e68d262f398c4922bc745ff3592a2f7ad837d49f059c6",
           "path": "site/src/content/docs/handbook/63-running-the-instrument.md"
         },
         {
-          "hash": "f55972a94e1e4e3a62e03c7fa6d14a65ac61641532135162eedbc6f98c094470",
+          "hash": "9a31cb7c3752973d2d522ec0dd536626858520616c0b05cc65f73e45c3529a2e",
           "path": "site/src/content/docs/handbook/64-lighting-a-dormant-layer.md"
         },
         {
-          "hash": "1430a051a43beea10b69e41b915f4e393c8e0d45a837ca04ee3043f66740d32f",
+          "hash": "bfc6b9c998832c38963e7c3126ee020c70c17f7a745b014a25cbdf0eb582b8ec",
           "path": "site/src/content/docs/handbook/65-consequences-that-leave-marks.md"
         },
         {
-          "hash": "e54b680b78314c1491d655d625ede45dbea5df1e92bc7b52dc3e3907f39a28f3",
+          "hash": "31baef744f566eb655ed88c9d8871cc3dc4db9477a7cd86e1c9c3118bdd05be4",
           "path": "site/src/content/docs/handbook/66-visual-clients.md"
         },
         {
@@ -47261,7 +47884,7 @@
           "path": "site/src/content/docs/handbook/appendix-c-module-api.md"
         },
         {
-          "hash": "38d34115db1a775a9750e7b2dffbacb5ce0ee240c3627cfe619f3b14e25a91e8",
+          "hash": "9b5e84e14d7c3fffe5837ab7749d21793b4b336932b033a9fe167fdc85a89bd8",
           "path": "site/src/content/docs/handbook/appendix-d-cli-reference.md"
         },
         {
@@ -47269,7 +47892,7 @@
           "path": "site/src/content/docs/handbook/beginners.md"
         },
         {
-          "hash": "2641774d3093d750be7d26fa703419a9d01521c045b59d21a11001b03e979a79",
+          "hash": "ed6b0c3913edf0e0245086a7246c434203b84a78704993f2d7d355d99cf52d26",
           "path": "site/src/content/docs/handbook/index.md"
         },
         {
@@ -47378,7 +48001,7 @@
         },
         {
           "constantOnly": true,
-          "hash": "f2512f2b350a4621f9f3483bc56f32272eff50675b704ac73ede79ca8089b38c",
+          "hash": "97e25bac1ffdde1d9729abe5e715da8c0cc6727c50ce18a1b7611d2442145059",
           "importNames": [
             {
               "form": "import",
@@ -47407,7 +48030,7 @@
           "path": "site/src/styles/global.css"
         },
         {
-          "hash": "a6c2e439e59ef5a8f1639016369a5e48a56ec1c727c42a68eb3366f01cd5ab16",
+          "hash": "9d0af66ff6f8ae106b3b70bd53bfca2a21b910aafbf50c447cf0cfd7f47693b1",
           "path": "site/src/styles/starlight-custom.css"
         },
         {
@@ -47498,7 +48121,7 @@
               "line": 37
             }
           ],
-          "hash": "9f1819c528ad8b92ead2642ac54101b9d94da9ac968a620f2b8d797338cc3b33",
+          "hash": "5eade6a16da52bbd5bb1475f9d2acd54dd6796591830947336d9f8a9d79f1af6",
           "importsFiles": [
             "packages/soundpack-core/src/core-pack.ts",
             "packages/soundpack-core/src/types.ts",
@@ -47507,7 +48130,7 @@
           "path": "packages/soundpack-core/src/authoring-json.ts"
         },
         {
-          "hash": "d65b487a0f18b7626305459130748e5cb7e526b19594ee554387ef0c0b0249db",
+          "hash": "09ecf70ad196425c9f0d02cfb2f7889ab6791ba68679ecd9d996b025db60a728",
           "importNames": [
             {
               "form": "import",
@@ -47821,7 +48444,7 @@
           "reexportsOnly": true
         },
         {
-          "hash": "2eb0fd6e933992f8cc99ad8bac1c9807f7ec5c0a64cbb43e25a26bce8b2b6f4a",
+          "hash": "645a8ca1f9cb12d0067b84d6fc1917e52a4fc6f46214800a896f6fe2d62afa6e",
           "importNames": [
             {
               "form": "import",
@@ -47873,7 +48496,7 @@
               "line": 66
             }
           ],
-          "hash": "f8405b26b4b0c95a3bcd0a90552f2d4f4ea7fc0368b99b5655924cf48022b460",
+          "hash": "2b54d492324e2f2fd05ac00e1387678aa334941dc3ae088446bf58a3dad03327",
           "importsFiles": [
             "packages/soundpack-core/src/types.ts",
             "packages/soundpack-core/src/validate.ts"
@@ -48498,7 +49121,7 @@
           "path": "packages/starter-bounty-hunter/package.json"
         },
         {
-          "hash": "aee84f8a0995e377a17d3d0cd3035fa24c9486fa0059852e3e75892a84b3a59a",
+          "hash": "f11a4975baad3f0590b8c818f3455bbde88382f798d1684020d1dda91e2595ff",
           "importNames": [
             {
               "form": "import",
@@ -49005,7 +49628,7 @@
             "pursuingPressureCount",
             "pursuitState"
           ],
-          "hash": "0b678bb794690da8096cda905837439c925f241023251b98b909b85778796bfd",
+          "hash": "a6274eca90654ac067a79cddfe8985a5589481815c7731e1b40715ef7f09d8bd",
           "importNames": [
             {
               "form": "import",
@@ -49106,7 +49729,7 @@
         },
         {
           "constantOnly": true,
-          "hash": "6569e7fb4b783e65410638fbf61cc21ee796c3f6e83a229512118df97d0ca172",
+          "hash": "aac56d19ca38b549fc92a54e47f94af13f78200bfdde1e3942003d4000bfe19e",
           "importNames": [
             {
               "form": "import",
@@ -49450,7 +50073,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 42,
+      "testedBy": 43,
       "unresolvedSites": 0
     },
     {
@@ -50661,7 +51284,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 47,
+      "testedBy": 48,
       "unresolvedSites": 0
     },
     {
@@ -52177,7 +52800,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 52,
+      "testedBy": 53,
       "unresolvedSites": 0
     },
     {
@@ -53476,7 +54099,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 48,
+      "testedBy": 49,
       "unresolvedSites": 0
     },
     {
@@ -54754,7 +55377,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 61,
+      "testedBy": 62,
       "unresolvedSites": 0
     },
     {
@@ -56226,7 +56849,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 54,
+      "testedBy": 55,
       "unresolvedSites": 0
     },
     {
@@ -56714,7 +57337,7 @@
           "path": "packages/starter-merchant/src/content.ts"
         },
         {
-          "hash": "84b3deea021182034d4cc17c56a89bd11c817371046d52a354db0b45157439cc",
+          "hash": "53ac124995445d528d711d202ba6e5971a2117f14d8b9d50d726b94317907973",
           "importNames": [
             {
               "form": "import",
@@ -56848,7 +57471,7 @@
             "honourObligation",
             "tickObligations"
           ],
-          "hash": "dde4f3e101b6254b87bd2492b2c6eb854ad16439ff4bb5b40d31c86715e15a34",
+          "hash": "dce699116e69627b7b03d5ef6eafb3c9886c6cda67b388286f987d04808bbd52",
           "importNames": [
             {
               "form": "import",
@@ -57718,7 +58341,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 49,
+      "testedBy": 50,
       "unresolvedSites": 0
     },
     {
@@ -58953,7 +59576,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 50,
+      "testedBy": 51,
       "unresolvedSites": 0
     },
     {
@@ -60200,7 +60823,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 51,
+      "testedBy": 52,
       "unresolvedSites": 0
     },
     {
@@ -61410,7 +62033,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 49,
+      "testedBy": 50,
       "unresolvedSites": 0
     },
     {
@@ -62484,7 +63107,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 49,
+      "testedBy": 50,
       "unresolvedSites": 0
     },
     {
@@ -63815,7 +64438,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 48,
+      "testedBy": 49,
       "unresolvedSites": 0
     },
     {
@@ -64278,7 +64901,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "c43f3e87705a263210f70fea8ded56ab770dd1bd10efdd0912b005f1c95598a8",
+          "hash": "2bbff6ab9cfb721037e6b507403e7ffd471569ca9a7280963c308b16d8e4ffcf",
           "importNames": [
             {
               "form": "import",
@@ -64392,7 +65015,7 @@
             "visibleDialogueChoices",
             "wrapToWidth"
           ],
-          "hash": "17fad7111a13a45c790b07fd3f245420ee14d5e565c997ab85214f7fe53e69ea",
+          "hash": "f662a501bdc3600c2d1316bc4397854f5bc43785f6938eb92362f2c28f3ef954",
           "importNames": [
             {
               "form": "import",
@@ -64462,7 +65085,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 43,
+      "testedBy": 44,
       "unresolvedSites": 0
     }
   ],
@@ -64771,7 +65394,7 @@
         {
           "boundary": "cli",
           "depth": 0,
-          "files": 79
+          "files": 80
         },
         {
           "boundary": "content-schema",
@@ -64806,7 +65429,7 @@
         {
           "boundary": "modules",
           "depth": 0,
-          "files": 183
+          "files": 184
         },
         {
           "boundary": "ollama",
@@ -66359,7 +66982,7 @@
           "via": "eslint eslint.config.js"
         }
       ],
-      "runsCount": 474,
+      "runsCount": 476,
       "runsCut": true,
       "secrets": [],
       "sends": {
@@ -66383,7 +67006,7 @@
         },
         {
           "config": "vitest.config.ts",
-          "files": 428,
+          "files": 430,
           "job": "build-and-test",
           "runner": "vitest",
           "step": "13",
@@ -66394,7 +67017,7 @@
         {
           "config": "vitest.config.ts",
           "coverage": true,
-          "files": 428,
+          "files": 430,
           "job": "build-and-test",
           "junit": true,
           "runner": "vitest",
@@ -66989,7 +67612,7 @@
         {
           "boundary": "cli",
           "depth": 0,
-          "files": 79
+          "files": 80
         },
         {
           "boundary": "content-schema",
@@ -67024,7 +67647,7 @@
         {
           "boundary": "modules",
           "depth": 0,
-          "files": 183
+          "files": 184
         },
         {
           "boundary": "ollama",
@@ -68585,7 +69208,7 @@
           "via": "eslint eslint.config.js"
         }
       ],
-      "runsCount": 474,
+      "runsCount": 476,
       "runsCut": true,
       "secrets": [
         "GITHUB_TOKEN"
@@ -68604,7 +69227,7 @@
       "tests": [
         {
           "config": "vitest.config.ts",
-          "files": 428,
+          "files": 430,
           "job": "npm",
           "runner": "vitest",
           "step": "8",
@@ -70109,8 +70732,8 @@
   ],
   "engine": "1.29.0",
   "generatedFrom": {
-    "commit": "d1a23b3d7edc97339a649aeee0c6b6e78da7906a",
-    "tracked": 1457
+    "commit": "6069a9b794c4161011a5c35f4c7b1df95b1827af",
+    "tracked": 1459
   },
   "landings": [
     {
@@ -71626,6 +72249,12 @@
         },
         {
           "by": "packages/cli/src/wave14-cli-humanization.test.ts",
+          "call": "existsSync",
+          "confidence": "ast",
+          "fromTests": true
+        },
+        {
+          "by": "packages/cli/src/wave17-visual-polish.test.ts",
           "call": "existsSync",
           "confidence": "ast",
           "fromTests": true
@@ -76076,7 +76705,7 @@
   ],
   "submodules": [],
   "symlinks": [],
-  "testFiles": 431,
+  "testFiles": 433,
   "unassigned": [],
   "workspaces": [
     "packages/asset-registry",

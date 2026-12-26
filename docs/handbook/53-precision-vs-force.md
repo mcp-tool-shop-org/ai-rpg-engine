@@ -1,4 +1,4 @@
-# 53 — Precision vs Force
+# Chapter 53 — Precision vs Force
 
 Combat uses three stat dimensions. Each drives distinct mechanics so that a
 high-instinct duelist plays differently from a high-vigor bruiser or a
@@ -50,7 +50,7 @@ through the defense. The formula uses a `-2` offset so default stats produce
 0% — breakthrough only activates when the attacker's vigor significantly
 exceeds the defender's resolve.
 
-```
+```text
 breakChance = min(25%, max(0%, (attackerVigor - defenderResolve - 2) * 5))
 ```
 
@@ -75,7 +75,7 @@ This means a bruiser attacking a low-will guard has two effects: reduced damage
 
 Counter chance now rewards both reaction speed and composure:
 
-```
+```text
 counterChance = 25 + precision*2 + resolve*2
 ```
 
@@ -94,7 +94,7 @@ before. A fast reflexed entity (high instinct) gains counter advantage.
 Braced entities resist `OFF_BALANCE` application. The stabilize chance now
 scales with vigor (physical force to hold ground):
 
-```
+```text
 stabilizeChance = min(90%, 40 + vigor * 6)
 ```
 

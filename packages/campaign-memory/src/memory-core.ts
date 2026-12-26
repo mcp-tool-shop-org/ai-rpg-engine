@@ -587,12 +587,17 @@ function copyAttitude(bank: NpcMemoryBank, world: WorldState): void {
 }
 
 function humanizeEntityId(id: string): string {
-  const base = id.includes(':') ? id.slice(id.indexOf(':') + 1) : id;
+  const base = id.includes(':') ? id.slice(id.lastIndexOf(':') + 1) : id;
   return base
     .split(/[_\-\s]+/)
     .filter(Boolean)
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
     .join(' ');
+}
+
+function formatAxis(n: number): string {
+  const formatted = n.toFixed(2);
+  return formatted === '-0.00' ? '0.00' : formatted;
 }
 
 export type FormatNpcAttitudesOptions = {
@@ -617,7 +622,7 @@ export function formatNpcAttitudes(
       const rel = bank.getRelationship(subjectId);
       const subject = getEntity(world, subjectId)?.name ?? humanizeEntityId(subjectId);
       lines.push(
-        `${name} ${arrow} ${subject}: trust ${rel.trust.toFixed(2)}, fear ${rel.fear.toFixed(2)}, admiration ${rel.admiration.toFixed(2)}, familiarity ${rel.familiarity.toFixed(2)}`,
+        `${name} ${arrow} ${subject}: trust ${formatAxis(rel.trust)}, fear ${formatAxis(rel.fear)}, admiration ${formatAxis(rel.admiration)}, familiarity ${formatAxis(rel.familiarity)}`,
       );
     }
   }

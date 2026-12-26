@@ -1,6 +1,6 @@
 # Chapter 59 — Plug-in Profiles
 
-> Part X — Composition
+> Part XI — Composition
 
 A world's combat stack defines **one** stat mapping: `attack → might`, `precision → agility`, `resolve → will`. Every entity in that world resolves combat through it. That is fine for a single-playstyle game and it is what every pre-v2.5 starter does.
 
@@ -59,7 +59,7 @@ An entity with a `ruleProfileId` resolves combat through the matching `RuleProfi
 
 Combat reads every stat through `resolveEntityMapping(entity, world, fallback)`. It resolves in this order:
 
-```
+```text
 entity's RuleProfile  →  world mapping (the buildCombatStack statMapping)  →  DEFAULT
 ```
 

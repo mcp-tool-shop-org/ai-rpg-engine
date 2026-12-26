@@ -112,13 +112,13 @@ describe('validateSerializedBuild', () => {
   it('rejects invalid JSON', () => {
     const r = validateSerializedBuild('{{bad');
     expect(r.ok).toBe(false);
-    expect(r.errors).toContain('Invalid JSON');
+    expect(r.errors.some((e) => e.includes('Invalid JSON'))).toBe(true);
   });
 
   it('rejects non-object root', () => {
     const r = validateSerializedBuild('"string"');
     expect(r.ok).toBe(false);
-    expect(r.errors).toContain('Root must be an object');
+    expect(r.errors.some((e) => e.includes('Root must be an object'))).toBe(true);
   });
 
   it('reports missing fields', () => {
@@ -224,6 +224,44 @@ describe('validateSerializedBuild', () => {
       'traitIds[1] must be a string (got number)',
       'traitIds[2] must be a string (got null)',
       'traitIds[3] must be a string (got an array)',
+    ]);
+  });
+
+  it('F-ec58b8ca: reports received types via describeValue() and recovery hint on remaining build validation errors', () => {
+    const badJson = validateSerializedBuild('{{bad');
+    expect(badJson.ok).toBe(false);
+    expect(badJson.errors[0]).toContain('Invalid JSON');
+    expect(badJson.errors[0]).toContain('serializeBuild()');
+
+    const arrayRoot = validateSerializedBuild('[]');
+    expect(arrayRoot.ok).toBe(false);
+    expect(arrayRoot.errors).toEqual(['Root must be an object (got an array)']);
+
+    const badOptional = validateSerializedBuild(JSON.stringify({
+      name: 'X',
+      archetypeId: 'a',
+      backgroundId: 'b',
+      traitIds: [],
+      disciplineId: 42,
+      portraitRef: null,
+      statAllocations: ['not-an-object'],
+      version: '2',
+    }));
+    expect(badOptional.ok).toBe(false);
+    expect(badOptional.errors).toEqual([
+      'disciplineId must be a string if provided (got number)',
+      'portraitRef must be a string if provided (got null)',
+      'statAllocations must be an object (got an array)',
+      'version must be a number (finite) if provided (got string)',
+    ]);
+
+    const badAllocVal = validateSerializedBuild(
+      '{"name":"X","archetypeId":"a","backgroundId":"b","traitIds":[],"statAllocations":{"str":"bad","dex":1e400}}',
+    );
+    expect(badAllocVal.ok).toBe(false);
+    expect(badAllocVal.errors).toEqual([
+      'statAllocations.str must be a finite number (got string)',
+      'statAllocations.dex must be a finite number (got non-finite number (Infinity))',
     ]);
   });
 });

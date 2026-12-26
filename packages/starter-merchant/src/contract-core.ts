@@ -459,12 +459,13 @@ function consignHandler(
     );
   }
 
-  if (resource(actor, 'lien') >= SEIZURE_THRESHOLD) {
+  const lien = resource(actor, 'lien');
+  if (lien >= SEIZURE_THRESHOLD) {
     return reject(
       action,
-      'too encumbered to consign — your lien is public',
-      'Pay down what you owe before promising more.',
-      { lien: resource(actor, 'lien'), threshold: SEIZURE_THRESHOLD },
+      `too encumbered to consign — your lien (${lien}/${SEIZURE_THRESHOLD}) is public`,
+      `Bring your lien below ${SEIZURE_THRESHOLD} before consigning more goods.`,
+      { lien, threshold: SEIZURE_THRESHOLD },
     );
   }
 

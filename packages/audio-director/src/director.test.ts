@@ -143,14 +143,18 @@ describe('AudioDirector', () => {
 
   it('should schedule music commands', () => {
     const director = new AudioDirector();
+    director.schedule(makePlan({
+      musicCue: { action: 'play', trackId: 'theme_main', fadeMs: 300 },
+    }), 0);
     const plan = makePlan({
       musicCue: { action: 'intensify', fadeMs: 500 },
     });
 
-    const commands = director.schedule(plan, 0);
+    const commands = director.schedule(plan, 1000);
     const musicCmd = commands.find((c) => c.domain === 'music');
     expect(musicCmd).toBeDefined();
     expect(musicCmd!.action).toBe('intensify');
+    expect(musicCmd!.resourceId).toBe('theme_main');
   });
 
   // PM-01: schedule/isOnCooldown must be deterministic — time is an explicit input.
@@ -1141,6 +1145,33 @@ describe('AudioDirector', () => {
         expect(last[0].message).toMatch(/non-finite/i);
       }
       expect(warnings.filter((w) => w.field === 'now')).toHaveLength(3);
+    });
+
+    it('rewrites omitted/empty trackId on intensify/soften to activeMusicId, or warns and drops when idle (F-c0609f86)', () => {
+      const warnings: { field: string; message: string }[] = [];
+      const director = new AudioDirector({ onWarn: (w) => warnings.push(w) });
+
+      for (const action of ['intensify', 'soften'] as const) {
+        const idleCmds = director.schedule(makePlan({ musicCue: { action, fadeMs: 300 } }), 0);
+        expect(idleCmds.filter((c) => c.domain === 'music')).toHaveLength(0);
+        expect(director.getActiveMusic()).toBeNull();
+      }
+      expect(warnings.filter((w) => w.field === 'musicCue.trackId')).toHaveLength(2);
+
+      director.schedule(makePlan({ musicCue: { action: 'play', trackId: 'theme_boss', fadeMs: 400 } }), 100);
+      expect(director.getActiveMusic()).toBe('theme_boss');
+
+      const intensified = director.schedule(makePlan({ musicCue: { action: 'intensify', fadeMs: 250 } }), 200);
+      const intensifyCmd = intensified.find((c) => c.domain === 'music' && c.action === 'intensify');
+      expect(intensifyCmd?.resourceId).toBe('theme_boss');
+      expect(intensifyCmd?.params.fadeMs).toBe(250);
+      expect(director.getActiveMusic()).toBe('theme_boss');
+
+      const softened = director.schedule(makePlan({ musicCue: { action: 'soften', trackId: '', fadeMs: 200 } }), 300);
+      const softenCmd = softened.find((c) => c.domain === 'music' && c.action === 'soften');
+      expect(softenCmd?.resourceId).toBe('theme_boss');
+      expect(softenCmd?.params.fadeMs).toBe(200);
+      expect(director.getActiveMusic()).toBe('theme_boss');
     });
   });
 });

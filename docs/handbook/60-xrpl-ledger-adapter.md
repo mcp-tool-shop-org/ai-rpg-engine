@@ -1,6 +1,6 @@
 # Chapter 60 — The XRPL Ledger Adapter
 
-> Part X — On-Ledger Play (optional)
+> Part XII — On-Ledger Play (Optional)
 
 `@ai-rpg-engine/ledger-adapter` is an **optional** package that binds a game's
 **player-owned tradeable layer** — the `coin` balance and consumable inventory

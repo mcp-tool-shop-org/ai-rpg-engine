@@ -58,8 +58,11 @@ export function scaffoldManifest(opts: ScaffoldManifestOptions): SoundPackManife
         mood: [...e.mood],
         variants: [...e.variants],
       };
-      if (e.hashes) entry.hashes = { ...e.hashes };
-      else delete entry.hashes;
+      if (e.hashes && typeof e.hashes === 'object' && !Array.isArray(e.hashes)) {
+        entry.hashes = { ...e.hashes };
+      } else {
+        delete entry.hashes;
+      }
       return entry;
     }),
   };

@@ -298,4 +298,183 @@ describe('formatRumorBoard (F-823e0edf)', () => {
     );
     expect(ids.spoken).toBe('Iron guard warned merchant');
   });
+
+  test('F-922be00c: humanizeId strips all colon-delimited namespace prefixes', () => {
+    const view = formatRumorForPlayer(
+      rumor({
+        claim: 'faction:npc:iron_guard_1 warned guild:role:silver_merchant_2',
+        subject: 'faction:npc:iron_guard_1',
+        sourceId: 'guild:role:silver_merchant_2',
+      }),
+    );
+    expect(view.spoken).toBe('Iron guard warned silver merchant');
+  });
+
+  test('F-a3d2391c: denialLine always carries explicit denial framing when claim verb is not negated', () => {
+    const liveBool = rumor({
+      id: 'r_bool_live',
+      subject: 'mara',
+      key: 'broke_treaty',
+      claim: 'mara broke the treaty',
+      value: false,
+      originalValue: true,
+      mutationCount: 1,
+      status: 'spreading',
+    });
+    const deadBool = rumor({
+      id: 'r_bool_dead',
+      subject: 'mara',
+      key: 'broke_treaty_dead',
+      claim: 'mara broke the treaty',
+      value: false,
+      originalValue: true,
+      mutationCount: 1,
+      status: 'dead',
+    });
+    const liveNum = rumor({
+      id: 'r_num_live',
+      subject: 'mara',
+      key: 'trusted',
+      claim: 'mara is trusted',
+      value: -1,
+      originalValue: 1,
+      mutationCount: 1,
+      status: 'spreading',
+    });
+    const helpedInverted = rumor({
+      id: 'r_helped_inv',
+      subject: 'mara',
+      key: 'helped_guild',
+      claim: 'mara helped the guild',
+      value: false,
+      originalValue: true,
+      mutationCount: 1,
+      status: 'spreading',
+    });
+
+    const board = formatRumorBoard([liveBool, deadBool, liveNum, helpedInverted], { includeDead: true });
+    const byKey = new Map(board.map((l) => [l.key, l]));
+
+    expect(byKey.get('broke_treaty')?.denied).toBe(true);
+    expect(byKey.get('broke_treaty')?.denialLine).toBe('Disputed: Mara broke the treaty');
+
+    expect(byKey.get('broke_treaty_dead')?.denied).toBe(true);
+    expect(byKey.get('broke_treaty_dead')?.denialLine).toBe('No longer credited: Mara broke the treaty');
+
+    expect(byKey.get('trusted')?.denied).toBe(true);
+    expect(byKey.get('trusted')?.denialLine).toBe('Disputed: Mara is trusted (-1)');
+
+    expect(byKey.get('helped_guild')?.denied).toBe(true);
+    expect(byKey.get('helped_guild')?.denialLine).toBe('Mara harmed the guild');
+  });
+
+  test('F-b10e2f0c: adjusts multi-word noun phrases, pluralizes 1->N, and handles irregular -ves/-f/-fe nouns', () => {
+    expect(
+      formatRumorForPlayer(
+        rumor({
+          claim: 'mara killed 3 town guards',
+          subject: 'mara',
+          value: 1,
+          originalValue: 3,
+          mutationCount: 1,
+        }),
+      ).spoken,
+    ).toBe('Mara killed 1 town guard');
+
+    expect(
+      formatRumorForPlayer(
+        rumor({
+          claim: 'mara killed 3 town guards in town',
+          subject: 'mara',
+          value: 1,
+          originalValue: 3,
+          mutationCount: 1,
+        }),
+      ).spoken,
+    ).toBe('Mara killed 1 town guard in town');
+
+    expect(
+      formatRumorForPlayer(
+        rumor({
+          claim: 'mara killed 1 guard',
+          subject: 'mara',
+          value: 3,
+          originalValue: 1,
+          mutationCount: 1,
+        }),
+      ).spoken,
+    ).toBe('Mara killed 3 guards');
+
+    expect(
+      formatRumorForPlayer(
+        rumor({
+          claim: 'mara killed 1 town guard.',
+          subject: 'mara',
+          value: 3,
+          originalValue: 1,
+          mutationCount: 1,
+        }),
+      ).spoken,
+    ).toBe('Mara killed 3 town guards.');
+
+    expect(
+      formatRumorForPlayer(
+        rumor({
+          claim: 'mara killed 3 wolves',
+          subject: 'mara',
+          value: 1,
+          originalValue: 3,
+          mutationCount: 1,
+        }),
+      ).spoken,
+    ).toBe('Mara killed 1 wolf');
+
+    expect(
+      formatRumorForPlayer(
+        rumor({
+          claim: 'mara killed 1 wolf',
+          subject: 'mara',
+          value: 4,
+          originalValue: 1,
+          mutationCount: 1,
+        }),
+      ).spoken,
+    ).toBe('Mara killed 4 wolves');
+
+    expect(
+      formatRumorForPlayer(
+        rumor({
+          claim: 'mara stole 3 knives',
+          subject: 'mara',
+          value: 1,
+          originalValue: 3,
+          mutationCount: 1,
+        }),
+      ).spoken,
+    ).toBe('Mara stole 1 knife');
+
+    expect(
+      formatRumorForPlayer(
+        rumor({
+          claim: 'mara caught 3 thieves in the alley',
+          subject: 'mara',
+          value: 1,
+          originalValue: 3,
+          mutationCount: 1,
+        }),
+      ).spoken,
+    ).toBe('Mara caught 1 thief in the alley');
+
+    expect(
+      formatRumorForPlayer(
+        rumor({
+          claim: 'he dealt 1 damage',
+          subject: 'he',
+          value: 5,
+          originalValue: 1,
+          mutationCount: 1,
+        }),
+      ).spoken,
+    ).toBe('He dealt 5 damage');
+  });
 });

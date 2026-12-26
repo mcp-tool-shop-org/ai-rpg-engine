@@ -7,7 +7,7 @@ sidebar:
 
 # Chapter 48 — Abilities System
 
-> Part VII — Systems Reference
+> Part X — Combat Reference
 
 Complete reference for the ability system — definitions, effects, statuses, resistances, AI intent, review, and authoring tools.
 
@@ -240,7 +240,7 @@ Building a genre-native ability pack:
 
 The `ability-review` module records an `AbilityTrace` for every ability use:
 
-```
+```text
 --- Ability Trace [tick 3] [offensive] ---
 Survivor → War Cry (war-cry)
 Outcome: success

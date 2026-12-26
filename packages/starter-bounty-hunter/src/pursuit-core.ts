@@ -365,6 +365,15 @@ function impeachHandler(action: ActionIntent, world: WorldState): ResolvedEvent[
     : [...held].sort((a, b) => a.takenAtTick - b.takenAtTick)[0];
 
   if (!mark) {
+    if (held.length > 0 && targetId) {
+      const candidates = held.map((m) => m.entityId);
+      return reject(
+        action,
+        `you are not holding ${targetId}`,
+        `Testify against a mark you currently hold (${candidates.join(', ')}): impeach <mark>.`,
+        { targetId, candidates },
+      );
+    }
     return reject(
       action,
       targetId ? `you are not holding ${targetId}` : 'you are holding nobody',

@@ -169,7 +169,8 @@ function sellHandler(action: ActionIntent, world: WorldState): ResolvedEvent[] {
 
   const access = factionTradeAccess(world, actor, controllingFactionId);
   if (access === 'denied') {
-    return [rejectAction(action, 'you are not welcome here')];
+    const detail = controllingFactionId ? ` (trade denied by ${controllingFactionId})` : '';
+    return [rejectAction(action, `you are not welcome here${detail}`)];
   }
 
   const result = computeItemValue(SELL_BASE_VALUE, supplyCategory, ctx);
@@ -498,7 +499,8 @@ function buyHandler(action: ActionIntent, world: WorldState, genre?: string): Re
   const controllingFactionId = getDistrictDefinition(world, districtId)?.controllingFaction;
   const access = factionTradeAccess(world, actor, controllingFactionId);
   if (access === 'denied') {
-    return [rejectAction(action, 'you are not welcome here')];
+    const detail = controllingFactionId ? ` (trade denied by ${controllingFactionId})` : '';
+    return [rejectAction(action, `you are not welcome here${detail}`)];
   }
 
   const price = quoteBuyPrice(world, itemId, genre);

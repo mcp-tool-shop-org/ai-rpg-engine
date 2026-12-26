@@ -379,22 +379,22 @@ describe('runAuditContent', () => {
     expect(text).toContain("Role 'skirmisher' represents 3/5 assignments (>50%) — consider diversifying");
 
     // 3. REGIONS — summarizeRegionCombat -> formatRegionCombatForDirector
-    expect(text).toContain('-- REGIONS --');
+    expect(text).toContain('── REGIONS ──');
     expect(text).toContain('Region: The Wilds (wilds)');
     expect(text).toContain('Dominant roles: skirmisher, boss');
 
     // 4. ENCOUNTER ANALYSIS — analyzeEncounter -> formatEncounterForDirector
-    expect(text).toContain('-- ENCOUNTER ANALYSIS --');
+    expect(text).toContain('── ENCOUNTER ANALYSIS ──');
     expect(text).toContain('Encounter: Goblin Ambush (goblin-ambush)');
     expect(text).toContain('Encounter: Bandit Showdown (bandit-showdown)');
     expect(text).toContain('All participants have the same role: skirmisher');
 
     // 5. ENCOUNTER DETAIL — buildEncounterDetail -> formatEncounterDetailForDirector
-    expect(text).toContain('-- ENCOUNTER DETAIL --');
+    expect(text).toContain('── ENCOUNTER DETAIL ──');
     expect(text).toContain('District: The Wilds');
 
     // 6. BOSSES — getEncounterBosses -> formatBossProfileForDirector
-    expect(text).toContain('-- BOSSES --');
+    expect(text).toContain('── BOSSES ──');
     expect(text).toContain('Boss: Bandit King (bandit-king)');
     expect(text).toContain('Standard boss encounter');
     expect(text).toContain('Current HP: 100%');
@@ -409,7 +409,7 @@ describe('runAuditContent', () => {
     const out = capture();
     const code = runAuditContent([file], { log: out.log, error: out.log });
     expect(code).toBe(0);
-    expect(out.text()).not.toContain('-- BOSSES --');
+    expect(out.text()).not.toContain('── BOSSES ──');
   });
 
   it('gates REGIONS off when no districts are supplied, even with real encounters', () => {
@@ -418,7 +418,7 @@ describe('runAuditContent', () => {
     const out = capture();
     const code = runAuditContent([file], { log: out.log, error: out.log });
     expect(code).toBe(0);
-    expect(out.text()).not.toContain('-- REGIONS --');
+    expect(out.text()).not.toContain('── REGIONS ──');
   });
 
   it('buildContentAuditReport is a pure function of its input (deterministic, byte-identical on repeat calls)', () => {

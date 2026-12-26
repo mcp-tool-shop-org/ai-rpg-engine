@@ -5,7 +5,7 @@ sidebar:
   order: 22
 ---
 
-> Part VI — Starter Worlds
+> Part VI — Starter Examples
 
 A walkthrough of the detective starter.
 

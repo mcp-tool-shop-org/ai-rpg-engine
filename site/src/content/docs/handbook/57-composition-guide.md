@@ -15,7 +15,7 @@ This chapter shows you how to build your own game by composing the same pieces t
 
 Every game built on the engine has the same structure:
 
-```
+```text
 stat mapping → combat stack → modules → content → Engine constructor
 ```
 

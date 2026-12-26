@@ -818,4 +818,45 @@ describe('discoverInstalledPacks', () => {
     expect(caught?.message).not.toContain('\x1b');
     expect(caught?.message).toContain('boom\\x1b[31m\\ninjected');
   });
+
+  it('F-49418680: rejects non-array from.moduleUrls and from.nodeResolution with descriptive errors', async () => {
+    await expect(
+      discoverInstalledPacks({
+        from: { moduleUrls: './pack.json' } as unknown as Parameters<typeof discoverInstalledPacks>[0]['from'],
+      }),
+    ).rejects.toThrow(/from\.moduleUrls must be an array of strings \(got string\)/);
+
+    await expect(
+      discoverInstalledPacks({
+        from: { nodeResolution: { pkg: 'x' } } as unknown as Parameters<typeof discoverInstalledPacks>[0]['from'],
+      }),
+    ).rejects.toThrow(/from\.nodeResolution must be an array of strings \(got object\)/);
+
+    await expect(
+      discoverInstalledPacks({
+        from: { moduleUrls: [123 as unknown as string] },
+      }),
+    ).rejects.toThrow(/from\.moduleUrls\[0\] must be a non-empty string \(got number\)/);
+  });
+
+  it('F-4dbde171: metaFromJsonSpec uses sanitized basename without leaking host path in meta.description', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'w17-json-meta-'));
+    const jsonPath = join(dir, 'secret-dungeon.json');
+    writeFileSync(jsonPath, JSON.stringify({ zones: [{ id: 'hall', name: 'Hall' }] }));
+    try {
+      const [entry] = await discoverInstalledPacks({
+        from: { moduleUrls: [jsonPath] },
+        allowedRoots: [dir],
+        skipGate: true,
+      });
+      expect(entry.meta.id).toBe('secret-dungeon');
+      expect(entry.meta.name).toBe('secret-dungeon');
+      expect(entry.meta.description).toBe(
+        'Loaded from secret-dungeon.json. Catalog-only until a runtime host supplies createGame.',
+      );
+      expect(entry.meta.description).not.toContain(dir);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

@@ -1127,7 +1127,7 @@ export function formatCombatDecision(
   for (const c of decision.chosen.contributions) {
     const sign = c.delta >= 0 ? '+' : '';
     if (c.factor === 'base') {
-      lines.push(`  base                             = ${Math.round(c.delta)}`);
+      lines.push(`  ${'base'.padEnd(34)}= ${Math.round(c.delta)}`);
     } else {
       const label = `${c.factor} (${typeof c.value === 'number' ? (c.value % 1 === 0 ? c.value : c.value.toFixed(2)) : c.value})`;
       lines.push(`  ${label.padEnd(35)} ${sign}${Math.round(c.delta)}`);

@@ -13,7 +13,7 @@ import {
   formatChatTurn, formatTranscriptPretty, beginThinking,
   formatExitStagedWarning, formatResumeInFlightBanner,
 } from './chat-shell.js';
-import { setDisplayMode, formatHeading } from './chat-studio.js';
+import { setDisplayMode, formatHeading, COMMAND_ALIASES } from './chat-studio.js';
 import { MAX_EXPERIMENT_RUNS } from './chat-experiments.js';
 import { createChatEngine } from './chat-engine.js';
 import { createTranscript, addToTranscript, defaultTranscriptPath } from './chat-transcript.js';
@@ -313,30 +313,36 @@ describe('runChatShell — exit save + crash safety (F-77c30d19, F-2ef8b590)', (
   function startShell(root: string, opts: { saveTranscripts: boolean }) {
     const input = new PassThrough();
     const output = new PassThrough();
-    output.resume(); // drain prompt writes
+    const errorOutput = new PassThrough();
+    const outChunks: string[] = [];
+    const errChunks: string[] = [];
+    output.on('data', (c: Buffer | string) => outChunks.push(String(c)));
+    errorOutput.on('data', (c: Buffer | string) => errChunks.push(String(c)));
     void runChatShell({
       client: mockClient('MOCK_REPLY'),
       projectRoot: root,
       saveTranscripts: opts.saveTranscripts,
       input,
       output,
+      errorOutput,
     });
-    return { input, output };
-  }
-
-  function logged(spy: { mock: { calls: unknown[][] } }): string {
-    return spy.mock.calls.flat().join('\n');
+    return {
+      input,
+      output,
+      errorOutput,
+      outText: () => outChunks.join(''),
+      errText: () => errChunks.join(''),
+    };
   }
 
   it('saves the transcript when input ends (Ctrl+D) with saveTranscripts: true', async () => {
     projectRoot = await mkdtemp(join(tmpdir(), 'chat-shell-exit-'));
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
 
-    const { input } = startShell(projectRoot, { saveTranscripts: true });
+    const { input, outText } = startShell(projectRoot, { saveTranscripts: true });
 
     input.write('hello there\n');
     // Wait for the turn to complete (unknown-intent reply printed).
-    await vi.waitFor(() => expect(logged(logSpy)).toContain('not sure'));
+    await vi.waitFor(() => expect(outText()).toContain('not sure'));
 
     input.end(); // Ctrl+D
 
@@ -344,46 +350,42 @@ describe('runChatShell — exit save + crash safety (F-77c30d19, F-2ef8b590)', (
     await vi.waitFor(async () => { await access(path); });
     const onDisk = await readFile(path, 'utf-8');
     expect(onDisk).toContain('hello there');
-    expect(logged(logSpy)).toContain('Transcript saved to');
+    expect(outText()).toContain('Transcript saved to');
   });
 
   it('reports a failed exit-save as NOT saved (no false success) and does not crash', async () => {
     projectRoot = await mkdtemp(join(tmpdir(), 'chat-shell-exit-fail-'));
     // A FILE where the transcript DIRECTORY must go → mkdir throws.
     await writeFile(join(projectRoot, '.ai-transcripts'), 'not a directory', 'utf-8');
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    const { input } = startShell(projectRoot, { saveTranscripts: true });
+    const { input, outText, errText } = startShell(projectRoot, { saveTranscripts: true });
     input.write('hello there\n');
-    await vi.waitFor(() => expect(logged(logSpy)).toContain('not sure'));
+    await vi.waitFor(() => expect(outText()).toContain('not sure'));
 
     input.end();
 
-    await vi.waitFor(() => expect(logged(errSpy)).toContain('Transcript NOT saved'));
-    expect(logged(logSpy)).not.toContain('Transcript saved to');
+    await vi.waitFor(() => expect(errText()).toContain('Transcript NOT saved'));
+    expect(outText()).not.toContain('Transcript saved to');
   });
 
   it('a throwing slash command prints Error and the REPL keeps running (F-2ef8b590)', async () => {
     projectRoot = await mkdtemp(join(tmpdir(), 'chat-shell-crash-'));
     await writeFile(join(projectRoot, '.ai-transcripts'), 'not a directory', 'utf-8');
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    const { input } = startShell(projectRoot, { saveTranscripts: true });
+    const { input, outText, errText } = startShell(projectRoot, { saveTranscripts: true });
 
     // Get one message into the transcript so /save actually attempts a write.
     input.write('hello there\n');
-    await vi.waitFor(() => expect(logged(logSpy)).toContain('not sure'));
+    await vi.waitFor(() => expect(outText()).toContain('not sure'));
 
     // /save → saveTranscript's mkdir throws → outer catch must absorb it.
     input.write('/save\n');
-    await vi.waitFor(() => expect(logged(errSpy)).toContain('Error:'));
-    expect(logged(logSpy)).not.toContain('Transcript saved to');
+    await vi.waitFor(() => expect(errText()).toContain('Error:'));
+    expect(outText()).not.toContain('Transcript saved to');
 
     // The REPL survived: another command still works.
     input.write('/memory\n');
-    await vi.waitFor(() => expect(logged(logSpy)).toContain('Messages:'));
+    await vi.waitFor(() => expect(outText()).toContain('Messages:'));
 
     input.end();
   });
@@ -571,16 +573,12 @@ describe('runChatShell — labeled turns, no leftover thinking (F-8819f045)', ()
     }
   });
 
-  function logged(spy: { mock: { calls: unknown[][] } }): string {
-    return spy.mock.calls.flat().join('\n');
-  }
-
   it('prints You:/Assistant: labels and never leaves (thinking...) on stdout', async () => {
     projectRoot = await mkdtemp(join(tmpdir(), 'chat-shell-labels-'));
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     const input = new PassThrough();
     const output = new PassThrough();
-    output.resume();
+    const chunks: string[] = [];
+    output.on('data', (c: Buffer | string) => chunks.push(String(c)));
     void runChatShell({
       client: mockClient('MOCK_REPLY'),
       projectRoot,
@@ -590,9 +588,9 @@ describe('runChatShell — labeled turns, no leftover thinking (F-8819f045)', ()
     });
 
     input.write('hello there\n');
-    await vi.waitFor(() => expect(logged(logSpy)).toMatch(/Assistant:/));
+    await vi.waitFor(() => expect(chunks.join('')).toMatch(/Assistant:/));
 
-    const out = logged(logSpy);
+    const out = chunks.join('');
     expect(out).toContain('You: hello there');
     expect(out).toMatch(/Assistant:/);
     expect(out).not.toContain('(thinking...)');
@@ -602,10 +600,10 @@ describe('runChatShell — labeled turns, no leftover thinking (F-8819f045)', ()
   it('includes timestamps in verbose display mode', async () => {
     setDisplayMode('verbose');
     projectRoot = await mkdtemp(join(tmpdir(), 'chat-shell-verbose-'));
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     const input = new PassThrough();
     const output = new PassThrough();
-    output.resume();
+    const chunks: string[] = [];
+    output.on('data', (c: Buffer | string) => chunks.push(String(c)));
     void runChatShell({
       client: mockClient('MOCK_REPLY'),
       projectRoot,
@@ -615,9 +613,9 @@ describe('runChatShell — labeled turns, no leftover thinking (F-8819f045)', ()
     });
 
     input.write('hello there\n');
-    await vi.waitFor(() => expect(logged(logSpy)).toMatch(/Assistant \[/));
+    await vi.waitFor(() => expect(chunks.join('')).toMatch(/Assistant \[/));
 
-    const out = logged(logSpy);
+    const out = chunks.join('');
     expect(out).toMatch(/You \[[0-9T:.Z-]+\]: hello there/);
     expect(out).toMatch(/Assistant \[[0-9T:.Z-]+\]:/);
     expect(out).not.toContain('(thinking...)');
@@ -626,7 +624,6 @@ describe('runChatShell — labeled turns, no leftover thinking (F-8819f045)', ()
 
   it('erases (thinking...) on a TTY before the assistant reply', async () => {
     projectRoot = await mkdtemp(join(tmpdir(), 'chat-shell-tty-'));
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     const input = new PassThrough();
     const output = new PassThrough();
     (output as unknown as { isTTY: boolean }).isTTY = true;
@@ -641,22 +638,22 @@ describe('runChatShell — labeled turns, no leftover thinking (F-8819f045)', ()
     });
 
     input.write('hello there\n');
-    await vi.waitFor(() => expect(logged(logSpy)).toMatch(/Assistant:/));
+    await vi.waitFor(() => expect(chunks.join('')).toMatch(/Assistant:/));
 
     const written = chunks.join('');
     expect(written).toContain('(thinking...)');
     expect(written).toContain('\r\x1b[K');
-    expect(logged(logSpy)).not.toContain('(thinking...)');
+    expect(written.indexOf('\r\x1b[K')).toBeLessThan(written.indexOf('Assistant:'));
     input.end();
   });
 
   it('saves to --write <path> on exit, not the default .ai-transcripts file (F-ef949bc5)', async () => {
     projectRoot = await mkdtemp(join(tmpdir(), 'chat-shell-write-'));
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     const custom = join(projectRoot, 'notes.txt');
     const input = new PassThrough();
     const output = new PassThrough();
-    output.resume();
+    const chunks: string[] = [];
+    output.on('data', (c: Buffer | string) => chunks.push(String(c)));
     void runChatShell({
       client: mockClient('MOCK_REPLY'),
       projectRoot,
@@ -667,7 +664,7 @@ describe('runChatShell — labeled turns, no leftover thinking (F-8819f045)', ()
     });
 
     input.write('hello there\n');
-    await vi.waitFor(() => expect(logged(logSpy)).toMatch(/Assistant:/));
+    await vi.waitFor(() => expect(chunks.join('')).toMatch(/Assistant:/));
     input.end();
 
     await vi.waitFor(async () => { await access(custom); });
@@ -843,12 +840,14 @@ describe('runChatShell — warns on exit with unconfirmed staged content (F-a63c
 
   it('prints a staged-content warning to stderr on Ctrl+D when a build step has staged unconfirmed content', async () => {
     projectRoot = await mkdtemp(join(tmpdir(), 'chat-shell-exit-warn-'));
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     const input = new PassThrough();
     const output = new PassThrough();
-    output.resume();
+    const errorOutput = new PassThrough();
+    const outChunks: string[] = [];
+    const errChunks: string[] = [];
+    output.on('data', (c: Buffer | string) => outChunks.push(String(c)));
+    errorOutput.on('data', (c: Buffer | string) => errChunks.push(String(c)));
     const rulesetYaml = [
       'id: warn-ruleset', 'name: Warn Ruleset', 'version: 0.1.0',
       'stats:', '  - id: vigor', '    name: Vigor', '    default: 5',
@@ -862,18 +861,19 @@ describe('runChatShell — warns on exit with unconfirmed staged content (F-a63c
       saveTranscripts: false,
       input,
       output,
+      errorOutput,
     });
 
     input.write('/build a haunted market district\n');
-    await vi.waitFor(() => expect(logSpy.mock.calls.flat().join('\n')).toContain('Build Plan'));
+    await vi.waitFor(() => expect(outChunks.join('')).toContain('Build Plan'));
 
     input.write('/step\n');
-    await vi.waitFor(() => expect(logSpy.mock.calls.flat().join('\n')).toContain('Step 1'));
+    await vi.waitFor(() => expect(outChunks.join('')).toContain('Step 1'));
 
     input.end(); // Ctrl+D
 
     await vi.waitFor(() => {
-      const err = errSpy.mock.calls.flat().join('\n');
+      const err = errChunks.join('');
       expect(err).toMatch(/unconfirmed staged content/i);
       expect(err).toContain('haunted market district');
     });
@@ -967,29 +967,217 @@ describe('runChatShell — resumes in-flight batches from the session file (F-3f
     };
     await saveSession(projectRoot, session);
 
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
     const input = new PassThrough();
     const output = new PassThrough();
-    output.resume();
+    const errorOutput = new PassThrough();
+    const outChunks: string[] = [];
+    const errChunks: string[] = [];
+    output.on('data', (c: Buffer | string) => outChunks.push(String(c)));
+    errorOutput.on('data', (c: Buffer | string) => errChunks.push(String(c)));
     void runChatShell({
       client: mockClient('ok'),
       projectRoot,
       saveTranscripts: false,
       input,
       output,
+      errorOutput,
     });
 
     await vi.waitFor(() => {
-      const logged = logSpy.mock.calls.flat().join('\n');
+      const logged = outChunks.join('');
       expect(logged).toContain('haunted market');
       expect(logged).toContain('content/rooms/market-hall.yaml');
     });
-    const logged = logSpy.mock.calls.flat().join('\n');
+    const logged = outChunks.join('');
     expect(logged).not.toMatch(/exiting now will lose/i);
-    expect(errSpy.mock.calls.flat().join('\n')).not.toMatch(/exiting now will lose/i);
+    expect(errChunks.join('')).not.toMatch(/exiting now will lose/i);
 
     input.end();
+  });
+});
+
+// Wave 17 Stage D regressions: F-bc075868, F-0e5aa13d, F-01d3898b, F-3708c833, F-a9c63dd0, F-b2686652
+describe('chat-shell Wave 17 Stage D regressions', () => {
+  afterEach(() => {
+    setDisplayMode('compact');
+  });
+
+  it('F-bc075868: formatExitStagedWarning includes singular engine.pendingWrite and /session switch persists in-flight and warns on discard', async () => {
+    const engine = makeEngine();
+    engine.pendingWrite = {
+      content: 'id: patch_1\n',
+      suggestedPath: 'tuning-paranoia.yaml',
+      label: 'Paranoia bundle',
+    };
+    const warn = formatExitStagedWarning(engine);
+    expect(warn).not.toBeNull();
+    expect(warn).toContain('tuning-paranoia.yaml');
+    expect(warn).toContain('Paranoia bundle');
+
+    const root = await mkdtemp(join(tmpdir(), 'chat-switch-w17-'));
+    try {
+      const { createSession, saveSession } = await import('./session.js');
+      await saveSession(root, createSession('alpha'));
+      await saveSession(root, createSession('beta'));
+
+      // 1) Switching with pendingWrite warns that the single-file draft was discarded
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const eng1 = makeEngine(root);
+      eng1.pendingWrite = {
+        content: 'id: draft_1\n',
+        suggestedPath: 'rooms/draft.yaml',
+        label: 'room draft',
+      };
+      await handleSlashCommand('/session switch alpha', eng1, createTranscript('beta'), root, false);
+      const out1 = logSpy.mock.calls.flat().join('\n');
+      expect(out1).toContain('Switched to session "alpha"');
+      expect(out1).toContain('discarded unconfirmed pending write');
+      expect(out1).toContain('rooms/draft.yaml');
+      expect(eng1.pendingWrite).toBeNull();
+
+      // 2) Switching with activeBuild stagedWrites calls persistInFlight(); if persist fails, does NOT falsely claim saved
+      logSpy.mockClear();
+      const eng2 = makeEngine(root);
+      eng2.activeBuild = createBuildState({
+        goal: 'oversized build',
+        steps: [{
+          id: 1, description: 'room', command: 'create-room', intent: 'scaffold',
+          params: { kind: 'room', theme: 'big' }, dependencies: [],
+          artifactOutputs: ['rooms'], usePriorContent: false, status: 'executed',
+        }],
+        estimatedSteps: 1,
+        warnings: [],
+      } satisfies BuildPlan);
+      eng2.activeBuild.stagedWrites['rooms/big.yaml'] = {
+        content: 'id: big\n',
+        suggestedPath: 'rooms/big.yaml',
+        label: 'big',
+        sourceStepId: 1,
+      };
+      const persistSpy = vi.spyOn(eng2, 'persistInFlight').mockResolvedValue(false);
+      await handleSlashCommand('/session switch beta', eng2, createTranscript('alpha'), root, false);
+      expect(persistSpy).toHaveBeenCalledTimes(1);
+      const out2 = logSpy.mock.calls.flat().join('\n');
+      expect(out2).toContain('could NOT be persisted');
+      expect(out2).not.toContain('saved to its session slot before switching');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('F-0e5aa13d: /emit-pack refusal references draft below with Draft JSON heading and bounds oversized JSON', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'chat-emit-pack-w17-'));
+    try {
+      // Missing required entity name triggers loadContent failure; long text exceeds the REPL preview cap
+      await writeFile(
+        join(root, 'content.json'),
+        JSON.stringify({
+          schemaVersion: '1',
+          entities: [{ id: 'broken_npc', type: 'npc', notes: 'x'.repeat(3000) }],
+        }),
+        'utf-8',
+      );
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      await handleSlashCommand('/emit-pack', makeEngine(root), createTranscript(null), root, false);
+      const out = logSpy.mock.calls.flat().join('\n');
+      expect(out).toContain('Inspect the draft below');
+      expect(out).not.toContain('Inspect the draft above');
+      expect(out).toContain(formatHeading('Draft JSON'));
+      expect(out).toContain('truncated in REPL');
+      expect(out).toContain('ai emit-pack');
+      // Bounded output — should not dump all 3000 raw 'x' chars
+      expect(out.length).toBeLessThan(3200);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('F-01d3898b & F-3708c833: streamed verbose assistant turns include [ISO] timestamp and all REPL output stays on custom output stream', async () => {
+    setDisplayMode('verbose');
+    const root = await mkdtemp(join(tmpdir(), 'chat-stream-w17-'));
+    try {
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const input = new PassThrough();
+      const output = new PassThrough();
+      const chunks: string[] = [];
+      output.on('data', (c: Buffer | string) => chunks.push(String(c)));
+
+      const streamingClient: OllamaTextClient = {
+        async generate(_input, opts) {
+          opts?.onToken?.('Hello ');
+          opts?.onToken?.('world!');
+          return { ok: true, text: 'Hello world!' };
+        },
+        async version() {
+          return { ok: true, version: '0.9.9' };
+        },
+      };
+
+      void runChatShell({
+        client: streamingClient,
+        projectRoot: root,
+        saveTranscripts: false,
+        input,
+        output,
+      });
+
+      await vi.waitFor(() => expect(chunks.join('')).toContain('Ollama 0.9.9'));
+      input.write('/memory\n');
+      await vi.waitFor(() => expect(chunks.join('')).toContain('Messages:'));
+
+      // Trigger a presentation-layer streaming reply via a room scaffold request
+      input.write('create a room about a haunted tavern\n');
+      await vi.waitFor(() => expect(chunks.join('')).toContain('Hello world!'));
+
+      const combined = chunks.join('');
+      expect(combined).toContain('ai-rpg-engine chat');
+      expect(combined).toContain('Ollama 0.9.9');
+      expect(combined).toMatch(/You \[[0-9T:.Z-]+\]: create a room about a haunted tavern/);
+      expect(combined).toMatch(/Assistant \[[0-9T:.Z-]+\]: Hello world!/);
+      // Zero fragmentation onto console.log / console.error when custom output stream is supplied
+      expect(logSpy).not.toHaveBeenCalled();
+      expect(errSpy).not.toHaveBeenCalled();
+
+      input.end();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('F-a9c63dd0: /history --tail rejects NaN, negative, zero, or missing values with usage message', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'chat-hist-w17-'));
+    try {
+      const { createSession, saveSession, recordEvent } = await import('./session.js');
+      const s = createSession('hist-test');
+      recordEvent(s, 'session_start', 'started');
+      await saveSession(root, s);
+
+      for (const cmd of ['/history --tail abc', '/history --tail -5', '/history --tail 0', '/history --tail']) {
+        const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+        await handleSlashCommand(cmd, makeEngine(root), createTranscript('hist-test'), root, false);
+        const out = logSpy.mock.calls.flat().join('\n');
+        expect(out, `expected usage for "${cmd}"`).toContain('Usage: /history');
+        expect(out).not.toContain('Filters: tail=');
+        logSpy.mockRestore();
+      }
+
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      await handleSlashCommand('/history --tail 1', makeEngine(root), createTranscript('hist-test'), root, false);
+      const validOut = logSpy.mock.calls.flat().join('\n');
+      expect(validOut).toContain('tail=1');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('F-b2686652: every entry in COMMAND_ALIASES resolves to a real command handled by handleSlashCommand', async () => {
+    for (const alias of Object.keys(COMMAND_ALIASES)) {
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      await handleSlashCommand(`/${alias}`, makeEngine(), createTranscript(null), '/fake/project-root', false);
+      const out = logSpy.mock.calls.flat().join('\n');
+      expect(out, `alias "/${alias}" must not hit Unknown command`).not.toContain('Unknown command:');
+      logSpy.mockRestore();
+    }
   });
 });

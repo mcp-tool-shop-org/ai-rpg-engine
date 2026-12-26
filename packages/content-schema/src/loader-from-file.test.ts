@@ -214,4 +214,18 @@ describe('loadContentFromFile', () => {
     expect(missing.summary).not.toContain('\x1b');
     expect(missing.summary).not.toContain('\n');
   });
+
+  it('F-d738389c: singularizes "(1 error)" vs plural "(N errors)" in loadContentFromFile summary', () => {
+    const singleFile = writePack('single-err.json', JSON.stringify({ verbs: [{ id: 'a' }, { id: 'a' }] }));
+    const singleRes = loadContentFromFile(singleFile);
+    expect(singleRes.ok).toBe(false);
+    expect(singleRes.errors).toHaveLength(1);
+    expect(singleRes.summary).toContain('Content invalid (1 error):');
+
+    const pluralFile = writePack('plural-err.json', JSON.stringify({ verbs: [{ id: 'a' }, { id: 'a' }, { id: 'a' }] }));
+    const pluralRes = loadContentFromFile(pluralFile);
+    expect(pluralRes.ok).toBe(false);
+    expect(pluralRes.errors).toHaveLength(2);
+    expect(pluralRes.summary).toContain('Content invalid (2 errors):');
+  });
 });

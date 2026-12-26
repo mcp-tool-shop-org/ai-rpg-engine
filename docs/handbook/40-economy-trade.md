@@ -134,7 +134,7 @@ The result: a district hit by a blockade (food drops to 20) will slowly recover 
 
 The descriptor includes a compact phrase for narration context (~10 tokens):
 
-```
+```text
 medicine scarce, weapons plentiful
 ```
 
@@ -276,7 +276,7 @@ The `/map` command includes economy data:
 
 Overview of all district economies at a glance:
 
-```
+```text
 ────────────────────────────────────────────────────────────
   MARKET OVERVIEW
 ────────────────────────────────────────────────────────────
@@ -295,7 +295,7 @@ Detailed economy view for a single district with supply bars, trends, and scarci
 
 The narrator receives a compact economy context:
 
-```
+```text
 Economy: medicine scarce, weapons plentiful
 ```
 
@@ -340,7 +340,7 @@ The move advisor includes `diplomacy.negotiate-trade` in its action pool. This a
 
 When district economies change during a session, the recap includes an ECONOMY CHANGES section:
 
-```
+```text
   ECONOMY CHANGES
 
   Chapel Grounds: medicine 45 -> 22 (scarce), food 50 -> 35 (tight)

@@ -425,5 +425,28 @@ describe('SoundRegistry', () => {
       expect(() => registry.pickMusicStem({}, 0)).not.toThrow();
       expect(() => registry.pickMusicSting({}, 0)).not.toThrow();
     });
+
+    it('omits non-plain-object hashes (string/array/null) when loading without validation while cloning valid objects (F-44851413)', () => {
+      const registry = new SoundRegistry();
+      const validHashes = { 'ok.wav': 'abc123' };
+      const pack = {
+        name: 'malformed-hashes',
+        version: '1.0.0',
+        description: 'bad hashes',
+        author: 't',
+        entries: [
+          { id: 'str_h', tags: [], domain: 'sfx', intensity: 'low', mood: [], durationClass: 'oneshot', cooldownMs: 0, variants: ['a.wav'], source: 'file', hashes: 'oops' },
+          { id: 'arr_h', tags: [], domain: 'sfx', intensity: 'low', mood: [], durationClass: 'oneshot', cooldownMs: 0, variants: ['b.wav'], source: 'file', hashes: ['x', 'y'] },
+          { id: 'null_h', tags: [], domain: 'sfx', intensity: 'low', mood: [], durationClass: 'oneshot', cooldownMs: 0, variants: ['c.wav'], source: 'file', hashes: null },
+          { id: 'ok_h', tags: [], domain: 'sfx', intensity: 'low', mood: [], durationClass: 'oneshot', cooldownMs: 0, variants: ['ok.wav'], source: 'file', hashes: validHashes },
+        ],
+      };
+      registry.load(pack as unknown as Parameters<SoundRegistry['load']>[0]);
+      expect(registry.get('str_h')?.hashes).toBeUndefined();
+      expect(registry.get('arr_h')?.hashes).toBeUndefined();
+      expect(registry.get('null_h')?.hashes).toBeUndefined();
+      validHashes['ok.wav'] = 'mutated';
+      expect(registry.get('ok_h')?.hashes).toEqual({ 'ok.wav': 'abc123' });
+    });
   });
 });

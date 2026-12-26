@@ -673,15 +673,16 @@ export function formatOpportunityFalloutForDirector(
 ): string {
   const arrow = opts?.ascii ? '->' : '→';
   const { resolution, effects, summary } = fallout;
+  const formattedSummary = opts?.ascii ? summary.replace(/\u2014/g, '--') : summary;
   const parts = [
     `  [${resolution.opportunityId}] ${resolution.opportunityKind} ${arrow} ${resolution.resolutionType}`,
-    `    ${summary}`,
+    `    ${formattedSummary}`,
   ];
 
   if (effects.length > 0) {
     parts.push('    Effects:');
     for (const e of effects) {
-      parts.push(`      ${formatFalloutEffect(e)}`);
+      parts.push(`      ${formatFalloutEffect(e, opts)}`);
     }
   }
 
@@ -692,13 +693,14 @@ export function formatOpportunityFalloutForNarrator(fallout: OpportunityFallout)
   return fallout.summary;
 }
 
-function formatFalloutEffect(e: OpportunityFalloutEffect): string {
+function formatFalloutEffect(e: OpportunityFalloutEffect, opts?: { ascii?: boolean }): string {
+  const norm = (s: string) => (opts?.ascii ? s.replace(/\u2014/g, '--') : s);
   switch (e.type) {
     case 'reputation': return `${e.delta >= 0 ? '+' : ''}${e.delta} reputation (${e.factionId})`;
     case 'leverage': return `${e.delta >= 0 ? '+' : ''}${e.delta} ${e.currency}`;
     case 'materials': return `+${e.quantity} ${e.category}`;
     case 'economy-shift': return `${e.delta >= 0 ? '+' : ''}${e.delta} ${e.category} in ${e.districtId}`;
-    case 'rumor': return `rumor: "${e.claim}" (${e.valence})`;
+    case 'rumor': return `rumor: "${norm(e.claim)}" (${e.valence})`;
     case 'obligation': return `${e.direction}: ${e.kind} with ${e.npcId} (${e.magnitude})`;
     case 'spawn-pressure': return `spawns ${e.kind} from ${e.sourceFactionId}`;
     case 'spawn-opportunity': return `spawns ${e.kind} opportunity`;

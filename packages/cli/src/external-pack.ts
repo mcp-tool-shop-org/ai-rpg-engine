@@ -45,10 +45,10 @@ export class PackLoadError extends Error {
   readonly code: string;
   readonly hint: string;
   constructor(opts: { code: string; message: string; hint: string }) {
-    super(applyGlyphPunctuation(opts.message));
+    super(sanitizeDiagnosticText(applyGlyphPunctuation(opts.message), 1024));
     this.name = 'PackLoadError';
-    this.code = opts.code;
-    this.hint = applyGlyphPunctuation(opts.hint);
+    this.code = sanitizeDiagnosticText(opts.code, 64);
+    this.hint = sanitizeDiagnosticText(applyGlyphPunctuation(opts.hint), 1024);
   }
 }
 

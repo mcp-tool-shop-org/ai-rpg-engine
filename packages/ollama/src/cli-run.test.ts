@@ -482,20 +482,20 @@ describe('runCli — help banner chat --write + session listing (F-ef949bc5)', (
     expect(sessionHelp).not.toContain('Add theme(s) to session');
 
     for (const row of mainRows!) {
-      // Description column is index 30: two-space indent + padEnd(28).
-      expect(row.slice(30).trim().length).toBeGreaterThan(0);
-      expect(row[30]).not.toBe(' ');
-      expect(row.slice(2, 30).trim().length).toBeGreaterThan(0);
+      // Description column is index 34: two-space indent + padEnd(32) (F-64d4f4b0).
+      expect(row.slice(34).trim().length).toBeGreaterThan(0);
+      expect(row[34]).not.toBe(' ');
+      expect(row.slice(2, 34).trim().length).toBeGreaterThan(0);
     }
   });
 
-  it('formatSessionCommandList pads descriptions to column 30', () => {
+  it('formatSessionCommandList pads descriptions to column 34', () => {
     const listing = formatSessionCommandList('Session:');
     const rows = listing.split('\n').slice(1);
     expect(rows.length).toBeGreaterThan(0);
     for (const row of rows) {
       expect(row.startsWith('  ')).toBe(true);
-      expect(row[30]).not.toBe(' ');
+      expect(row[34]).not.toBe(' ');
     }
   });
 
@@ -527,6 +527,65 @@ describe('runCli — help banner chat --write + session listing (F-ef949bc5)', (
     expect(help).toContain('emit-pack');
     expect(help).toContain('session import');
     expect(help).toContain('models');
+  });
+
+  it('fixes chat/models ordering, unabbreviated add-constraint, and wraps flag rows to <= 80 cols (F-64d4f4b0)', () => {
+    const help = formatCliHelp('9.9.9');
+    // 1) session add-constraint <text> is not truncated
+    expect(help).toContain('session add-constraint <text>');
+    expect(help).not.toContain('session add-constraint <t>');
+
+    // 2) models appears AFTER chat [--write]'s continuation lines
+    const chatSection = help.slice(help.indexOf('Chat:'), help.indexOf('Flags (global):'));
+    const chatIdx = chatSection.indexOf('chat [--write]');
+    const writeContIdx = chatSection.indexOf('--write <path> saves to that path');
+    const modelsIdx = chatSection.indexOf('models');
+    expect(chatIdx).toBeGreaterThan(0);
+    expect(writeContIdx).toBeGreaterThan(chatIdx);
+    expect(modelsIdx).toBeGreaterThan(writeContIdx);
+
+    // 3) All flag lines (and wrapped continuations) stay <= 80 columns
+    const flagsSection = help.slice(help.indexOf('Flags (global):'));
+    for (const line of flagsSection.split('\n')) {
+      if (line.startsWith('    ')) {
+        expect(line.length, `flag line > 80 cols: "${line}"`).toBeLessThanOrEqual(80);
+      }
+    }
+  });
+});
+
+describe('runCli — session subcommand and history validation (F-893a0493)', () => {
+  it('exits 0 with session command list for `ai session` and `ai session help`', async () => {
+    await runCli(['session', 'help']);
+    expect(process.exitCode ?? 0).toBe(0);
+    expect(stdoutText()).toContain('Session commands:');
+  });
+
+  it('rejects unrecognized `ai session <subcommand>` with UNKNOWN_COMMAND exit 1', async () => {
+    await runCli(['session', 'swtch']);
+    expect(process.exitCode).toBe(1);
+    expect(stderrText()).toContain('Error [UNKNOWN_COMMAND]');
+    expect(stderrText()).toContain('Unknown session subcommand "swtch"');
+    expect(stderrText()).toContain('ai session help');
+  });
+
+  it('rejects non-numeric and non-positive `ai session history <n>` with INVALID_FLAG exit 1', async () => {
+    await runCli(['session', 'start', 'hist-check']);
+    for (const bad of ['abc', '-5', '0', '10abc']) {
+      errSpy.mockClear();
+      logSpy.mockClear();
+      process.exitCode = 0;
+      await runCli(['session', 'history', bad]);
+      expect(process.exitCode).toBe(1);
+      expect(stderrText()).toContain('Error [INVALID_FLAG]');
+      expect(stderrText()).toContain(bad);
+    }
+
+    errSpy.mockClear();
+    logSpy.mockClear();
+    process.exitCode = 0;
+    await runCli(['session', 'history', '5']);
+    expect(process.exitCode).toBe(0);
   });
 });
 

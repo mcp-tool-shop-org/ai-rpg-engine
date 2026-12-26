@@ -175,7 +175,7 @@ ai-rpg-engine inspect-save
 
 Prints a summary of `.ai-rpg-engine/save.json` without loading a full engine:
 
-```
+```text
 Game: <gameId>
 Tick: <tick>
 Seed: <seed>

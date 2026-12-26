@@ -1172,7 +1172,7 @@ function journalQuestLines(instance: QuestState, def: QuestDefinition | undefine
   if (!def || !stage) {
     // Definitions unavailable (foreign save / pack without registered quest
     // content): the journal still renders what the state itself knows.
-    lines.push(`  Stage: ${instance.currentStage}`);
+    lines.push(...wrapToWidth(`  Stage: ${instance.currentStage}`, width));
     return lines;
   }
 
@@ -1183,8 +1183,9 @@ function journalQuestLines(instance: QuestState, def: QuestDefinition | undefine
     : '';
   const hook = stage.description ? ` ${g.emDash} ${stage.description}` : '';
   lines.push(...wrapToWidth(`  Stage ${stageIndex}/${def.stages.length}: ${stage.name}${progress}${hook}`, width));
+  const objIndent = width >= 20 ? '      ' : '    ';
   for (const objective of stage.objectives ?? []) {
-    lines.push(`    ${g.bullet} ${objective}`);
+    lines.push(...wrapToWidth(`    ${g.bullet} ${objective}`, width, objIndent));
   }
   return lines;
 }
@@ -1215,7 +1216,7 @@ export function renderJournal(world: WorldState): string {
 
   if (instances.length === 0) {
     lines.push('');
-    lines.push('  Nothing undertaken yet. The world will ask soon enough.');
+    lines.push(...wrapToWidth('  Nothing undertaken yet. The world will ask soon enough.', width));
     return lines.join('\n');
   }
 
@@ -1238,9 +1239,9 @@ export function renderJournal(world: WorldState): string {
 
   if (completed.length > 0) {
     lines.push('');
-    lines.push(`  ${r2} Completed ${r2}`);
+    lines.push(...wrapToWidth(`  ${r2} Completed ${r2}`, width));
     for (const instance of completed) {
-      lines.push(`  ${g.bullet} ${defs.get(instance.questId)?.name ?? instance.questId}`);
+      lines.push(...wrapToWidth(`  ${g.bullet} ${defs.get(instance.questId)?.name ?? instance.questId}`, width, '    '));
     }
   }
 
@@ -1249,9 +1250,9 @@ export function renderJournal(world: WorldState): string {
   // the status, so a save that carries one still renders honestly.
   if (failed.length > 0) {
     lines.push('');
-    lines.push(`  ${r2} Failed ${r2}`);
+    lines.push(...wrapToWidth(`  ${r2} Failed ${r2}`, width));
     for (const instance of failed) {
-      lines.push(`  ${g.bullet} ${defs.get(instance.questId)?.name ?? instance.questId}`);
+      lines.push(...wrapToWidth(`  ${g.bullet} ${defs.get(instance.questId)?.name ?? instance.questId}`, width, '    '));
     }
   }
 
@@ -1327,19 +1328,19 @@ export function renderInspectorReport(
 
   if (inspectors.length === 0) {
     lines.push('');
-    lines.push('  No debug inspectors are registered for this pack.');
+    lines.push(...wrapToWidth('  No debug inspectors are registered for this pack.', width));
     return lines.join('\n');
   }
 
   for (const inspector of inspectors) {
     lines.push('');
-    lines.push(`  ${r2} ${inspector.label} (${inspector.id}) ${r2}`);
+    lines.push(...wrapToWidth(`  ${r2} ${inspector.label} (${inspector.id}) ${r2}`, width));
     try {
       const value = inspector.inspect(engine.world);
       const body = JSON.stringify(value, null, 2) ?? String(value);
       for (const bodyLine of body.split('\n')) lines.push(`  ${bodyLine}`);
     } catch (err) {
-      lines.push(`  [inspector failed: ${describeActionError(err)}]`);
+      lines.push(...wrapToWidth(`  [inspector failed: ${describeActionError(err)}]`, width));
     }
   }
 

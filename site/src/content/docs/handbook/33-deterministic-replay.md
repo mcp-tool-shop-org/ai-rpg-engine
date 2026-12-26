@@ -47,7 +47,7 @@ Action logs can be committed to the repository as regression tests. If a code ch
 
 ## Example
 
-```
+```text
 3 actions → 13 events (deterministic)
 
 Action 1: move crypt    → 4 events

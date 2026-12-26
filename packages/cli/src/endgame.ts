@@ -45,7 +45,15 @@ import {
   type FinaleFactionInput,
   type FinaleDistrictInput,
 } from '@ai-rpg-engine/campaign-memory';
-import { frameRule, glyphsFor } from '@ai-rpg-engine/terminal-ui';
+import {
+  applyGlyphPunctuation,
+  BODY_INDENT,
+  clipToWidth,
+  frameRule,
+  glyphsFor,
+  resolveRenderWidth,
+  wrapToWidth,
+} from '@ai-rpg-engine/terminal-ui';
 import { derivePlayerLevel } from './menu.js';
 
 export type SessionEndKind = 'defeat' | 'victory';
@@ -471,19 +479,20 @@ export function computeSessionStats(
 
 /** The stats block for the finale screen, in the epilogue's section style. */
 export function renderSessionStats(stats: SessionStats): string {
-  const statsRule = frameRule();
+  const width = resolveRenderWidth();
+  const statsRule = frameRule({ width });
   const lines: string[] = [];
   lines.push(statsRule);
-  lines.push('  THE RUN IN NUMBERS');
+  lines.push(`  ${clipToWidth('THE RUN IN NUMBERS', Math.max(1, width - 2))}`);
   lines.push(statsRule);
   lines.push('');
-  lines.push(`  Rounds Survived: ${stats.rounds}`);
-  lines.push(`  Enemies Defeated: ${stats.enemiesDefeated}`);
-  lines.push(`  Damage Dealt: ${stats.damageDealt}`);
-  lines.push(`  Damage Taken: ${stats.damageTaken}`);
-  lines.push(`  Abilities Used: ${stats.abilitiesUsed}`);
-  lines.push(`  XP Earned: ${stats.xpEarned}`);
-  lines.push(`  Advancements Unlocked: ${stats.unlocks}`);
+  lines.push(...wrapToWidth(`  Rounds Survived: ${stats.rounds}`, width));
+  lines.push(...wrapToWidth(`  Enemies Defeated: ${stats.enemiesDefeated}`, width));
+  lines.push(...wrapToWidth(`  Damage Dealt: ${stats.damageDealt}`, width));
+  lines.push(...wrapToWidth(`  Damage Taken: ${stats.damageTaken}`, width));
+  lines.push(...wrapToWidth(`  Abilities Used: ${stats.abilitiesUsed}`, width));
+  lines.push(...wrapToWidth(`  XP Earned: ${stats.xpEarned}`, width));
+  lines.push(...wrapToWidth(`  Advancements Unlocked: ${stats.unlocks}`, width));
   return lines.join('\n');
 }
 
@@ -595,6 +604,33 @@ function buildFinaleDistricts(
   return districts;
 }
 
+const EMBEDDED_DIVIDER_RE = /^\s*[\u2550\u2500=-]{10,}\s*$/;
+
+/**
+ * Normalize embedded finale blocks (formatFinaleForTerminal /
+ * formatFinaleForDirector) to the active glyph set and render width:
+ * flush-left frameRule({ width }) dividers, glyph-aware punctuation, and
+ * wrapped body lines.
+ */
+function normalizeFinaleBlock(block: string, width: number, rule: string): string[] {
+  const out: string[] = [];
+  for (const rawLine of block.split('\n')) {
+    if (rawLine.trim() === '') {
+      out.push('');
+      continue;
+    }
+    if (EMBEDDED_DIVIDER_RE.test(rawLine)) {
+      out.push(rule);
+      continue;
+    }
+    const punctuated = applyGlyphPunctuation(rawLine);
+    const lead = punctuated.match(/^ */)?.[0] ?? '';
+    const contIndent = lead.length > 0 && width - lead.length >= 16 ? lead : BODY_INDENT;
+    out.push(...wrapToWidth(punctuated, width, contIndent));
+  }
+  return out;
+}
+
 /**
  * The full end screen: banner, narrator line, the run's stats tally
  * (computeSessionStats — the audit's "Chronicle Events: 2" finale was too
@@ -609,14 +645,16 @@ export function renderSessionEnd(
   world: WorldState,
   trees: ProgressionTreeDefinition[] = [],
 ): string {
-  const rule = frameRule();
+  const width = resolveRenderWidth();
+  const rule = frameRule({ width });
+  const ascii = glyphsFor().rule === '-';
   const lines: string[] = [];
   lines.push('');
   lines.push(rule);
-  lines.push(`  ${end.kind === 'victory' ? 'VICTORY' : 'DEFEAT'}`);
+  lines.push(`  ${clipToWidth(end.kind === 'victory' ? 'VICTORY' : 'DEFEAT', Math.max(1, width - 2))}`);
   lines.push(rule);
   lines.push('');
-  lines.push(`  ${end.narratorLine}`);
+  lines.push(...wrapToWidth(`  ${applyGlyphPunctuation(end.narratorLine)}`, width));
   lines.push('');
   lines.push(renderSessionStats(computeSessionStats(world, trees)));
 
@@ -652,7 +690,7 @@ export function renderSessionEnd(
     world.meta.tick,
   );
 
-  lines.push(formatFinaleForTerminal(outline));
+  lines.push(...normalizeFinaleBlock(formatFinaleForTerminal(outline, { ascii }), width, rule));
 
   // F-2bf933bd: formatFinaleForDirector — the more structured sibling
   // (resolution class, dominant arc, duration, top-5 key moments, NPC
@@ -662,10 +700,10 @@ export function renderSessionEnd(
   // shown — "the numbers behind the story you just got."
   lines.push('');
   lines.push(rule);
-  lines.push("  THE DIRECTOR'S SUMMARY");
+  lines.push(`  ${clipToWidth("THE DIRECTOR'S SUMMARY", Math.max(1, width - 2))}`);
   lines.push(rule);
   lines.push('');
-  lines.push(formatFinaleForDirector(outline));
+  lines.push(...normalizeFinaleBlock(formatFinaleForDirector(outline, { ascii }), width, rule));
 
   return lines.join('\n');
 }

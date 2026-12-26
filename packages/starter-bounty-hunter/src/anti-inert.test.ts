@@ -183,7 +183,27 @@ describe('anti-inert: impeach', () => {
   });
 
   it('refuses when you are holding nobody', () => {
-    expect(rejection(submit(boot(), 'impeach'))).toContain('holding nobody');
+    const events = submit(boot(), 'impeach');
+    const rejected = events.find((x) => x.type === 'action.rejected');
+    expect(String(rejected?.payload.reason)).toContain('holding nobody');
+    expect(String(rejected?.payload.hint)).toContain('Collar a mark');
+    expect(rejected?.payload.candidates).toBeUndefined();
+  });
+
+  it('lists held mark candidates and hints their ids when impeaching a wrong target while holding marks (F-a6d716a8)', () => {
+    const engine = boot();
+    standWith(engine, 'rookery-runner');
+    engine.world.entities['rookery-runner'].resources.hp = 2;
+    submit(engine, 'collar', {}, ['rookery-runner']);
+
+    const events = submit(engine, 'impeach', {}, ['bludger']);
+    const rejected = events.find((x) => x.type === 'action.rejected');
+    expect(rejected).toBeDefined();
+    expect(String(rejected?.payload.reason)).toContain('you are not holding bludger');
+    expect(rejected?.payload.targetId).toBe('bludger');
+    expect(rejected?.payload.candidates).toEqual(['rookery-runner']);
+    expect(String(rejected?.payload.hint)).toContain('rookery-runner');
+    expect(String(rejected?.payload.hint)).not.toContain('Collar a mark');
   });
 });
 

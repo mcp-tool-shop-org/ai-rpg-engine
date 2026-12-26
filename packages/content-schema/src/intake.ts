@@ -801,6 +801,11 @@ export function applyContentPack(
 ): ApplyContentPackResult {
   const errors: ValidationError[] = [];
   const advisories: ValidationError[] = [];
+  const sliceAdvisories = new Set<ValidationError>();
+  const pushSliceAdvisory = (adv: ValidationError): void => {
+    sliceAdvisories.add(adv);
+    advisories.push(adv);
+  };
   const warnings: UnresolvedAiProfileWarning[] = [];
   const rejectedWarnings: UnresolvedAiProfileWarning[] = [];
   const dropped: DroppedField[] = [];
@@ -1143,7 +1148,7 @@ export function applyContentPack(
     );
     if (unplaced.length > 0) {
       const displayIds = unplaced.slice(0, 8).map((id) => sanitizeDiagnosticText(id)).join(', ');
-      advisories.push({
+      pushSliceAdvisory({
         path: 'pack.placements',
         message:
           `${unplaced.length} of ${addedEntityIds.length} converted entit${unplaced.length === 1 ? 'y has' : 'ies have'} no placement ` +
@@ -1193,7 +1198,7 @@ export function applyContentPack(
         }
       }
     } else if (playerBps.length > 1) {
-      advisories.push({
+      pushSliceAdvisory({
         path: 'pack.playerId',
         message:
           `${playerBps.length} entities declare type: 'player' (${playerBps.map((e) => sanitizeDiagnosticText(e.id)).join(', ')}) — ` +
@@ -1344,10 +1349,11 @@ export function applyContentPack(
   const byKey = new Map<string, IntakeChannel>();
   for (const ch of options.channels ?? []) {
     if (byKey.has(ch.key)) {
+      const safeKey = sanitizeDiagnosticText(ch.key);
       advisories.push({
-        path: `channels.${ch.key}`,
+        path: `channels.${safeKey}`,
         message:
-          `duplicate intake channel key "${ch.key}" — channel keys must be unique; ` +
+          `duplicate intake channel key "${safeKey}" — channel keys must be unique; ` +
           'the first channel for this key is used and later copies are ignored. ' +
           'Rename one of the copies or drop the duplicate.',
       });
@@ -1394,7 +1400,7 @@ export function applyContentPack(
       if (failedChannelKeys.has(key)) continue;
       const channel = byKey.get(key);
       if (!channel) {
-        advisories.push({
+        pushSliceAdvisory({
           path: `pack.${key}`,
           message:
             `no intake channel supplied for "${key}" — the data was NOT applied. ` +
@@ -1423,12 +1429,14 @@ export function applyContentPack(
     }
   }
 
-  const rollbackChannels = (): void => {
+  const rollbackChannels = (): boolean => {
+    let failed = false;
     for (let i = appliedChannels.length - 1; i >= 0; i--) {
       const ch = appliedChannels[i];
       try {
         ch.rollback?.(engine);
       } catch (err) {
+        failed = true;
         const safeKey = sanitizeDiagnosticText(ch.key);
         const reason = sanitizeDiagnosticText(err instanceof Error ? err.message : String(err), 200);
         errors.push({
@@ -1439,6 +1447,7 @@ export function applyContentPack(
         });
       }
     }
+    return failed;
   };
 
   let digestRefused = false;
@@ -1463,20 +1472,29 @@ export function applyContentPack(
 
   const didRollback = channelThrew || digestRefused || (atomic && errors.length > 0);
   if (didRollback) {
-    rollbackChannels();
+    const channelRollbackFailed = rollbackChannels();
     rollbackWorldState();
     dropped.length = 0;
     warnings.length = 0;
     if (rejectedWarnings.length > 0) {
       warnings.push(...rejectedWarnings);
     }
+    if (sliceAdvisories.size > 0) {
+      const kept = advisories.filter((a) => !sliceAdvisories.has(a));
+      advisories.length = 0;
+      advisories.push(...kept);
+    }
     advisories.push({
       path: 'pack',
       code: 'ATOMIC_ROLLBACK',
-      message:
-        'atomic rollback reverted all world mutations (no state was persisted); ' +
-        'dropped entries and warnings from reverted slices were cleared. ' +
-        'Fix the reported errors or pass { atomic: false } to allow partial application.',
+      message: channelRollbackFailed
+        ? 'atomic rollback reverted world state mutations, but one or more external intake channel rollbacks failed ' +
+          '(external module registries may remain partially mutated); ' +
+          'dropped entries, warnings, and slice advisories from reverted slices were cleared. ' +
+          'Inspect the channel_rollback_failed error(s) above and fix the reported errors or pass { atomic: false } to allow partial application.'
+        : 'atomic rollback reverted all world mutations (no state was persisted); ' +
+          'dropped entries, warnings, and slice advisories from reverted slices were cleared. ' +
+          'Fix the reported errors or pass { atomic: false } to allow partial application.',
     });
   }
 
@@ -1484,10 +1502,11 @@ export function applyContentPack(
   // silence there is how a consumer discovers a typo six hours later.
   for (const ch of options.channels ?? []) {
     if (!(MODULE_INTAKE_KEYS as readonly string[]).includes(ch.key)) {
+      const safeKey = sanitizeDiagnosticText(ch.key);
       advisories.push({
-        path: `channels.${ch.key}`,
+        path: `channels.${safeKey}`,
         message:
-          `channel key "${ch.key}" is not a recognised module-intake key ` +
+          `channel key "${safeKey}" is not a recognised module-intake key ` +
           `(${MODULE_INTAKE_KEYS.join(', ')}) — it will never be consulted.`,
       });
     }

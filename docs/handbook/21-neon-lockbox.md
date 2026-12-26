@@ -1,6 +1,6 @@
 # Chapter 21 — Neon Lockbox (Cyberpunk Demo)
 
-> Part VI — Starter Worlds
+> Part VI — Starter Examples
 
 A walkthrough of the cyberpunk starter.
 

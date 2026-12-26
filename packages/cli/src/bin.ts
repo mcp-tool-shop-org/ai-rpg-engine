@@ -186,11 +186,11 @@ export function parseRunArgs(runArgs: string[]): ParsedRunArgs {
       }
       seenSeed = true;
       const raw = arg === '--seed' ? runArgs[++i] : arg.slice('--seed='.length);
-      if (raw === undefined || raw === '' || !/^\d+$/.test(raw) || Number(raw) > MAX_SEED) {
+      if (raw === undefined || raw.trim() === '' || !/^\d+$/.test(raw) || Number(raw) > MAX_SEED) {
         return {
           ok: false,
           code: 'INVALID_SEED',
-          message: `--seed must be a non-negative integer (0-${MAX_SEED}), got ${raw === undefined || raw === '' ? '(missing)' : `"${raw}"`}.`,
+          message: `--seed must be a non-negative integer (0-${MAX_SEED}), got ${raw === undefined || raw.trim() === '' ? '(missing)' : `"${raw}"`}.`,
           hint: `Pass the whole number a previous session printed, e.g. --seed 482913 or --seed=482913.`,
         };
       }
@@ -206,11 +206,11 @@ export function parseRunArgs(runArgs: string[]): ParsedRunArgs {
       }
       seenPack = true;
       const raw = arg === '--pack' ? runArgs[++i] : arg.slice('--pack='.length);
-      if (raw === undefined || raw === '' || raw.startsWith('-')) {
+      if (raw === undefined || raw.trim() === '' || raw.startsWith('-')) {
         return {
           ok: false,
           code: 'INVALID_PACK',
-          message: `--pack must be a bundled starter id, got ${raw === undefined || raw === '' ? '(missing)' : `"${raw}"`}.`,
+          message: `--pack must be a bundled starter id, got ${raw === undefined || raw.trim() === '' ? '(missing)' : `"${raw}"`}.`,
           hint: `Installed packs: ${allPacks.map((p) => p.meta.id).join(', ')}. e.g. --pack chapel-threshold.`,
         };
       }
@@ -435,7 +435,7 @@ async function main() {
       const json = jsonFlag.ok && jsonFlag.json;
       if (!jsonFlag.ok) {
         console.error(`  ${glyphsFor().errorMark} [INVALID_FLAG] Unknown flag "${sanitizeDiagnosticText(jsonFlag.token)}".`);
-        console.error('  Hint: inspect-save accepts an optional <path> and --json.');
+        console.error('  Hint: inspect-save accepts an optional <path>, --json, --ascii, and --plain.');
         closeReadline();
         process.exit(1);
         return;
@@ -448,11 +448,11 @@ async function main() {
             ok: false,
             code: 'INVALID_FLAG',
             message: `Unknown flag "${arg}".`,
-            hint: 'inspect-save accepts an optional <path> and --json.',
+            hint: 'inspect-save accepts an optional <path>, --json, --ascii, and --plain.',
           }));
         } else {
           console.error(`  ${glyphsFor().errorMark} [INVALID_FLAG] Unknown flag "${sanitizeDiagnosticText(arg)}".`);
-          console.error('  Hint: inspect-save accepts an optional <path> and --json.');
+          console.error('  Hint: inspect-save accepts an optional <path>, --json, --ascii, and --plain.');
         }
         closeReadline();
         process.exit(1);
@@ -1090,8 +1090,10 @@ async function runGame(runArgs: string[] = []) {
     } catch (err) {
       if (err instanceof PackLoadError) {
         const mark = glyphsFor().errorMark;
-        console.error(`  ${mark} [${err.code}] ${applyGlyphPunctuation(err.message)}`);
-        console.error(`  Hint: ${applyGlyphPunctuation(err.hint)}`);
+        console.error(
+          `  ${mark} [${sanitizeDiagnosticText(err.code, 64)}] ${sanitizeDiagnosticText(applyGlyphPunctuation(err.message), 1024)}`,
+        );
+        console.error(`  Hint: ${sanitizeDiagnosticText(applyGlyphPunctuation(err.hint), 1024)}`);
         closeReadline();
         process.exit(1);
       }
@@ -2237,8 +2239,10 @@ export async function replayGame(args: string[] = []): Promise<Session | number>
       } catch (err) {
         if (err instanceof PackLoadError) {
           const mark = glyphsFor().errorMark;
-          console.error(`  ${mark} [${err.code}] ${applyGlyphPunctuation(err.message)}`);
-          console.error(`  Hint: ${applyGlyphPunctuation(err.hint)}`);
+          console.error(
+            `  ${mark} [${sanitizeDiagnosticText(err.code, 64)}] ${sanitizeDiagnosticText(applyGlyphPunctuation(err.message), 1024)}`,
+          );
+          console.error(`  Hint: ${sanitizeDiagnosticText(applyGlyphPunctuation(err.hint), 1024)}`);
           return 1;
         }
         throw err;
@@ -2282,8 +2286,10 @@ export async function replayGame(args: string[] = []): Promise<Session | number>
     session = restoreSessionFromSave(pack, data);
   } catch (e) {
     if (e instanceof SaveLoadError) {
-      console.error(`  Cannot load save [${e.code}]: ${e.message}`);
-      console.error(`  Hint: ${e.hint}`);
+      console.error(
+        `  Cannot load save [${sanitizeDiagnosticText(e.code, 64)}]: ${sanitizeDiagnosticText(applyGlyphPunctuation(e.message), 1024)}`,
+      );
+      console.error(`  Hint: ${sanitizeDiagnosticText(applyGlyphPunctuation(e.hint), 1024)}`);
       return 1;
     }
     throw e;
@@ -2292,11 +2298,11 @@ export async function replayGame(args: string[] = []): Promise<Session | number>
 
   const engine = session.engine;
   console.log(`  Final tick: ${engine.tick}`);
-  console.log(`  Player location: ${engine.world.locationId}`);
+  console.log(`  Player location: ${sanitizeDiagnosticText(engine.world.locationId, 120)}`);
   const player = engine.world.entities[engine.store.state.playerId];
   if (player) {
     const resDisplay = Object.entries(player.resources)
-      .map(([k, v]) => `${k}: ${v}`)
+      .map(([k, v]) => `${sanitizeDiagnosticText(k, 64)}: ${sanitizeDiagnosticText(v, 64)}`)
       .join('  ');
     console.log(`  ${resDisplay}`);
   }

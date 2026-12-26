@@ -1,4 +1,4 @@
-# Build a Combat Pack Profile
+# Chapter 55 — Build a Combat Pack Profile
 
 This chapter teaches pack authors how to give a world its combat identity using the builder helpers shipped in `@ai-rpg-engine/modules`.
 

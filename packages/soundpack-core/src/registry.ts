@@ -288,8 +288,11 @@ function cloneEntry(entry: SoundEntry): SoundEntry {
     mood: Array.isArray(entry.mood) ? [...entry.mood] : [],
     variants: Array.isArray(entry.variants) ? [...entry.variants] : [],
   };
-  if (entry.hashes) cloned.hashes = { ...entry.hashes };
-  else delete cloned.hashes;
+  if (entry.hashes && typeof entry.hashes === 'object' && !Array.isArray(entry.hashes)) {
+    cloned.hashes = { ...entry.hashes };
+  } else {
+    delete cloned.hashes;
+  }
   return cloned;
 }
 

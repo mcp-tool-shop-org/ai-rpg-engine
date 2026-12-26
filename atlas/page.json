@@ -208,32 +208,72 @@
   ],
   "changes": {
     "fileCounts": {
-      "added": 0,
+      "added": 2,
       "assigned": 0,
-      "changed": 2,
+      "changed": 198,
       "moved": 0,
-      "parts": 2,
+      "parts": 20,
       "removed": 0,
       "unassigned": 0
     },
     "items": [
       {
-        "kind": "landing",
-        "sentence": "package.json is now also read by packages/core/src/event-vocabulary.test.ts.",
+        "kind": "door",
+        "sentence": "CI runs 2 more files than before.",
         "subjects": [
-          "package.json",
-          "packages/core/src/event-vocabulary.test.ts"
+          ".github/workflows/ci.yml"
         ]
       },
       {
+        "kind": "door",
+        "sentence": "Release runs 2 more files than before.",
+        "subjects": [
+          ".github/workflows/release.yml"
+        ]
+      },
+      {
+        "kind": "landing",
+        "sentence": "packages/cli/ is now also read by packages/cli/src/wave17-visual-polish.test.ts.",
+        "subjects": [
+          "packages/cli/",
+          "packages/cli/src/wave17-visual-polish.test.ts"
+        ]
+      },
+      {
+        "kind": "sequence",
+        "sentence": "In packages/cli/src/bin.ts, `main` gained a step, `sanitizeDiagnosticText`, before `applyGlyphPunctuation`.",
+        "subjects": [
+          "packages/cli/src/bin.ts"
+        ]
+      },
+      {
+        "kind": "sequence",
+        "sentence": "In packages/cli/src/bin.ts, `main` gained a step, `sanitizeDiagnosticText`, before `applyGlyphPunctuation`.",
+        "subjects": [
+          "packages/cli/src/bin.ts"
+        ]
+      },
+      {
+        "kind": "sequence",
+        "sentence": "In packages/cli/src/bin.ts, `main` gained a step, `applyGlyphPunctuation`, before `sanitizeDiagnosticText`.",
+        "subjects": [
+          "packages/cli/src/bin.ts"
+        ]
+      },
+      {
+        "kind": "sequence",
+        "sentence": "And 5 more changes to the order of work.",
+        "subjects": []
+      },
+      {
         "kind": "counts",
-        "sentence": "2 files changed content, across 2 parts.",
+        "sentence": "2 files added and 198 changed content, across 20 parts.",
         "subjects": []
       }
     ],
     "since": {
-      "commit": "934ca67cc5835186d448451e723e93f812af82a3",
-      "generatedAt": "2026-12-26T03:21:09.638Z"
+      "commit": "d1a23b3d7edc97339a649aeee0c6b6e78da7906a",
+      "generatedAt": "2026-12-26T03:24:19.844Z"
     },
     "unchanged": false
   },
@@ -319,9 +359,9 @@
     "Window: 180 days; a pair counts from 10 shared commits, since 62 source files reach 10 revisions; the floor falls to 3 when fewer than 20 do."
   ],
   "changesTogetherWithTests": 12,
-  "commit": "d1a23b3d7edc97339a649aeee0c6b6e78da7906a",
+  "commit": "6069a9b794c4161011a5c35f4c7b1df95b1827af",
   "defaultBranch": "main",
-  "derived": "40 parts, mostly TypeScript (857 files), JavaScript (14), GDScript (3), CSS (2) and Astro (1). Work enters through 7 doors; CI and Release each reach 35 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.",
+  "derived": "40 parts, mostly TypeScript (859 files), JavaScript (14), GDScript (3), CSS (2) and Astro (1). Work enters through 7 doors; CI and Release each reach 35 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.",
   "doors": [
     {
       "builds": [
@@ -381,7 +421,7 @@
         {
           "boundary": "cli",
           "depth": 0,
-          "files": 79
+          "files": 80
         },
         {
           "boundary": "content-schema",
@@ -416,7 +456,7 @@
         {
           "boundary": "modules",
           "depth": 0,
-          "files": 183
+          "files": 184
         },
         {
           "boundary": "ollama",
@@ -690,8 +730,8 @@
         "scripts/gates.test.ts",
         "templates/starter/src/starter.test.ts"
       ],
-      "runsCount": 433,
-      "runsMore": 430,
+      "runsCount": 435,
+      "runsMore": 432,
       "sends": [
         "uploads coverage to Codecov"
       ],
@@ -760,7 +800,7 @@
         {
           "boundary": "cli",
           "depth": 0,
-          "files": 79
+          "files": 80
         },
         {
           "boundary": "content-schema",
@@ -795,7 +835,7 @@
         {
           "boundary": "modules",
           "depth": 0,
-          "files": 183
+          "files": 184
         },
         {
           "boundary": "ollama",
@@ -1069,8 +1109,8 @@
         "scripts/gates.test.ts",
         "templates/starter/src/starter.test.ts"
       ],
-      "runsCount": 433,
-      "runsMore": 430,
+      "runsCount": 435,
+      "runsMore": 432,
       "sends": [
         "publishes workspace packages to npm and a container image (on a run by hand, only with dry_run false)"
       ],
@@ -1625,7 +1665,7 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-26T03:24:19.844Z",
+  "generatedAt": "2026-12-26T03:50:56.460Z",
   "limits": [
     "6 imports could not be resolved: `fixtures/verify_state_digest_vectors.gd` imports `res://framing.gd`; `fixtures/verify_state_digest_vectors.gd` imports `res://sidecar_client.gd`; `packages/cli/src/external-pack.ts` imports a path built at run time; and 3 more.",
     "7 writes and 45 reads use paths built at run time and are not named here.",
@@ -1635,8 +1675,8 @@
     "13 writes and 9 reads go to the directory the command is run in, not to this repository.",
     "7 writes and 3 reads go to a temporary directory, not to this repository.",
     "7 commands are built at run time and not followed, 4 of them in tests.",
-    "CI runs or checks 474 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 474.",
-    "Release runs or checks 474 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 474."
+    "CI runs or checks 476 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 476.",
+    "Release runs or checks 476 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 476."
   ],
   "mainDoor": ".github/workflows/ci.yml",
   "partLabels": {
@@ -1729,7 +1769,7 @@
               "phrase": "`map`"
             }
           ],
-          "when": "raw === undefined || raw === '' || raw.startsWith('-')"
+          "when": "raw === undefined || raw.trim() === '' || raw.startsWith('-…"
         },
         {
           "steps": [
@@ -1801,23 +1841,16 @@
         {
           "steps": [
             {
-              "count": 4,
-              "name": null,
+              "name": "glyphsFor",
               "part": "terminal-ui",
               "partLabel": "terminal-ui",
-              "phrase": "`index.ts`"
+              "phrase": "`glyphsFor`"
             },
             {
-              "name": "promptMenu",
-              "part": "cli",
-              "partLabel": "cli",
-              "phrase": "`promptMenu`"
-            },
-            {
-              "name": "sanitizeDiagnosticText",
-              "part": "content-schema",
-              "partLabel": "content-schema",
-              "phrase": "`sanitizeDiagnosticText`"
+              "name": "resolveRenderWidth",
+              "part": "terminal-ui",
+              "partLabel": "terminal-ui",
+              "phrase": "`resolveRenderWidth`"
             }
           ],
           "when": "restorable.length === 1"
@@ -1883,10 +1916,34 @@
           "phrase": "`glyphsFor`"
         },
         {
+          "name": "sanitizeDiagnosticText",
+          "part": "content-schema",
+          "partLabel": "content-schema",
+          "phrase": "`sanitizeDiagnosticText`"
+        },
+        {
           "name": "applyGlyphPunctuation",
           "part": "terminal-ui",
           "partLabel": "terminal-ui",
           "phrase": "`applyGlyphPunctuation`"
+        },
+        {
+          "name": "sanitizeDiagnosticText",
+          "part": "content-schema",
+          "partLabel": "content-schema",
+          "phrase": "`sanitizeDiagnosticText`"
+        },
+        {
+          "name": "applyGlyphPunctuation",
+          "part": "terminal-ui",
+          "partLabel": "terminal-ui",
+          "phrase": "`applyGlyphPunctuation`"
+        },
+        {
+          "name": "sanitizeDiagnosticText",
+          "part": "content-schema",
+          "partLabel": "content-schema",
+          "phrase": "`sanitizeDiagnosticText`"
         },
         {
           "name": "closeReadline",
@@ -1917,41 +1974,41 @@
   ],
   "summary": null,
   "summaryFrom": null,
-  "testFiles": 431,
+  "testFiles": 433,
   "testedBy": {
     "asset-registry": 8,
     "audio-director": 3,
-    "campaign-memory": 9,
-    "character-creation": 125,
+    "campaign-memory": 10,
+    "character-creation": 126,
     "character-profile": 13,
-    "cli": 50,
-    "content-schema": 227,
-    "core": 316,
-    "equipment": 180,
+    "cli": 51,
+    "content-schema": 229,
+    "core": 318,
+    "equipment": 182,
     "image-gen": 7,
     "ledger-adapter": 18,
-    "modules": 266,
+    "modules": 268,
     "ollama": 41,
-    "pack-registry": 113,
+    "pack-registry": 114,
     "presentation": 6,
     "rumor-system": 3,
     "scripts": 1,
     "sidecar": 20,
     "soundpack-core": 8,
     "starter": 3,
-    "starter-bounty-hunter": 42,
-    "starter-colony": 47,
-    "starter-cyberpunk": 52,
-    "starter-detective": 48,
-    "starter-fantasy": 61,
-    "starter-gladiator": 54,
-    "starter-merchant": 49,
-    "starter-pirate": 50,
-    "starter-ronin": 51,
-    "starter-vampire": 49,
-    "starter-weird-west": 49,
-    "starter-zombie": 48,
-    "terminal-ui": 43
+    "starter-bounty-hunter": 43,
+    "starter-colony": 48,
+    "starter-cyberpunk": 53,
+    "starter-detective": 49,
+    "starter-fantasy": 62,
+    "starter-gladiator": 55,
+    "starter-merchant": 50,
+    "starter-pirate": 51,
+    "starter-ronin": 52,
+    "starter-vampire": 50,
+    "starter-weird-west": 50,
+    "starter-zombie": 49,
+    "terminal-ui": 44
   },
   "testedCodeParts": 33,
   "unnamedWrites": 7,

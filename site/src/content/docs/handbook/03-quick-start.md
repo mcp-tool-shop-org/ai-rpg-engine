@@ -48,7 +48,7 @@ Players interact with the world through commands.
 
 Commands can be typed directly:
 
-```
+```text
 move crypt
 inspect altar
 speak pilgrim

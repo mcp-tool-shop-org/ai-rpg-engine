@@ -30,7 +30,7 @@ A content pack is the **simulation**: zones, who is in them, gates, items given 
 
 Content goes through three stages before it reaches the engine:
 
-```
+```text
 schema validation → cross-reference validation → compiled content bundle
 ```
 

@@ -227,14 +227,21 @@ describe('consign — the obligation lifecycle', () => {
     expect(engine.world.entities.factor.inventory).toContain('bale-of-flax');
   });
 
-  it('refuses at or past the seizure threshold — too encumbered to promise more', () => {
+  it('refuses at or past the seizure threshold — too encumbered to promise more (F-8fa0d2db)', () => {
+    const lien = SEIZURE_THRESHOLD + 5;
     const engine = harness(factor({
-      resources: { hp: 14, maxHp: 14, stamina: 10, coin: 40, liquidity: 45, lien: SEIZURE_THRESHOLD },
+      resources: { hp: 14, maxHp: 14, stamina: 10, coin: 40, liquidity: 45, lien },
     }));
     engine.submitAction('consign', { parameters: { itemId: 'bale-of-flax' }, targetIds: ['broker-inaya'] });
 
     expect(getOpenObligations(engine.world)).toHaveLength(0);
-    expect(eventsOfType(engine, 'action.rejected')).toHaveLength(1);
+    const rejections = eventsOfType(engine, 'action.rejected');
+    expect(rejections).toHaveLength(1);
+    expect(String(rejections[0].payload.reason)).toContain('too encumbered to consign');
+    expect(String(rejections[0].payload.reason)).toContain(`(${lien}/${SEIZURE_THRESHOLD})`);
+    expect(String(rejections[0].payload.hint)).toContain(`Bring your lien below ${SEIZURE_THRESHOLD}`);
+    expect(rejections[0].payload.lien).toBe(lien);
+    expect(rejections[0].payload.threshold).toBe(SEIZURE_THRESHOLD);
   });
 
   it('refuses goods not in hand and reports <item-id> <broker-id> with carried candidates (F-1ffa1053)', () => {

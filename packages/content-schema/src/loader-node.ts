@@ -187,7 +187,7 @@ export function loadContentFromFile(
   const ok = errors.length === 0;
   const summary = ok
     ? structural.summary
-    : `Content invalid (${errors.length} errors):\n${formatErrors({ ok: false, errors })}` +
+    : `Content invalid (${errors.length} error${errors.length === 1 ? '' : 's'}):\n${formatErrors({ ok: false, errors })}` +
       (!structural.ok
         ? '\nNote: cross-reference validation (validateRefs / validateGameContent) was skipped due to structural errors above — fix them and re-run to check references.'
         : '');

@@ -663,11 +663,15 @@ export function auditEncounters(
       });
       for (const bp of bossParticipants) {
         if (!bossMap.has(bp.entityId)) {
+          const bossName = entities[bp.entityId]?.name;
+          const bossLabel = bossName && bossName !== bp.entityId
+            ? `${bossName} (${bp.entityId})`
+            : bp.entityId;
           warnings.push({
             encounterId: enc.id,
             severity: 'advisory',
             category: 'boss-structure',
-            message: `Boss '${bp.entityId}' has no BossDefinition — phases won't trigger`,
+            message: `Boss '${bossLabel}' has no BossDefinition — phases won't trigger`,
           });
         }
       }
@@ -930,13 +934,17 @@ export function formatBossProfileForDirector(
 }
 
 /** Format a tactical expectation for display */
-export function formatTacticalExpectation(expectation: TacticalExpectation): string {
+export function formatTacticalExpectation(
+  expectation: TacticalExpectation,
+  opts?: { ascii?: boolean },
+): string {
+  const norm = (s: string) => (opts?.ascii ? s.replace(/\u2014/g, '--') : s);
   const lines: string[] = [];
   lines.push(`Role: ${expectation.role}`);
-  lines.push(`  Behavior: ${expectation.likelyBehavior}`);
-  lines.push(`  Threat: ${expectation.playerThreat}`);
-  lines.push(`  Counter: ${expectation.counterHint}`);
-  lines.push(`  Position: ${expectation.positionTendency} | Morale: ${expectation.moraleProfile}`);
+  lines.push(`  Behavior: ${norm(expectation.likelyBehavior)}`);
+  lines.push(`  Threat: ${norm(expectation.playerThreat)}`);
+  lines.push(`  Counter: ${norm(expectation.counterHint)}`);
+  lines.push(`  Position: ${norm(expectation.positionTendency)} | Morale: ${norm(expectation.moraleProfile)}`);
   return lines.join('\n');
 }
 
@@ -946,6 +954,7 @@ export function formatCombatSummaryForDirector(
   opts?: { ascii?: boolean },
 ): string {
   const divider = opts?.ascii ? '-'.repeat(50) : DIVIDER;
+  const norm = (s: string) => (opts?.ascii ? s.replace(/\u2014/g, '--') : s);
   const lines: string[] = [];
   lines.push(divider);
   lines.push('Combat Content Summary');
@@ -985,7 +994,7 @@ export function formatCombatSummaryForDirector(
   if (summary.advisories.length > 0) {
     lines.push('  Advisories:');
     for (const a of summary.advisories) {
-      lines.push(`    ~ ${a}`);
+      lines.push(`    ~ ${norm(a)}`);
     }
   }
   lines.push(divider);
@@ -1049,6 +1058,7 @@ export function formatAuditForDirector(
   opts?: { ascii?: boolean },
 ): string {
   const divider = opts?.ascii ? '-'.repeat(50) : DIVIDER;
+  const norm = (s: string) => (opts?.ascii ? s.replace(/\u2014/g, '--') : s);
   const lines: string[] = [];
   lines.push(divider);
   lines.push(`Combat Audit: ${audit.totalEncounters} encounters, ${audit.totalWarnings} warnings, ${audit.totalAdvisories} advisories`);
@@ -1059,7 +1069,7 @@ export function formatAuditForDirector(
     lines.push(`  ${result.encounterName} (${result.encounterId}):`);
     for (const w of result.warnings) {
       const icon = w.severity === 'warning' ? '!' : w.severity === 'advisory' ? '~' : 'i';
-      lines.push(`    [${icon}] ${w.message}`);
+      lines.push(`    [${icon}] ${norm(w.message)}`);
     }
   }
 
@@ -1067,7 +1077,7 @@ export function formatAuditForDirector(
     lines.push('  Project-level:');
     for (const w of audit.projectAdvisories) {
       const icon = w.severity === 'warning' ? '!' : w.severity === 'advisory' ? '~' : 'i';
-      lines.push(`    [${icon}] ${w.message}`);
+      lines.push(`    [${icon}] ${norm(w.message)}`);
     }
   }
 

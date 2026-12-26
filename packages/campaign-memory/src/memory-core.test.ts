@@ -1139,4 +1139,39 @@ describe('Wave 11 regressions — F-33ae9122, F-27c8f567, F-bbd56e56', () => {
     expect(asciiLines.some((l) => l.includes('Guard -> Aldric'))).toBe(true);
     expect(asciiLines.some((l) => l.includes('→'))).toBe(false);
   });
+
+  it('F-f3de2331 & F-922be00c: normalizes -0.00 axes and strips multi-colon namespace prefixes in formatNpcAttitudes', () => {
+    const engine = makeEngine();
+    engine.world.modules[CAMPAIGN_MEMORY_STATE_KEY] = {
+      journal: { version: 1, records: [] },
+      banks: {
+        'faction:npc:iron_guard': {
+          version: 1,
+          entityId: 'faction:npc:iron_guard',
+          subjects: {
+            'realm:pc:aldric_vale': {
+              subjectId: 'realm:pc:aldric_vale',
+              memories: [],
+              relationship: {
+                trust: -0.001,
+                fear: -0,
+                admiration: -0.004,
+                familiarity: 0.001,
+              },
+              lastInteractionTick: 1,
+              interactionCount: 1,
+            },
+          },
+        },
+      },
+    };
+    const lines = formatNpcAttitudes(engine.world);
+    expect(lines).toEqual([
+      'Iron Guard → Aldric Vale: trust 0.00, fear 0.00, admiration 0.00, familiarity 0.00',
+    ]);
+    const asciiLines = formatNpcAttitudes(engine.world, { ascii: true });
+    expect(asciiLines).toEqual([
+      'Iron Guard -> Aldric Vale: trust 0.00, fear 0.00, admiration 0.00, familiarity 0.00',
+    ]);
+  });
 });

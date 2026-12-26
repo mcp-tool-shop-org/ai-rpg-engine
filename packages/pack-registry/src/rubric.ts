@@ -84,10 +84,12 @@ function checkDistinctVerbs(pack: PackEntry, others: PackEntry[]): RubricCheck {
     otherVerbSets.every((set) => !set.has(v)),
   );
 
+  const safeNonBase = nonBaseVerbs.map((v) => sanitizeDiagnosticText(v));
+  const safeTrulyUnique = trulyUnique.map((v) => sanitizeDiagnosticText(v));
   let detail: string;
   if (trulyUnique.length >= 1) {
-    detail = `${nonBaseVerbs.length} non-base verb(s): ${nonBaseVerbs.join(', ')}. ` +
-      `${trulyUnique.length} unique across catalog: ${trulyUnique.join(', ')}`;
+    detail = `${nonBaseVerbs.length} non-base verb(s): ${safeNonBase.join(', ')}. ` +
+      `${trulyUnique.length} unique across catalog: ${safeTrulyUnique.join(', ')}`;
   } else if (nonBaseVerbs.length >= 1) {
     const sharedWith = [
       ...new Set(
@@ -97,7 +99,7 @@ function checkDistinctVerbs(pack: PackEntry, others: PackEntry[]): RubricCheck {
       ),
     ];
     const suffix = sharedWith.length > 0 ? ` (${sharedWith.join(', ')})` : '';
-    detail = `${nonBaseVerbs.length} non-base verb(s) (${nonBaseVerbs.join(', ')}) but all are shared with other packs${suffix}`;
+    detail = `${nonBaseVerbs.length} non-base verb(s) (${safeNonBase.join(', ')}) but all are shared with other packs${suffix}`;
   } else {
     detail = 'No verbs beyond base set';
   }
@@ -121,11 +123,12 @@ function checkDistinctResourcePressure(pack: PackEntry): RubricCheck {
   }
   const nonHp = own.ids.filter((id) => id !== 'hp');
 
+  const safeNonHp = nonHp.map((id) => sanitizeDiagnosticText(id));
   return {
     dimension: 'distinct-resource-pressure',
     passed: nonHp.length >= 1,
     detail: nonHp.length >= 1
-      ? `Non-HP resources: ${nonHp.join(', ')}`
+      ? `Non-HP resources: ${safeNonHp.join(', ')}`
       : 'Only HP resource defined',
   };
 }
@@ -151,12 +154,13 @@ function checkDistinctFactionTopology(pack: PackEntry): RubricCheck {
       d.controllingFaction.length > 0,
   );
   const factions = [...new Set(controlled.map((d) => d.controllingFaction))];
+  const safeFactions = factions.map((f) => sanitizeDiagnosticText(f));
   const passed = controlled.length >= 1;
 
   let detail: string;
   if (passed) {
     detail = `${districts.length} district(s), ${controlled.length} faction-controlled ` +
-      `(factions: ${factions.join(', ')})`;
+      `(factions: ${safeFactions.join(', ')})`;
   } else if (districts.length >= 1) {
     detail = `${districts.length} district(s) declared but none has a controllingFaction`;
   } else {
@@ -193,7 +197,7 @@ function checkDistinctPresentationRule(pack: PackEntry, others: PackEntry[]): Ru
     return packTones.size === oTones.size && [...packTones].every((t) => oTones.has(t));
   });
   const isDuplicate = colliding.length > 0;
-  const toneList = [...packTones].join(', ');
+  const toneList = [...packTones].map((t) => sanitizeDiagnosticText(t)).join(', ');
   const collidingIds = [...new Set(colliding.map(otherPackLabel))];
 
   return {
@@ -241,9 +245,11 @@ function checkDistinctFailureMode(pack: PackEntry, others: PackEntry[]): RubricC
     otherFailureSets.every((set) => !set.has(id)),
   );
 
+  const safeFailureIds = failureIds.map((id) => sanitizeDiagnosticText(id));
+  const safeTrulyUnique = trulyUnique.map((id) => sanitizeDiagnosticText(id));
   let detail: string;
   if (trulyUnique.length >= 1) {
-    detail = `Unique pressure resource(s) across catalog: ${trulyUnique.join(', ')}`;
+    detail = `Unique pressure resource(s) across catalog: ${safeTrulyUnique.join(', ')}`;
   } else if (failureIds.length >= 1) {
     const sharedWith = [
       ...new Set(
@@ -253,7 +259,7 @@ function checkDistinctFailureMode(pack: PackEntry, others: PackEntry[]): RubricC
       ),
     ];
     const suffix = sharedWith.length > 0 ? ` (${sharedWith.join(', ')})` : '';
-    detail = `Pressure resource(s) (${failureIds.join(', ')}) all shared with other packs${suffix}`;
+    detail = `Pressure resource(s) (${safeFailureIds.join(', ')}) all shared with other packs${suffix}`;
   } else {
     detail = 'No distinct failure pressure beyond HP/stamina';
   }
@@ -288,7 +294,7 @@ function checkDistinctNarrativeFantasy(pack: PackEntry, others: PackEntry[]): Ru
   }
   const uniqueGenres = [...new Set(own.values)].sort();
   const genreKey = canonicalGenreKey(uniqueGenres);
-  const displayGenres = uniqueGenres.join('+');
+  const displayGenres = uniqueGenres.map((g) => sanitizeDiagnosticText(g)).join('+');
   const colliding = others.filter(
     (o) => canonicalGenreKey(stringArray(o?.meta?.genres).values) === genreKey,
   );

@@ -328,9 +328,9 @@ async function packageVersion(): Promise<string> {
   }
 }
 
-/** Description column starts at index 30 (`  ` + padEnd(28)). Shared by the
- *  main banner and `ai session` so signatures/copy cannot drift (F-ef949bc5). */
-const HELP_SIG_WIDTH = 28;
+/** Description column starts at index 34 (`  ` + padEnd(32)). Shared by the
+ *  main banner and `ai session` so signatures/copy cannot drift (F-ef949bc5, F-64d4f4b0). */
+const HELP_SIG_WIDTH = 32;
 
 const SESSION_COMMANDS: ReadonlyArray<{ signature: string; description: string }> = [
   { signature: 'session start <name>', description: 'Start a named design session' },
@@ -341,7 +341,7 @@ const SESSION_COMMANDS: ReadonlyArray<{ signature: string; description: string }
   { signature: 'session import [path]', description: 'Import pack JSON / YAML ids' },
   { signature: 'session end', description: 'Archive and end the session' },
   { signature: 'session add-theme <text>', description: 'Add a theme to the active session' },
-  { signature: 'session add-constraint <t>', description: 'Add a constraint to the active session' },
+  { signature: 'session add-constraint <text>', description: 'Add a constraint to the active session' },
   { signature: 'session doctor', description: 'Health check the session file' },
   { signature: 'session resolve <code>', description: 'Resolve an open issue by code' },
   { signature: 'session history [limit]', description: 'Show session event timeline' },
@@ -360,8 +360,32 @@ export function formatSessionCommandList(heading: string): string {
   return lines.join('\n');
 }
 
+const FLAG_SIG_WIDTH = 22;
+const FLAG_DESC_COL = 4 + FLAG_SIG_WIDTH;
+const FLAG_MAX_COL = 80;
+
 function flagRow(flag: string, description: string): string {
-  return `    ${flag.padEnd(22)}${description}`;
+  const prefix = `    ${flag.padEnd(FLAG_SIG_WIDTH)}`;
+  const maxDescWidth = FLAG_MAX_COL - FLAG_DESC_COL;
+  if (description.length <= maxDescWidth) {
+    return `${prefix}${description}`;
+  }
+  const indent = ' '.repeat(FLAG_DESC_COL);
+  const words = description.split(/\s+/);
+  const wrapped: string[] = [];
+  let line = '';
+  for (const word of words) {
+    if (!line) {
+      line = word;
+    } else if (line.length + 1 + word.length <= maxDescWidth) {
+      line += ` ${word}`;
+    } else {
+      wrapped.push(line);
+      line = word;
+    }
+  }
+  if (line) wrapped.push(line);
+  return wrapped.map((chunk, idx) => `${idx === 0 ? prefix : indent}${chunk}`).join('\n');
 }
 
 /** Exported for tests (F-ef949bc5). */
@@ -434,10 +458,10 @@ export function formatCliHelp(version: string): string {
     '',
     'Chat:',
     helpRow('chat [--write]', 'Interactive conversational design assistant'),
-    helpRow('models', 'List installed Ollama models'),
     helpRow('', '--write enables transcript save (JSONL)'),
     helpRow('', 'Default: .ai-transcripts/<session>-<date>.jsonl'),
     helpRow('', '--write <path> saves to that path (sandboxed to the project root)'),
+    helpRow('models', 'List installed Ollama models'),
     '',
     'Flags (global):',
     flagRow('--model <name>', 'Ollama model (default: qwen2.5-coder)'),
@@ -666,16 +690,34 @@ async function runCliInner(args: string[]): Promise<void> {
         return;
       }
       case 'history': {
+        let limit = 20;
+        const rawLimit = args[2];
+        if (rawLimit !== undefined && !rawLimit.startsWith('--') && !/^-[a-zA-Z]/.test(rawLimit)) {
+          const parsed = Number(rawLimit);
+          if (!/^\d+$/.test(rawLimit) || !Number.isSafeInteger(parsed) || parsed <= 0) {
+            throw new CliError(
+              'INVALID_FLAG',
+              `session history expects a positive integer limit, got "${rawLimit}"`,
+              'Example: ai session history 20',
+            );
+          }
+          limit = parsed;
+        }
         const session = await loadSession(projectRoot);
         if (!session) { console.error('No active session.'); process.exit(1); }
-        const limitArg = args[2] ? parseInt(args[2], 10) : 20;
-        const limit = isNaN(limitArg) ? 20 : limitArg;
         console.log(formatSessionHistory(session, limit));
         return;
       }
-      default:
+      case '':
+      case 'help':
         console.log(formatSessionCommandList('Session commands:'));
         return;
+      default:
+        throw new CliError(
+          'UNKNOWN_COMMAND',
+          `Unknown session subcommand "${sub}"`,
+          'Run "ai session help" to list session subcommands.',
+        );
     }
   }
 

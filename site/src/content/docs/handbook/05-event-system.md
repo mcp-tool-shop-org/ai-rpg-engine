@@ -35,7 +35,7 @@ Each event carries a standard shape:
 
 Events follow the pattern: `domain.object.verb`
 
-```
+```text
 combat.contact.hit       — an attack connected
 combat.entity.defeated   — an entity's HP reached zero
 status.applied           — a status effect was added

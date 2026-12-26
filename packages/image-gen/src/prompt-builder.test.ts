@@ -57,6 +57,17 @@ describe('buildPortraitPrompt', () => {
     expect(prompt).toContain('pixel art retro');
   });
 
+  it('omits trailing comma when style is empty string and skips empty background (F-b60f6ba9)', () => {
+    const emptyStyle = buildPortraitPrompt({ ...baseRequest, style: '' });
+    expect(emptyStyle.endsWith(', ')).toBe(false);
+    expect(emptyStyle.endsWith(',')).toBe(false);
+    expect(emptyStyle).toContain('Oath-Breaker origin');
+
+    const emptyBg = buildPortraitPrompt({ ...baseRequest, backgroundName: '', style: '' });
+    expect(emptyBg).not.toContain(' origin');
+    expect(emptyBg.endsWith(', ')).toBe(false);
+  });
+
   it('works for cyberpunk genre', () => {
     const req: PortraitRequest = {
       characterName: 'Nyx',

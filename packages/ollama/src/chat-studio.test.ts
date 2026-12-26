@@ -419,6 +419,14 @@ describe('formatHistoryBrowser', () => {
     const output = formatHistoryBrowser([], session, {});
     expect(output).toContain('No matching events');
   });
+
+  it('omits tail filter badge when tail is non-positive or NaN (F-a9c63dd0)', () => {
+    const session = makeSession({ history: [makeEvent('session_start', 'Started')] });
+    for (const badTail of [-5, 0, Number.NaN]) {
+      const output = formatHistoryBrowser(session.history, session, { tail: badTail });
+      expect(output).not.toContain('tail=');
+    }
+  });
 });
 
 // ============================================================
@@ -742,6 +750,16 @@ describe('COMMAND_ALIASES', () => {
 
   it('resolves src to sources', () => {
     expect(COMMAND_ALIASES['src']).toBe('sources');
+  });
+
+  it('resolves dashboard to studio and has no dead next/plan aliases (F-b2686652)', () => {
+    expect(COMMAND_ALIASES['dashboard']).toBe('studio');
+    expect(COMMAND_ALIASES['next']).toBeUndefined();
+    expect(COMMAND_ALIASES['plan']).toBeUndefined();
+    const studioGroup = COMMAND_GROUPS.find((g) => g.name === 'Studio');
+    const studioCmd = studioGroup?.commands.find((c) => c.cmd === '/studio');
+    expect(studioCmd?.aliases).toContain('/dashboard');
+    expect(formatGroupedHelp('dashboard')).toContain('/studio');
   });
 });
 

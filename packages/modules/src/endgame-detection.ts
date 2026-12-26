@@ -406,11 +406,15 @@ export function evaluateEndgame(inputs: EndgameInputs): EndgameTrigger | null {
 /**
  * Format endgame trigger for director mode display.
  */
-export function formatEndgameForDirector(trigger: EndgameTrigger): string {
+export function formatEndgameForDirector(
+  trigger: EndgameTrigger,
+  opts?: { ascii?: boolean },
+): string {
+  const reason = opts?.ascii ? trigger.reason.replace(/\u2014/g, '--') : trigger.reason;
   const lines: string[] = [];
   lines.push(`  Resolution: ${trigger.resolutionClass.toUpperCase()}`);
   lines.push(`  Detected at tick: ${trigger.detectedAtTick}`);
-  lines.push(`  ${trigger.reason}`);
+  lines.push(`  ${reason}`);
   if (trigger.dominantArc) {
     lines.push(`  Dominant arc: ${trigger.dominantArc}`);
   }
@@ -425,7 +429,11 @@ export function formatEndgameForDirector(trigger: EndgameTrigger): string {
 /**
  * Format endgame trigger for narrator context (~20 tokens).
  */
-export function formatEndgameForNarrator(trigger: EndgameTrigger): string {
+export function formatEndgameForNarrator(
+  trigger: EndgameTrigger,
+  opts?: { ascii?: boolean },
+): string {
   const label = trigger.resolutionClass.replace(/-/g, ' ');
-  return `Campaign turning point: ${label}. ${trigger.reason}`;
+  const reason = opts?.ascii ? trigger.reason.replace(/\u2014/g, '--') : trigger.reason;
+  return `Campaign turning point: ${label}. ${reason}`;
 }

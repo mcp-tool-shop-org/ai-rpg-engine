@@ -398,4 +398,52 @@ describe('validatePackRubric', () => {
     expect(genreCheck?.detail).toContain('duplicates another pack');
     expect(genreCheck?.detail).toContain('pack-alpha');
   });
+
+  it('F-efac41b4: sanitizes control/ANSI characters in pack-authored identifiers in rubric detail strings', () => {
+    const dirtyVerb = 'slash\x1b[31m\nnow';
+    const dirtyRes = 'dread\x1b[32m\nbar';
+    const dirtyFaction = 'guild\x1b[33m\none';
+    const dirtyTone = 'grim\x1b[34m\nnoir';
+    const dirtyGenre = 'horror\x1b[35m\nsci';
+
+    const dirtyPack = makePack('dirty-pack', {
+      verbs: [{ id: 'move', name: 'Move' }, { id: dirtyVerb, name: 'Slash' }],
+      resources: [
+        { id: 'hp', name: 'HP', min: 0, max: 100, default: 50 },
+        { id: dirtyRes, name: 'Dread', min: 0, max: 10, default: 0 },
+      ],
+      districts: [{ id: 'd1', controllingFaction: dirtyFaction }],
+      tones: [dirtyTone] as unknown as PackEntry['meta']['tones'],
+      genres: [dirtyGenre] as unknown as PackEntry['meta']['genres'],
+    });
+    const peerPack = makePack('peer-pack', {
+      verbs: [{ id: 'move', name: 'Move' }, { id: dirtyVerb, name: 'Slash' }],
+      resources: [
+        { id: 'hp', name: 'HP', min: 0, max: 100, default: 50 },
+        { id: dirtyRes, name: 'Dread', min: 0, max: 10, default: 0 },
+      ],
+      tones: [dirtyTone] as unknown as PackEntry['meta']['tones'],
+      genres: [dirtyGenre] as unknown as PackEntry['meta']['genres'],
+    });
+
+    const uniqueResult = validatePackRubric(dirtyPack, [dirtyPack]);
+    for (const check of uniqueResult.checks) {
+      expect(check.detail).not.toContain('\x1b');
+      expect(check.detail).not.toContain('\n');
+    }
+    expect(uniqueResult.checks.find((c) => c.dimension === 'distinct-verbs')?.detail).toContain('slash\\x1b[31m\\nnow');
+    expect(uniqueResult.checks.find((c) => c.dimension === 'distinct-resource-pressure')?.detail).toContain('dread\\x1b[32m\\nbar');
+    expect(uniqueResult.checks.find((c) => c.dimension === 'distinct-faction-topology')?.detail).toContain('guild\\x1b[33m\\none');
+    expect(uniqueResult.checks.find((c) => c.dimension === 'distinct-presentation-rule')?.detail).toContain('grim\\x1b[34m\\nnoir');
+    expect(uniqueResult.checks.find((c) => c.dimension === 'distinct-failure-mode')?.detail).toContain('dread\\x1b[32m\\nbar');
+    expect(uniqueResult.checks.find((c) => c.dimension === 'distinct-narrative-fantasy')?.detail).toContain('horror\\x1b[35m\\nsci');
+
+    const collidingResult = validatePackRubric(dirtyPack, [dirtyPack, peerPack]);
+    for (const check of collidingResult.checks) {
+      expect(check.detail).not.toContain('\x1b');
+      expect(check.detail).not.toContain('\n');
+    }
+    expect(collidingResult.checks.find((c) => c.dimension === 'distinct-verbs')?.detail).toContain('slash\\x1b[31m\\nnow');
+    expect(collidingResult.checks.find((c) => c.dimension === 'distinct-failure-mode')?.detail).toContain('dread\\x1b[32m\\nbar');
+  });
 });

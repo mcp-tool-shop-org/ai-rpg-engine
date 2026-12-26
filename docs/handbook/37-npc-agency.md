@@ -1,6 +1,6 @@
 # Chapter 37 — NPC Agency
 
-> Part VII — Systems
+> Part IX — Live Systems
 
 Autonomous NPC behavior with loyalty breakpoints, goal derivation, obligation tracking, consequence chains, and relationship-aware leverage modifiers.
 
@@ -10,7 +10,7 @@ Autonomous NPC behavior with loyalty breakpoints, goal derivation, obligation tr
 
 ## Architecture
 
-```
+```text
 NPC Entity + Relationships + Obligations + World State
         ↓
   buildNpcProfile()
@@ -156,7 +156,7 @@ Six curated trigger types:
 Two director commands surface NPC agency data:
 
 **`/npc <name>`** — detailed view of a single NPC:
-```
+```text
 NPC: Kira (Guard Captain, Ironwatch)
   Relationship: trust=65 fear=10 greed=15 loyalty=55
   Breakpoint: allied | Dominant: trust | Angle: "Reliable ally; may warn of danger"
@@ -165,7 +165,7 @@ NPC: Kira (Guard Captain, Ironwatch)
 ```
 
 **`/people`** — compact roster:
-```
+```text
 Kira [allied/trust] — Guard Cpt, Ironwatch — favor×1, debt×0 — "Reliable ally"
 Voss [hostile/fear] — Enforcer, Syndicate — threat×1 — "Dangerous; expect retaliation"
 ```
@@ -175,7 +175,7 @@ Voss [hostile/fear] — Enforcer, Syndicate — threat×1 — "Dangerous; expect
 `computeNpcRecapEntries()` generates recap data for NPCs that changed during the session. Only includes NPCs where breakpoint shifted, obligations exist, or a consequence chain is active.
 
 The session summary renders a **NOTABLE CHARACTERS** section:
-```
+```text
 Kira (Ironwatch) — allied [was: wavering] [shifted!] | trust-driven
   Owes you ×2 | "Reliable ally; may warn of danger"
 

@@ -389,7 +389,7 @@ describe("renderDirectorLedger (F-ENG005) — the Director's Ledger", () => {
 
     expect(report).toContain('=== OPPORTUNITIES ===');
     expect(report).toContain('  AVAILABLE:');
-    expect(report).toContain('RECOVERY: Recover the sunken reliquary');
+    expect(report.replace(/\s+/g, ' ')).toContain('RECOVERY: Recover the sunken reliquary');
     expect(report).toContain('    Status: available | Urgency: URGENT | Deadline: 6 turns');
   });
 
@@ -508,7 +508,7 @@ describe("renderDirectorLedger (F-ENG005) — the Director's Ledger", () => {
 
     const report = renderDirectorLedger(fakeEngine(world));
 
-    expect(report).toContain('Breakpoint: wavering');
+    expect(report.replace(/\s+/g, ' ')).toContain('Breakpoint: wavering');
     expect(report).toContain('    Goals: Find her brother (0.8)');
     // morale 8 (<=10) + wavering breakpoint → evaluateDepartureRisk's 'high'
     // band, previously unreachable from this section.

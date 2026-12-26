@@ -5,7 +5,7 @@ sidebar:
   order: 26
 ---
 
-> Part VI — Starter Worlds
+> Part VI — Starter Examples
 
 A walkthrough of the sci-fi colony starter.
 

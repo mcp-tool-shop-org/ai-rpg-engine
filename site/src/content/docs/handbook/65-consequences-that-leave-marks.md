@@ -5,7 +5,7 @@ sidebar:
   order: 65
 ---
 
-> Part IX — Engine Practice
+> Part XIII — Engine Practice & Hosts
 
 [Chapter 64](./64-lighting-a-dormant-layer.md) is about a rule with no reachable input. This chapter is about the defect one step further along: a rule that fires, produces a consequence, announces it — and writes it nowhere.
 

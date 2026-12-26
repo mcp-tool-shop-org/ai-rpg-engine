@@ -2433,3 +2433,103 @@ describe('F-be9fa7e5: hpVitalsLine never slices through ANSI SGR escapes on ultr
     }
   });
 });
+
+describe('Wave 17 visual polish (F-b0106395, F-a1ed99c5)', () => {
+  it('F-b0106395: wrapToWidth preserves ANSI SGR across wrapped lines and closes each line cleanly', () => {
+    const pal = makePalette(true);
+    const tagged = `  ${pal.dim('[safe, crowded, lantern-lit, cobblestone, ancient-stone]')}`;
+    const wrapped = wrapToWidth(tagged, 36);
+    const plain = wrapToWidth(stripAnsi(tagged), 36);
+
+    expect(wrapped.length).toBeGreaterThan(1);
+    expect(wrapped.map(stripAnsi)).toEqual(plain);
+    for (const line of wrapped) {
+      expect(line).toContain('\u001b[2m');
+      expect(stripAnsi(line).length).toBeLessThanOrEqual(36);
+    }
+    expect(wrapped[0].endsWith('\u001b[0m')).toBe(true);
+    expect(wrapped[wrapped.length - 1].endsWith('\u001b[22m')).toBe(true);
+  });
+
+  it('F-b0106395: renderScene preserves dim on wrapped tags and color on wrapped entities while stripAnsi matches plain', () => {
+    const world = makeWorld();
+    world.zones['town-square'].tags = ['safe', 'crowded', 'lantern-lit', 'cobblestone', 'ancient'];
+    world.entities['wolf'].name = 'Venerable Crypt Warden of the Sunken Catacombs';
+    world.entities['wolf'].resources = { hp: 40, maxHp: 40 };
+
+    const colored = renderScene(world, { color: true, ascii: false, width: 36 });
+    const plain = renderScene(world, { color: false, ascii: false, width: 36 });
+
+    expect(stripAnsi(colored)).toBe(plain);
+
+    const coloredLines = colored.split('\n');
+    const tagLines = coloredLines.filter((l) => stripAnsi(l).includes('safe,') || stripAnsi(l).includes('ancient]'));
+    expect(tagLines.length).toBeGreaterThanOrEqual(2);
+    for (const line of tagLines) {
+      expect(line).toContain('\u001b[2m');
+    }
+
+    const wardenLines = coloredLines.filter(
+      (l) => stripAnsi(l).includes('Venerable') || stripAnsi(l).includes('Catacombs'),
+    );
+    expect(wardenLines.length).toBeGreaterThanOrEqual(2);
+    for (const line of wardenLines) {
+      expect(line).toContain('\u001b[31m');
+    }
+  });
+
+  it('F-b0106395 & F-a1ed99c5: renderActions and renderDialogue preserve cyan [N] and hanging-indent wrapped continuations', () => {
+    const world = makeWorld();
+    world.zones['back-alley'].name = 'Perform a very long tactical maneuver across the shadowed nave';
+    const width = 36;
+
+    const actionsColored = renderActions(world, { color: true, ascii: true, width });
+    const actionsPlain = renderActions(world, { color: false, ascii: true, width });
+    expect(stripAnsi(actionsColored)).toBe(actionsPlain);
+
+    const actionLines = actionsColored.split('\n');
+    const firstIdx = actionLines.findIndex((l) => stripAnsi(l).includes('[1] Move to'));
+    expect(firstIdx).toBeGreaterThanOrEqual(0);
+    expect(actionLines[firstIdx]).toContain('\u001b[36m[1]\u001b[39m');
+    // Continuation aligns under "Move" (col 6: "  [1] ")
+    expect(stripAnsi(actionLines[firstIdx + 1])).toMatch(/^ {6}\S/);
+    for (const line of actionLines) {
+      expect(stripAnsi(line).length).toBeLessThanOrEqual(width);
+    }
+
+    // Double-digit menu: "[ 1] " -> 7-space hanging indent
+    const tenChoiceWorld = makeWorld();
+    tenChoiceWorld.modules['dialogue-core'] = { activeDialogue: 'long-talk' };
+    const choices = Array.from({ length: 10 }, (_, i) => ({
+      id: `c${i}`,
+      text: i === 0
+        ? 'Ask the archivist about every forgotten ledger in the drowned cellar'
+        : `Short choice ${i + 1}`,
+      index: i,
+    }));
+    (tenChoiceWorld as { eventLog: ResolvedEvent[] }).eventLog = [
+      {
+        id: 'd1',
+        tick: 1,
+        type: 'dialogue.node.entered',
+        payload: { speaker: 'Archivist', text: 'Choose.', choices },
+      },
+    ];
+
+    const dlgColored = renderDialogue(tenChoiceWorld, { color: true, ascii: true, width })!;
+    const dlgPlain = renderDialogue(tenChoiceWorld, { color: false, ascii: true, width })!;
+    expect(stripAnsi(dlgColored)).toBe(dlgPlain);
+
+    const dlgLines = dlgColored.split('\n');
+    const c1Idx = dlgLines.findIndex((l) => stripAnsi(l).includes('[ 1] Ask'));
+    expect(c1Idx).toBeGreaterThanOrEqual(0);
+    expect(dlgLines[c1Idx]).toContain('\u001b[36m[ 1]\u001b[39m');
+    // Continuation aligns under "Ask" (col 7: "  [ 1] ")
+    expect(stripAnsi(dlgLines[c1Idx + 1])).toMatch(/^ {7}\S/);
+    // Short unwrapped choice stays byte-identical
+    expect(stripAnsi(dlgLines.find((l) => stripAnsi(l).includes('Short choice 2'))!)).toBe('  [ 2] Short choice 2');
+    for (const line of dlgLines) {
+      expect(stripAnsi(line).length).toBeLessThanOrEqual(width);
+    }
+  });
+});

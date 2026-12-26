@@ -175,11 +175,13 @@ function buildEpilogueSeeds(
   legacy: LegacyEntry[],
   playerTitle?: string,
   playerLevel?: number,
+  options?: FormatFinaleOptions,
 ): string[] {
   const seeds: string[] = [];
+  const dash = options?.ascii ? '-' : '—';
 
   // Resolution seed
-  const label = resolutionClass.replace(/-/g, ' ');
+  const label = resolutionClass.replace(/[-_]+/g, ' ');
   seeds.push(`The campaign concluded in ${label}.`);
 
   // F-c453f8da: player identity was threaded into buildFinaleOutline and then
@@ -206,7 +208,7 @@ function buildEpilogueSeeds(
         seeds.push(`${factionName} remembers only enmity. Their grudge will outlast this tale.`);
         break;
       case 'destroyed':
-        seeds.push(`${factionName} is no more — scattered, broken, dissolved.`);
+        seeds.push(`${factionName} is no more ${dash} scattered, broken, dissolved.`);
         break;
       case 'weakened':
         seeds.push(`${factionName} endures, diminished, a shadow of what they were.`);
@@ -270,7 +272,7 @@ function buildEpilogueSeeds(
 
   // Arc seed
   if (dominantArc) {
-    const arcLabel = dominantArc.replace(/-/g, ' ');
+    const arcLabel = dominantArc.replace(/[-_]+/g, ' ');
     seeds.push(`The story's dominant thread was one of ${arcLabel}.`);
   }
 
@@ -299,6 +301,7 @@ export function buildFinaleOutline(
   campaignDuration: number,
   playerTitle?: string,
   playerLevel?: number,
+  options?: FormatFinaleOptions,
 ): FinaleOutline {
   // Top 10 most significant events
   const allRecords = journal.query({});
@@ -376,7 +379,7 @@ export function buildFinaleOutline(
   // Epilogue seeds
   const epilogueSeeds = buildEpilogueSeeds(
     resolutionClass, factionFates, companionFates, dominantArc, legacy,
-    playerTitle, playerLevel,
+    playerTitle, playerLevel, options,
   );
 
   return {
@@ -416,7 +419,7 @@ function pluralize(count: number, singular: string, plural: string): string {
 
 /** Title-case a kebab/snake id the same way terminal-ui humanizeStateId does. */
 function humanizeId(id: string): string {
-  const base = id.includes(':') ? id.slice(id.indexOf(':') + 1) : id;
+  const base = id.includes(':') ? id.slice(id.lastIndexOf(':') + 1) : id;
   return base
     .split(/[_\-\s]+/)
     .filter(Boolean)

@@ -408,7 +408,7 @@ export function formatHistoryBrowser(events: SessionEvent[], session: DesignSess
   if (filter.type) filters.push(`type=${filter.type}`);
   if (filter.grep) filters.push(`grep="${filter.grep}"`);
   if (filter.group && filter.group !== 'all') filters.push(`group=${filter.group}`);
-  if (filter.tail) filters.push(`tail=${filter.tail}`);
+  if (filter.tail && filter.tail > 0) filters.push(`tail=${filter.tail}`);
   if (filters.length > 0) {
     lines.push(`Filters: ${filters.join(', ')}`);
   }
@@ -702,7 +702,7 @@ export const COMMAND_GROUPS: CommandGroup[] = [
     name: 'Studio',
     description: 'Project overview and navigation',
     commands: [
-      { cmd: '/studio', aliases: ['/dash'], description: 'Show studio dashboard' },
+      { cmd: '/studio', aliases: ['/dash', '/dashboard'], description: 'Show studio dashboard' },
       { cmd: '/history', aliases: [], description: 'Browse session history' },
       { cmd: '/session', aliases: [], description: 'List, switch, export, or import named sessions' },
       { cmd: '/issues', aliases: [], description: 'Browse open issues' },
@@ -791,12 +791,11 @@ export const COMMAND_GROUPS: CommandGroup[] = [
 export const COMMAND_ALIASES: Record<string, string> = {
   'studio': 'studio',
   'dash': 'studio',
+  'dashboard': 'studio',
   'exp': 'experiments',
   'fx': 'findings',
   'ctx': 'context',
   'src': 'sources',
-  'next': 'suggest-next',
-  'plan': 'show-plan',
 };
 
 export function resolveAlias(cmd: string): string {

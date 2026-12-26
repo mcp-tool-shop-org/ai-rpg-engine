@@ -19,7 +19,7 @@ This is not a crafting minigame. Lookup-table recipes, deterministic yield table
 
 Materials use the existing 8 supply categories — no new categories. A player's material inventory is stored in `profile.custom` as `materials.{category}: number`, following the same key-value pattern as leverage currencies (`leverage.{currency}`), capped at 0–50 per category.
 
-```
+```text
 materials.medicine: 3
 materials.components: 7
 materials.weapons: 2
@@ -275,7 +275,7 @@ NPCs react to the player's crafted/modified gear:
 
 The CRAFTING ACTIVITY section appears in the session summary when crafting occurred:
 
-```
+```text
   ──────────────────────────────────────────────────────────────
   CRAFTING ACTIVITY
   ──────────────────────────────────────────────────────────────

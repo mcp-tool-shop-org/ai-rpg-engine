@@ -679,6 +679,52 @@ describe('buildNarrationPlan: dialogue asides (TTS pipeline expansion)', () => {
     expect(dashPlan.speaker?.voiceId).toBe('voice.narrator');
   });
 
+  it('trims sceneText, SpeakerCue.text, and asides entries while preserving internal spacing (F-00f2bfc3)', () => {
+    const paddedEvent: NarrationSourceEvent = {
+      type: 'dialogue.node.entered',
+      payload: {
+        nodeId: 'padded',
+        speaker: 'Mira',
+        text: '  Hold  fast.\n',
+        textureHint: '\t She steadies  her blade.  ',
+        dialogueBias: '  Old ally.\n',
+      },
+      presentation: { priority: 'high' },
+    };
+    const plan = buildNarrationPlan({
+      sceneText: '\n  Dust hangs  in the hall.  \t',
+      events: [paddedEvent],
+    });
+    expect(plan.sceneText).toBe('Dust hangs  in the hall.');
+    expect(plan.speaker?.text).toBe('Hold  fast.');
+    expect(plan.asides).toEqual(['She steadies  her blade.', 'Old ally.']);
+    expect(validateNarrationPlan(plan)).toEqual([]);
+  });
+
+  it('strips punctuation cleanly when slugifying SpeakerCue.voiceId while keeping raw entityId (F-1aa1f2f7)', () => {
+    const cases: Array<{ speaker: string; voiceId: string }> = [
+      { speaker: 'Dr. Vance', voiceId: 'voice.dr-vance' },
+      { speaker: "Guard's Ghost", voiceId: 'voice.guard-s-ghost' },
+      { speaker: 'Captain: (Old) Marlowe!', voiceId: 'voice.captain-old-marlowe' },
+      { speaker: '...', voiceId: 'voice.narrator' },
+      { speaker: "René O'Connor", voiceId: 'voice.rené-o-connor' },
+    ];
+    for (const c of cases) {
+      const plan = buildNarrationPlan({
+        sceneText: 'A voice speaks.',
+        events: [
+          {
+            type: 'dialogue.node.entered',
+            payload: { nodeId: 'p', speaker: c.speaker, text: 'Speak.' },
+            presentation: { priority: 'high' },
+          },
+        ],
+      });
+      expect(plan.speaker?.entityId).toBe(c.speaker);
+      expect(plan.speaker?.voiceId).toBe(c.voiceId);
+    }
+  });
+
   describe('deriveSpeaker emotion (dialogueHint -> SpeakerCue.emotion, verbatim)', () => {
     it('a dialogueHint-bearing node yields SpeakerCue.emotion equal to the hint text', () => {
       const plan = buildNarrationPlan({ sceneText: 'ignored', events: [fullHintEvent] });
@@ -883,5 +929,62 @@ describe('buildNarrationPlan: zone-entry actor gate', () => {
     });
     expect(multiZonePlan.musicCue?.trackId).toBe('music_wonder');
     expect(multiZonePlan.ambientLayers[0]?.layerId).toBe('ambient_chimes');
+  });
+
+  it('trims tone and zoneId and treats whitespace-only values as absent before resolveZoneMood (F-98830297)', () => {
+    const seen: Array<{ tone: string; zoneId?: string }> = [];
+    const resolve = (tone: string, zoneId?: string) => {
+      seen.push({ tone, zoneId });
+      return { trackId: 'music_dread', layerId: 'ambient_drone' };
+    };
+
+    const blankTone = buildNarrationPlan({
+      sceneText: 'Entered.',
+      events: [
+        {
+          type: 'world.zone.entered',
+          actorId: 'player',
+          payload: { zoneId: 'crypt', tone: '   \t  ' },
+          presentation: { priority: 'normal' },
+        },
+      ],
+      playerId: 'player',
+      resolveZoneMood: resolve,
+    });
+    expect(seen).toEqual([]);
+    expect(blankTone.musicCue?.trackId).toBe('music_calm');
+
+    buildNarrationPlan({
+      sceneText: 'Entered.',
+      events: [
+        {
+          type: 'world.zone.entered',
+          actorId: 'player',
+          payload: { zoneId: '   ', tone: '  dread  ' },
+          presentation: { priority: 'normal' },
+        },
+      ],
+      playerId: 'player',
+      resolveZoneMood: resolve,
+    });
+    expect(seen).toEqual([{ tone: 'dread', zoneId: undefined }]);
+
+    buildNarrationPlan({
+      sceneText: 'Entered.',
+      events: [
+        {
+          type: 'world.zone.entered',
+          actorId: 'player',
+          payload: { zoneId: '  crypt-hall  ', tone: '\ndread\t' },
+          presentation: { priority: 'normal' },
+        },
+      ],
+      playerId: 'player',
+      resolveZoneMood: resolve,
+    });
+    expect(seen).toEqual([
+      { tone: 'dread', zoneId: undefined },
+      { tone: 'dread', zoneId: 'crypt-hall' },
+    ]);
   });
 });

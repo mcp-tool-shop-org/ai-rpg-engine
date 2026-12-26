@@ -73,11 +73,136 @@ export function clipToWidth(
   return text.slice(0, width - ellipsis.length) + ellipsis;
 }
 
+type SgrState = {
+  bold: boolean;
+  dim: boolean;
+  italic: boolean;
+  underline: boolean;
+  inverse: boolean;
+  strike: boolean;
+  fg: string | undefined;
+  bg: string | undefined;
+};
+
+function emptySgrState(): SgrState {
+  return {
+    bold: false,
+    dim: false,
+    italic: false,
+    underline: false,
+    inverse: false,
+    strike: false,
+    fg: undefined,
+    bg: undefined,
+  };
+}
+
+function cloneSgrState(s: SgrState): SgrState {
+  return { ...s };
+}
+
+function isSgrActive(s: SgrState): boolean {
+  return (
+    s.bold ||
+    s.dim ||
+    s.italic ||
+    s.underline ||
+    s.inverse ||
+    s.strike ||
+    s.fg !== undefined ||
+    s.bg !== undefined
+  );
+}
+
+function applySgrCodes(state: SgrState, codes: string): void {
+  if (!codes) return;
+  const re = /\u001b\[([0-9;]*)m/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(codes)) !== null) {
+    const rawParams = match[1];
+    const params = rawParams === '' ? [0] : rawParams.split(';').map((p) => (p === '' ? 0 : Number(p)));
+    for (let i = 0; i < params.length; i++) {
+      const code = params[i];
+      if (code === 0) {
+        state.bold = false;
+        state.dim = false;
+        state.italic = false;
+        state.underline = false;
+        state.inverse = false;
+        state.strike = false;
+        state.fg = undefined;
+        state.bg = undefined;
+      } else if (code === 1) {
+        state.bold = true;
+      } else if (code === 2) {
+        state.dim = true;
+      } else if (code === 3) {
+        state.italic = true;
+      } else if (code === 4) {
+        state.underline = true;
+      } else if (code === 7) {
+        state.inverse = true;
+      } else if (code === 9) {
+        state.strike = true;
+      } else if (code === 22) {
+        state.bold = false;
+        state.dim = false;
+      } else if (code === 23) {
+        state.italic = false;
+      } else if (code === 24) {
+        state.underline = false;
+      } else if (code === 27) {
+        state.inverse = false;
+      } else if (code === 29) {
+        state.strike = false;
+      } else if ((code >= 30 && code <= 37) || (code >= 90 && code <= 97)) {
+        state.fg = String(code);
+      } else if (code === 38) {
+        if (params[i + 1] === 5 && i + 2 < params.length) {
+          state.fg = `38;5;${params[i + 2]}`;
+          i += 2;
+        } else if (params[i + 1] === 2 && i + 4 < params.length) {
+          state.fg = `38;2;${params[i + 2]};${params[i + 3]};${params[i + 4]}`;
+          i += 4;
+        }
+      } else if (code === 39) {
+        state.fg = undefined;
+      } else if ((code >= 40 && code <= 47) || (code >= 100 && code <= 107)) {
+        state.bg = String(code);
+      } else if (code === 48) {
+        if (params[i + 1] === 5 && i + 2 < params.length) {
+          state.bg = `48;5;${params[i + 2]}`;
+          i += 2;
+        } else if (params[i + 1] === 2 && i + 4 < params.length) {
+          state.bg = `48;2;${params[i + 2]};${params[i + 3]};${params[i + 4]}`;
+          i += 4;
+        }
+      } else if (code === 49) {
+        state.bg = undefined;
+      }
+    }
+  }
+}
+
+function replaySgr(state: SgrState): string {
+  let out = '';
+  if (state.bold) out += '\u001b[1m';
+  if (state.dim) out += '\u001b[2m';
+  if (state.italic) out += '\u001b[3m';
+  if (state.underline) out += '\u001b[4m';
+  if (state.inverse) out += '\u001b[7m';
+  if (state.strike) out += '\u001b[9m';
+  if (state.fg !== undefined) out += `\u001b[${state.fg}m`;
+  if (state.bg !== undefined) out += `\u001b[${state.bg}m`;
+  return out;
+}
+
 /**
  * Wrap a body line to `width` visible columns. Continuation lines use
  * `indent` (default two spaces) so a 60-col pane never bisects a meter or
- * a sentence at the terminal edge. Operates on the visible (stripAnsi) form;
- * a line that already fits is returned unchanged, ANSI codes included.
+ * a sentence at the terminal edge. Preserves ANSI SGR escape sequences across
+ * wrapped lines (closing open styles per line and replaying active state on
+ * continuations) so `stripAnsi(wrapped)` stays byte-identical to plain mode.
  */
 export function wrapToWidth(
   text: string,
@@ -89,22 +214,127 @@ export function wrapToWidth(
 
   const leading = vis.match(/^ */)?.[0] ?? '';
   let rest = vis.slice(leading.length);
-  const lines: string[] = [];
-  let prefix = leading;
+  const segments: Array<{ start: number; end: number; isContinuation: boolean }> = [];
+  let offset = leading.length;
+  let prefixLen = leading.length;
 
   while (rest.length > 0) {
-    const budget = Math.max(1, width - prefix.length);
+    const isContinuation = segments.length > 0;
+    const budget = Math.max(1, width - prefixLen);
     if (rest.length <= budget) {
-      lines.push(prefix + rest);
+      segments.push({
+        start: isContinuation ? offset : 0,
+        end: offset + rest.length,
+        isContinuation,
+      });
       break;
     }
     let breakAt = rest.lastIndexOf(' ', budget);
     if (breakAt <= 0) breakAt = budget;
-    lines.push(prefix + rest.slice(0, breakAt).trimEnd());
-    rest = rest.slice(breakAt).trimStart();
-    prefix = indent;
+    const trimmedChunk = rest.slice(0, breakAt).trimEnd();
+    segments.push({
+      start: isContinuation ? offset : 0,
+      end: offset + trimmedChunk.length,
+      isContinuation,
+    });
+    const afterBreak = rest.slice(breakAt);
+    const nextRest = afterBreak.trimStart();
+    const skipped = breakAt + (afterBreak.length - nextRest.length);
+    offset += skipped;
+    rest = nextRest;
+    prefixLen = indent.length;
   }
-  return lines.length > 0 ? lines : [text];
+
+  if (segments.length === 0) return [text];
+
+  // Fast path: plain text with no ANSI SGR sequences.
+  if (vis.length === text.length) {
+    return segments.map((seg) =>
+      seg.isContinuation ? indent + vis.slice(seg.start, seg.end) : vis.slice(seg.start, seg.end),
+    );
+  }
+
+  // ANSI-SGR-preserving reconstruction: index SGR codes by visible character slot.
+  const codesAt: string[] = new Array<string>(vis.length + 1).fill('');
+  const sgrRe = /\u001b\[[0-9;]*m/g;
+  let lastIdx = 0;
+  let visPos = 0;
+  let match: RegExpExecArray | null;
+  while ((match = sgrRe.exec(text)) !== null) {
+    visPos += match.index - lastIdx;
+    codesAt[visPos] += match[0];
+    lastIdx = match.index + match[0].length;
+  }
+
+  const lines: string[] = [];
+  const state = emptySgrState();
+  let codeCursor = 0;
+
+  for (let m = 0; m < segments.length; m++) {
+    const seg = segments[m];
+    const isLast = m === segments.length - 1;
+    let out = '';
+
+    if (seg.isContinuation) {
+      for (let j = codeCursor; j <= seg.start; j++) {
+        applySgrCodes(state, codesAt[j]);
+      }
+      codeCursor = seg.start + 1;
+      out += indent;
+      if (isSgrActive(state)) {
+        out += replaySgr(state);
+      }
+      if (seg.start < seg.end) {
+        out += vis[seg.start];
+      }
+      for (let i = seg.start + 1; i < seg.end; i++) {
+        if (codesAt[i]) {
+          out += codesAt[i];
+          applySgrCodes(state, codesAt[i]);
+        }
+        out += vis[i];
+      }
+    } else {
+      for (let i = seg.start; i < seg.end; i++) {
+        if (codesAt[i]) {
+          out += codesAt[i];
+          applySgrCodes(state, codesAt[i]);
+        }
+        out += vis[i];
+      }
+      codeCursor = seg.end;
+    }
+
+    if (isLast) {
+      for (let j = seg.end; j <= vis.length; j++) {
+        if (codesAt[j]) {
+          out += codesAt[j];
+          applySgrCodes(state, codesAt[j]);
+        }
+      }
+      if (isSgrActive(state)) {
+        out += '\u001b[0m';
+      }
+      codeCursor = vis.length + 1;
+    } else if (isSgrActive(state)) {
+      const probe = cloneSgrState(state);
+      applySgrCodes(probe, codesAt[seg.end]);
+      if (codesAt[seg.end] && !isSgrActive(probe)) {
+        out += codesAt[seg.end];
+        applySgrCodes(state, codesAt[seg.end]);
+        codeCursor = seg.end + 1;
+      } else {
+        out += '\u001b[0m';
+        codeCursor = seg.end;
+      }
+    } else {
+      codeCursor = seg.end;
+    }
+
+    lines.push(out);
+  }
+
+  return lines;
 }
 
 /** Right-aligned `[ 9]` / `[10]` — one padStart width for the whole range. */
@@ -789,7 +1019,8 @@ function renderActionsInner(
     }
     prevGroup = group;
     const num = paddedMenuIndex(index, total);
-    lines.push(...wrapToWidth(`  ${pal.cyan(num)} ${label}`, width));
+    const hangIndent = ' '.repeat(2 + num.length + 1);
+    lines.push(...wrapToWidth(`  ${pal.cyan(num)} ${label}`, width, hangIndent));
   };
   actions.forEach((action, i) => push(action.label, action.group, i));
   // Appended entries continue the numbering — the same numbers
@@ -1818,7 +2049,8 @@ function renderDialogueInner(world: WorldState, pal: Palette, width: number = SC
     const count = Math.max(normalized.length, ...normalized.map(c => c.index + 1));
     for (const choice of normalized) {
       const num = paddedMenuIndex(choice.index, count);
-      lines.push(...wrapToWidth(`  ${pal.cyan(num)} ${choice.text}`, width));
+      const hangIndent = ' '.repeat(2 + num.length + 1);
+      lines.push(...wrapToWidth(`  ${pal.cyan(num)} ${choice.text}`, width, hangIndent));
     }
   }
 

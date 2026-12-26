@@ -6,7 +6,7 @@ sidebar:
 ---
 
 
-> Part VIII — Future Directions
+> Part IX — Live Systems
 
 AI RPG Engine is evolving. Some systems that were planned have shipped; others remain under consideration.
 

@@ -12,7 +12,7 @@
 // unchanged (a human can't outtype a pending prompt).
 
 import * as readline from 'node:readline';
-import { glyphsFor } from '@ai-rpg-engine/terminal-ui';
+import { BODY_INDENT, glyphsFor, resolveRenderWidth, wrapToWidth } from '@ai-rpg-engine/terminal-ui';
 
 let rl: readline.Interface | null = null;
 let closingExplicitly = false;
@@ -181,16 +181,27 @@ export function paddedMenuIndex(index: number, count: number): string {
 function printMenuItems(
   items: { label: string; detail?: string; group?: string }[],
 ): void {
+  const width = resolveRenderWidth();
+  const detailIndent = ' '.repeat(2 + paddedMenuIndex(0, items.length).length + 1);
   let prevGroup: string | undefined;
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
     if (item.group !== undefined && item.group !== prevGroup) {
       if (prevGroup !== undefined) console.log();
-      console.log(`  [${item.group}]`);
+      for (const line of wrapToWidth(`  [${item.group}]`, width)) {
+        console.log(line);
+      }
       prevGroup = item.group;
     }
-    console.log(`  ${paddedMenuIndex(i, items.length)} ${item.label}`);
-    if (item.detail) console.log(`      ${item.detail}`);
+    const prefix = `  ${paddedMenuIndex(i, items.length)} `;
+    for (const line of wrapToWidth(`${prefix}${item.label}`, width, detailIndent)) {
+      console.log(line);
+    }
+    if (item.detail) {
+      for (const line of wrapToWidth(`${detailIndent}${item.detail}`, width, detailIndent)) {
+        console.log(line);
+      }
+    }
   }
 }
 
@@ -207,7 +218,18 @@ export async function promptMenu(
   printMenuItems(items);
   if (opts.footer) {
     console.log();
-    console.log(opts.footer);
+    const width = resolveRenderWidth();
+    for (const rawLine of opts.footer.split('\n')) {
+      if (rawLine.trim() === '') {
+        console.log('');
+        continue;
+      }
+      const lead = rawLine.match(/^ */)?.[0] ?? '';
+      const contIndent = lead.length > 0 && width - lead.length >= 16 ? lead : BODY_INDENT;
+      for (const line of wrapToWidth(rawLine, width, contIndent)) {
+        console.log(line);
+      }
+    }
   }
   console.log();
 

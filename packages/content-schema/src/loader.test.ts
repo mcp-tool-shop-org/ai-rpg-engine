@@ -134,7 +134,7 @@ describe('loadContent', () => {
       zones: [{ id: 'a', name: 'A', neighbors: ['nowhere'] }],
     });
     expect(r.ok).toBe(false);
-    expect(r.summary).toContain('errors');
+    expect(r.summary).toContain('1 error');
     expect(r.summary).toContain('nowhere');
   });
 
@@ -582,5 +582,25 @@ describe('loadContent', () => {
     expect(mismatch?.message).toContain('does not match map key');
     expect(mismatch?.message).toContain('applyContentPack will drop it');
     expect(r.summary).toContain('cross-reference validation (validateRefs) was skipped');
+  });
+
+  it('F-d738389c: singularizes "(1 error)" vs plural "(N errors)" in loadContent summary', () => {
+    const shapeSingle = loadContent('not-an-object' as unknown as ContentPack);
+    expect(shapeSingle.ok).toBe(false);
+    expect(shapeSingle.summary).toContain('Content invalid (1 error):');
+
+    const structuralSingle = loadContent({
+      verbs: [{ id: 'slash' }, { id: 'slash' }],
+    });
+    expect(structuralSingle.ok).toBe(false);
+    expect(structuralSingle.errors).toHaveLength(1);
+    expect(structuralSingle.summary).toContain('Content invalid (1 error):');
+
+    const structuralPlural = loadContent({
+      verbs: [{ id: 'slash' }, { id: 'slash' }, { id: 'slash' }],
+    });
+    expect(structuralPlural.ok).toBe(false);
+    expect(structuralPlural.errors).toHaveLength(2);
+    expect(structuralPlural.summary).toContain('Content invalid (2 errors):');
   });
 });

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ContentPack } from './refs.js';
 import {
   runLoadGate,
+  formatGateReport,
   canonicalize,
   computeContentHash,
   computeContentHashV2,
@@ -229,5 +230,34 @@ describe('Wave 2 load-gate hardening — F-50cbc1e4, F-5e49ed45, F-d5714a12', ()
       expect(check?.message).toContain('sha256-v2:');
       expect(check?.message).not.toContain('Content hash mismatch');
     }
+  });
+
+  it('F-a34d43a4: formatGateReport indents multiline expected/actual/hint continuation lines to column 12', () => {
+    const res = runLoadGate(
+      {},
+      {
+        engineVersion: '4.1.1',
+        registeredModuleIds: ['combat-core'],
+        manifest: {
+          engineVersion: '>=4.0.0 <5.0.0',
+          modules: ['combt-core', 'phantom-mod'],
+        },
+      },
+    );
+    expect(res.ok).toBe(false);
+    expect(res.report).toContain('  actual:   2 unresolved:\n            combt-core  — did you mean "combat-core"?\n            phantom-mod');
+
+    const report = formatGateReport([
+      {
+        check: 'module-ids',
+        ok: false,
+        expected: 'line-a\nline-b',
+        actual: 'act-1\nact-2',
+        hint: 'fix-1\nfix-2',
+      },
+    ]);
+    expect(report).toContain('  expected: line-a\n            line-b');
+    expect(report).toContain('  actual:   act-1\n            act-2');
+    expect(report).toContain('  fix:      fix-1\n            fix-2');
   });
 });

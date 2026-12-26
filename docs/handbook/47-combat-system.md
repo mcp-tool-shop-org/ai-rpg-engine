@@ -1,6 +1,6 @@
 # Chapter 47 — Combat System
 
-> Part VII — Systems Reference
+> Part X — Combat Reference
 
 Complete reference for the combat system — roles, encounters, bosses, danger, and AI intent.
 

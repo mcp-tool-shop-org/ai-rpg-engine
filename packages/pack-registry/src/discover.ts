@@ -257,9 +257,29 @@ function collectSpecs(options: DiscoverInstalledPacksOptions): TaggedSpec[] {
         'with at least one specifier — hosts must name the packages that advertise packMeta+createGame',
     );
   }
+  const checkSpecArray = (field: 'moduleUrls' | 'nodeResolution', value: unknown): string[] => {
+    if (value === undefined) return [];
+    if (!Array.isArray(value)) {
+      const received = typeof value === 'string' ? 'string' : describeValue(value);
+      throw new Error(
+        `discoverInstalledPacks: from.${field} must be an array of strings (got ${received})`,
+      );
+    }
+    for (let i = 0; i < value.length; i++) {
+      const item = value[i];
+      if (typeof item !== 'string' || item.length === 0) {
+        throw new Error(
+          `discoverInstalledPacks: from.${field}[${i}] must be a non-empty string (got ${describeValue(item)})`,
+        );
+      }
+    }
+    return value;
+  };
+  const moduleUrls = checkSpecArray('moduleUrls', from.moduleUrls);
+  const nodeResolution = checkSpecArray('nodeResolution', from.nodeResolution);
   const tagged: TaggedSpec[] = [
-    ...(from.moduleUrls ?? []).map((spec) => ({ kind: 'moduleUrl' as const, spec })),
-    ...(from.nodeResolution ?? []).map((spec) => ({ kind: 'nodeResolution' as const, spec })),
+    ...moduleUrls.map((spec) => ({ kind: 'moduleUrl' as const, spec })),
+    ...nodeResolution.map((spec) => ({ kind: 'nodeResolution' as const, spec })),
   ];
   if (tagged.length === 0) {
     throw new Error(
@@ -267,14 +287,6 @@ function collectSpecs(options: DiscoverInstalledPacksOptions): TaggedSpec[] {
         "pass package names (e.g. { from: { nodeResolution: ['@ai-rpg-engine/starter-fantasy'] } }) " +
         'or file URLs / .json ContentPack paths in from.moduleUrls',
     );
-  }
-  for (let i = 0; i < tagged.length; i++) {
-    const spec = tagged[i].spec;
-    if (typeof spec !== 'string' || spec.length === 0) {
-      throw new Error(
-        `discoverInstalledPacks: specifier at index ${i} must be a non-empty string (got ${describeValue(spec)})`,
-      );
-    }
   }
   return tagged;
 }
@@ -297,10 +309,11 @@ function jsonFilePath(spec: string): string {
 }
 
 function metaFromJsonSpec(pack: PackContent, spec: string): PackMetadata {
-  const stem = basename(jsonFilePath(spec)).replace(/\.json$/i, '') || 'json-pack';
+  const rawStem = basename(jsonFilePath(spec)).replace(/\.json$/i, '') || 'json-pack';
+  const safeStem = sanitizeDiagnosticText(rawStem, MAX_SPEC_DIAG_LEN).trim() || 'json-pack';
   return {
-    id: stem,
-    name: stem,
+    id: safeStem,
+    name: safeStem,
     tagline: 'JSON content pack',
     genres: [],
     difficulty: 'beginner',
@@ -308,7 +321,7 @@ function metaFromJsonSpec(pack: PackContent, spec: string): PackMetadata {
     tags: ['json'],
     engineVersion: '*',
     version: typeof pack.schemaVersion === 'string' ? pack.schemaVersion : '0.0.0',
-    description: `Loaded from ${spec}. Catalog-only until a runtime host supplies createGame.`,
+    description: `Loaded from ${safeStem}.json. Catalog-only until a runtime host supplies createGame.`,
     narratorTone: '',
   };
 }

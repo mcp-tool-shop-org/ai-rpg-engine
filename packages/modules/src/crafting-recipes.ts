@@ -823,7 +823,8 @@ export function formatRecipeForDirector(
   const canDo = hasMaterials(materials, recipe.inputs);
   const status = canDo ? 'CAN CRAFT' : 'missing materials';
   const cost = recipe.inputs.map((i) => `${i.quantity} ${i.category}`).join(' + ');
-  return `  ${recipe.name} [${recipe.category}] ${dash} ${cost} ${arrow} ${recipe.description} (${status})`;
+  const description = opts?.ascii ? recipe.description.replace(/\u2014/g, '--') : recipe.description;
+  return `  ${recipe.name} [${recipe.category}] ${dash} ${cost} ${arrow} ${description} (${status})`;
 }
 
 /** Format all available recipes for director view */

@@ -89,21 +89,23 @@ export function runPacksCommand(
   const jsonFlag = parseJsonFlag(flags);
   if (!jsonFlag.ok) {
     error(`"${sanitizeDiagnosticText(jsonFlag.token)}" is not a recognized packs flag.`);
-    error('  Hint: packs accepts --json (array of {id,name,tagline}) and nothing else.');
+    error('  Hint: packs accepts --json (array of {id,name,tagline}), --ascii, --plain, and --help.');
     return 1;
   }
   const allowed = new Set(['--json', '--help', '-h', '--ascii', '--plain']);
   const unknown = flags.filter((f) => !allowed.has(f));
   if (unknown.length > 0) {
     error(`"${sanitizeDiagnosticText(unknown[0])}" is not a recognized packs flag.`);
-    error('  Hint: packs accepts --json (array of {id,name,tagline}) and nothing else.');
+    error('  Hint: packs accepts --json (array of {id,name,tagline}), --ascii, --plain, and --help.');
     return 1;
   }
   if (flags.includes('--help') || flags.includes('-h')) {
-    log('Usage: ai-rpg-engine packs [--json]');
+    log('Usage: ai-rpg-engine packs [--json] [--ascii|--plain]');
     log('');
     log('List installed starter ids (id, name, tagline) and exit. No readline.');
-    log('  --json  print an array of {id, name, tagline}');
+    log('  --json            print an array of {id, name, tagline}');
+    log('  --ascii, --plain  emit 7-bit ASCII glyphs (also ASCII_ONLY=1 or TERM=dumb)');
+    log('  --help, -h        show this help');
     return 0;
   }
   const entries = packCatalogEntries();

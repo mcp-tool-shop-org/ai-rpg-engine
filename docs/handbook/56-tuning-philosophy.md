@@ -1,4 +1,4 @@
-# Tuning Philosophy
+# Chapter 56 — Tuning Philosophy
 
 This chapter explains what to tune, what to leave alone, and how to avoid number soup.
 

@@ -5,7 +5,7 @@ sidebar:
   order: 64
 ---
 
-> Part IX — Engine Practice
+> Part XIII — Engine Practice & Hosts
 
 [Chapter 63](./63-running-the-instrument.md) is about building a consumer to find what a producer's tests cannot. This chapter is about the class of defect that consumer keeps finding, and what it takes to see it on purpose.
 

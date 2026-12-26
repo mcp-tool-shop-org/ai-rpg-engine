@@ -57,7 +57,7 @@ Stats and resources are genre-neutral. A fantasy ruleset defines `vigor`, `insti
 
 Every state change flows through the action pipeline. There are no backdoors.
 
-```
+```text
 ActionIntent --> Validation --> Resolution --> Events --> Presentation
 ```
 

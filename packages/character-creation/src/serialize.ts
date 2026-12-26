@@ -81,11 +81,19 @@ function inspectSerializedBuild(json: string): InspectResult {
   try {
     parsed = JSON.parse(json);
   } catch {
-    return { ok: false, errors: ['Invalid JSON'], code: 'BUILD_MALFORMED' };
+    return {
+      ok: false,
+      errors: ['Invalid JSON: check for truncation or re-export with serializeBuild()'],
+      code: 'BUILD_MALFORMED',
+    };
   }
 
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    return { ok: false, errors: ['Root must be an object'], code: 'BUILD_MALFORMED' };
+    return {
+      ok: false,
+      errors: [`Root must be an object (got ${describeValue(parsed)})`],
+      code: 'BUILD_MALFORMED',
+    };
   }
 
   const obj = parsed as Record<string, unknown>;
@@ -122,20 +130,20 @@ function inspectSerializedBuild(json: string): InspectResult {
   }
 
   if (obj.disciplineId !== undefined && typeof obj.disciplineId !== 'string') {
-    errors.push('disciplineId must be a string if provided');
+    errors.push(`disciplineId must be a string if provided (got ${describeValue(obj.disciplineId)})`);
   }
 
   if (obj.portraitRef !== undefined && typeof obj.portraitRef !== 'string') {
-    errors.push('portraitRef must be a string if provided');
+    errors.push(`portraitRef must be a string if provided (got ${describeValue(obj.portraitRef)})`);
   }
 
   if (obj.statAllocations !== undefined) {
     if (typeof obj.statAllocations !== 'object' || obj.statAllocations === null || Array.isArray(obj.statAllocations)) {
-      errors.push('statAllocations must be an object');
+      errors.push(`statAllocations must be an object (got ${describeValue(obj.statAllocations)})`);
     } else {
       for (const [key, val] of Object.entries(obj.statAllocations as Record<string, unknown>)) {
         if (typeof val !== 'number' || !Number.isFinite(val)) {
-          errors.push(`statAllocations.${key} must be a finite number`);
+          errors.push(`statAllocations.${key} must be a finite number (got ${describeValue(val)})`);
         }
       }
     }
@@ -146,7 +154,7 @@ function inspectSerializedBuild(json: string): InspectResult {
   let versionUnsupported = false;
   if (obj.version !== undefined) {
     if (typeof obj.version !== 'number' || !Number.isFinite(obj.version)) {
-      errors.push('version must be a number (finite) if provided');
+      errors.push(`version must be a number (finite) if provided (got ${describeValue(obj.version)})`);
     } else if (obj.version > BUILD_VERSION) {
       errors.push(`build version ${obj.version} is newer than supported version ${BUILD_VERSION}`);
       versionUnsupported = true;

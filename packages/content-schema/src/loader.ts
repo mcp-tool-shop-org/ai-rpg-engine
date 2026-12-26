@@ -240,7 +240,7 @@ export function loadContent(pack: ContentPack): LoadResult {
       errors: shapeErrors,
       advisories: [],
       pack: isPlainObject(pack) ? (pack as ContentPack) : {},
-      summary: `Content invalid (${shapeErrors.length} errors):\n${formatErrors({ ok: false, errors: shapeErrors })}`,
+      summary: `Content invalid (${shapeErrors.length} error${shapeErrors.length === 1 ? '' : 's'}):\n${formatErrors({ ok: false, errors: shapeErrors })}`,
     };
   }
 
@@ -429,7 +429,7 @@ export function loadContent(pack: ContentPack): LoadResult {
 
   const summary = ok
     ? `Content loaded: ${counts}`
-    : `Content invalid (${allErrors.length} errors): ${counts}\n${formatErrors({ ok: false, errors: allErrors })}` +
+    : `Content invalid (${allErrors.length} error${allErrors.length === 1 ? '' : 's'}): ${counts}\n${formatErrors({ ok: false, errors: allErrors })}` +
       (refsSkipped
         ? '\nNote: cross-reference validation (validateRefs) was skipped due to structural errors above — fix them and re-run to check references.'
         : '');

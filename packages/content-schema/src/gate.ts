@@ -571,7 +571,7 @@ function checkModuleIds(ctx: GateContext): GateCheckResult {
   const lines = unresolved.map((id) => {
     const s = suggestModuleId(id, registered);
     const safeId = sanitizeDiagnosticText(id);
-    return s ? `  ${safeId}  — did you mean "${s}"?` : `  ${safeId}`;
+    return s ? `${safeId}  — did you mean "${s}"?` : safeId;
   });
   return {
     check: 'module-ids',
@@ -727,12 +727,13 @@ export function formatGateReport(checks: readonly GateCheckResult[]): string {
     `Content pack REFUSED — ${failed.length} of ${checks.length} load-gate checks failed.`,
     '',
   ];
+  const indentMultiline = (value: string): string => value.replace(/\n/g, '\n            ');
   for (const c of failed) {
     lines.push(`✗ ${c.check}`);
     if (c.message) lines.push(`  ${c.message}`);
-    if (c.expected !== undefined) lines.push(`  expected: ${c.expected}`);
-    if (c.actual !== undefined) lines.push(`  actual:   ${c.actual}`);
-    if (c.hint) lines.push(`  fix:      ${c.hint}`);
+    if (c.expected !== undefined) lines.push(`  expected: ${indentMultiline(c.expected)}`);
+    if (c.actual !== undefined) lines.push(`  actual:   ${indentMultiline(c.actual)}`);
+    if (c.hint) lines.push(`  fix:      ${indentMultiline(c.hint)}`);
     lines.push('');
   }
   // Verified and unverified are listed SEPARATELY. Printing "✓ passed:

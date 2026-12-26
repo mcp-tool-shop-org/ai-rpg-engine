@@ -5,7 +5,7 @@ sidebar:
   order: 24
 ---
 
-> Part VI — Starter Worlds
+> Part VI — Starter Examples
 
 A walkthrough of the zombie survival starter.
 

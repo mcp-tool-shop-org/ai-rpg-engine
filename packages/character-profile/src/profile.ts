@@ -135,7 +135,7 @@ export function setCustom(
  * Ids already hyphenate the display names, so no catalog lookup is required.
  */
 function humanizeId(id: string): string {
-  const base = id.includes(':') ? id.slice(id.indexOf(':') + 1) : id;
+  const base = id.includes(':') ? id.slice(id.lastIndexOf(':') + 1) : id;
   return base
     .split(/[_\-\s]+/)
     .filter(Boolean)
@@ -145,7 +145,7 @@ function humanizeId(id: string): string {
 
 /** Humanize a stat/resource key for compact penalty readouts (e.g. 'maxHp' -> 'max hp'). */
 function humanizePenaltyKey(key: string): string {
-  const base = key.includes(':') ? key.slice(key.indexOf(':') + 1) : key;
+  const base = key.includes(':') ? key.slice(key.lastIndexOf(':') + 1) : key;
   return base
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
     .split(/[_\-\s]+/)

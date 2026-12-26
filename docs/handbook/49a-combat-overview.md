@@ -1,4 +1,4 @@
-# Combat Overview
+# Chapter 49a — Combat Overview
 
 Combat in the AI RPG Engine is a deterministic, event-driven system built from six interlocking pillars. Every fight is a conversation between actions, states, positioning, and AI decision-making — not a spreadsheet race to zero HP.
 

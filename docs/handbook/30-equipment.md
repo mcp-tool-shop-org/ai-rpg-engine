@@ -1,6 +1,6 @@
 # Chapter 30 — Equipment System
 
-> Part VII — Systems
+> Part VII — Character Systems
 
 Slot-based equipment with item catalogs, loadout management, and aggregate effect computation.
 
@@ -14,7 +14,7 @@ npm install @ai-rpg-engine/equipment
 
 ## Architecture
 
-```
+```text
 ItemCatalog → equipItem() → Loadout → computeLoadoutEffects() → LoadoutEffect
                 ↓              ↓                                     ↓
           tag validation    5 slots                          stat/resource mods

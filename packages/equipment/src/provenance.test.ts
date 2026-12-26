@@ -207,4 +207,30 @@ describe('formatProvenanceForDirector', () => {
     const singleOut = formatProvenanceForDirector(baseItem, singleEvent);
     expect(singleOut).toContain('1 event, 0 kills, 0 recognitions');
   });
+
+  it('F-922be00c & F-bcb9c66e: strips multi-colon factionId prefixes and indents multi-line lore', () => {
+    const item: ItemDefinition = {
+      ...baseItem,
+      name: 'Blade',
+      rarity: 'rare',
+      provenance: {
+        origin: 'old_forge',
+        factionId: 'region:guild:iron_smiths',
+        flags: ['heirloom'],
+        lore: 'Line one.\nLine two.\r\nLine three.',
+      },
+    };
+    const output = formatProvenanceForDirector(item);
+    expect(output).toBe(
+      [
+        'Blade (weapon, rare)',
+        '  Origin: old_forge',
+        '  Faction: Iron Smiths',
+        '  Flags: heirloom',
+        '  Lore: Line one.',
+        '    Line two.',
+        '    Line three.',
+      ].join('\n'),
+    );
+  });
 });

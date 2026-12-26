@@ -116,7 +116,7 @@ function pluralize(count: number, singular: string, plural: string): string {
 }
 
 function humanizeId(id: string): string {
-  const base = id.includes(':') ? id.slice(id.indexOf(':') + 1) : id;
+  const base = id.includes(':') ? id.slice(id.lastIndexOf(':') + 1) : id;
   return base
     .split(/[_\-\s]+/)
     .filter(Boolean)
@@ -158,7 +158,7 @@ export function formatProvenanceForDirector(
     if (prov.origin) lines.push(`  Origin: ${prov.origin}`);
     if (prov.factionId) lines.push(`  Faction: ${humanizeId(prov.factionId)}`);
     if (prov.flags && prov.flags.length > 0) lines.push(`  Flags: ${prov.flags.join(', ')}`);
-    if (prov.lore) lines.push(`  Lore: ${prov.lore}`);
+    if (prov.lore) lines.push(`  Lore: ${prov.lore.replace(/\r?\n/g, '\n    ')}`);
   }
 
   if (chronicle && chronicle.length > 0) {

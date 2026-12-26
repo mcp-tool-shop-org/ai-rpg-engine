@@ -1135,30 +1135,26 @@ describe('external-io wave-14 regressions (ollama)', () => {
     const root = makeTemp();
     await saveSession(root, createSession('ironport'));
 
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     const input = new PassThrough();
     const output = new PassThrough();
-    output.resume();
-    try {
-      void runChatShell({
-        client: { generate: async () => ({ ok: true, text: 'noted' }) },
-        projectRoot: root,
-        saveTranscripts: true,
-        input,
-        output,
-      });
+    const outChunks: string[] = [];
+    output.on('data', (c: Buffer | string) => outChunks.push(String(c)));
+    void runChatShell({
+      client: { generate: async () => ({ ok: true, text: 'noted' }) },
+      projectRoot: root,
+      saveTranscripts: true,
+      input,
+      output,
+    });
 
-      input.write('hello ironport\n');
-      await vi.waitFor(() => expect(logSpy.mock.calls.flat().join('\n')).toContain('Assistant:'));
-      input.end();
+    input.write('hello ironport\n');
+    await vi.waitFor(() => expect(outChunks.join('')).toContain('Assistant:'));
+    input.end();
 
-      const expectedPath = defaultTranscriptPath(root, 'ironport');
-      await vi.waitFor(() => expect(existsSync(expectedPath)).toBe(true));
-      const header = JSON.parse(readFileSync(expectedPath, 'utf-8').split('\n')[0]) as { sessionName: string };
-      expect(header.sessionName).toBe('ironport');
-    } finally {
-      logSpy.mockRestore();
-    }
+    const expectedPath = defaultTranscriptPath(root, 'ironport');
+    await vi.waitFor(() => expect(existsSync(expectedPath)).toBe(true));
+    const header = JSON.parse(readFileSync(expectedPath, 'utf-8').split('\n')[0]) as { sessionName: string };
+    expect(header.sessionName).toBe('ironport');
   });
 
   it('F-7b12b4f8: exhausted 5xx retries include attempt count and server-health hint on generate() and listModels()', async () => {

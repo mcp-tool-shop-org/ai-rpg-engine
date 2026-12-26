@@ -1109,7 +1109,16 @@ export class ComfyUIProvider implements ImageProvider {
         continue;
       }
 
-      const historyBytes = await readBodyCapped(historyRes, ERROR_BODY_CAP);
+      let historyBytes: Uint8Array | 'too-large';
+      try {
+        historyBytes = await readBodyCapped(historyRes, ERROR_BODY_CAP);
+      } catch (err) {
+        const name = err instanceof Error ? err.name : '';
+        if (name === 'TimeoutError' || name === 'AbortError') {
+          break;
+        }
+        throw err;
+      }
       if (historyBytes === 'too-large') {
         return fail(
           'invalid_response',

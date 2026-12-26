@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { PlaceholderProvider } from './placeholder-provider.js';
+import { PlaceholderProvider, placeholderColorForHue } from './placeholder-provider.js';
 import type { GenerationOptions, GenerationSuccess } from './types.js';
 
 describe('PlaceholderProvider', () => {
@@ -155,5 +155,72 @@ describe('PlaceholderProvider', () => {
     expect(new TextDecoder().decode(scene.image)).toContain('AC');
     const icon = await generate('Icon of Ashen Chalice, tarnished silver');
     expect(new TextDecoder().decode(icon.image)).toContain('AC');
+  });
+
+  // F-0fbb339e: Every hue 0..359 must meet WCAG 2.1 AA (>= 4.5:1) against #ffffff.
+  it('meets WCAG 2.1 AA (>= 4.5:1) contrast against #ffffff across all 360 hues (F-0fbb339e)', () => {
+    function hslToRgb(h: number, sPct: number, lPct: number): [number, number, number] {
+      const s = sPct / 100;
+      const l = lPct / 100;
+      const c = (1 - Math.abs(2 * l - 1)) * s;
+      const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+      const m = l - c / 2;
+      let r = 0, g = 0, b = 0;
+      if (h < 60) [r, g, b] = [c, x, 0];
+      else if (h < 120) [r, g, b] = [x, c, 0];
+      else if (h < 180) [r, g, b] = [0, c, x];
+      else if (h < 240) [r, g, b] = [0, x, c];
+      else if (h < 300) [r, g, b] = [x, 0, c];
+      else [r, g, b] = [c, 0, x];
+      return [r + m, g + m, b + m];
+    }
+    function relLuminance([r, g, b]: [number, number, number]): number {
+      const lin = (v: number) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+    }
+
+    for (let h = 0; h < 360; h++) {
+      const css = placeholderColorForHue(h);
+      const m = css.match(/^hsl\((\d+),\s*(\d+)%,\s*(\d+)%\)$/);
+      expect(m, `unexpected hsl format for hue ${h}: ${css}`).not.toBeNull();
+      const lum = relLuminance(hslToRgb(Number(m![1]), Number(m![2]), Number(m![3])));
+      const contrast = (1.0 + 0.05) / (lum + 0.05);
+      expect(contrast, `hue ${h} (${css}) contrast ${contrast.toFixed(2)} < 4.5`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  // F-39de8262: Small icon cards (32x32, 64x64) omit overflowing watermark/subtitle and center initials cleanly.
+  it('scales cleanly at small icon sizes (32x32, 64x64) without overflow or overlap (F-39de8262)', async () => {
+    for (const dim of [32, 64]) {
+      const res = await generate('Icon of Ashen Chalice, tarnished silver', { width: dim, height: dim });
+      const svg = new TextDecoder().decode(res.image);
+      expect(svg).toContain('>AC<');
+      expect(svg).not.toContain('>placeholder<');
+      expect(svg).not.toContain('tarnished silver</text>');
+      expect(svg).toContain(`y="${dim * 0.5}"`);
+    }
+
+    // Standard >= 96px card still renders subtitle and watermark without collision
+    const card = await generate('Icon of Ashen Chalice, tarnished silver', { width: 96, height: 96 });
+    const cardSvg = new TextDecoder().decode(card.image);
+    expect(cardSvg).toContain('>placeholder<');
+    expect(cardSvg).toContain('tarnished silver');
+  });
+
+  // F-d7670637: <title> and <desc> use parsed asset kind instead of hardcoding Portrait.
+  it('sets <title> and <desc> to the parsed asset kind (F-d7670637)', async () => {
+    const cases: Array<[string, string, string]> = [
+      ['Portrait of Aldric, Knight', 'Portrait placeholder: Aldric', 'Not a final portrait.'],
+      ['Scene of Ashen Chapel, cracked nave', 'Scene placeholder: Ashen Chapel', 'Not a final scene.'],
+      ['Background of Iron Harbor, misty docks', 'Background placeholder: Iron Harbor', 'Not a final background.'],
+      ['Icon of Ashen Chalice, tarnished silver', 'Icon placeholder: Ashen Chalice', 'Not a final icon.'],
+      ['Unstructured prompt text', 'Portrait placeholder: Unknown', 'Not a final portrait.'],
+    ];
+    for (const [prompt, expectedTitle, expectedDesc] of cases) {
+      const res = await generate(prompt);
+      const svg = new TextDecoder().decode(res.image);
+      expect(svg).toContain(`>${expectedTitle}</title>`);
+      expect(svg).toContain(expectedDesc);
+    }
   });
 });

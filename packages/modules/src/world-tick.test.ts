@@ -2271,7 +2271,7 @@ describe('world-tick — move advisor situationHint (F-7d890283)', () => {
 
     const rec = getPersistedMoveRecommendation(engine.world);
     expect(rec).toBeDefined();
-    expect(rec!.situationHint).toBe('Market feels unstable and high-alert. The watch are on high alert');
+    expect(rec!.situationHint).toBe('Market feels unstable and on high alert. The Watch are on high alert');
 
     // world.zone.inspected reads the SAME persisted string beside
     // economyReport — no recomputation, no parallel strategic-map namespace.

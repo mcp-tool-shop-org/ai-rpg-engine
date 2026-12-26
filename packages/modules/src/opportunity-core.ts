@@ -1152,15 +1152,21 @@ function evaluateEscortOpportunities(
 
 // --- Formatting ---
 
+const DIVIDER = '─'.repeat(60);
+
 /** Detailed director view of a single opportunity. */
-export function formatOpportunityForDirector(opp: OpportunityState): string {
+export function formatOpportunityForDirector(
+  opp: OpportunityState,
+  opts?: { ascii?: boolean },
+): string {
+  const norm = (s: string) => (opts?.ascii ? s.replace(/\u2014/g, '--') : s);
   const deadline = opp.turnsRemaining !== null ? `${opp.turnsRemaining} turns` : 'no deadline';
   const urgencyLabel = opp.urgency >= 0.7 ? 'URGENT' : opp.urgency >= 0.4 ? 'moderate' : 'low';
   const parts = [
-    `  [${opp.id}] ${opp.kind.toUpperCase()}: ${opp.title}`,
+    `  [${opp.id}] ${opp.kind.toUpperCase()}: ${norm(opp.title)}`,
     `    Status: ${opp.status} | Urgency: ${urgencyLabel} | Deadline: ${deadline}`,
-    `    ${opp.description}`,
-    `    Objective: ${opp.objectiveDescription}`,
+    `    ${norm(opp.description)}`,
+    `    Objective: ${norm(opp.objectiveDescription)}`,
   ];
 
   if (opp.sourceNpcId) parts.push(`    Source: ${opp.sourceNpcId}${opp.sourceFactionId ? ` (${opp.sourceFactionId})` : ''}`);
@@ -1172,14 +1178,14 @@ export function formatOpportunityForDirector(opp: OpportunityState): string {
   if (opp.rewards.length > 0) {
     parts.push(`    Rewards:`);
     for (const r of opp.rewards) {
-      parts.push(`      ${formatReward(r)}`);
+      parts.push(`      ${norm(formatReward(r))}`);
     }
   }
 
   if (opp.risks.length > 0) {
     parts.push(`    Risks:`);
     for (const r of opp.risks) {
-      parts.push(`      ${formatRisk(r)}`);
+      parts.push(`      ${norm(formatRisk(r))}`);
     }
   }
 
@@ -1189,23 +1195,27 @@ export function formatOpportunityForDirector(opp: OpportunityState): string {
 }
 
 /** List all opportunities with compact format. */
-export function formatOpportunityListForDirector(opps: OpportunityState[]): string {
+export function formatOpportunityListForDirector(
+  opps: OpportunityState[],
+  opts?: { ascii?: boolean },
+): string {
+  const divider = opts?.ascii ? '-'.repeat(60) : DIVIDER;
   const available = opps.filter((o) => o.status === 'available');
   const accepted = opps.filter((o) => o.status === 'accepted');
 
-  const parts: string[] = ['=== OPPORTUNITIES ==='];
+  const parts: string[] = [divider, '  === OPPORTUNITIES ===', divider];
 
   if (accepted.length > 0) {
     parts.push('\n  ACCEPTED:');
     for (const opp of accepted) {
-      parts.push(formatOpportunityForDirector(opp));
+      parts.push(formatOpportunityForDirector(opp, opts));
     }
   }
 
   if (available.length > 0) {
     parts.push('\n  AVAILABLE:');
     for (const opp of available) {
-      parts.push(formatOpportunityForDirector(opp));
+      parts.push(formatOpportunityForDirector(opp, opts));
     }
   }
 
@@ -1213,6 +1223,7 @@ export function formatOpportunityListForDirector(opps: OpportunityState[]): stri
     parts.push('  No active opportunities.');
   }
 
+  parts.push(divider);
   return parts.join('\n');
 }
 
@@ -1224,10 +1235,15 @@ export function formatOpportunityForNarrator(opp: OpportunityState): string {
 }
 
 /** NPC-facing description for dialogue context. */
-export function formatOpportunityForDialogue(opp: OpportunityState): string {
+export function formatOpportunityForDialogue(
+  opp: OpportunityState,
+  opts?: { ascii?: boolean },
+): string {
   const status = opp.status === 'accepted' ? 'in progress' : opp.status;
-  const deadline = opp.turnsRemaining !== null ? ` — ${opp.turnsRemaining} turns remaining` : '';
-  return `${opp.kind} (${status}): ${opp.title}${deadline}`;
+  const dash = opts?.ascii ? '--' : '—';
+  const title = opts?.ascii ? opp.title.replace(/\u2014/g, '--') : opp.title;
+  const deadline = opp.turnsRemaining !== null ? ` ${dash} ${opp.turnsRemaining} turns remaining` : '';
+  return `${opp.kind} (${status}): ${title}${deadline}`;
 }
 
 // --- Helpers ---

@@ -436,5 +436,30 @@ describe('finale', () => {
       expect(asciiDirector).toContain('Warrior - deed');
       expect(asciiDirector).not.toContain('—');
     });
+
+    it('F-a155379d & F-922be00c: humanizes snake_case resolution/arc and multi-colon faction IDs in epilogueSeeds with ASCII dash support', () => {
+      const multiColonFactions: FinaleFactionInput[] = [
+        { factionId: 'realm:faction:iron_watch', playerReputation: 0, alertLevel: 0, cohesion: 10 },
+      ];
+      const outline = buildFinaleOutline(
+        'pyrrhic_victory', 'fallen_crown', makeJournal(),
+        [], multiColonFactions, [], 12,
+        undefined, undefined, { ascii: true },
+      );
+
+      expect(outline.epilogueSeeds).toContain('The campaign concluded in pyrrhic victory.');
+      expect(outline.epilogueSeeds).toContain("The story's dominant thread was one of fallen crown.");
+      expect(outline.epilogueSeeds).toContain('Iron Watch is no more - scattered, broken, dissolved.');
+      expect(outline.epilogueSeeds.some((s) => s.includes('—'))).toBe(false);
+      expect(outline.epilogueSeeds.some((s) => /Faction:|pyrrhic_victory|fallen_crown/.test(s))).toBe(false);
+
+      const director = formatFinaleForDirector(outline);
+      expect(director).toContain('Iron Watch: destroyed');
+      expect(director).not.toContain('Faction:iron');
+
+      const terminal = formatFinaleForTerminal(outline);
+      expect(terminal).toContain('Iron Watch: destroyed');
+      expect(terminal).not.toContain('Faction:iron');
+    });
   });
 });

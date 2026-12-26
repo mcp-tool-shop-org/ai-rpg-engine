@@ -5,7 +5,7 @@ sidebar:
   order: 29
 ---
 
-> Part VII — Systems
+> Part VII — Character Systems
 
 Headless portrait generation pipeline with pluggable providers.
 
@@ -19,7 +19,7 @@ npm install @ai-rpg-engine/image-gen
 
 ## Architecture
 
-```
+```text
 PortraitRequest → Prompt Builder → Image Provider → Asset Registry
                      ↓                   ↓              ↓
               genre presets      ComfyUI / SVG     content-addressed
@@ -39,7 +39,7 @@ The pipeline converts character metadata into a generation prompt, sends it to a
 - Genre-specific style preset
 
 Example output:
-```
+```text
 Portrait of Aldric, Grave Warden, Penitent Knight and Occultist,
 Oath-Breaker origin, known for being Iron Frame and Cursed Blood,
 dark fantasy oil painting, dramatic lighting, detailed armor and cloth textures

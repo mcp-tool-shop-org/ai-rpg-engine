@@ -214,8 +214,8 @@ export type ChatEngine = {
    * auto-promote when owner is missing.
    */
   hydrateInFlight: (session: DesignSession) => void;
-  /** Persist live in-flight state into the session file (auto-creates if needed). */
-  persistInFlight: () => Promise<void>;
+  /** Persist live in-flight state into the session file (auto-creates if needed). Returns true if persisted. */
+  persistInFlight: () => Promise<boolean>;
   /** Which flow currently owns pendingWriteBatch, if any. */
   readonly pendingWriteBatchOwner: 'build' | 'tuning' | null;
 };
@@ -321,13 +321,14 @@ export function createChatEngine(options: ChatEngineOptions): ChatEngine {
     return pendingWriteBatch;
   }
 
-  async function persistEngineInFlight(session?: DesignSession | null): Promise<void> {
+  async function persistEngineInFlight(session?: DesignSession | null): Promise<boolean> {
     const current = session === undefined ? await tryLoadSession(projectRoot) : session;
-    await persistInFlight(projectRoot, current, {
+    const res = await persistInFlight(projectRoot, current, {
       activeBuild,
       activeTuning,
       pendingWriteBatchOwner,
     });
+    return res.persisted;
   }
 
   function hydrateInFlight(session: DesignSession): void {

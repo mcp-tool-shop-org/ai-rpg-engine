@@ -106,7 +106,16 @@ import {
   type ItemCatalog,
   type ItemDefinition,
 } from '@ai-rpg-engine/equipment';
-import { frameRule, glyphsFor } from '@ai-rpg-engine/terminal-ui';
+import {
+  applyGlyphPunctuation,
+  BODY_INDENT,
+  clipToWidth,
+  frameRule,
+  glyphsFor,
+  resolveRenderWidth,
+  SCREEN_WIDTH,
+  wrapToWidth,
+} from '@ai-rpg-engine/terminal-ui';
 import { buildEndgameInputs } from './endgame.js';
 import { describeActionError } from './guard.js';
 
@@ -181,6 +190,48 @@ type LedgerSection = {
   name: string;
   body: () => string | null;
 };
+
+const EMBEDDED_RULE_RE = /^\s*[\u2500\u2550-]{10,}\s*$/;
+
+/**
+ * Normalize embedded `format*ForDirector` output at the ledger boundary:
+ * replace hardcoded box-drawing rules with `frameRule({ width })`, apply
+ * active glyph punctuation (plus ASCII bar/glyph stand-ins under ASCII mode),
+ * and wrap lines to the resolved render width.
+ */
+function normalizeDirectorSection(
+  sectionText: string,
+  width: number,
+  rule: string,
+  ascii: boolean,
+): string[] {
+  const out: string[] = [];
+  for (const rawLine of sectionText.split('\n')) {
+    if (rawLine.trim() === '') {
+      out.push('');
+      continue;
+    }
+    if (EMBEDDED_RULE_RE.test(rawLine)) {
+      out.push(rule);
+      continue;
+    }
+    let line = applyGlyphPunctuation(rawLine);
+    if (ascii) {
+      line = line
+        .replaceAll('\u2588', '#')
+        .replaceAll('\u2591', '-')
+        .replaceAll('\u00B7', '-')
+        .replaceAll('\u2022', '*')
+        .replaceAll('\u2026', '...')
+        .replaceAll('\u2500', '-')
+        .replaceAll('\u2550', '=');
+    }
+    const lead = line.match(/^ */)?.[0] ?? '';
+    const contIndent = lead.length > 0 && width - lead.length >= 16 ? lead : BODY_INDENT;
+    out.push(...wrapToWidth(line, width, contIndent));
+  }
+  return out;
+}
 
 /** Sub-header in the inspector report's idiom, for formatters without their own banner. */
 function sectionHeader(title: string): string {
@@ -555,13 +606,15 @@ export function renderDirectorLedger(engine: Pick<Engine, 'world' | 'formulas'>)
     },
   ];
 
-  const ledgerRule = frameRule();
+  const width = resolveRenderWidth();
+  const ledgerRule = frameRule({ width });
+  const ascii = glyphsFor().rule === '-';
   const lines: string[] = [];
   lines.push(ledgerRule);
-  lines.push("  THE DIRECTOR'S LEDGER");
+  lines.push(`  ${clipToWidth("THE DIRECTOR'S LEDGER", Math.max(1, width - 2))}`);
   lines.push(ledgerRule);
   const hereId = player?.zoneId ?? world.locationId;
-  lines.push(`  Turn ${world.meta.tick} ${glyphsFor().emDash} ${world.zones[hereId]?.name ?? hereId}`);
+  lines.push(...wrapToWidth(`  Turn ${world.meta.tick} ${glyphsFor().emDash} ${world.zones[hereId]?.name ?? hereId}`, width));
 
   let rendered = 0;
   for (const section of sections) {
@@ -576,13 +629,19 @@ export function renderDirectorLedger(engine: Pick<Engine, 'world' | 'formulas'>)
     if (text === null) continue;
     rendered += 1;
     lines.push('');
-    lines.push(text);
+    lines.push(...normalizeDirectorSection(text, width, ledgerRule, ascii));
   }
 
   if (rendered === 0) {
     lines.push('');
-    lines.push(`  Nothing on the books yet ${glyphsFor().emDash} no strategic system carries state`);
-    lines.push('  in this world. Play on; the ledger fills itself.');
+    const emptyLine1 = `  Nothing on the books yet ${glyphsFor().emDash} no strategic system carries state`;
+    const emptyLine2 = '  in this world. Play on; the ledger fills itself.';
+    if (width < SCREEN_WIDTH) {
+      lines.push(...wrapToWidth(`${emptyLine1} ${emptyLine2.trimStart()}`, width));
+    } else {
+      lines.push(emptyLine1);
+      lines.push(emptyLine2);
+    }
   }
 
   return lines.join('\n');

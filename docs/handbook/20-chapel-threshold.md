@@ -1,6 +1,6 @@
 # Chapter 20 — The Chapel Threshold (Fantasy Demo)
 
-> Part VI — Starter Worlds
+> Part VI — Starter Examples
 
 A walkthrough of the fantasy starter.
 

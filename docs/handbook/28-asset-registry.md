@@ -1,6 +1,6 @@
 # Chapter 28 — Asset Registry
 
-> Part VII — Systems
+> Part VII — Character Systems
 
 Content-addressed storage for portraits, icons, and media assets.
 
@@ -51,7 +51,7 @@ interface AssetStore {
 
 `FileAssetStore` uses 2-character shard directories to avoid OS limits on files per directory:
 
-```
+```text
 assets/
   a3/
     a3f2b8c1...64chars.bin    — raw bytes

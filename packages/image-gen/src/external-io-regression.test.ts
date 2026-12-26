@@ -789,3 +789,65 @@ describe('external-io wave-14 regressions (image-gen)', () => {
     }
   });
 });
+
+describe('external-io wave-17 regressions (image-gen)', () => {
+  it('F-73294447: preserves pollErrorCount/lastPollStatus when timeout fires inside readBodyCapped(historyRes)', async () => {
+    let historyCalls = 0;
+    const enc = new TextEncoder();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      const s = String(url);
+      if (s.endsWith('/prompt')) {
+        const bytes = enc.encode(JSON.stringify({ prompt_id: 'p1' }));
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          body: new ReadableStream({ start(c) { c.enqueue(bytes); c.close(); } }),
+        } as unknown as Response;
+      }
+      historyCalls++;
+      if (historyCalls === 1) {
+        return {
+          ok: false,
+          status: 503,
+          headers: new Headers(),
+          body: { cancel: async () => {} },
+        } as unknown as Response;
+      }
+      // Second poll returns HTTP 200, but body streaming aborts with TimeoutError
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        body: new ReadableStream({
+          pull() {
+            const err = new Error('The operation was aborted due to timeout');
+            err.name = 'TimeoutError';
+            return Promise.reject(err);
+          },
+        }),
+      } as unknown as Response;
+    });
+
+    try {
+      const p = new ComfyUIProvider({
+        baseUrl: 'http://127.0.0.1:8188',
+        pollIntervalMs: 5,
+        timeoutMs: 500,
+        onPollError: () => {},
+      });
+      const res = await p.generate('test');
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.code).toBe('timeout');
+        expect(res.error).toContain('1 HTTP error(s)');
+        expect(res.error).toContain('HTTP 503');
+        expect(res.hint).toContain('HTTP 503');
+        expect(res.hint).toMatch(/logs|health|baseUrl/i);
+        expect(res.hint).not.toMatch(/offline|not running/i);
+      }
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+});

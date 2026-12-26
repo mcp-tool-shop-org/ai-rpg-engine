@@ -178,7 +178,7 @@ The narrator receives these as additional context alongside existing pressure, e
 
 Arc detection and endgame evaluation run after opportunity evaluation and before NPC agency:
 
-```
+```text
 ... → economy tick → crafting/salvage → opportunity evaluation → arc detection → endgame evaluation → NPC agency → companion reactions
 ```
 

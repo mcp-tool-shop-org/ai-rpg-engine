@@ -1,6 +1,6 @@
 # Chapter 27 — Character Creation
 
-> Part VII — Systems
+> Part VII — Character Systems
 
 How the engine handles player identity through archetypes, backgrounds, traits, and multiclassing.
 
