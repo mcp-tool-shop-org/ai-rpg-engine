@@ -72,6 +72,7 @@
       "dynamicSpawnsInTests": 0,
       "dynamicWrites": 1,
       "entryPoints": [
+        "packages/asset-registry/src/browser.ts",
         "packages/asset-registry/src/index.ts"
       ],
       "externals": 0,
@@ -117,6 +118,25 @@
           "path": "packages/asset-registry/package.json"
         },
         {
+          "hash": "fd4eed4b10018364841a5e9ad4ccce55c3d217c66a81d09952db32abb0d27c81",
+          "importOrder": [
+            "packages/asset-registry/src/types.ts",
+            "packages/asset-registry/src/hash.ts",
+            "packages/asset-registry/src/filter.ts",
+            "packages/asset-registry/src/memory-store.ts",
+            "packages/asset-registry/src/quota.ts"
+          ],
+          "importsFiles": [
+            "packages/asset-registry/src/filter.ts",
+            "packages/asset-registry/src/hash.ts",
+            "packages/asset-registry/src/memory-store.ts",
+            "packages/asset-registry/src/quota.ts",
+            "packages/asset-registry/src/types.ts"
+          ],
+          "path": "packages/asset-registry/src/browser.ts",
+          "reexportsOnly": true
+        },
+        {
           "hash": "bae8b25847a2f689ccc4ac8b66da4cb1758606dd2805dc8567977fe7fba96757",
           "importNames": [
             {
@@ -144,7 +164,14 @@
               "typeOnly": false
             }
           ],
+          "importOrder": [
+            "packages/asset-registry/src/file-store.ts",
+            "packages/asset-registry/src/quota.ts",
+            "packages/asset-registry/src/types.ts",
+            "packages/asset-registry/src/browser.ts"
+          ],
           "importsFiles": [
+            "packages/asset-registry/src/browser.ts",
             "packages/asset-registry/src/file-store.ts",
             "packages/asset-registry/src/quota.ts",
             "packages/asset-registry/src/types.ts"
@@ -152,9 +179,7 @@
           "names": [
             "packages/asset-registry/src/filter.ts",
             "packages/asset-registry/src/hash.ts",
-            "packages/asset-registry/src/memory-store.ts",
-            "packages/content-schema/src/browser.ts",
-            "packages/core/src/sha256.ts"
+            "packages/asset-registry/src/memory-store.ts"
           ],
           "packages": [
             {
@@ -360,11 +385,22 @@
             "isValidHash"
           ],
           "hash": "327b043fa35d02661d8014bc6c1b9826ea2fe1541730a978a2f18babbf91b62b",
+          "importsFiles": [
+            "packages/asset-registry/src/sha256.ts"
+          ],
           "path": "packages/asset-registry/src/hash.ts"
         },
         {
           "hash": "4cf086c19d51b759362ba001acfb7295e0a062afebe260d0ca942851c409a4fa",
+          "importsFiles": [
+            "packages/asset-registry/src/browser.ts",
+            "packages/asset-registry/src/node.ts"
+          ],
           "path": "packages/asset-registry/src/index.ts",
+          "reexportsAll": [
+            "packages/asset-registry/src/browser.ts",
+            "packages/asset-registry/src/node.ts"
+          ],
           "reexportsOnly": true
         },
         {
@@ -430,6 +466,14 @@
           "path": "packages/asset-registry/src/memory-store.ts"
         },
         {
+          "hash": "eec296f2b79d1e72563ce1eeb1d6e66a92bafb4e882c02139ae639eceae2a509",
+          "importsFiles": [
+            "packages/asset-registry/src/file-store.ts"
+          ],
+          "path": "packages/asset-registry/src/node.ts",
+          "reexportsOnly": true
+        },
+        {
           "exports": [
             "applyPinFlags",
             "assertQuotaFeasible",
@@ -465,6 +509,13 @@
           "path": "packages/asset-registry/src/quota.ts"
         },
         {
+          "exports": [
+            "sha256HexBytes"
+          ],
+          "hash": "6f43d9fa5067b409fc61c79c85d2ab8b0cc05bdfdbc9a313537e008ee249c379",
+          "path": "packages/asset-registry/src/sha256.ts"
+        },
+        {
           "hash": "4db2090411276ce2ddf9093b2ab8b5e0899ff94f49360cd46fdb718a5f03c773",
           "path": "packages/asset-registry/src/types.ts"
         },
@@ -495,24 +546,7 @@
         "vitest"
       ],
       "testedBy": 6,
-      "unresolvedNamed": [
-        {
-          "path": "packages/asset-registry/src/file-store.test.ts",
-          "specifier": "./browser.js",
-          "why": "missing"
-        },
-        {
-          "path": "packages/asset-registry/src/hash.ts",
-          "specifier": "./sha256.js",
-          "why": "missing"
-        },
-        {
-          "path": "packages/asset-registry/src/index.ts",
-          "specifier": "./browser.js",
-          "why": "missing"
-        }
-      ],
-      "unresolvedSites": 4
+      "unresolvedSites": 0
     },
     {
       "dynamicReads": 0,
@@ -1304,7 +1338,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 7,
+      "testedBy": 8,
       "unresolvedSites": 0
     },
     {
@@ -2211,7 +2245,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 117,
+      "testedBy": 121,
       "unresolvedSites": 0
     },
     {
@@ -13897,6 +13931,119 @@
           "path": "packages/cli/src/validate.ts"
         },
         {
+          "hash": "ff849c996e8199a8bf8a765b1c6447c3b696a44944e5537c36ebd5f3a957dcf7",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 6,
+              "names": [
+                {
+                  "name": "describe"
+                },
+                {
+                  "name": "it"
+                },
+                {
+                  "name": "expect"
+                },
+                {
+                  "name": "vi"
+                },
+                {
+                  "name": "beforeEach"
+                },
+                {
+                  "name": "afterEach"
+                }
+              ],
+              "purl": "pkg:npm/vitest",
+              "specifier": "vitest",
+              "typeOnly": false
+            },
+            {
+              "form": "import",
+              "line": 10,
+              "names": [
+                {
+                  "name": "Engine"
+                },
+                {
+                  "name": "SaveLoadError"
+                },
+                {
+                  "name": "ResolvedEvent",
+                  "type": true
+                }
+              ],
+              "purl": "pkg:npm/%40ai-rpg-engine/core",
+              "specifier": "@ai-rpg-engine/core",
+              "typeOnly": false
+            },
+            {
+              "form": "import",
+              "line": 11,
+              "names": [
+                {
+                  "name": "TurnPresenter"
+                },
+                {
+                  "name": "stripAnsi"
+                },
+                {
+                  "name": "withGlyphs"
+                }
+              ],
+              "purl": "pkg:npm/%40ai-rpg-engine/terminal-ui",
+              "specifier": "@ai-rpg-engine/terminal-ui",
+              "typeOnly": false
+            }
+          ],
+          "importOrder": [
+            "packages/core/src/index.ts",
+            "packages/terminal-ui/src/index.ts",
+            "packages/cli/src/bin.ts",
+            "packages/cli/src/restore-session.ts",
+            "packages/cli/src/audit-content.ts",
+            "packages/cli/src/validate.ts",
+            "packages/cli/src/profile.ts",
+            "packages/cli/src/director.ts",
+            "packages/cli/src/endgame.ts",
+            "packages/cli/src/menu.ts",
+            "packages/cli/src/inspect.ts",
+            "packages/cli/src/packs.ts"
+          ],
+          "importsFiles": [
+            "packages/cli/src/audit-content.ts",
+            "packages/cli/src/bin.ts",
+            "packages/cli/src/director.ts",
+            "packages/cli/src/endgame.ts",
+            "packages/cli/src/inspect.ts",
+            "packages/cli/src/menu.ts",
+            "packages/cli/src/packs.ts",
+            "packages/cli/src/profile.ts",
+            "packages/cli/src/restore-session.ts",
+            "packages/cli/src/validate.ts",
+            "packages/core/src/index.ts",
+            "packages/terminal-ui/src/index.ts"
+          ],
+          "packages": [
+            {
+              "manifest": "packages/cli/package.json",
+              "purl": "pkg:npm/%40ai-rpg-engine/core"
+            },
+            {
+              "manifest": "packages/cli/package.json",
+              "purl": "pkg:npm/%40ai-rpg-engine/terminal-ui"
+            },
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/vitest"
+            }
+          ],
+          "path": "packages/cli/src/wave2-cli-hardening.test.ts",
+          "testFramework": "vitest"
+        },
+        {
           "exports": [
             "createGame"
           ],
@@ -14005,7 +14152,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 45,
+      "testedBy": 46,
       "unresolvedNamed": [
         {
           "path": "packages/cli/src/external-pack.ts",
@@ -14231,6 +14378,13 @@
           "path": "packages/content-schema/src/build-catalog.ts"
         },
         {
+          "exports": [
+            "sanitizeDiagnosticText"
+          ],
+          "hash": "5e1ba1f28e8b0d0169a36247328c6c3a0ecda09cdbd4468b1d97f117fac63bdf",
+          "path": "packages/content-schema/src/diagnostic.ts"
+        },
+        {
           "hash": "a66e19e996700281998a4c72d17cbd8cbaa4e5183f408276f578a69f0e672745",
           "importNames": [
             {
@@ -14321,9 +14475,11 @@
             "packages/core/src/index.ts",
             "packages/content-schema/src/refs.ts",
             "packages/content-schema/src/validate.ts",
-            "packages/content-schema/src/semver-range.ts"
+            "packages/content-schema/src/semver-range.ts",
+            "packages/content-schema/src/diagnostic.ts"
           ],
           "importsFiles": [
+            "packages/content-schema/src/diagnostic.ts",
             "packages/content-schema/src/refs.ts",
             "packages/content-schema/src/semver-range.ts",
             "packages/content-schema/src/validate.ts",
@@ -14513,9 +14669,11 @@
             "packages/content-schema/src/refs.ts",
             "packages/content-schema/src/schemas.ts",
             "packages/content-schema/src/validate.ts",
-            "packages/content-schema/src/gate.ts"
+            "packages/content-schema/src/gate.ts",
+            "packages/content-schema/src/diagnostic.ts"
           ],
           "importsFiles": [
+            "packages/content-schema/src/diagnostic.ts",
             "packages/content-schema/src/gate.ts",
             "packages/content-schema/src/refs.ts",
             "packages/content-schema/src/schemas.ts",
@@ -15152,20 +15310,8 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 193,
-      "unresolvedNamed": [
-        {
-          "path": "packages/content-schema/src/gate.ts",
-          "specifier": "./diagnostic.js",
-          "why": "missing"
-        },
-        {
-          "path": "packages/content-schema/src/intake.ts",
-          "specifier": "./diagnostic.js",
-          "why": "missing"
-        }
-      ],
-      "unresolvedSites": 2
+      "testedBy": 210,
+      "unresolvedSites": 0
     },
     {
       "dynamicReads": 0,
@@ -16676,7 +16822,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 289,
+      "testedBy": 306,
       "unresolvedSites": 0
     },
     {
@@ -18650,7 +18796,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 159,
+      "testedBy": 175,
       "unresolvedSites": 0
     },
     {
@@ -18972,6 +19118,44 @@
             "packages/image-gen/src/types.ts"
           ],
           "path": "packages/image-gen/src/comfyui-provider.ts"
+        },
+        {
+          "hash": "3747ebefdf53f4f6e2edcc9b3f9f5356b1eb1d558282676273ea06b284b7eaa5",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 1,
+              "names": [
+                {
+                  "name": "describe"
+                },
+                {
+                  "name": "it"
+                },
+                {
+                  "name": "expect"
+                },
+                {
+                  "name": "afterEach"
+                }
+              ],
+              "purl": "pkg:npm/vitest",
+              "specifier": "vitest",
+              "typeOnly": false
+            }
+          ],
+          "importsFiles": [
+            "packages/image-gen/src/comfyui-provider.ts",
+            "packages/image-gen/src/placeholder-provider.ts"
+          ],
+          "packages": [
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/vitest"
+            }
+          ],
+          "path": "packages/image-gen/src/external-io-regression.test.ts",
+          "testFramework": "vitest"
         },
         {
           "hash": "f4d61afca903916aba5082a21ace278e5e5ee06d314650d2c09f99b111280caa",
@@ -19332,7 +19516,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 6,
+      "testedBy": 7,
       "unresolvedSites": 0
     },
     {
@@ -20394,6 +20578,58 @@
             }
           ],
           "path": "packages/ledger-adapter/src/engine/snapshot.ts"
+        },
+        {
+          "hash": "dc3f99e9f2d206d0e44058cdafbdcd816235df1be69e932a1adc2d49bef2aef9",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 1,
+              "names": [
+                {
+                  "name": "describe"
+                },
+                {
+                  "name": "it"
+                },
+                {
+                  "name": "expect"
+                },
+                {
+                  "name": "vi"
+                }
+              ],
+              "purl": "pkg:npm/vitest",
+              "specifier": "vitest",
+              "typeOnly": false
+            }
+          ],
+          "importOrder": [
+            "packages/ledger-adapter/src/security/index.ts",
+            "packages/ledger-adapter/src/contracts.ts",
+            "packages/ledger-adapter/src/transport/testnet.ts",
+            "packages/ledger-adapter/src/settle/reconcile-ledger.ts",
+            "packages/ledger-adapter/src/settle/nft.ts",
+            "packages/ledger-adapter/src/settle/adapter.ts",
+            "packages/ledger-adapter/src/state/index.ts"
+          ],
+          "importsFiles": [
+            "packages/ledger-adapter/src/contracts.ts",
+            "packages/ledger-adapter/src/security/index.ts",
+            "packages/ledger-adapter/src/settle/adapter.ts",
+            "packages/ledger-adapter/src/settle/nft.ts",
+            "packages/ledger-adapter/src/settle/reconcile-ledger.ts",
+            "packages/ledger-adapter/src/state/index.ts",
+            "packages/ledger-adapter/src/transport/testnet.ts"
+          ],
+          "packages": [
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/vitest"
+            }
+          ],
+          "path": "packages/ledger-adapter/src/external-io-regression.test.ts",
+          "testFramework": "vitest"
         },
         {
           "hash": "97b966c9900f6b0b2dcf4cb62404c2c002207736cfc8606afdb0bb41488eaf49",
@@ -21652,7 +21888,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 17,
+      "testedBy": 18,
       "unresolvedSites": 0
     },
     {
@@ -23874,9 +24110,6 @@
               "specifier": "vitest",
               "typeOnly": false
             }
-          ],
-          "names": [
-            "packages/content-schema/src/browser.ts"
           ],
           "packages": [
             {
@@ -34046,6 +34279,128 @@
           "path": "packages/modules/src/unified-decision.ts"
         },
         {
+          "hash": "3c7d1a88316bac25a9a4728e4586bd5dc39ae938e90e0d836e1671fc48119f53",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 3,
+              "names": [
+                {
+                  "name": "describe"
+                },
+                {
+                  "name": "it"
+                },
+                {
+                  "name": "expect"
+                },
+                {
+                  "name": "afterEach"
+                }
+              ],
+              "purl": "pkg:npm/vitest",
+              "specifier": "vitest",
+              "typeOnly": false
+            },
+            {
+              "form": "import",
+              "line": 4,
+              "names": [
+                {
+                  "name": "createTestEngine"
+                }
+              ],
+              "purl": "pkg:npm/%40ai-rpg-engine/core",
+              "specifier": "@ai-rpg-engine/core",
+              "typeOnly": false
+            },
+            {
+              "form": "import",
+              "line": 5,
+              "names": [
+                {
+                  "name": "EntityState",
+                  "type": true
+                },
+                {
+                  "name": "ResolvedEvent",
+                  "type": true
+                },
+                {
+                  "name": "ZoneState",
+                  "type": true
+                }
+              ],
+              "purl": "pkg:npm/%40ai-rpg-engine/core",
+              "specifier": "@ai-rpg-engine/core",
+              "typeOnly": true
+            },
+            {
+              "form": "import",
+              "line": 6,
+              "names": [
+                {
+                  "name": "DialogueDefinition",
+                  "type": true
+                },
+                {
+                  "name": "QuestDefinition",
+                  "type": true
+                }
+              ],
+              "purl": "pkg:npm/%40ai-rpg-engine/content-schema",
+              "specifier": "@ai-rpg-engine/content-schema",
+              "typeOnly": true
+            },
+            {
+              "form": "import",
+              "line": 7,
+              "names": [
+                {
+                  "name": "ItemDefinition",
+                  "type": true
+                }
+              ],
+              "purl": "pkg:npm/%40ai-rpg-engine/equipment",
+              "specifier": "@ai-rpg-engine/equipment",
+              "typeOnly": true
+            }
+          ],
+          "importOrder": [
+            "packages/core/src/index.ts",
+            "packages/content-schema/src/index.ts",
+            "packages/equipment/src/index.ts",
+            "packages/modules/src/index.ts"
+          ],
+          "importsFiles": [
+            "packages/content-schema/src/index.ts",
+            "packages/core/src/index.ts",
+            "packages/equipment/src/index.ts",
+            "packages/modules/src/index.ts"
+          ],
+          "packages": [
+            {
+              "manifest": "packages/modules/package.json",
+              "purl": "pkg:npm/%40ai-rpg-engine/content-schema"
+            },
+            {
+              "manifest": "packages/modules/package.json",
+              "purl": "pkg:npm/%40ai-rpg-engine/core"
+            },
+            {
+              "manifest": null,
+              "member": true,
+              "purl": "pkg:npm/%40ai-rpg-engine/equipment"
+            },
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/vitest"
+            }
+          ],
+          "path": "packages/modules/src/wave2-modules-amend.test.ts",
+          "testFramework": "vitest"
+        },
+        {
           "hash": "84276019eec5e43677ef0b287850a1f7f81f9164e3dfd1bc2ad4a6158c704dfb",
           "importNames": [
             {
@@ -34741,7 +35096,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 241,
+      "testedBy": 258,
       "unresolvedSites": 0
     },
     {
@@ -38203,6 +38558,64 @@
           "testFramework": "vitest"
         },
         {
+          "hash": "77bbe43c26d9ea50f77865d1b7e917df606ee0e365f49b477c22dcfe5623139b",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 1,
+              "names": [
+                {
+                  "name": "describe"
+                },
+                {
+                  "name": "it"
+                },
+                {
+                  "name": "expect"
+                },
+                {
+                  "name": "afterEach"
+                }
+              ],
+              "purl": "pkg:npm/vitest",
+              "specifier": "vitest",
+              "typeOnly": false
+            }
+          ],
+          "importOrder": [
+            "packages/ollama/src/apply-preview.ts",
+            "packages/ollama/src/config.ts",
+            "packages/ollama/src/client.ts",
+            "packages/ollama/src/chat-webfetch.ts",
+            "packages/ollama/src/session.ts",
+            "packages/ollama/src/session-import.ts",
+            "packages/ollama/src/commands/emit-pack.ts",
+            "packages/ollama/src/replay-producer.ts",
+            "packages/ollama/src/validators.ts",
+            "packages/ollama/src/macros.ts"
+          ],
+          "importsFiles": [
+            "packages/ollama/src/apply-preview.ts",
+            "packages/ollama/src/chat-webfetch.ts",
+            "packages/ollama/src/client.ts",
+            "packages/ollama/src/commands/emit-pack.ts",
+            "packages/ollama/src/config.ts",
+            "packages/ollama/src/macros.ts",
+            "packages/ollama/src/replay-producer.ts",
+            "packages/ollama/src/session-import.ts",
+            "packages/ollama/src/session.ts",
+            "packages/ollama/src/validators.ts"
+          ],
+          "packages": [
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/vitest"
+            }
+          ],
+          "path": "packages/ollama/src/external-io-regression.test.ts",
+          "testFramework": "vitest"
+        },
+        {
           "hash": "e5fe29781875a9fbf63204c2d9a893ec3474e35c64d642cb90720e4ce65ba7aa",
           "importNames": [
             {
@@ -40103,7 +40516,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 39,
+      "testedBy": 40,
       "unresolvedSites": 0
     },
     {
@@ -40112,6 +40525,7 @@
       "dynamicSpawnsInTests": 0,
       "dynamicWrites": 0,
       "entryPoints": [
+        "packages/pack-registry/src/browser.ts",
         "packages/pack-registry/src/index.ts"
       ],
       "externals": 0,
@@ -40155,6 +40569,23 @@
         {
           "hash": "825c0eb9c2c5834e4b9c682c836b174a05fbeb1721d9b2490a8def473be8a7ce",
           "path": "packages/pack-registry/package.json"
+        },
+        {
+          "hash": "af79aa9399db47144eeb4b9ff901d1bfaeada2b7b449d839378cd7d6882970d2",
+          "importOrder": [
+            "packages/pack-registry/src/types.ts",
+            "packages/pack-registry/src/registry.ts",
+            "packages/pack-registry/src/rubric.ts",
+            "packages/pack-registry/src/lift.ts"
+          ],
+          "importsFiles": [
+            "packages/pack-registry/src/lift.ts",
+            "packages/pack-registry/src/registry.ts",
+            "packages/pack-registry/src/rubric.ts",
+            "packages/pack-registry/src/types.ts"
+          ],
+          "path": "packages/pack-registry/src/browser.ts",
+          "reexportsOnly": true
         },
         {
           "hash": "baba8d3a0dcc189f8a22cd1e77cd9fa53be1029387efe63bf2418fec18a28b25",
@@ -40483,13 +40914,20 @@
               "typeOnly": false
             }
           ],
+          "importOrder": [
+            "packages/pack-registry/src/index.ts",
+            "packages/starter-fantasy/src/index.ts",
+            "templates/starter/src/index.ts",
+            "packages/pack-registry/src/browser.ts"
+          ],
           "importsFiles": [
+            "packages/pack-registry/src/browser.ts",
             "packages/pack-registry/src/index.ts",
             "packages/starter-fantasy/src/index.ts",
             "templates/starter/src/index.ts"
           ],
           "names": [
-            "packages/content-schema/src/browser.ts",
+            "packages/pack-registry/src/lift.ts",
             "packages/pack-registry/src/rubric.ts"
           ],
           "packages": [
@@ -40676,8 +41114,14 @@
               "typeOnly": false
             }
           ],
+          "importOrder": [
+            "packages/content-schema/src/index.ts",
+            "packages/pack-registry/src/types.ts",
+            "packages/pack-registry/src/lift.ts"
+          ],
           "importsFiles": [
             "packages/content-schema/src/index.ts",
+            "packages/pack-registry/src/lift.ts",
             "packages/pack-registry/src/types.ts"
           ],
           "packages": [
@@ -40690,7 +41134,87 @@
         },
         {
           "hash": "6928d30ccaa350e66c05c4539523c2b0aee7d918f6ce94623b3296225871cc58",
+          "importsFiles": [
+            "packages/pack-registry/src/browser.ts",
+            "packages/pack-registry/src/node.ts"
+          ],
           "path": "packages/pack-registry/src/index.ts",
+          "reexportsAll": [
+            "packages/pack-registry/src/browser.ts"
+          ],
+          "reexportsOnly": true
+        },
+        {
+          "exports": [
+            "attachCatalogsFromContent",
+            "describeValue",
+            "isManifest",
+            "isObj",
+            "isPackMeta",
+            "isProgressionTree",
+            "isRuleset",
+            "liftPackModule",
+            "packEntryFromModule",
+            "registerEntryIdempotent",
+            "registerFromModule",
+            "stubManifest",
+            "stubRuleset"
+          ],
+          "failurePaths": [
+            {
+              "in": "liftContent",
+              "kind": "catch",
+              "line": 111
+            },
+            {
+              "in": "registerFromModule",
+              "kind": "throw",
+              "line": 260
+            }
+          ],
+          "hash": "e6d224c7d72f830bb0602e52daca4315bfee122d57f38fc2c7994100b87b94f6",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 3,
+              "names": [
+                {
+                  "name": "Engine",
+                  "type": true
+                },
+                {
+                  "name": "GameManifest",
+                  "type": true
+                },
+                {
+                  "name": "RulesetDefinition",
+                  "type": true
+                }
+              ],
+              "purl": "pkg:npm/%40ai-rpg-engine/core",
+              "specifier": "@ai-rpg-engine/core",
+              "typeOnly": true
+            }
+          ],
+          "importsFiles": [
+            "packages/core/src/index.ts",
+            "packages/pack-registry/src/registry.ts",
+            "packages/pack-registry/src/types.ts"
+          ],
+          "packages": [
+            {
+              "manifest": "packages/pack-registry/package.json",
+              "purl": "pkg:npm/%40ai-rpg-engine/core"
+            }
+          ],
+          "path": "packages/pack-registry/src/lift.ts"
+        },
+        {
+          "hash": "ce91850d3ad11d8683e49accdf6f912457a8da80a4b6d8452e650bcd191ce470",
+          "importsFiles": [
+            "packages/pack-registry/src/discover.ts"
+          ],
+          "path": "packages/pack-registry/src/node.ts",
           "reexportsOnly": true
         },
         {
@@ -41007,7 +41531,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 105,
+      "testedBy": 109,
       "unresolvedNamed": [
         {
           "path": "packages/pack-registry/src/discover.test.ts",
@@ -41015,17 +41539,17 @@
           "why": "dynamic"
         },
         {
-          "path": "packages/pack-registry/src/discover.test.ts",
-          "specifier": "./browser.js",
-          "why": "missing"
+          "path": "packages/pack-registry/src/discover.ts",
+          "specifier": null,
+          "why": "dynamic"
         },
         {
-          "path": "packages/pack-registry/src/discover.ts",
-          "specifier": "./lift.js",
-          "why": "missing"
+          "path": "packages/pack-registry/src/starter-readme-usage.test.ts",
+          "specifier": null,
+          "why": "dynamic"
         }
       ],
-      "unresolvedSites": 7
+      "unresolvedSites": 3
     },
     {
       "dynamicReads": 0,
@@ -43460,6 +43984,7 @@
       "dynamicSpawnsInTests": 0,
       "dynamicWrites": 0,
       "entryPoints": [
+        "packages/soundpack-core/src/browser.ts",
         "packages/soundpack-core/src/index.ts"
       ],
       "externals": 0,
@@ -43503,6 +44028,36 @@
         {
           "hash": "64b36f91cc80e3b8477a7c6a89780e59664a54db4770585c1ad09ed27dc532a1",
           "path": "packages/soundpack-core/package.json"
+        },
+        {
+          "exports": [
+            "loadJson",
+            "scaffoldManifest"
+          ],
+          "failurePaths": [
+            {
+              "in": "loadJson",
+              "kind": "catch",
+              "line": 25
+            },
+            {
+              "in": "loadJson",
+              "kind": "throw",
+              "line": 26
+            },
+            {
+              "in": "loadJson",
+              "kind": "throw",
+              "line": 35
+            }
+          ],
+          "hash": "0c18835469818bc1b410699d5ffa0b24971b053cbb2429ab99795c9da095c302",
+          "importsFiles": [
+            "packages/soundpack-core/src/core-pack.ts",
+            "packages/soundpack-core/src/types.ts",
+            "packages/soundpack-core/src/validate.ts"
+          ],
+          "path": "packages/soundpack-core/src/authoring-json.ts"
         },
         {
           "hash": "dfb0dff01e78e6564877da1bbf6c760666e96a236a121ff32ab95d14dd5f3e02",
@@ -43550,10 +44105,36 @@
             "loadFile"
           ],
           "hash": "cda0683a0444f8925e445fa02e96d0d82a43a0f3f35566136d3cfb865528cb65",
+          "importOrder": [
+            "packages/soundpack-core/src/types.ts",
+            "packages/soundpack-core/src/authoring-json.ts"
+          ],
           "importsFiles": [
+            "packages/soundpack-core/src/authoring-json.ts",
             "packages/soundpack-core/src/types.ts"
           ],
           "path": "packages/soundpack-core/src/authoring.ts"
+        },
+        {
+          "hash": "e5a4a98d03359813b1f9b567f707fd48caa01249040268764923d4a3c5ba35f8",
+          "importOrder": [
+            "packages/soundpack-core/src/types.ts",
+            "packages/soundpack-core/src/registry.ts",
+            "packages/soundpack-core/src/core-pack.ts",
+            "packages/soundpack-core/src/cue-map.ts",
+            "packages/soundpack-core/src/validate.ts",
+            "packages/soundpack-core/src/authoring-json.ts"
+          ],
+          "importsFiles": [
+            "packages/soundpack-core/src/authoring-json.ts",
+            "packages/soundpack-core/src/core-pack.ts",
+            "packages/soundpack-core/src/cue-map.ts",
+            "packages/soundpack-core/src/registry.ts",
+            "packages/soundpack-core/src/types.ts",
+            "packages/soundpack-core/src/validate.ts"
+          ],
+          "path": "packages/soundpack-core/src/browser.ts",
+          "reexportsOnly": true
         },
         {
           "constantOnly": true,
@@ -43653,7 +44234,13 @@
         },
         {
           "hash": "739e3729a2f07cc9ad154ef9ec701d9f0c45db25d4afb1f5d722eee6d041373f",
+          "importsFiles": [
+            "packages/soundpack-core/src/node.ts"
+          ],
           "path": "packages/soundpack-core/src/index.ts",
+          "reexportsAll": [
+            "packages/soundpack-core/src/node.ts"
+          ],
           "reexportsOnly": true
         },
         {
@@ -43748,10 +44335,29 @@
           ],
           "hash": "0faee4430a363b11b8e8f94cafd97b4e1976435583446ba7b7b4b73fd2e2d500",
           "importsFiles": [
+            "packages/soundpack-core/src/authoring-json.ts",
             "packages/soundpack-core/src/types.ts",
             "packages/soundpack-core/src/validate.ts"
           ],
           "path": "packages/soundpack-core/src/ingest.ts"
+        },
+        {
+          "hash": "b0dd5de5d6252aabb479c2957129ffad833f8635fb7d1c51a6f0d3048f41277a",
+          "importOrder": [
+            "packages/soundpack-core/src/browser.ts",
+            "packages/soundpack-core/src/authoring.ts",
+            "packages/soundpack-core/src/ingest.ts"
+          ],
+          "importsFiles": [
+            "packages/soundpack-core/src/authoring.ts",
+            "packages/soundpack-core/src/browser.ts",
+            "packages/soundpack-core/src/ingest.ts"
+          ],
+          "path": "packages/soundpack-core/src/node.ts",
+          "reexportsAll": [
+            "packages/soundpack-core/src/browser.ts"
+          ],
+          "reexportsOnly": true
         },
         {
           "hash": "ab98e8eca2b31df4b2794a081b680553bd7fa50e1d380a69c885ab199edf9461",
@@ -43841,14 +44447,18 @@
           ],
           "importOrder": [
             "packages/soundpack-core/src/validate.ts",
-            "packages/soundpack-core/src/core-pack.ts"
+            "packages/soundpack-core/src/core-pack.ts",
+            "packages/soundpack-core/src/browser.ts",
+            "packages/soundpack-core/src/node.ts"
           ],
           "importsFiles": [
+            "packages/soundpack-core/src/browser.ts",
             "packages/soundpack-core/src/core-pack.ts",
+            "packages/soundpack-core/src/node.ts",
             "packages/soundpack-core/src/validate.ts"
           ],
           "names": [
-            "packages/content-schema/src/browser.ts",
+            "packages/soundpack-core/src/authoring-json.ts",
             "packages/soundpack-core/src/cue-map.ts"
           ],
           "packages": [
@@ -43898,24 +44508,7 @@
         "vitest"
       ],
       "testedBy": 8,
-      "unresolvedNamed": [
-        {
-          "path": "packages/soundpack-core/src/authoring.ts",
-          "specifier": "./authoring-json.js",
-          "why": "missing"
-        },
-        {
-          "path": "packages/soundpack-core/src/index.ts",
-          "specifier": "./node.js",
-          "why": "missing"
-        },
-        {
-          "path": "packages/soundpack-core/src/ingest.ts",
-          "specifier": "./authoring-json.js",
-          "why": "missing"
-        }
-      ],
-      "unresolvedSites": 5
+      "unresolvedSites": 0
     },
     {
       "dynamicReads": 0,
@@ -44847,6 +45440,100 @@
           "reexportsOnly": true
         },
         {
+          "hash": "d9121195704103cc46fbb5e86c56c268e4b4f65abf46c6a353253c946de68c6b",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 3,
+              "names": [
+                {
+                  "name": "describe"
+                },
+                {
+                  "name": "it"
+                },
+                {
+                  "name": "expect"
+                }
+              ],
+              "purl": "pkg:npm/vitest",
+              "specifier": "vitest",
+              "typeOnly": false
+            },
+            {
+              "form": "import",
+              "line": 4,
+              "names": [
+                {
+                  "name": "selectIntent"
+                },
+                {
+                  "name": "BUILTIN_INTENT_PROFILES"
+                }
+              ],
+              "purl": "pkg:npm/%40ai-rpg-engine/modules",
+              "specifier": "@ai-rpg-engine/modules",
+              "typeOnly": false
+            },
+            {
+              "form": "import",
+              "line": 5,
+              "names": [
+                {
+                  "name": "CognitionState",
+                  "type": true
+                }
+              ],
+              "purl": "pkg:npm/%40ai-rpg-engine/modules",
+              "specifier": "@ai-rpg-engine/modules",
+              "typeOnly": true
+            },
+            {
+              "form": "import",
+              "line": 6,
+              "names": [
+                {
+                  "name": "EntityState",
+                  "type": true
+                },
+                {
+                  "name": "WorldState",
+                  "type": true
+                }
+              ],
+              "purl": "pkg:npm/%40ai-rpg-engine/core",
+              "specifier": "@ai-rpg-engine/core",
+              "typeOnly": true
+            }
+          ],
+          "importOrder": [
+            "packages/modules/src/index.ts",
+            "packages/core/src/index.ts",
+            "packages/starter-bounty-hunter/src/setup.ts"
+          ],
+          "importsFiles": [
+            "packages/core/src/index.ts",
+            "packages/modules/src/index.ts",
+            "packages/starter-bounty-hunter/src/setup.ts"
+          ],
+          "packages": [
+            {
+              "manifest": "packages/starter-bounty-hunter/package.json",
+              "purl": "pkg:npm/%40ai-rpg-engine/core"
+            },
+            {
+              "manifest": "packages/starter-bounty-hunter/package.json",
+              "purl": "pkg:npm/%40ai-rpg-engine/modules"
+            },
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/vitest"
+            }
+          ],
+          "path": "packages/starter-bounty-hunter/src/intent-profiles.test.ts",
+          "testFramework": "vitest"
+        },
+        {
           "exports": [
             "createPursuitCore",
             "currentHeat",
@@ -44916,6 +45603,45 @@
             }
           ],
           "path": "packages/starter-bounty-hunter/src/pursuit-core.ts"
+        },
+        {
+          "hash": "56dfbd6193f7d839429f2d12b48d3babee2b62b6ddbf9a6acba283af31044df1",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 3,
+              "names": [
+                {
+                  "name": "describe"
+                },
+                {
+                  "name": "it"
+                },
+                {
+                  "name": "expect"
+                }
+              ],
+              "purl": "pkg:npm/vitest",
+              "specifier": "vitest",
+              "typeOnly": false
+            }
+          ],
+          "importOrder": [
+            "packages/starter-bounty-hunter/src/setup.ts",
+            "packages/starter-bounty-hunter/src/content.ts"
+          ],
+          "importsFiles": [
+            "packages/starter-bounty-hunter/src/content.ts",
+            "packages/starter-bounty-hunter/src/setup.ts"
+          ],
+          "packages": [
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/vitest"
+            }
+          ],
+          "path": "packages/starter-bounty-hunter/src/quests.test.ts",
+          "testFramework": "vitest"
         },
         {
           "constantOnly": true,
@@ -45005,6 +45731,66 @@
             }
           ],
           "path": "packages/starter-bounty-hunter/src/schema-conformance.test.ts",
+          "testFramework": "vitest"
+        },
+        {
+          "hash": "b658256e8ac4d3edfa8d2cecea7b0c53bb0474f18bde26bbe7dd8ef93ba08e63",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 3,
+              "names": [
+                {
+                  "name": "describe"
+                },
+                {
+                  "name": "it"
+                },
+                {
+                  "name": "expect"
+                }
+              ],
+              "purl": "pkg:npm/vitest",
+              "specifier": "vitest",
+              "typeOnly": false
+            },
+            {
+              "form": "import",
+              "line": 4,
+              "names": [
+                {
+                  "name": "BUILTIN_INTENT_PROFILES"
+                },
+                {
+                  "name": "getRegisteredIntentProfiles"
+                }
+              ],
+              "purl": "pkg:npm/%40ai-rpg-engine/modules",
+              "specifier": "@ai-rpg-engine/modules",
+              "typeOnly": false
+            }
+          ],
+          "importOrder": [
+            "packages/modules/src/index.ts",
+            "packages/starter-bounty-hunter/src/setup.ts",
+            "packages/starter-bounty-hunter/src/index.ts"
+          ],
+          "importsFiles": [
+            "packages/modules/src/index.ts",
+            "packages/starter-bounty-hunter/src/index.ts",
+            "packages/starter-bounty-hunter/src/setup.ts"
+          ],
+          "packages": [
+            {
+              "manifest": "packages/starter-bounty-hunter/package.json",
+              "purl": "pkg:npm/%40ai-rpg-engine/modules"
+            },
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/vitest"
+            }
+          ],
+          "path": "packages/starter-bounty-hunter/src/setup.test.ts",
           "testFramework": "vitest"
         },
         {
@@ -45203,7 +45989,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 34,
+      "testedBy": 38,
       "unresolvedSites": 0
     },
     {
@@ -46414,7 +47200,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 42,
+      "testedBy": 43,
       "unresolvedSites": 0
     },
     {
@@ -47680,6 +48466,66 @@
           "testFramework": "vitest"
         },
         {
+          "hash": "d4dcac25bcba5df6525f74875181665203d29befce23b2286b7d33374e60bc7a",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 3,
+              "names": [
+                {
+                  "name": "describe"
+                },
+                {
+                  "name": "it"
+                },
+                {
+                  "name": "expect"
+                }
+              ],
+              "purl": "pkg:npm/vitest",
+              "specifier": "vitest",
+              "typeOnly": false
+            },
+            {
+              "form": "import",
+              "line": 4,
+              "names": [
+                {
+                  "name": "BUILTIN_INTENT_PROFILES"
+                },
+                {
+                  "name": "getRegisteredIntentProfiles"
+                }
+              ],
+              "purl": "pkg:npm/%40ai-rpg-engine/modules",
+              "specifier": "@ai-rpg-engine/modules",
+              "typeOnly": false
+            }
+          ],
+          "importOrder": [
+            "packages/modules/src/index.ts",
+            "packages/starter-cyberpunk/src/setup.ts",
+            "packages/starter-cyberpunk/src/index.ts"
+          ],
+          "importsFiles": [
+            "packages/modules/src/index.ts",
+            "packages/starter-cyberpunk/src/index.ts",
+            "packages/starter-cyberpunk/src/setup.ts"
+          ],
+          "packages": [
+            {
+              "manifest": "packages/starter-cyberpunk/package.json",
+              "purl": "pkg:npm/%40ai-rpg-engine/modules"
+            },
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/vitest"
+            }
+          ],
+          "path": "packages/starter-cyberpunk/src/setup.test.ts",
+          "testFramework": "vitest"
+        },
+        {
           "exports": [
             "createGame"
           ],
@@ -47870,7 +48716,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 46,
+      "testedBy": 48,
       "unresolvedSites": 0
     },
     {
@@ -48916,6 +49762,66 @@
           "testFramework": "vitest"
         },
         {
+          "hash": "f37d9990d7e5687c6183a326f161e180a38e1d00ccace7fd66cb16fc4cd79fba",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 3,
+              "names": [
+                {
+                  "name": "describe"
+                },
+                {
+                  "name": "it"
+                },
+                {
+                  "name": "expect"
+                }
+              ],
+              "purl": "pkg:npm/vitest",
+              "specifier": "vitest",
+              "typeOnly": false
+            },
+            {
+              "form": "import",
+              "line": 4,
+              "names": [
+                {
+                  "name": "BUILTIN_INTENT_PROFILES"
+                },
+                {
+                  "name": "getRegisteredIntentProfiles"
+                }
+              ],
+              "purl": "pkg:npm/%40ai-rpg-engine/modules",
+              "specifier": "@ai-rpg-engine/modules",
+              "typeOnly": false
+            }
+          ],
+          "importOrder": [
+            "packages/modules/src/index.ts",
+            "packages/starter-detective/src/setup.ts",
+            "packages/starter-detective/src/index.ts"
+          ],
+          "importsFiles": [
+            "packages/modules/src/index.ts",
+            "packages/starter-detective/src/index.ts",
+            "packages/starter-detective/src/setup.ts"
+          ],
+          "packages": [
+            {
+              "manifest": "packages/starter-detective/package.json",
+              "purl": "pkg:npm/%40ai-rpg-engine/modules"
+            },
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/vitest"
+            }
+          ],
+          "path": "packages/starter-detective/src/setup.test.ts",
+          "testFramework": "vitest"
+        },
+        {
           "exports": [
             "createGame"
           ],
@@ -49109,7 +50015,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 42,
+      "testedBy": 44,
       "unresolvedSites": 0
     },
     {
@@ -50387,7 +51293,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 56,
+      "testedBy": 57,
       "unresolvedSites": 0
     },
     {
@@ -51603,6 +52509,66 @@
           "testFramework": "vitest"
         },
         {
+          "hash": "b68e58db8f68f9aec39d04f3d83d98e43230be7aa7bcb13284c991b8e17ac3a0",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 3,
+              "names": [
+                {
+                  "name": "describe"
+                },
+                {
+                  "name": "it"
+                },
+                {
+                  "name": "expect"
+                }
+              ],
+              "purl": "pkg:npm/vitest",
+              "specifier": "vitest",
+              "typeOnly": false
+            },
+            {
+              "form": "import",
+              "line": 4,
+              "names": [
+                {
+                  "name": "BUILTIN_INTENT_PROFILES"
+                },
+                {
+                  "name": "getRegisteredIntentProfiles"
+                }
+              ],
+              "purl": "pkg:npm/%40ai-rpg-engine/modules",
+              "specifier": "@ai-rpg-engine/modules",
+              "typeOnly": false
+            }
+          ],
+          "importOrder": [
+            "packages/modules/src/index.ts",
+            "packages/starter-gladiator/src/setup.ts",
+            "packages/starter-gladiator/src/index.ts"
+          ],
+          "importsFiles": [
+            "packages/modules/src/index.ts",
+            "packages/starter-gladiator/src/index.ts",
+            "packages/starter-gladiator/src/setup.ts"
+          ],
+          "packages": [
+            {
+              "manifest": "packages/starter-gladiator/package.json",
+              "purl": "pkg:npm/%40ai-rpg-engine/modules"
+            },
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/vitest"
+            }
+          ],
+          "path": "packages/starter-gladiator/src/setup.test.ts",
+          "testFramework": "vitest"
+        },
+        {
           "exports": [
             "createGame"
           ],
@@ -51799,7 +52765,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 48,
+      "testedBy": 50,
       "unresolvedSites": 0
     },
     {
@@ -53019,6 +53985,66 @@
           "testFramework": "vitest"
         },
         {
+          "hash": "195b8dd7226b659f2bdee93240695d07db8f7bfbefac1d97cbfe8214cb6f4d85",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 3,
+              "names": [
+                {
+                  "name": "describe"
+                },
+                {
+                  "name": "it"
+                },
+                {
+                  "name": "expect"
+                }
+              ],
+              "purl": "pkg:npm/vitest",
+              "specifier": "vitest",
+              "typeOnly": false
+            },
+            {
+              "form": "import",
+              "line": 4,
+              "names": [
+                {
+                  "name": "BUILTIN_INTENT_PROFILES"
+                },
+                {
+                  "name": "getRegisteredIntentProfiles"
+                }
+              ],
+              "purl": "pkg:npm/%40ai-rpg-engine/modules",
+              "specifier": "@ai-rpg-engine/modules",
+              "typeOnly": false
+            }
+          ],
+          "importOrder": [
+            "packages/modules/src/index.ts",
+            "packages/starter-merchant/src/setup.ts",
+            "packages/starter-merchant/src/index.ts"
+          ],
+          "importsFiles": [
+            "packages/modules/src/index.ts",
+            "packages/starter-merchant/src/index.ts",
+            "packages/starter-merchant/src/setup.ts"
+          ],
+          "packages": [
+            {
+              "manifest": "packages/starter-merchant/package.json",
+              "purl": "pkg:npm/%40ai-rpg-engine/modules"
+            },
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/vitest"
+            }
+          ],
+          "path": "packages/starter-merchant/src/setup.test.ts",
+          "testFramework": "vitest"
+        },
+        {
           "exports": [
             "createGame"
           ],
@@ -53214,7 +54240,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 43,
+      "testedBy": 45,
       "unresolvedSites": 0
     },
     {
@@ -53998,6 +55024,45 @@
           "testFramework": "vitest"
         },
         {
+          "hash": "77ab4f4ed139e1f300d50dc2f5a02ac05a0ad7901bb958810d510a71d37c5a12",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 3,
+              "names": [
+                {
+                  "name": "describe"
+                },
+                {
+                  "name": "it"
+                },
+                {
+                  "name": "expect"
+                }
+              ],
+              "purl": "pkg:npm/vitest",
+              "specifier": "vitest",
+              "typeOnly": false
+            }
+          ],
+          "importOrder": [
+            "packages/starter-pirate/src/setup.ts",
+            "packages/starter-pirate/src/content.ts"
+          ],
+          "importsFiles": [
+            "packages/starter-pirate/src/content.ts",
+            "packages/starter-pirate/src/setup.ts"
+          ],
+          "packages": [
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/vitest"
+            }
+          ],
+          "path": "packages/starter-pirate/src/quests.test.ts",
+          "testFramework": "vitest"
+        },
+        {
           "hash": "00695cf8fe9f6521a29026811881e3b91418dea094e6df610d5629e5231f8e21",
           "importNames": [
             {
@@ -54150,6 +55215,66 @@
             }
           ],
           "path": "packages/starter-pirate/src/schema-conformance.test.ts",
+          "testFramework": "vitest"
+        },
+        {
+          "hash": "0483f93a66701fcc317cdc53e9b0bf2e263832c794f37d47b5373f8add9df731",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 3,
+              "names": [
+                {
+                  "name": "describe"
+                },
+                {
+                  "name": "it"
+                },
+                {
+                  "name": "expect"
+                }
+              ],
+              "purl": "pkg:npm/vitest",
+              "specifier": "vitest",
+              "typeOnly": false
+            },
+            {
+              "form": "import",
+              "line": 4,
+              "names": [
+                {
+                  "name": "BUILTIN_INTENT_PROFILES"
+                },
+                {
+                  "name": "getRegisteredIntentProfiles"
+                }
+              ],
+              "purl": "pkg:npm/%40ai-rpg-engine/modules",
+              "specifier": "@ai-rpg-engine/modules",
+              "typeOnly": false
+            }
+          ],
+          "importOrder": [
+            "packages/modules/src/index.ts",
+            "packages/starter-pirate/src/setup.ts",
+            "packages/starter-pirate/src/index.ts"
+          ],
+          "importsFiles": [
+            "packages/modules/src/index.ts",
+            "packages/starter-pirate/src/index.ts",
+            "packages/starter-pirate/src/setup.ts"
+          ],
+          "packages": [
+            {
+              "manifest": "packages/starter-pirate/package.json",
+              "purl": "pkg:npm/%40ai-rpg-engine/modules"
+            },
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/vitest"
+            }
+          ],
+          "path": "packages/starter-pirate/src/setup.test.ts",
           "testFramework": "vitest"
         },
         {
@@ -54350,7 +55475,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 43,
+      "testedBy": 46,
       "unresolvedSites": 0
     },
     {
@@ -55344,6 +56469,66 @@
           "testFramework": "vitest"
         },
         {
+          "hash": "1e5779222b75c58f3f2d9517997017fad422757f79c84f9745aa3b027ef23635",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 3,
+              "names": [
+                {
+                  "name": "describe"
+                },
+                {
+                  "name": "it"
+                },
+                {
+                  "name": "expect"
+                }
+              ],
+              "purl": "pkg:npm/vitest",
+              "specifier": "vitest",
+              "typeOnly": false
+            },
+            {
+              "form": "import",
+              "line": 4,
+              "names": [
+                {
+                  "name": "BUILTIN_INTENT_PROFILES"
+                },
+                {
+                  "name": "getRegisteredIntentProfiles"
+                }
+              ],
+              "purl": "pkg:npm/%40ai-rpg-engine/modules",
+              "specifier": "@ai-rpg-engine/modules",
+              "typeOnly": false
+            }
+          ],
+          "importOrder": [
+            "packages/modules/src/index.ts",
+            "packages/starter-ronin/src/setup.ts",
+            "packages/starter-ronin/src/index.ts"
+          ],
+          "importsFiles": [
+            "packages/modules/src/index.ts",
+            "packages/starter-ronin/src/index.ts",
+            "packages/starter-ronin/src/setup.ts"
+          ],
+          "packages": [
+            {
+              "manifest": "packages/starter-ronin/package.json",
+              "purl": "pkg:npm/%40ai-rpg-engine/modules"
+            },
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/vitest"
+            }
+          ],
+          "path": "packages/starter-ronin/src/setup.test.ts",
+          "testFramework": "vitest"
+        },
+        {
           "exports": [
             "createGame"
           ],
@@ -55537,7 +56722,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 45,
+      "testedBy": 47,
       "unresolvedSites": 0
     },
     {
@@ -56497,6 +57682,66 @@
           "testFramework": "vitest"
         },
         {
+          "hash": "123da33bc1e3868715471625e8b85c68090b9d77cb9119216a59c3a472e648a1",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 3,
+              "names": [
+                {
+                  "name": "describe"
+                },
+                {
+                  "name": "it"
+                },
+                {
+                  "name": "expect"
+                }
+              ],
+              "purl": "pkg:npm/vitest",
+              "specifier": "vitest",
+              "typeOnly": false
+            },
+            {
+              "form": "import",
+              "line": 4,
+              "names": [
+                {
+                  "name": "BUILTIN_INTENT_PROFILES"
+                },
+                {
+                  "name": "getRegisteredIntentProfiles"
+                }
+              ],
+              "purl": "pkg:npm/%40ai-rpg-engine/modules",
+              "specifier": "@ai-rpg-engine/modules",
+              "typeOnly": false
+            }
+          ],
+          "importOrder": [
+            "packages/modules/src/index.ts",
+            "packages/starter-vampire/src/setup.ts",
+            "packages/starter-vampire/src/index.ts"
+          ],
+          "importsFiles": [
+            "packages/modules/src/index.ts",
+            "packages/starter-vampire/src/index.ts",
+            "packages/starter-vampire/src/setup.ts"
+          ],
+          "packages": [
+            {
+              "manifest": "packages/starter-vampire/package.json",
+              "purl": "pkg:npm/%40ai-rpg-engine/modules"
+            },
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/vitest"
+            }
+          ],
+          "path": "packages/starter-vampire/src/setup.test.ts",
+          "testFramework": "vitest"
+        },
+        {
           "exports": [
             "createGame"
           ],
@@ -56687,7 +57932,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 43,
+      "testedBy": 45,
       "unresolvedSites": 0
     },
     {
@@ -57314,6 +58559,45 @@
           "testFramework": "vitest"
         },
         {
+          "hash": "1f333f26e4cc1161299ae14d101828a4779431e12b5ee6e1f1441f45abae302f",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 3,
+              "names": [
+                {
+                  "name": "describe"
+                },
+                {
+                  "name": "it"
+                },
+                {
+                  "name": "expect"
+                }
+              ],
+              "purl": "pkg:npm/vitest",
+              "specifier": "vitest",
+              "typeOnly": false
+            }
+          ],
+          "importOrder": [
+            "packages/starter-weird-west/src/setup.ts",
+            "packages/starter-weird-west/src/content.ts"
+          ],
+          "importsFiles": [
+            "packages/starter-weird-west/src/content.ts",
+            "packages/starter-weird-west/src/setup.ts"
+          ],
+          "packages": [
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/vitest"
+            }
+          ],
+          "path": "packages/starter-weird-west/src/quests.test.ts",
+          "testFramework": "vitest"
+        },
+        {
           "hash": "ce0140d890a66dd196d2c2a572df3e968272d25bbf633fc3e0e264b43b4523dd",
           "importNames": [
             {
@@ -57466,6 +58750,66 @@
             }
           ],
           "path": "packages/starter-weird-west/src/schema-conformance.test.ts",
+          "testFramework": "vitest"
+        },
+        {
+          "hash": "b65fa59fa33def764fb64de793cb5b35cdcd477de31316db1b3b3b6a16971ee1",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 3,
+              "names": [
+                {
+                  "name": "describe"
+                },
+                {
+                  "name": "it"
+                },
+                {
+                  "name": "expect"
+                }
+              ],
+              "purl": "pkg:npm/vitest",
+              "specifier": "vitest",
+              "typeOnly": false
+            },
+            {
+              "form": "import",
+              "line": 4,
+              "names": [
+                {
+                  "name": "BUILTIN_INTENT_PROFILES"
+                },
+                {
+                  "name": "getRegisteredIntentProfiles"
+                }
+              ],
+              "purl": "pkg:npm/%40ai-rpg-engine/modules",
+              "specifier": "@ai-rpg-engine/modules",
+              "typeOnly": false
+            }
+          ],
+          "importOrder": [
+            "packages/modules/src/index.ts",
+            "packages/starter-weird-west/src/setup.ts",
+            "packages/starter-weird-west/src/index.ts"
+          ],
+          "importsFiles": [
+            "packages/modules/src/index.ts",
+            "packages/starter-weird-west/src/index.ts",
+            "packages/starter-weird-west/src/setup.ts"
+          ],
+          "packages": [
+            {
+              "manifest": "packages/starter-weird-west/package.json",
+              "purl": "pkg:npm/%40ai-rpg-engine/modules"
+            },
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/vitest"
+            }
+          ],
+          "path": "packages/starter-weird-west/src/setup.test.ts",
           "testFramework": "vitest"
         },
         {
@@ -57662,7 +59006,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 42,
+      "testedBy": 45,
       "unresolvedSites": 0
     },
     {
@@ -58743,6 +60087,66 @@
           "testFramework": "vitest"
         },
         {
+          "hash": "00fe026d091cf29e8857f6ecca78243ed24d3fc41cb66451edaf5f63611cebbe",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 3,
+              "names": [
+                {
+                  "name": "describe"
+                },
+                {
+                  "name": "it"
+                },
+                {
+                  "name": "expect"
+                }
+              ],
+              "purl": "pkg:npm/vitest",
+              "specifier": "vitest",
+              "typeOnly": false
+            },
+            {
+              "form": "import",
+              "line": 4,
+              "names": [
+                {
+                  "name": "BUILTIN_INTENT_PROFILES"
+                },
+                {
+                  "name": "getRegisteredIntentProfiles"
+                }
+              ],
+              "purl": "pkg:npm/%40ai-rpg-engine/modules",
+              "specifier": "@ai-rpg-engine/modules",
+              "typeOnly": false
+            }
+          ],
+          "importOrder": [
+            "packages/modules/src/index.ts",
+            "packages/starter-zombie/src/setup.ts",
+            "packages/starter-zombie/src/index.ts"
+          ],
+          "importsFiles": [
+            "packages/modules/src/index.ts",
+            "packages/starter-zombie/src/index.ts",
+            "packages/starter-zombie/src/setup.ts"
+          ],
+          "packages": [
+            {
+              "manifest": "packages/starter-zombie/package.json",
+              "purl": "pkg:npm/%40ai-rpg-engine/modules"
+            },
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/vitest"
+            }
+          ],
+          "path": "packages/starter-zombie/src/setup.test.ts",
+          "testFramework": "vitest"
+        },
+        {
           "exports": [
             "createGame"
           ],
@@ -58933,7 +60337,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 42,
+      "testedBy": 44,
       "unresolvedSites": 0
     },
     {
@@ -59579,7 +60983,7 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 28,
+      "testedBy": 29,
       "unresolvedSites": 0
     }
   ],
@@ -59863,7 +61267,7 @@
         {
           "boundary": "asset-registry",
           "depth": 0,
-          "files": 10
+          "files": 13
         },
         {
           "boundary": "audio-director",
@@ -59888,12 +61292,12 @@
         {
           "boundary": "cli",
           "depth": 0,
-          "files": 72
+          "files": 73
         },
         {
           "boundary": "content-schema",
           "depth": 0,
-          "files": 25
+          "files": 26
         },
         {
           "boundary": "core",
@@ -59913,27 +61317,27 @@
         {
           "boundary": "image-gen",
           "depth": 0,
-          "files": 14
+          "files": 15
         },
         {
           "boundary": "ledger-adapter",
           "depth": 0,
-          "files": 40
+          "files": 41
         },
         {
           "boundary": "modules",
           "depth": 0,
-          "files": 176
+          "files": 177
         },
         {
           "boundary": "ollama",
           "depth": 0,
-          "files": 152
+          "files": 153
         },
         {
           "boundary": "pack-registry",
           "depth": 0,
-          "files": 11
+          "files": 14
         },
         {
           "boundary": "presentation",
@@ -59963,7 +61367,7 @@
         {
           "boundary": "soundpack-core",
           "depth": 0,
-          "files": 13
+          "files": 16
         },
         {
           "boundary": "starter",
@@ -59973,7 +61377,7 @@
         {
           "boundary": "starter-bounty-hunter",
           "depth": 0,
-          "files": 9
+          "files": 12
         },
         {
           "boundary": "starter-colony",
@@ -59983,12 +61387,12 @@
         {
           "boundary": "starter-cyberpunk",
           "depth": 0,
-          "files": 14
+          "files": 15
         },
         {
           "boundary": "starter-detective",
           "depth": 0,
-          "files": 12
+          "files": 13
         },
         {
           "boundary": "starter-fantasy",
@@ -59998,37 +61402,37 @@
         {
           "boundary": "starter-gladiator",
           "depth": 0,
-          "files": 14
+          "files": 15
         },
         {
           "boundary": "starter-merchant",
           "depth": 0,
-          "files": 16
+          "files": 17
         },
         {
           "boundary": "starter-pirate",
           "depth": 0,
-          "files": 11
+          "files": 13
         },
         {
           "boundary": "starter-ronin",
           "depth": 0,
-          "files": 12
+          "files": 13
         },
         {
           "boundary": "starter-vampire",
           "depth": 0,
-          "files": 12
+          "files": 13
         },
         {
           "boundary": "starter-weird-west",
           "depth": 0,
-          "files": 10
+          "files": 12
         },
         {
           "boundary": "starter-zombie",
           "depth": 0,
-          "files": 13
+          "files": 14
         },
         {
           "boundary": "terminal-ui",
@@ -60214,13 +61618,6 @@
           "via": "vitest vitest.config.ts"
         },
         {
-          "job": "build-and-test",
-          "matched": true,
-          "path": "packages/character-creation/src/suggest.test.ts",
-          "runKind": "executes",
-          "via": "vitest vitest.config.ts"
-        },
-        {
           "directory": true,
           "job": "build-and-test",
           "matched": true,
@@ -60260,13 +61657,6 @@
           "job": "build-and-test",
           "matched": true,
           "path": "packages/character-profile/src/progression.test.ts",
-          "runKind": "executes",
-          "via": "vitest vitest.config.ts"
-        },
-        {
-          "job": "build-and-test",
-          "matched": true,
-          "path": "packages/character-profile/src/readme-usage.test.ts",
           "runKind": "executes",
           "via": "vitest vitest.config.ts"
         },
@@ -60473,6 +61863,13 @@
         {
           "job": "build-and-test",
           "matched": true,
+          "path": "packages/image-gen/src/external-io-regression.test.ts",
+          "runKind": "executes",
+          "via": "vitest vitest.config.ts"
+        },
+        {
+          "job": "build-and-test",
+          "matched": true,
           "path": "packages/image-gen/src/pipeline.test.ts",
           "runKind": "executes",
           "via": "vitest vitest.config.ts"
@@ -60481,13 +61878,6 @@
           "job": "build-and-test",
           "matched": true,
           "path": "packages/image-gen/src/placeholder-provider.test.ts",
-          "runKind": "executes",
-          "via": "vitest vitest.config.ts"
-        },
-        {
-          "job": "build-and-test",
-          "matched": true,
-          "path": "packages/image-gen/src/prompt-builder.test.ts",
           "runKind": "executes",
           "via": "vitest vitest.config.ts"
         },
@@ -60531,6 +61921,13 @@
           "job": "build-and-test",
           "matched": true,
           "path": "packages/ledger-adapter/src/engine/merchant-played-session.test.ts",
+          "runKind": "executes",
+          "via": "vitest vitest.config.ts"
+        },
+        {
+          "job": "build-and-test",
+          "matched": true,
+          "path": "packages/ledger-adapter/src/external-io-regression.test.ts",
           "runKind": "executes",
           "via": "vitest vitest.config.ts"
         },
@@ -60902,7 +62299,14 @@
         {
           "job": "build-and-test",
           "matched": true,
-          "path": "packages/starter-bounty-hunter/src/schema-conformance.test.ts",
+          "path": "packages/starter-bounty-hunter/src/intent-profiles.test.ts",
+          "runKind": "executes",
+          "via": "vitest vitest.config.ts"
+        },
+        {
+          "job": "build-and-test",
+          "matched": true,
+          "path": "packages/starter-bounty-hunter/src/quests.test.ts",
           "runKind": "executes",
           "via": "vitest vitest.config.ts"
         },
@@ -61332,7 +62736,7 @@
         {
           "job": "build-and-test",
           "matched": true,
-          "path": "packages/starter-weird-west/src/ruleset.test.ts",
+          "path": "packages/starter-weird-west/src/quests.test.ts",
           "runKind": "executes",
           "via": "vitest vitest.config.ts"
         },
@@ -61476,7 +62880,7 @@
           "via": "eslint eslint.config.js"
         }
       ],
-      "runsCount": 443,
+      "runsCount": 462,
       "runsCut": true,
       "secrets": [],
       "sends": {
@@ -61500,7 +62904,7 @@
         },
         {
           "config": "vitest.config.ts",
-          "files": 397,
+          "files": 416,
           "job": "build-and-test",
           "runner": "vitest",
           "step": "13",
@@ -61511,7 +62915,7 @@
         {
           "config": "vitest.config.ts",
           "coverage": true,
-          "files": 397,
+          "files": 416,
           "job": "build-and-test",
           "junit": true,
           "runner": "vitest",
@@ -62080,7 +63484,7 @@
         {
           "boundary": "asset-registry",
           "depth": 0,
-          "files": 10
+          "files": 13
         },
         {
           "boundary": "audio-director",
@@ -62105,12 +63509,12 @@
         {
           "boundary": "cli",
           "depth": 0,
-          "files": 72
+          "files": 73
         },
         {
           "boundary": "content-schema",
           "depth": 0,
-          "files": 25
+          "files": 26
         },
         {
           "boundary": "core",
@@ -62130,27 +63534,27 @@
         {
           "boundary": "image-gen",
           "depth": 0,
-          "files": 14
+          "files": 15
         },
         {
           "boundary": "ledger-adapter",
           "depth": 0,
-          "files": 40
+          "files": 41
         },
         {
           "boundary": "modules",
           "depth": 0,
-          "files": 176
+          "files": 177
         },
         {
           "boundary": "ollama",
           "depth": 0,
-          "files": 152
+          "files": 153
         },
         {
           "boundary": "pack-registry",
           "depth": 0,
-          "files": 11
+          "files": 14
         },
         {
           "boundary": "presentation",
@@ -62180,7 +63584,7 @@
         {
           "boundary": "soundpack-core",
           "depth": 0,
-          "files": 13
+          "files": 16
         },
         {
           "boundary": "starter",
@@ -62190,7 +63594,7 @@
         {
           "boundary": "starter-bounty-hunter",
           "depth": 0,
-          "files": 9
+          "files": 12
         },
         {
           "boundary": "starter-colony",
@@ -62200,12 +63604,12 @@
         {
           "boundary": "starter-cyberpunk",
           "depth": 0,
-          "files": 14
+          "files": 15
         },
         {
           "boundary": "starter-detective",
           "depth": 0,
-          "files": 12
+          "files": 13
         },
         {
           "boundary": "starter-fantasy",
@@ -62215,37 +63619,37 @@
         {
           "boundary": "starter-gladiator",
           "depth": 0,
-          "files": 14
+          "files": 15
         },
         {
           "boundary": "starter-merchant",
           "depth": 0,
-          "files": 16
+          "files": 17
         },
         {
           "boundary": "starter-pirate",
           "depth": 0,
-          "files": 11
+          "files": 13
         },
         {
           "boundary": "starter-ronin",
           "depth": 0,
-          "files": 12
+          "files": 13
         },
         {
           "boundary": "starter-vampire",
           "depth": 0,
-          "files": 12
+          "files": 13
         },
         {
           "boundary": "starter-weird-west",
           "depth": 0,
-          "files": 10
+          "files": 12
         },
         {
           "boundary": "starter-zombie",
           "depth": 0,
-          "files": 13
+          "files": 14
         },
         {
           "boundary": "terminal-ui",
@@ -62474,13 +63878,6 @@
           "via": "vitest vitest.config.ts"
         },
         {
-          "job": "npm",
-          "matched": true,
-          "path": "packages/character-profile/src/readme-usage.test.ts",
-          "runKind": "executes",
-          "via": "vitest vitest.config.ts"
-        },
-        {
           "directory": true,
           "job": "npm",
           "matched": true,
@@ -62536,13 +63933,6 @@
           "job": "npm",
           "matched": true,
           "path": "packages/cli/src/c0-version-skew.test.ts",
-          "runKind": "executes",
-          "via": "vitest vitest.config.ts"
-        },
-        {
-          "job": "npm",
-          "matched": true,
-          "path": "packages/cli/src/c1-conformance.test.ts",
           "runKind": "executes",
           "via": "vitest vitest.config.ts"
         },
@@ -62700,6 +64090,13 @@
         {
           "job": "npm",
           "matched": true,
+          "path": "packages/image-gen/src/external-io-regression.test.ts",
+          "runKind": "executes",
+          "via": "vitest vitest.config.ts"
+        },
+        {
+          "job": "npm",
+          "matched": true,
           "path": "packages/image-gen/src/pipeline.test.ts",
           "runKind": "executes",
           "via": "vitest vitest.config.ts"
@@ -62708,13 +64105,6 @@
           "job": "npm",
           "matched": true,
           "path": "packages/image-gen/src/placeholder-provider.test.ts",
-          "runKind": "executes",
-          "via": "vitest vitest.config.ts"
-        },
-        {
-          "job": "npm",
-          "matched": true,
-          "path": "packages/image-gen/src/prompt-builder.test.ts",
           "runKind": "executes",
           "via": "vitest vitest.config.ts"
         },
@@ -62758,6 +64148,13 @@
           "job": "npm",
           "matched": true,
           "path": "packages/ledger-adapter/src/engine/merchant-played-session.test.ts",
+          "runKind": "executes",
+          "via": "vitest vitest.config.ts"
+        },
+        {
+          "job": "npm",
+          "matched": true,
+          "path": "packages/ledger-adapter/src/external-io-regression.test.ts",
           "runKind": "executes",
           "via": "vitest vitest.config.ts"
         },
@@ -63129,7 +64526,14 @@
         {
           "job": "npm",
           "matched": true,
-          "path": "packages/starter-bounty-hunter/src/schema-conformance.test.ts",
+          "path": "packages/starter-bounty-hunter/src/intent-profiles.test.ts",
+          "runKind": "executes",
+          "via": "vitest vitest.config.ts"
+        },
+        {
+          "job": "npm",
+          "matched": true,
+          "path": "packages/starter-bounty-hunter/src/quests.test.ts",
           "runKind": "executes",
           "via": "vitest vitest.config.ts"
         },
@@ -63559,7 +64963,7 @@
         {
           "job": "npm",
           "matched": true,
-          "path": "packages/starter-weird-west/src/ruleset.test.ts",
+          "path": "packages/starter-weird-west/src/quests.test.ts",
           "runKind": "executes",
           "via": "vitest vitest.config.ts"
         },
@@ -63703,7 +65107,7 @@
           "via": "eslint eslint.config.js"
         }
       ],
-      "runsCount": 442,
+      "runsCount": 461,
       "runsCut": true,
       "secrets": [
         "GITHUB_TOKEN"
@@ -63722,7 +65126,7 @@
       "tests": [
         {
           "config": "vitest.config.ts",
-          "files": 397,
+          "files": 416,
           "job": "npm",
           "runner": "vitest",
           "step": "8",
@@ -63901,7 +65305,7 @@
             "file": "packages/content-schema/src/index.ts",
             "from": "packages/cli/src/character-builder.ts"
           },
-          "files": 13
+          "files": 14
         },
         {
           "boundary": "pack-registry",
@@ -63910,7 +65314,7 @@
             "file": "packages/pack-registry/src/index.ts",
             "from": "packages/cli/src/external-pack.ts"
           },
-          "files": 1
+          "files": 8
         },
         {
           "boundary": "sidecar",
@@ -64063,7 +65467,7 @@
             "file": "packages/soundpack-core/src/index.ts",
             "from": "packages/terminal-ui/src/presentation.ts"
           },
-          "files": 1
+          "files": 11
         }
       ],
       "readers": [],
@@ -64114,7 +65518,7 @@
             "file": "packages/content-schema/src/index.ts",
             "from": "packages/ollama/src/commands/emit-pack.ts"
           },
-          "files": 13
+          "files": 14
         },
         {
           "boundary": "modules",
@@ -65225,10 +66629,10 @@
       "to": "soundpack-core"
     }
   ],
-  "engine": "1.28.0",
+  "engine": "1.29.0",
   "generatedFrom": {
-    "commit": "0f59a9bda064b6f9cca3f3654e07fb04c488bd9a",
-    "tracked": 1411
+    "commit": "4825106d4167c9cbb5b5db90fad2f7f9f303b3a0",
+    "tracked": 1440
   },
   "landings": [
     {
@@ -71042,7 +72446,7 @@
   ],
   "submodules": [],
   "symlinks": [],
-  "testFiles": 400,
+  "testFiles": 419,
   "unassigned": [],
   "workspaces": [
     "packages/asset-registry",

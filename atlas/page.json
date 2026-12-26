@@ -208,67 +208,52 @@
   ],
   "changes": {
     "fileCounts": {
-      "added": 1,
+      "added": 29,
       "assigned": 0,
-      "changed": 329,
+      "changed": 0,
       "moved": 0,
-      "parts": 37,
+      "parts": 19,
       "removed": 0,
       "unassigned": 0
     },
     "items": [
       {
         "kind": "door",
-        "sentence": "CI runs 1 more file than before.",
+        "sentence": "CI now also runs files in packages/ledger-adapter/src/.",
+        "subjects": [
+          ".github/workflows/ci.yml",
+          "packages/ledger-adapter/src/"
+        ]
+      },
+      {
+        "kind": "door",
+        "sentence": "CI runs 19 more files than before.",
         "subjects": [
           ".github/workflows/ci.yml"
         ]
       },
       {
         "kind": "door",
-        "sentence": "Release runs 1 more file than before.",
+        "sentence": "Release now also runs files in packages/ledger-adapter/src/.",
         "subjects": [
-          ".github/workflows/release.yml"
+          ".github/workflows/release.yml",
+          "packages/ledger-adapter/src/"
         ]
       },
       {
-        "kind": "landing",
-        "sentence": "packages/campaign-memory/package.json is now read by packages/campaign-memory/src/journal.test.ts.",
-        "subjects": [
-          "packages/campaign-memory/package.json",
-          "packages/campaign-memory/src/journal.test.ts"
-        ]
-      },
-      {
-        "kind": "landing",
-        "sentence": "packages/character-profile/package.json is now read by packages/character-profile/src/profile.test.ts.",
-        "subjects": [
-          "packages/character-profile/package.json",
-          "packages/character-profile/src/profile.test.ts"
-        ]
-      },
-      {
-        "kind": "landing",
-        "sentence": "packages/core/README.md is now read by packages/core/src/wave27-capabilities.test.ts.",
-        "subjects": [
-          "packages/core/README.md",
-          "packages/core/src/wave27-capabilities.test.ts"
-        ]
-      },
-      {
-        "kind": "landing",
-        "sentence": "And 13 more new writers and readers of places.",
+        "kind": "door",
+        "sentence": "And 1 more change to a door.",
         "subjects": []
       },
       {
         "kind": "counts",
-        "sentence": "1 file added and 329 changed content, across 37 parts.",
+        "sentence": "29 files added, across 19 parts.",
         "subjects": []
       }
     ],
     "since": {
-      "commit": "1a416557ecffcfca56fd9933812b730960c0f481",
-      "generatedAt": "2026-12-13T00:51:20.623Z"
+      "commit": "0f59a9bda064b6f9cca3f3654e07fb04c488bd9a",
+      "generatedAt": "2026-12-26T01:13:03.844Z"
     },
     "unchanged": false
   },
@@ -354,9 +339,9 @@
     "Window: 180 days; a pair counts from 10 shared commits, since 60 source files reach 10 revisions; the floor falls to 3 when fewer than 20 do."
   ],
   "changesTogetherWithTests": 12,
-  "commit": "0f59a9bda064b6f9cca3f3654e07fb04c488bd9a",
+  "commit": "4825106d4167c9cbb5b5db90fad2f7f9f303b3a0",
   "defaultBranch": "main",
-  "derived": "40 parts, mostly TypeScript (812 files), JavaScript (13), GDScript (3), CSS (2) and Astro (1). Work enters through 7 doors; CI and Release each reach 35 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.",
+  "derived": "40 parts, mostly TypeScript (841 files), JavaScript (13), GDScript (3), CSS (2) and Astro (1). Work enters through 7 doors; CI and Release each reach 35 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.",
   "doors": [
     {
       "builds": [
@@ -391,7 +376,7 @@
         {
           "boundary": "asset-registry",
           "depth": 0,
-          "files": 10
+          "files": 13
         },
         {
           "boundary": "audio-director",
@@ -416,12 +401,12 @@
         {
           "boundary": "cli",
           "depth": 0,
-          "files": 72
+          "files": 73
         },
         {
           "boundary": "content-schema",
           "depth": 0,
-          "files": 25
+          "files": 26
         },
         {
           "boundary": "core",
@@ -441,27 +426,27 @@
         {
           "boundary": "image-gen",
           "depth": 0,
-          "files": 14
+          "files": 15
         },
         {
           "boundary": "ledger-adapter",
           "depth": 0,
-          "files": 40
+          "files": 41
         },
         {
           "boundary": "modules",
           "depth": 0,
-          "files": 176
+          "files": 177
         },
         {
           "boundary": "ollama",
           "depth": 0,
-          "files": 152
+          "files": 153
         },
         {
           "boundary": "pack-registry",
           "depth": 0,
-          "files": 11
+          "files": 14
         },
         {
           "boundary": "presentation",
@@ -491,7 +476,7 @@
         {
           "boundary": "soundpack-core",
           "depth": 0,
-          "files": 13
+          "files": 16
         },
         {
           "boundary": "starter",
@@ -501,7 +486,7 @@
         {
           "boundary": "starter-bounty-hunter",
           "depth": 0,
-          "files": 9
+          "files": 12
         },
         {
           "boundary": "starter-colony",
@@ -511,12 +496,12 @@
         {
           "boundary": "starter-cyberpunk",
           "depth": 0,
-          "files": 14
+          "files": 15
         },
         {
           "boundary": "starter-detective",
           "depth": 0,
-          "files": 12
+          "files": 13
         },
         {
           "boundary": "starter-fantasy",
@@ -526,37 +511,37 @@
         {
           "boundary": "starter-gladiator",
           "depth": 0,
-          "files": 14
+          "files": 15
         },
         {
           "boundary": "starter-merchant",
           "depth": 0,
-          "files": 16
+          "files": 17
         },
         {
           "boundary": "starter-pirate",
           "depth": 0,
-          "files": 11
+          "files": 13
         },
         {
           "boundary": "starter-ronin",
           "depth": 0,
-          "files": 12
+          "files": 13
         },
         {
           "boundary": "starter-vampire",
           "depth": 0,
-          "files": 12
+          "files": 13
         },
         {
           "boundary": "starter-weird-west",
           "depth": 0,
-          "files": 10
+          "files": 12
         },
         {
           "boundary": "starter-zombie",
           "depth": 0,
-          "files": 13
+          "files": 14
         },
         {
           "boundary": "terminal-ui",
@@ -583,13 +568,11 @@
         "packages/character-creation/src/readme-usage.test.ts",
         "packages/character-creation/src/resolve.test.ts",
         "packages/character-creation/src/serialize.test.ts",
-        "packages/character-creation/src/suggest.test.ts",
         "packages/character-profile/src/injuries.test.ts",
         "packages/character-profile/src/milestones.test.ts",
         "packages/character-profile/src/profile-core.test.ts",
         "packages/character-profile/src/profile.test.ts",
         "packages/character-profile/src/progression.test.ts",
-        "packages/character-profile/src/readme-usage.test.ts",
         "packages/cli/src/audit-content.test.ts",
         "packages/cli/src/bin.test.ts",
         "packages/cli/src/c0-intake-table.test.ts",
@@ -612,14 +595,15 @@
         "packages/equipment/src/provenance.test.ts",
         "packages/image-gen/src/batch.test.ts",
         "packages/image-gen/src/comfyui-provider.test.ts",
+        "packages/image-gen/src/external-io-regression.test.ts",
         "packages/image-gen/src/pipeline.test.ts",
         "packages/image-gen/src/placeholder-provider.test.ts",
-        "packages/image-gen/src/prompt-builder.test.ts",
         "packages/ledger-adapter/src/engine/equipment-snapshot.test.ts",
         "packages/ledger-adapter/src/engine/firewall.test.ts",
         "packages/ledger-adapter/src/engine/gladiator-nft-played-session.test.ts",
         "packages/ledger-adapter/src/engine/infer-settle-options.test.ts",
         "packages/ledger-adapter/src/engine/merchant-played-session.test.ts",
+        "packages/ledger-adapter/src/external-io-regression.test.ts",
         "packages/ledger-adapter/src/security/guard.test.ts",
         "packages/ledger-adapter/src/security/secrets.test.ts",
         "packages/ledger-adapter/src/settle/adapter.test.ts",
@@ -663,7 +647,8 @@
         "packages/starter-bounty-hunter/src/anti-inert.test.ts",
         "packages/starter-bounty-hunter/src/content-truth.test.ts",
         "packages/starter-bounty-hunter/src/firewall.test.ts",
-        "packages/starter-bounty-hunter/src/schema-conformance.test.ts",
+        "packages/starter-bounty-hunter/src/intent-profiles.test.ts",
+        "packages/starter-bounty-hunter/src/quests.test.ts",
         "packages/starter-colony/src/ability-integration.test.ts",
         "packages/starter-colony/src/content-truth.test.ts",
         "packages/starter-colony/src/content.test.ts",
@@ -713,7 +698,7 @@
         "packages/starter-weird-west/src/content.test.ts",
         "packages/starter-weird-west/src/intent-profiles.test.ts",
         "packages/starter-weird-west/src/perception.test.ts",
-        "packages/starter-weird-west/src/ruleset.test.ts",
+        "packages/starter-weird-west/src/quests.test.ts",
         "packages/starter-zombie/src/ability-integration.test.ts",
         "packages/starter-zombie/src/content-truth.test.ts",
         "packages/starter-zombie/src/content.test.ts",
@@ -725,8 +710,8 @@
         "scripts/gates.test.ts",
         "templates/starter/src/starter.test.ts"
       ],
-      "runsCount": 402,
-      "runsMore": 399,
+      "runsCount": 421,
+      "runsMore": 418,
       "sends": [
         "uploads coverage to Codecov"
       ],
@@ -770,7 +755,7 @@
         {
           "boundary": "asset-registry",
           "depth": 0,
-          "files": 10
+          "files": 13
         },
         {
           "boundary": "audio-director",
@@ -795,12 +780,12 @@
         {
           "boundary": "cli",
           "depth": 0,
-          "files": 72
+          "files": 73
         },
         {
           "boundary": "content-schema",
           "depth": 0,
-          "files": 25
+          "files": 26
         },
         {
           "boundary": "core",
@@ -820,27 +805,27 @@
         {
           "boundary": "image-gen",
           "depth": 0,
-          "files": 14
+          "files": 15
         },
         {
           "boundary": "ledger-adapter",
           "depth": 0,
-          "files": 40
+          "files": 41
         },
         {
           "boundary": "modules",
           "depth": 0,
-          "files": 176
+          "files": 177
         },
         {
           "boundary": "ollama",
           "depth": 0,
-          "files": 152
+          "files": 153
         },
         {
           "boundary": "pack-registry",
           "depth": 0,
-          "files": 11
+          "files": 14
         },
         {
           "boundary": "presentation",
@@ -870,7 +855,7 @@
         {
           "boundary": "soundpack-core",
           "depth": 0,
-          "files": 13
+          "files": 16
         },
         {
           "boundary": "starter",
@@ -880,7 +865,7 @@
         {
           "boundary": "starter-bounty-hunter",
           "depth": 0,
-          "files": 9
+          "files": 12
         },
         {
           "boundary": "starter-colony",
@@ -890,12 +875,12 @@
         {
           "boundary": "starter-cyberpunk",
           "depth": 0,
-          "files": 14
+          "files": 15
         },
         {
           "boundary": "starter-detective",
           "depth": 0,
-          "files": 12
+          "files": 13
         },
         {
           "boundary": "starter-fantasy",
@@ -905,37 +890,37 @@
         {
           "boundary": "starter-gladiator",
           "depth": 0,
-          "files": 14
+          "files": 15
         },
         {
           "boundary": "starter-merchant",
           "depth": 0,
-          "files": 16
+          "files": 17
         },
         {
           "boundary": "starter-pirate",
           "depth": 0,
-          "files": 11
+          "files": 13
         },
         {
           "boundary": "starter-ronin",
           "depth": 0,
-          "files": 12
+          "files": 13
         },
         {
           "boundary": "starter-vampire",
           "depth": 0,
-          "files": 12
+          "files": 13
         },
         {
           "boundary": "starter-weird-west",
           "depth": 0,
-          "files": 10
+          "files": 12
         },
         {
           "boundary": "starter-zombie",
           "depth": 0,
-          "files": 13
+          "files": 14
         },
         {
           "boundary": "terminal-ui",
@@ -967,13 +952,11 @@
         "packages/character-profile/src/profile-core.test.ts",
         "packages/character-profile/src/profile.test.ts",
         "packages/character-profile/src/progression.test.ts",
-        "packages/character-profile/src/readme-usage.test.ts",
         "packages/cli/src/audit-content.test.ts",
         "packages/cli/src/bin.test.ts",
         "packages/cli/src/c0-intake-table.test.ts",
         "packages/cli/src/c0-reverse-table.test.ts",
         "packages/cli/src/c0-version-skew.test.ts",
-        "packages/cli/src/c1-conformance.test.ts",
         "packages/content-schema/src/ability-pack-validate.test.ts",
         "packages/content-schema/src/build-catalog.test.ts",
         "packages/content-schema/src/gate-next-major.test.ts",
@@ -991,14 +974,15 @@
         "packages/equipment/src/provenance.test.ts",
         "packages/image-gen/src/batch.test.ts",
         "packages/image-gen/src/comfyui-provider.test.ts",
+        "packages/image-gen/src/external-io-regression.test.ts",
         "packages/image-gen/src/pipeline.test.ts",
         "packages/image-gen/src/placeholder-provider.test.ts",
-        "packages/image-gen/src/prompt-builder.test.ts",
         "packages/ledger-adapter/src/engine/equipment-snapshot.test.ts",
         "packages/ledger-adapter/src/engine/firewall.test.ts",
         "packages/ledger-adapter/src/engine/gladiator-nft-played-session.test.ts",
         "packages/ledger-adapter/src/engine/infer-settle-options.test.ts",
         "packages/ledger-adapter/src/engine/merchant-played-session.test.ts",
+        "packages/ledger-adapter/src/external-io-regression.test.ts",
         "packages/ledger-adapter/src/security/guard.test.ts",
         "packages/ledger-adapter/src/security/secrets.test.ts",
         "packages/ledger-adapter/src/settle/adapter.test.ts",
@@ -1042,7 +1026,8 @@
         "packages/starter-bounty-hunter/src/anti-inert.test.ts",
         "packages/starter-bounty-hunter/src/content-truth.test.ts",
         "packages/starter-bounty-hunter/src/firewall.test.ts",
-        "packages/starter-bounty-hunter/src/schema-conformance.test.ts",
+        "packages/starter-bounty-hunter/src/intent-profiles.test.ts",
+        "packages/starter-bounty-hunter/src/quests.test.ts",
         "packages/starter-colony/src/ability-integration.test.ts",
         "packages/starter-colony/src/content-truth.test.ts",
         "packages/starter-colony/src/content.test.ts",
@@ -1092,7 +1077,7 @@
         "packages/starter-weird-west/src/content.test.ts",
         "packages/starter-weird-west/src/intent-profiles.test.ts",
         "packages/starter-weird-west/src/perception.test.ts",
-        "packages/starter-weird-west/src/ruleset.test.ts",
+        "packages/starter-weird-west/src/quests.test.ts",
         "packages/starter-zombie/src/ability-integration.test.ts",
         "packages/starter-zombie/src/content-truth.test.ts",
         "packages/starter-zombie/src/content.test.ts",
@@ -1104,8 +1089,8 @@
         "scripts/gates.test.ts",
         "templates/starter/src/starter.test.ts"
       ],
-      "runsCount": 401,
-      "runsMore": 398,
+      "runsCount": 420,
+      "runsMore": 417,
       "sends": [
         "publishes workspace packages to npm and a container image (on a run by hand, only with dry_run false)"
       ],
@@ -1251,12 +1236,12 @@
         {
           "boundary": "content-schema",
           "depth": 2,
-          "files": 13
+          "files": 14
         },
         {
           "boundary": "pack-registry",
           "depth": 2,
-          "files": 1
+          "files": 8
         },
         {
           "boundary": "sidecar",
@@ -1341,7 +1326,7 @@
         {
           "boundary": "soundpack-core",
           "depth": 3,
-          "files": 1
+          "files": 11
         }
       ],
       "runs": [
@@ -1372,7 +1357,7 @@
         {
           "boundary": "content-schema",
           "depth": 3,
-          "files": 13
+          "files": 14
         },
         {
           "boundary": "modules",
@@ -1609,7 +1594,7 @@
       "to": "pack-registry"
     }
   ],
-  "engine": "1.28.0",
+  "engine": "1.29.0",
   "generated": [
     {
       "place": "docs/c0-alignment/intake-table.json",
@@ -1660,9 +1645,9 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-26T01:13:03.844Z",
+  "generatedAt": "2026-12-26T01:14:45.937Z",
   "limits": [
-    "21 imports could not be resolved: `fixtures/verify_state_digest_vectors.gd` imports `res://framing.gd`; `fixtures/verify_state_digest_vectors.gd` imports `res://sidecar_client.gd`; `packages/asset-registry/src/file-store.test.ts` imports `./browser.js`, which is not in this repository; and 18 more.",
+    "6 imports could not be resolved: `fixtures/verify_state_digest_vectors.gd` imports `res://framing.gd`; `fixtures/verify_state_digest_vectors.gd` imports `res://sidecar_client.gd`; `packages/cli/src/external-pack.ts` imports a path built at run time; and 3 more.",
     "12 writes and 44 reads use paths built at run time and are not named here.",
     "1 write goes to places this repository does not track, so it is not listed as generated.",
     "11 writes and 124 reads go to a path their caller passes, not to this repository.",
@@ -1670,8 +1655,8 @@
     "14 writes and 10 reads go to the directory the command is run in, not to this repository.",
     "6 writes and 3 reads go to a temporary directory, not to this repository.",
     "4 commands are built at run time and not followed, 3 of them in tests.",
-    "CI runs or checks 443 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 443.",
-    "Release runs or checks 442 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 442."
+    "CI runs or checks 462 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 462.",
+    "Release runs or checks 461 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 461."
   ],
   "mainDoor": ".github/workflows/ci.yml",
   "partLabels": {
@@ -1927,41 +1912,41 @@
   ],
   "summary": null,
   "summaryFrom": null,
-  "testFiles": 400,
+  "testFiles": 419,
   "testedBy": {
     "asset-registry": 6,
     "audio-director": 3,
-    "campaign-memory": 7,
-    "character-creation": 117,
+    "campaign-memory": 8,
+    "character-creation": 121,
     "character-profile": 12,
-    "cli": 45,
-    "content-schema": 193,
-    "core": 289,
-    "equipment": 159,
-    "image-gen": 6,
-    "ledger-adapter": 17,
-    "modules": 241,
-    "ollama": 39,
-    "pack-registry": 105,
+    "cli": 46,
+    "content-schema": 210,
+    "core": 306,
+    "equipment": 175,
+    "image-gen": 7,
+    "ledger-adapter": 18,
+    "modules": 258,
+    "ollama": 40,
+    "pack-registry": 109,
     "presentation": 6,
     "rumor-system": 3,
     "scripts": 1,
     "sidecar": 17,
     "soundpack-core": 8,
     "starter": 3,
-    "starter-bounty-hunter": 34,
-    "starter-colony": 42,
-    "starter-cyberpunk": 46,
-    "starter-detective": 42,
-    "starter-fantasy": 56,
-    "starter-gladiator": 48,
-    "starter-merchant": 43,
-    "starter-pirate": 43,
-    "starter-ronin": 45,
-    "starter-vampire": 43,
-    "starter-weird-west": 42,
-    "starter-zombie": 42,
-    "terminal-ui": 28
+    "starter-bounty-hunter": 38,
+    "starter-colony": 43,
+    "starter-cyberpunk": 48,
+    "starter-detective": 44,
+    "starter-fantasy": 57,
+    "starter-gladiator": 50,
+    "starter-merchant": 45,
+    "starter-pirate": 46,
+    "starter-ronin": 47,
+    "starter-vampire": 45,
+    "starter-weird-west": 45,
+    "starter-zombie": 44,
+    "terminal-ui": 29
   },
   "testedCodeParts": 33,
   "unnamedWrites": 12,
