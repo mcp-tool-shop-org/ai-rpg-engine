@@ -2533,3 +2533,194 @@ describe('Wave 17 visual polish (F-b0106395, F-a1ed99c5)', () => {
     }
   });
 });
+
+describe('v4.2.0 C2 tactical combat & conditional spawn rendering (F-9b28a455, F-e946f2b7)', () => {
+  const V420_EVENTS: Array<{ type: string; payload: Record<string, unknown>; expectedSubstr: string }> = [
+    {
+      type: 'world.entity.spawned',
+      payload: { entityId: 'ambusher_1', entityName: 'Dockside Raider', zoneId: 'back-alley', spawnId: 'sp-1' },
+      expectedSubstr: 'Dockside Raider appears in Back Alley.',
+    },
+    {
+      type: 'world.item.revealed',
+      payload: { itemId: 'brass-key', itemName: 'Brass Key', zoneId: 'town-square', quantity: 2, spawnId: 'sp-2' },
+      expectedSubstr: 'Revealed Brass Key x2 in Town Square.',
+    },
+    {
+      type: 'combat.intent.telegraphed',
+      payload: {
+        actorId: 'wolf',
+        actorName: 'Wolf',
+        intentId: 'feral-lunge',
+        label: 'Feral Lunge',
+        targetIds: ['hero'],
+        countdown: 2,
+        interruptTags: ['stagger', 'shield-bash'],
+      },
+      expectedSubstr: 'Wolf telegraphs Feral Lunge (2 turns)',
+    },
+    {
+      type: 'combat.intent.interrupted',
+      payload: {
+        targetId: 'wolf',
+        targetName: 'Wolf',
+        byActorId: 'hero',
+        byActorName: 'Hero',
+        intentId: 'feral-lunge',
+        label: 'Feral Lunge',
+        matchedTag: 'stagger',
+      },
+      expectedSubstr: "Hero interrupts Wolf's Feral Lunge (Stagger)!",
+    },
+    {
+      type: 'combat.shield.damaged',
+      payload: {
+        targetId: 'wolf',
+        targetName: 'Wolf',
+        attackerId: 'hero',
+        damageType: 'pierce',
+        shieldBefore: 3,
+        shieldAfter: 1,
+        maxShield: 3,
+      },
+      expectedSubstr: "Wolf's shield takes damage (Pierce): 3",
+    },
+    {
+      type: 'combat.entity.broken',
+      payload: {
+        targetId: 'wolf',
+        targetName: 'Wolf',
+        attackerId: 'hero',
+        damageType: 'pierce',
+        stunTurns: 2,
+      },
+      expectedSubstr: "Wolf's guard is broken",
+    },
+    {
+      type: 'combat.entity.break_recovered',
+      payload: {
+        entityId: 'wolf',
+        entityName: 'Wolf',
+        restoredShield: 3,
+      },
+      expectedSubstr: 'Wolf recovers from break (shield 3).',
+    },
+  ];
+
+  it('formats all 7 v4.2.0 events cleanly for full and sparse {} payloads without undefined or NaN', () => {
+    for (const { type, payload, expectedSubstr } of V420_EVENTS) {
+      const full = formatEventLine({ id: `full-${type}`, tick: 1, type, payload });
+      expect(full).not.toBeNull();
+      expect(full!).toContain(expectedSubstr);
+      expect(full!).not.toContain('undefined');
+      expect(full!).not.toContain('NaN');
+
+      const sparse = formatEventLine({ id: `sparse-${type}`, tick: 1, type, payload: {} });
+      expect(sparse).not.toBeNull();
+      expect(sparse!).not.toContain('undefined');
+      expect(sparse!).not.toContain('NaN');
+      expect(SILENT_EVENT_TYPES.has(type)).toBe(false);
+    }
+  });
+
+  it('classifies C2 and spawn events semantically with ANSI color and preserves stripAnsi(colored) === plain', () => {
+    const events: ResolvedEvent[] = V420_EVENTS.map((e, i) => ({
+      id: `v420-${i}`,
+      tick: 1,
+      type: e.type,
+      payload: e.payload,
+    }));
+
+    const colored = renderEventLog(events, 20, { color: true, ascii: false, width: 60 });
+    const plain = renderEventLog(events, 20, { color: false, ascii: false, width: 60 });
+    expect(stripAnsi(colored)).toBe(plain);
+
+    const lineFor = (needle: string) =>
+      colored.split('\n').find((l) => stripAnsi(l).includes(needle)) ?? '';
+    expect(lineFor('Dockside Raider appears')).toContain('\u001b[1m');
+    expect(lineFor('telegraphs Feral Lunge')).toContain('\u001b[1m');
+    expect(lineFor("Hero interrupts Wolf's Feral Lunge")).toContain('\u001b[33m');
+    expect(lineFor("Wolf's shield takes damage")).toContain('\u001b[31m');
+    expect(lineFor("Wolf's guard is broken")).toContain('\u001b[1m');
+    expect(lineFor('Wolf recovers from break')).toContain('\u001b[2m');
+  });
+
+  it('renders pure 7-bit ASCII under { ascii: true } and wraps to <= 36 visible columns at width 36', () => {
+    const events: ResolvedEvent[] = V420_EVENTS.map((e, i) => ({
+      id: `v420-ascii-${i}`,
+      tick: 1,
+      type: e.type,
+      payload: e.payload,
+    }));
+
+    const asciiPlain = renderEventLog(events, 30, { color: false, ascii: true, width: 36 });
+    const asciiColored = renderEventLog(events, 30, { color: true, ascii: true, width: 36 });
+    expect(stripAnsi(asciiColored)).toBe(asciiPlain);
+
+    for (const ch of asciiPlain) {
+      expect(ch.codePointAt(0)!).toBeLessThanOrEqual(127);
+    }
+    expect(asciiPlain).toContain('3 -> 1/3');
+    for (const line of asciiColored.split('\n')) {
+      expect(stripAnsi(line).length).toBeLessThanOrEqual(36);
+    }
+  });
+
+  it('surfaces compact C2 telegraph/shield/break HUD chips in renderScene only when combat-c2 state is active', () => {
+    const baselineWorld = makeWorld();
+    const baselineScene = renderScene(baselineWorld, { color: false, ascii: false, width: 60 });
+
+    // Empty combat-c2 slice stays byte-identical to absent slice.
+    const emptyC2World = makeWorld();
+    emptyC2World.modules['combat-c2'] = {
+      activeTelegraphs: {},
+      interruptedTelegraphs: [],
+      shieldStates: {},
+      brokenEntities: {},
+    };
+    expect(renderScene(emptyC2World, { color: false, ascii: false, width: 60 })).toBe(baselineScene);
+
+    // Populated combat-c2 slice renders shield, broken, and telegraph chips on enemy + player.
+    const activeWorld = makeWorld();
+    activeWorld.entities['wolf'].resources = { hp: 8, maxHp: 10 };
+    activeWorld.modules['combat-c2'] = {
+      activeTelegraphs: {
+        'intent-1': {
+          intentId: 'intent-1',
+          actorId: 'wolf',
+          label: 'Crushing Bite',
+          targetIds: ['hero'],
+          countdown: 1,
+          interruptTags: ['stagger'],
+        },
+      },
+      interruptedTelegraphs: [],
+      shieldStates: {
+        wolf: { current: 2, max: 3, weaknesses: ['pierce'] },
+        hero: { current: 1, max: 2, weaknesses: ['shock'] },
+      },
+      brokenEntities: {
+        hero: { stunTurnsRemaining: 1, brokenAtTick: 1, restoreShieldTo: 2 },
+      },
+    };
+
+    const colored = renderScene(activeWorld, { color: true, ascii: false, width: 36 });
+    const plain = renderScene(activeWorld, { color: false, ascii: false, width: 36 });
+    expect(stripAnsi(colored)).toBe(plain);
+    expect(plain).toContain('Shield 2/3');
+    expect(plain).toContain('Telegraph: Crushing Bite (1)');
+    expect(plain).toContain('Shield 1/2');
+    expect(plain).toContain('Broken (1)');
+    for (const line of colored.split('\n')) {
+      expect(stripAnsi(line).length).toBeLessThanOrEqual(36);
+    }
+
+    const ascii = renderScene(activeWorld, { color: false, ascii: true, width: 36 });
+    for (const ch of ascii) {
+      expect(ch.codePointAt(0)!).toBeLessThanOrEqual(127);
+    }
+    for (const line of ascii.split('\n')) {
+      expect(line.length).toBeLessThanOrEqual(36);
+    }
+  });
+});

@@ -242,6 +242,8 @@ export type ExitDefinition = {
   targetZoneId: string;
   label?: string;
   condition?: ConditionSpec;
+  mode?: 'hard' | 'soft';
+  reason?: string;
 };
 
 /**

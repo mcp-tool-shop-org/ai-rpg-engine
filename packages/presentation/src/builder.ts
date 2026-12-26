@@ -117,6 +117,12 @@ const ZONE_ENTERED_EVENT = 'world.zone.entered';
  * one meaning, shared by every derivation that cares "did the fight end".
  */
 const ENCOUNTER_CLEARED_EVENT = 'combat.encounter.cleared';
+/** C2 combat timeline events (v4.2.0 contracts §1.2, F-fea46832). */
+const INTENT_TELEGRAPHED_EVENT = 'combat.intent.telegraphed';
+const INTENT_INTERRUPTED_EVENT = 'combat.intent.interrupted';
+const SHIELD_DAMAGED_EVENT = 'combat.shield.damaged';
+const ENTITY_BROKEN_EVENT = 'combat.entity.broken';
+const ENTITY_BREAK_RECOVERED_EVENT = 'combat.entity.break_recovered';
 
 const IDENTITY_RESOLVER: SoundCueResolver = (cue) => ({
   effectId: cue,
@@ -208,23 +214,30 @@ export function deriveTone(
 ): NarrationTone {
   let sawCleared = false;
   let sawCombat = false;
+  let sawTelegraph = false;
   for (const event of events) {
     if (!presentable(event)) continue;
     if (event.type === DEFEAT_EVENT && isPlayerDefeat(event, playerId)) return 'sorrow';
     if (event.type === ENCOUNTER_CLEARED_EVENT && outcomeOf(event) !== 'retreat') sawCleared = true;
-    if (event.type.startsWith('combat.')) sawCombat = true;
+    if (event.type === INTENT_TELEGRAPHED_EVENT) {
+      sawTelegraph = true;
+    } else if (event.type.startsWith('combat.')) {
+      sawCombat = true;
+    }
   }
   if (sawCleared) return 'triumph';
   if (sawCombat) return 'combat';
+  if (sawTelegraph) return 'tense';
   return 'calm';
 }
 
 /**
  * Derive urgency from presentation-bearing events:
  *   - 'critical' — any event the modules marked presentation.priority
- *     'critical' (defeats, interceptor falls, boss phases);
+ *     'critical' (defeats, interceptor falls, boss phases), or a C2 Break stun
+ *     (`combat.entity.broken`);
  *   - 'elevated' — else any combat.* event or any 'high'-priority event
- *     (damage, ability use);
+ *     (damage, ability use, C2 telegraph/interruption/shield/recovery);
  *   - 'normal'   — everything else. ('idle' is reserved for ambient
  *     screensaver-style presentation; the builder never derives it.)
  */
@@ -233,7 +246,7 @@ export function deriveUrgency(events: readonly NarrationSourceEvent[]): Urgency 
   for (const event of events) {
     if (!presentable(event)) continue;
     const priority = event.presentation?.priority;
-    if (priority === 'critical') return 'critical';
+    if (priority === 'critical' || event.type === ENTITY_BROKEN_EVENT) return 'critical';
     if (priority === 'high' || event.type.startsWith('combat.')) elevated = true;
   }
   return elevated ? 'elevated' : 'normal';
@@ -243,24 +256,19 @@ export function deriveUrgency(events: readonly NarrationSourceEvent[]): Urgency 
  * Which music STING (a one-shot fanfare/stinger, distinct from the sfx
  * pipeline's blips) this turn calls for, in the canonical soundpack cue
  * vocabulary soundpack-core's `resolveMusicSting` resolves — 'combat.defeat'
- * / 'combat.victory' / 'combat.retreat' / undefined. F-0671a25f / F-b5150ad5:
- * TurnPresenter is the repo's only per-turn AudioCommand composition point
- * and never called AudioDirector.scheduleSting, so the documented sting hook
- * could never actually carry a sting to a player or embedder; this is the
- * pure half of the fix (terminal-ui's TurnPresenter does the thin scheduling
- * call).
+ * / 'combat.victory' / 'combat.retreat' / 'combat.entity.broken' /
+ * 'combat.intent.interrupted' / undefined. F-0671a25f / F-b5150ad5 / F-fea46832.
  *
- * Precedence mirrors deriveTone exactly: a player defeat wins even alongside
- * a same-turn combat.encounter.cleared (a mutual kill defeats, it does not
- * also victory-sting) — pinned by the Director ruling that ties this
- * derivation's precedence to deriveTone's.
+ * Precedence is strict: defeat > clearance (victory) > retreat > break >
+ * interrupted. A player defeat wins even alongside a same-turn
+ * combat.encounter.cleared (a mutual kill defeats, it does not also
+ * victory-sting) — pinned by the Director ruling that ties this derivation's
+ * precedence to deriveTone's.
  *
  * F-deb1375c / R4: binds payload.outcome. Only exact 'retreat' is retreat
  * (cue id 'combat.retreat', media's COMBAT_STING_MAP key); omitted/unknown
  * stay 'combat.victory' so today's callers stay byte-identical until
- * modules emits retreat. Until media lands the map row, resolveMusicSting
- * is undefined and TurnPresenter schedules no sting — still not
- * music_victory_sting.
+ * modules emits retreat.
  */
 export function deriveStingCue(
   events: readonly NarrationSourceEvent[],
@@ -268,16 +276,25 @@ export function deriveStingCue(
 ): string | undefined {
   let cleared = false;
   let retreated = false;
+  let broken = false;
+  let interrupted = false;
   for (const event of events) {
     if (!presentable(event)) continue;
     if (event.type === DEFEAT_EVENT && isPlayerDefeat(event, playerId)) return 'combat.defeat';
     if (event.type === ENCOUNTER_CLEARED_EVENT) {
       if (outcomeOf(event) === 'retreat') retreated = true;
       else cleared = true;
+    } else if (event.type === ENTITY_BROKEN_EVENT) {
+      broken = true;
+    } else if (event.type === INTENT_INTERRUPTED_EVENT) {
+      interrupted = true;
     }
   }
+  if (cleared) return 'combat.victory';
   if (retreated) return 'combat.retreat';
-  return cleared ? 'combat.victory' : undefined;
+  if (broken) return 'combat.entity.broken';
+  if (interrupted) return 'combat.intent.interrupted';
+  return undefined;
 }
 
 /**
@@ -397,6 +414,9 @@ function deriveUiEffects(
   playerId?: string,
 ): UiEffect[] {
   let sawCleared = false;
+  let sawBroken = false;
+  let sawInterrupted = false;
+  let sawTelegraph = false;
   for (const event of events) {
     if (!presentable(event)) continue;
     if (event.type === DEFEAT_EVENT && isPlayerDefeat(event, playerId)) {
@@ -407,9 +427,24 @@ function deriveUiEffects(
       outcomeOf(event) !== 'retreat'
     ) {
       sawCleared = true;
+    } else if (event.type === ENTITY_BROKEN_EVENT) {
+      sawBroken = true;
+    } else if (event.type === INTENT_INTERRUPTED_EVENT) {
+      sawInterrupted = true;
+    } else if (event.type === INTENT_TELEGRAPHED_EVENT) {
+      sawTelegraph = true;
+    } else if (
+      event.type === SHIELD_DAMAGED_EVENT ||
+      event.type === ENTITY_BREAK_RECOVERED_EVENT
+    ) {
+      // Shield absorb and break recovery stay audio + narration cues without visual shake.
     }
   }
-  return sawCleared ? [{ type: 'flash', durationMs: 250 }] : [];
+  if (sawCleared) return [{ type: 'flash', durationMs: 250 }];
+  if (sawBroken) return [{ type: 'shake', durationMs: 350 }];
+  if (sawInterrupted) return [{ type: 'shake', durationMs: 220 }];
+  if (sawTelegraph) return [{ type: 'border-pulse', durationMs: 400 }];
+  return [];
 }
 
 /**

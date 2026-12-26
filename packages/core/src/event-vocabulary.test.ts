@@ -78,6 +78,87 @@ function collectNonTestTsFiles(dir: string, out: string[] = []): string[] {
   return out;
 }
 
+function extractExportTargetCandidates(pkgDirName: string, exportEntry: unknown): string[] {
+  const targets: string[] = [];
+  const collect = (value: unknown): void => {
+    if (typeof value === 'string') {
+      targets.push(value);
+    } else if (value && typeof value === 'object' && !Array.isArray(value)) {
+      const rec = value as Record<string, unknown>;
+      for (const key of ['import', 'types', 'default']) {
+        if (key in rec) collect(rec[key]);
+      }
+    }
+  };
+  collect(exportEntry);
+
+  const out: string[] = [];
+  for (const target of targets) {
+    const match = /^\.\/dist\/(.+?)(?:\.d\.ts|\.(?:m?js))$/.exec(target);
+    if (!match) continue;
+    const rel = match[1];
+    out.push(`packages/${pkgDirName}/src/${rel}.ts`);
+    out.push(`packages/${pkgDirName}/src/${rel}/index.ts`);
+  }
+  return out;
+}
+
+function resolvePackageExportsToSourcePaths(
+  pkgDirName: string,
+  pkgJson: { name?: string; exports?: Record<string, unknown> },
+  fileExists: (relPath: string) => boolean = (rel) => existsSync(resolve(repoRoot, rel)),
+): Record<string, string[]> {
+  const paths: Record<string, string[]> = {};
+  if (typeof pkgJson.name !== 'string' || pkgJson.name.length === 0) return paths;
+
+  const dedupeExisting = (raw: readonly string[]): string[] => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const rel of raw) {
+      if (seen.has(rel)) continue;
+      seen.add(rel);
+      if (fileExists(rel)) out.push(rel);
+    }
+    return out;
+  };
+
+  const rootCandidates = dedupeExisting([
+    ...(pkgJson.exports && typeof pkgJson.exports === 'object' && '.' in pkgJson.exports
+      ? extractExportTargetCandidates(pkgDirName, pkgJson.exports['.'])
+      : []),
+    `packages/${pkgDirName}/src/index.ts`,
+  ]);
+  if (rootCandidates.length > 0) {
+    paths[pkgJson.name] = rootCandidates;
+  }
+
+  if (pkgJson.exports && typeof pkgJson.exports === 'object') {
+    for (const expKey of Object.keys(pkgJson.exports)) {
+      if (!expKey.startsWith('./') || expKey === '.' || expKey === './package.json' || expKey.includes('*')) {
+        continue;
+      }
+      const sub = expKey.slice(2);
+      const candidates = dedupeExisting([
+        ...extractExportTargetCandidates(pkgDirName, pkgJson.exports[expKey]),
+        `packages/${pkgDirName}/src/${sub}.ts`,
+        `packages/${pkgDirName}/src/${sub}/index.ts`,
+      ]);
+      if (candidates.length > 0) {
+        paths[`${pkgJson.name}/${sub}`] = candidates;
+        paths[`${pkgJson.name}/${sub}.js`] = candidates;
+      }
+    }
+  }
+
+  paths[`${pkgJson.name}/*`] = [
+    `packages/${pkgDirName}/src/*.ts`,
+    `packages/${pkgDirName}/src/*/index.ts`,
+    `packages/${pkgDirName}/src/*`,
+    `packages/${pkgDirName}/*`,
+  ];
+  return paths;
+}
+
 function buildWorkspaceSourcePaths(): Record<string, string[]> {
   const paths: Record<string, string[]> = {};
   const packagesDir = resolve(repoRoot, 'packages');
@@ -89,33 +170,7 @@ function buildWorkspaceSourcePaths(): Record<string, string[]> {
       name?: string;
       exports?: Record<string, unknown>;
     };
-    if (typeof pkgJson.name !== 'string' || pkgJson.name.length === 0) continue;
-    const srcIndex = `packages/${entry.name}/src/index.ts`;
-    if (existsSync(resolve(repoRoot, srcIndex))) {
-      paths[pkgJson.name] = [srcIndex];
-    }
-    if (pkgJson.exports && typeof pkgJson.exports === 'object') {
-      for (const expKey of Object.keys(pkgJson.exports)) {
-        if (!expKey.startsWith('./') || expKey === '.' || expKey === './package.json' || expKey.includes('*')) {
-          continue;
-        }
-        const sub = expKey.slice(2);
-        const candidates = [
-          `packages/${entry.name}/src/${sub}.ts`,
-          `packages/${entry.name}/src/${sub}/index.ts`,
-        ].filter((rel) => existsSync(resolve(repoRoot, rel)));
-        if (candidates.length > 0) {
-          paths[`${pkgJson.name}/${sub}`] = candidates;
-          paths[`${pkgJson.name}/${sub}.js`] = candidates;
-        }
-      }
-    }
-    paths[`${pkgJson.name}/*`] = [
-      `packages/${entry.name}/src/*.ts`,
-      `packages/${entry.name}/src/*/index.ts`,
-      `packages/${entry.name}/src/*`,
-      `packages/${entry.name}/*`,
-    ];
+    Object.assign(paths, resolvePackageExportsToSourcePaths(entry.name, pkgJson));
   }
   return paths;
 }
@@ -1083,6 +1138,53 @@ describe('ENGINE_EVENT_TYPES full-sink vocabulary contract', () => {
 
   it('resolves @ai-rpg-engine/* imports directly from src without relying on built dist declarations', () => {
     const distFiles = workspaceProgram
+      .getSourceFiles()
+      .map((sf) => sf.fileName.replace(/\\/g, '/'))
+      .filter((fileName) => fileName.startsWith(repoRoot.replace(/\\/g, '/')) && /\/packages\/[^/]+\/dist\//.test(fileName));
+    expect(distFiles).toEqual([]);
+  });
+
+  it('F-e515566f: resolves remapped package.json exports targets (./dist/<rel>.js|mjs|d.ts) directly to src/ with zero dist/ leakage', () => {
+    const remappedPaths = resolvePackageExportsToSourcePaths('core', {
+      name: '@ai-rpg-engine/core',
+      exports: {
+        '.': { types: './dist/index.d.ts', import: './dist/index.js' },
+        './remapped-hash': { types: './dist/state-hash.d.ts', import: './dist/state-hash.js' },
+        './remapped-rng': { default: './dist/rng.mjs' },
+      },
+    });
+    expect(remappedPaths['@ai-rpg-engine/core/remapped-hash']).toEqual(['packages/core/src/state-hash.ts']);
+    expect(remappedPaths['@ai-rpg-engine/core/remapped-rng']).toEqual(['packages/core/src/rng.ts']);
+
+    const fixtureFile = resolve(repoRoot, 'packages/core/src/__fixture_remapped_subpath__.ts').replace(/\\/g, '/');
+    const fixtureCode = `
+      import { stateHash } from '@ai-rpg-engine/core/remapped-hash';
+      import { deriveDomainSeed } from '@ai-rpg-engine/core/remapped-rng';
+      export function probeRemappedExports(): { hashFn: typeof stateHash; seed: number } {
+        return { hashFn: stateHash, seed: deriveDomainSeed(42, 'combat') };
+      }
+    `;
+    const baseOpts = loadCompilerOptions();
+    const overlayOpts: ts.CompilerOptions = {
+      ...baseOpts,
+      paths: {
+        ...(baseOpts.paths ?? {}),
+        ...remappedPaths,
+      },
+    };
+    const host = ts.createCompilerHost(overlayOpts, true);
+    const virtualSf = ts.createSourceFile(fixtureFile, fixtureCode, ts.ScriptTarget.Latest, true);
+    const origGetSourceFile = host.getSourceFile.bind(host);
+    const origFileExists = host.fileExists.bind(host);
+    const origReadFile = host.readFile.bind(host);
+    host.fileExists = (f) => f.replace(/\\/g, '/') === fixtureFile || origFileExists(f);
+    host.readFile = (f) => (f.replace(/\\/g, '/') === fixtureFile ? fixtureCode : origReadFile(f));
+    host.getSourceFile = (f, lv, onErr, createNew) =>
+      f.replace(/\\/g, '/') === fixtureFile ? virtualSf : origGetSourceFile(f, lv, onErr, createNew);
+
+    const overlayProgram = ts.createProgram([fixtureFile], overlayOpts, host);
+    assertCleanOverlayDiagnostics(overlayProgram, fixtureFile);
+    const distFiles = overlayProgram
       .getSourceFiles()
       .map((sf) => sf.fileName.replace(/\\/g, '/'))
       .filter((fileName) => fileName.startsWith(repoRoot.replace(/\\/g, '/')) && /\/packages\/[^/]+\/dist\//.test(fileName));

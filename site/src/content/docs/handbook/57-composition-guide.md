@@ -366,6 +366,48 @@ To study a starter's wiring, read its `packages/starter-*/src/setup.ts`. The res
 
 ---
 
+## Booting JSON Content Packs & Named ESM Subpaths (v4.2.0)
+
+When hosting a data-only JSON `ContentPack` (such as an export from `@world-forge/export-ai-rpg@5.4.0` or `@ai-rpg-engine/starter-fantasy/content.json`), use the browser-pure `bootContentPack` entrypoint from `@ai-rpg-engine/modules/host` instead of hand-assembling a module list:
+
+```typescript
+import { createBrowserHostRetentionPreset } from '@ai-rpg-engine/core';
+import { bootContentPack } from '@ai-rpg-engine/modules/host';
+import type { ContentPack } from '@ai-rpg-engine/content-schema/browser';
+
+const retention = createBrowserHostRetentionPreset({ keepTicks: 16, maxActionLog: 256 });
+const booted = bootContentPack(pack as ContentPack, {
+  seed: 42,
+  ...retention,
+});
+
+if (booted.playable) {
+  booted.engine.submitAction('inspect');
+}
+// Release per-Engine host registries when tearing down a browser/server session:
+booted.dispose();
+```
+
+`bootContentPack` verifies `manifest.contentHash` before hydration, resolves `BUILTIN_INTENT_PROFILES`, wires directed `ZoneState.edgeGates` and deferred `world-spawns` (`world.entity.spawned` / `world.item.revealed`), and returns a 4-tier `keyLedger` (`applied`, `session-lifted`, `evaluated-not-mapped`, `dropped`) alongside `playable: boolean`. `applyContentPack` remains supported and non-deprecated for custom code-first module stacks.
+
+Browser hosts that also index packs in a registry can wrap JSON packs via `@ai-rpg-engine/pack-registry/browser` (`packEntryFromJsonPack`, `registerFromJsonPack`).
+
+### Named ESM Subpaths
+
+To avoid pulling unrelated modules into browser bundles, `@ai-rpg-engine/modules` exposes 18 tree-shakeable named ESM subpaths alongside the unchanged `"."` root export:
+
+| Subpath | Purpose |
+|---------|---------|
+| `@ai-rpg-engine/modules/host` | `bootContentPack`, `KeyLedgerEntry`, `ModuleBootContext` |
+| `@ai-rpg-engine/modules/simulation` | `runSimulationBatch`, `runParameterSweep`, `analyzeSimulationBalance`, `compareSimulations` |
+| `@ai-rpg-engine/modules/traversal` | `traversalCore`, `createTraversalCore`, shared `movement-gate` helpers |
+| `@ai-rpg-engine/modules/combat` | `buildCombatStack`, combat core/tactics/intent/recovery/C2 timeline |
+| `@ai-rpg-engine/modules/districts` | `createDistrictCore`, `computeDistrictMood`, `q1e6` district dynamics |
+| `@ai-rpg-engine/modules/economy` | `createEconomyCore`, `trade-core`, `crafting-recipes` |
+| `@ai-rpg-engine/modules/dialogue`, `/inventory`, `/status`, `/abilities`, `/cognition`, `/agency`, `/quests`, `/progression`, `/world-tick`, `/world-stack`, `/profiles`, `/inspector` | Focused single-domain entry points (see [Appendix C](./appendix-c-module-api.md)) |
+
+---
+
 ## See Also
 
 - [Build a Combat Pack](55-combat-pack-guide.md) — deep combat authoring guide

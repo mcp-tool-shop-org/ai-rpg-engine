@@ -162,6 +162,7 @@ build → simulate → analyze → tune → experiment
 45. [Iron Colosseum (Gladiator Historical)](./45-iron-colosseum.md)
 46. [Jade Veil (Feudal Mystery)](./46-jade-veil.md)
 62. [Salt Road Ledger (Mercantile)](./62-salt-road-ledger.md)
+67. [Hue and Cry (Bounty Hunter)](./67-hue-and-cry.md)
 
 ### Part VII — Character Systems
 

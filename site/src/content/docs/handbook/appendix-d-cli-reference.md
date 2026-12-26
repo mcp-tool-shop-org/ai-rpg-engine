@@ -25,7 +25,10 @@ With no command, the CLI runs `run` (starts a new game). Every command below is 
 
 | Command | Purpose |
 |---------|---------|
-| `run` *(default)* | Start a new interactive game — pick a starter, create a character, play |
+| `run` *(default)* | Start a new interactive game — pick a starter, pass a JS module, or boot a `.json` `ContentPack` via `bootContentPack` |
+| `simulate <target>` | Run deterministic headless multi-seed simulations and parameter sweeps (`--json`) |
+| `analyze <target-or-report>` | Compute balance diagnostics over a pack or saved `simulate --json` report (`--json`) |
+| `compare <baseline> <candidate>` | Diff two packs or saved simulation reports with fail-closed regression gates (`--json`) |
 | `validate <file.json>` | Validate a content-pack JSON file (errors + advisories) |
 | `scaffold <kind> <name>` | Write a minimal, valid content stub (ability / zone / quest / status / dialogue) |
 | `profile validate <file.json>` | Validate a profile or profile-set JSON |
@@ -43,17 +46,18 @@ With no command, the CLI runs `run` (starts a new game). Every command below is 
 | `--version`, `-v` | Print the version and exit (same as the `version` command) |
 | `--help`, `-h` | Show help and exit (same as the `help` command) |
 
-`create-starter`, `validate`, `scaffold`, and `profile` own their own help screens — `ai-rpg-engine <command> --help` prints that command's help rather than the top-level help.
+`create-starter`, `validate`, `scaffold`, `profile`, `simulate`, `analyze`, and `compare` own their own help screens — `ai-rpg-engine <command> --help` prints that command's help rather than the top-level help.
 
 ---
 
 ## `run`
 
 ```bash
-ai-rpg-engine run     # or just: ai-rpg-engine
+ai-rpg-engine run                                   # interactive starter menu
+ai-rpg-engine run <pack.json> [--manifest <m.json>] [--start <zone>] [--unresolved-ai-profile fail|warn]
 ```
 
-Starts a new game interactively. There are **no `--starter` or `--seed` flags** — you choose a starter world from a menu and build your character through the character-creation prompts, then play.
+Starts a new game interactively. With no arguments you choose a starter world from a menu and build your character through the character-creation prompts. Passing a `.json` `ContentPack` path boots the pack directly through `@ai-rpg-engine/modules/host` `bootContentPack` (the same pipeline used by `sidecar --content` and `simulate`).
 
 Inside a session, type a listed action's number to select it, or use these commands:
 
@@ -66,6 +70,81 @@ Inside a session, type a listed action's number to select it, or use these comma
 | `quit`, `exit` | Leave the game |
 
 A buggy custom module that throws mid-turn cannot crash an unsaved session — the action is reported as `That action could not be completed: <reason>` and the prompt continues, so you can still `save` or `quit`.
+
+---
+
+## `simulate`
+
+```bash
+ai-rpg-engine simulate <pack-id|module-path|pack.json> [options]
+```
+
+Runs deterministic headless batch simulations (or multi-axis parameter sweeps) backed by `@ai-rpg-engine/modules/simulation`. Accepts bundled starter IDs (e.g. `chapel-threshold`), external JS/ESM pack modules, or raw `.json` `ContentPack` files booted via `bootContentPack`.
+
+| Flag | Effect |
+|------|--------|
+| `--seeds <csv>` | Explicit comma-separated integer seeds (e.g. `--seeds 1,2,3`) |
+| `--runs <n>` | Number of sequential runs starting from `--seed-start` (default `1`) |
+| `--seed-start <n>` | Starting integer seed when using `--runs` |
+| `--rounds <n>` | Max rounds per run (default `20`) |
+| `--policy <id>` | Player policy: `idle`, `defend`, `aggressive`, or `explore` (default `explore`) |
+| `--sweep <key=v1,v2,...>` | Parameter sweep axis (repeatable) |
+| `--out <path>` | Write report atomically to `<path>` |
+| `--host <pack-id>`, `--manifest <file>`, `--start <zone>`, `--unresolved-ai-profile fail\|warn` | JSON `ContentPack` boot options |
+| `--json` | Emit deterministic JSON (`SimulationBatchReport` or `ParameterSweepReport`, `schemaVersion: "1.0.0"`, `provenance: "simulation"`) to stdout |
+| `--ascii`, `--plain`, `--help` | Pure 7-bit ASCII framing, plain text, or command help |
+
+**Exit code:** `0` when all runs complete cleanly, `1` on usage, read, boot, or simulation failure (fail-closed, zero synthetic fallback).
+
+```bash
+ai-rpg-engine simulate chapel-threshold --seeds 1,2,3 --rounds 20 --policy explore --json --out baseline.json
+```
+
+---
+
+## `analyze`
+
+```bash
+ai-rpg-engine analyze <report.json|pack-id|module-path|pack.json> [options]
+```
+
+Computes balance telemetry and threshold findings (`SimulationBalanceAnalysis`, `schemaVersion: "1.0.0"`) over either a saved `simulate --json` report or a direct pack target (accepting the same `--seeds`/`--runs`/`--rounds`/`--policy`/`--manifest`/`--start` flags as `simulate`).
+
+| Flag | Effect |
+|------|--------|
+| `--fail-on-warning` | Exit `1` if any `warn` or `fail` finding is reported |
+| `--threshold <metric=value>` | Override a balance threshold (repeatable) |
+| `--json` | Emit deterministic `SimulationBalanceAnalysis` JSON to stdout |
+| `--ascii`, `--plain`, `--help` | Rendering mode or command help |
+
+**Exit code:** `0` when `ok: true` (and no warning under `--fail-on-warning`), `1` on errors or tripped balance gates.
+
+```bash
+ai-rpg-engine analyze baseline.json --json --fail-on-warning
+```
+
+---
+
+## `compare`
+
+```bash
+ai-rpg-engine compare <baseline> <candidate> [options]
+```
+
+Compares two saved `simulate --json` reports or two pack targets and emits signed aggregate deltas (`SimulationComparisonReport`, `schemaVersion: "1.0.0"`, `verdict: "improved" | "unchanged" | "regressed"`).
+
+| Flag | Effect |
+|------|--------|
+| `--fail-on-regression` | Exit `1` when `regressed: true` |
+| `--threshold <metric=delta>` | Override a regression tolerance (repeatable) |
+| `--json` | Emit deterministic `SimulationComparisonReport` JSON to stdout |
+| `--ascii`, `--plain`, `--help` | Rendering mode or command help |
+
+**Exit code:** `0` on clean comparison, `1` on errors or tripped regression gate.
+
+```bash
+ai-rpg-engine compare baseline.json candidate.json --json --fail-on-regression
+```
 
 ---
 

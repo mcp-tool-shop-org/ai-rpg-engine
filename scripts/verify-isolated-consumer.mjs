@@ -52,6 +52,23 @@ function extractTypesTarget(target) {
   return null;
 }
 
+function extractJsonTarget(target) {
+  if (typeof target === 'string') return target.replace(/^\.\//, '');
+  if (target && typeof target === 'object' && !Array.isArray(target)) {
+    for (const k of ['import', 'default', 'browser', 'node']) {
+      if (typeof target[k] === 'string') return target[k].replace(/^\.\//, '');
+    }
+  }
+  return null;
+}
+
+function hasBrowserCondition(exp) {
+  if (!exp || typeof exp !== 'object') return false;
+  if (Array.isArray(exp)) return exp.some((item) => hasBrowserCondition(item));
+  if ('browser' in exp) return true;
+  return Object.values(exp).some((val) => hasBrowserCondition(val));
+}
+
 /** Every publishable workspace — private packages are skipped. */
 function publishableWorkspaces() {
   const { workspaces = [] } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
@@ -142,16 +159,28 @@ function main() {
   }
   console.log(`      Done — ${toPack.length} tarballs packed`);
 
-  // Discover all starter packages and subpath exports dynamically from packed workspaces
+  // Discover all starter packages, subpath exports, and browser export targets dynamically from packed workspaces
   const starterPkgs = toPack
     .filter((p) => p.name.startsWith('@ai-rpg-engine/starter-') && p.name !== '@ai-rpg-engine/starter-template')
     .map((p) => p.name)
     .sort();
   const subpathChecks = [];
   const typesSubpathChecks = [];
+  const browserSpecifiers = [];
   for (const p of toPack) {
     const pkg = JSON.parse(readFileSync(join(ROOT, p.rel, 'package.json'), 'utf8'));
     if (!pkg.exports || typeof pkg.exports !== 'object') continue;
+    const exportKeys = Object.keys(pkg.exports);
+    const isSubpathMap = exportKeys.some((k) => k.startsWith('.'));
+    if (!isSubpathMap) {
+      if (hasBrowserCondition(pkg.exports) && !browserSpecifiers.includes(p.name)) {
+        browserSpecifiers.push(p.name);
+      }
+      continue;
+    }
+    if ('.' in pkg.exports && hasBrowserCondition(pkg.exports['.']) && !browserSpecifiers.includes(p.name)) {
+      browserSpecifiers.push(p.name);
+    }
     for (const [key, target] of Object.entries(pkg.exports)) {
       if (!key.startsWith('./') || key === './package.json') continue;
       // Wildcard subpath patterns (e.g. "./*") cannot be imported literally.
@@ -161,11 +190,23 @@ function main() {
         typesSubpathChecks.push({
           name: p.name,
           subpath: key.slice(2),
+          specifier: `${p.name}/${key.slice(2)}`,
           target: typesOnlyTarget.replace(/^\.\//, ''),
         });
         continue;
       }
-      subpathChecks.push({ name: p.name, subpath: key.slice(2), specifier: `${p.name}/${key.slice(2)}`, isJson: key.endsWith('.json') });
+      const isJson = key.endsWith('.json');
+      const specifier = `${p.name}/${key.slice(2)}`;
+      subpathChecks.push({
+        name: p.name,
+        subpath: key.slice(2),
+        specifier,
+        isJson,
+        target: isJson ? (extractJsonTarget(target) ?? key.slice(2)) : undefined,
+      });
+      if (!isJson && (key === './browser' || hasBrowserCondition(target)) && !browserSpecifiers.includes(specifier)) {
+        browserSpecifiers.push(specifier);
+      }
     }
   }
 
@@ -214,13 +255,23 @@ function main() {
   const starterChecks = starterPkgs
     .map((name, i) => `  { name: '${name}', createGame: createStarterGame_${i}, pack: starterPack_${i}, toContentPack: starterToContentPack_${i} },`)
     .join('\n');
-  const jsSubpathChecks = subpathChecks
-    .filter((s) => !s.isJson)
-    .map((s) => `  '${s.specifier}',`)
+  const jsSubpathSpecs = subpathChecks.filter((s) => !s.isJson).map((s) => s.specifier);
+  const staticSubpathSpecs = [
+    ...jsSubpathSpecs,
+    ...typesSubpathChecks.map((s) => s.specifier),
+  ];
+  const staticSubpathTypeImports = staticSubpathSpecs
+    .map((spec, i) => `import type * as _subpathTypes_${i} from '${spec}';`)
+    .join('\n');
+  const staticSubpathTypeRefs = staticSubpathSpecs.length > 0
+    ? `type _StaticSubpathTypeProof = [\n${staticSubpathSpecs.map((_, i) => `  typeof _subpathTypes_${i},`).join('\n')}\n];\nconst _staticSubpathTypeProof: _StaticSubpathTypeProof | null = null;\nvoid _staticSubpathTypeProof;`
+    : '';
+  const jsSubpathChecks = jsSubpathSpecs
+    .map((spec) => `  '${spec}',`)
     .join('\n');
   const jsonSubpathChecks = subpathChecks
     .filter((s) => s.isJson)
-    .map((s) => `  { name: '${s.name}', subpath: '${s.subpath}' },`)
+    .map((s) => `  { name: '${s.name}', subpath: '${s.subpath}', target: '${s.target}' },`)
     .join('\n');
   const typesSubpathCheckLines = typesSubpathChecks
     .map((s) => `  { name: '${s.name}', subpath: '${s.subpath}', target: '${s.target}' },`)
@@ -235,6 +286,8 @@ import { buildCombatStack, traversalCore, statusCore, createDialogueCore, buildP
 import type { Profile } from '@ai-rpg-engine/modules';
 import { ALL_METHODS } from '@ai-rpg-engine/sidecar';
 ${starterImports}
+${staticSubpathTypeImports}
+${staticSubpathTypeRefs}
 
 const manifest: GameManifest = {
   id: 'isolated-proof',
@@ -422,13 +475,13 @@ for (const spec of jsSubpaths) {
   }
 }
 
-const jsonSubpaths: Array<{ name: string; subpath: string }> = [
+const jsonSubpaths: Array<{ name: string; subpath: string; target: string }> = [
 ${jsonSubpathChecks}
 ];
 for (const s of jsonSubpaths) {
-  const p = join(process.cwd(), 'node_modules', ...s.name.split('/'), s.subpath);
+  const p = join(process.cwd(), 'node_modules', ...s.name.split('/'), s.target);
   if (!existsSync(p)) {
-    failures.push('json subpath ' + s.name + '/' + s.subpath + ' missing from packed artifact');
+    failures.push('json subpath ' + s.name + '/' + s.subpath + ' (target ' + s.target + ') missing from packed artifact');
   } else {
     JSON.parse(readFileSync(p, 'utf8'));
   }
@@ -464,6 +517,31 @@ console.log('PASSED (' + starters.length + ' starters, ' + (jsSubpaths.length + 
     throw new Error('Proof did not output PASSED');
   }
   console.log('      Runtime proof passed');
+
+  // Verify browser-condition runtime loading from packed tarballs
+  if (browserSpecifiers.length > 0) {
+    const browserProbe = [
+      `const specs = ${JSON.stringify(browserSpecifiers, null, 2)};`,
+      'const failed = [];',
+      'for (const spec of specs) {',
+      '  const mod = await import(spec);',
+      '  if (!mod || Object.keys(mod).length === 0) {',
+      "    failed.push(spec + ' resolved empty module');",
+      '  }',
+      '}',
+      'if (failed.length > 0) {',
+      "  throw new Error('Browser condition import failed: ' + failed.join(', '));",
+      '}',
+      "console.log('BROWSER_PASSED (' + specs.length + ' browser entries)');",
+      '',
+    ].join('\n');
+    writeFileSync(join(appDir, 'browser-proof.mjs'), browserProbe);
+    const browserOut = run('node --conditions=browser browser-proof.mjs', { cwd: appDir, timeout: 60_000 });
+    if (!browserOut.includes('BROWSER_PASSED')) {
+      throw new Error(`Browser condition proof did not output BROWSER_PASSED\n${browserOut}`);
+    }
+    console.log(`      Browser condition proof passed (${browserSpecifiers.length} entries)`);
+  }
 
   // Packed CLI binary must start. `--help` is the non-interactive smoke:
   // a tarball whose files[] dropped dist/bin.js (or whose exports map is

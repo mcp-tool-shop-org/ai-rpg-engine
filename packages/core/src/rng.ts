@@ -1,6 +1,21 @@
 // Deterministic PRNG — seedable, replayable
 // Uses a simple mulberry32 algorithm for reproducibility
 
+import { sha256Bytes } from './sha256.js';
+
+const utf8Encoder = new TextEncoder();
+
+/**
+ * Deterministically derive an unsigned 32-bit child seed for a named RNG domain
+ * from `(baseSeed, domain)` using pure-JS FIPS 180-4 SHA-256 (zero `node:*`
+ * imports). Hashes UTF-8 `${baseSeed}\0${domain}` and returns the unsigned
+ * big-endian first 32 bits.
+ */
+export function deriveDomainSeed(baseSeed: number, domain: string): number {
+  const digest = sha256Bytes(utf8Encoder.encode(`${baseSeed}\0${domain}`));
+  return new DataView(digest.buffer, digest.byteOffset, digest.byteLength).getUint32(0, false);
+}
+
 /** Structured error shape for RNG misuse (out-of-range / empty input / invalid state). */
 export type RngErrorShape = {
   code: 'RNG_RANGE_INVALID' | 'RNG_EMPTY_INPUT' | 'RNG_STATE_INVALID';

@@ -24,7 +24,7 @@ import {
 import { getDistrictForZone, getDistrictState, getDistrictDefinition } from './district-core.js';
 import { computeDistrictMood } from './district-mood.js';
 import { composeCraftModifiers } from './leverage-modifiers.js';
-import { HEAT_KEY } from './world-tick.js';
+import { HEAT_KEY } from './state-keys.js';
 import { makeEvent } from './make-event.js';
 import {
   spawnNpcOriginatedRumor,
@@ -200,7 +200,7 @@ const UNIVERSAL_RECIPES: CraftingRecipe[] = [
   },
 ];
 
-const GENRE_RECIPES: Record<string, CraftingRecipe[]> = {
+export const GENRE_RECIPES: Record<string, CraftingRecipe[]> = {
   fantasy: [
     {
       id: 'craft-potion',

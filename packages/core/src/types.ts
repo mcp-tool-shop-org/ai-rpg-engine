@@ -212,6 +212,13 @@ export type ZoneState = {
    */
   entryGate?: ZoneEntryGate;
   /**
+   * Directed per-edge traversal gates keyed by target `toZoneId` (Pillar 2).
+   * Absent when no outgoing edges from this zone are gated, keeping legacy
+   * `neighbors`-only worlds byte-identical (`stateHash` / `canonicalStateHash`,
+   * `digest_spec_version: 2`).
+   */
+  edgeGates?: Record<string, ZoneEntryGate>;
+  /**
    * Ids of typed hazards active in this zone (C3/P3), resolved against the pack's
    * `hazardDefinitions`. The legacy free-text `hazards: string[]` field above is
    * UNTOUCHED and stays exactly as inert as C0 measured it — that contrast is the

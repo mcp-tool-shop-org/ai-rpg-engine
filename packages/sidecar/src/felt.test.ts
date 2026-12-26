@@ -159,4 +159,94 @@ describe('FeltPresenter', () => {
     const afterReset = felt.present(w, [enterSanctuary]);
     expect(afterReset.audio.filter((c) => c.domain === 'music' && c.action === 'stop')).toHaveLength(0);
   });
+
+  it('surfaces additive tone, urgency, and interruptibility on FeltPayload for telegraph and Break beats (F-4d0126ff)', () => {
+    const felt = new FeltPresenter();
+    const w = worldOf();
+    w.meta.tick = 1;
+
+    const telegraphPayload = felt.present(w, [
+      bearing({
+        type: 'combat.intent.telegraphed',
+        payload: { actorId: 'ogre', intentId: 'int-1', label: 'Smash', targetIds: ['hero'], countdown: 1, interruptTags: ['stun'] },
+        presentation: { channels: ['objective'], priority: 'high', soundCues: ['combat.intent.telegraphed'] },
+      }),
+    ]);
+    expect(telegraphPayload.tone).toBe('tense');
+    expect(telegraphPayload.urgency).toBe('elevated');
+    expect(telegraphPayload.interruptibility).toBe('free');
+    expect(telegraphPayload.uiEffects).toEqual([{ type: 'border-pulse', durationMs: 400 }]);
+    expect(telegraphPayload.audio.some((c) => c.domain === 'sfx' && c.resourceId === 'combat_telegraph')).toBe(true);
+
+    w.meta.tick = 2;
+    const breakPayload = felt.present(w, [
+      bearing({
+        type: 'combat.entity.broken',
+        payload: { targetId: 'ogre', attackerId: 'hero', stunTurns: 2 },
+        presentation: { channels: ['objective'], priority: 'high', soundCues: ['combat.entity.broken'] },
+      }),
+    ]);
+    expect(breakPayload.tone).toBe('combat');
+    expect(breakPayload.urgency).toBe('critical');
+    expect(breakPayload.interruptibility).toBe('soft-lock');
+    expect(breakPayload.uiEffects).toEqual([{ type: 'shake', durationMs: 350 }]);
+    expect(breakPayload.audio.some((c) => c.action === 'sting' && c.resourceId === 'music_break_sting')).toBe(true);
+    expect(breakPayload.audio.some((c) => c.action === 'duck' && c.domain === 'music')).toBe(true);
+  });
+
+  it('accepts optional soundPack, resolveSoundCue, and resolveMusicSting overrides via FeltPresenterOptions (F-ada7105a)', () => {
+    const customPack = {
+      name: 'c2-custom',
+      version: '1.0.0',
+      description: 'Custom C2 combat soundpack',
+      author: 'test',
+      entries: [
+        {
+          id: 'custom_break_sfx',
+          tags: ['combat', 'break'],
+          domain: 'sfx' as const,
+          intensity: 'high' as const,
+          mood: ['dread'],
+          durationClass: 'oneshot' as const,
+          cooldownMs: 250,
+          variants: [],
+          source: 'procedural' as const,
+        },
+        {
+          id: 'custom_break_sting',
+          tags: ['sting', 'break'],
+          domain: 'music' as const,
+          intensity: 'high' as const,
+          mood: ['dread'],
+          durationClass: 'oneshot' as const,
+          cooldownMs: 250,
+          variants: [],
+          source: 'procedural' as const,
+        },
+      ],
+    };
+
+    const felt = new FeltPresenter({
+      soundPack: customPack,
+      resolveSoundCue: (cue) =>
+        cue === 'combat.entity.broken'
+          ? { effectId: 'custom_break_sfx', timing: 'immediate', intensity: 1.0 }
+          : { effectId: cue, timing: 'with-text', intensity: 0.5 },
+      resolveMusicSting: (cue) =>
+        cue === 'combat.entity.broken' ? { trackId: 'custom_break_sting' } : undefined,
+    });
+
+    const w = worldOf();
+    w.meta.tick = 1;
+    const payload = felt.present(w, [
+      bearing({
+        type: 'combat.entity.broken',
+        payload: { targetId: 'ogre', attackerId: 'hero', stunTurns: 2 },
+        presentation: { channels: ['objective'], soundCues: ['combat.entity.broken'] },
+      }),
+    ]);
+
+    expect(payload.audio.some((c) => c.domain === 'sfx' && c.resourceId === 'custom_break_sfx')).toBe(true);
+    expect(payload.audio.some((c) => c.action === 'sting' && c.resourceId === 'custom_break_sting')).toBe(true);
+  });
 });

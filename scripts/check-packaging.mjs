@@ -112,6 +112,70 @@ function walkExports(exp, via, out) {
   }
 }
 
+/**
+ * Validate that every runtime subpath object export declares a matching
+ * `"types"` condition and orders `"types"` before `"import"` / `"default"` /
+ * `"require"` (TypeScript NodeNext resolution ignores `"types"` placed after
+ * runtime conditions). Recurses into nested condition objects such as
+ * `"browser"` and `"node"`.
+ */
+function isJsRuntimeString(val) {
+  return typeof val === 'string' && !val.endsWith('.json') && /\.(?:[cm]?js)$/.test(val);
+}
+
+function checkExportConditionObject(obj, via, violations) {
+  if (!obj || typeof obj !== 'object') return;
+  if (Array.isArray(obj)) {
+    for (let i = 0; i < obj.length; i++) {
+      checkExportConditionObject(obj[i], `${via}[${i}]`, violations);
+    }
+    return;
+  }
+
+  const keys = Object.keys(obj);
+  const directRuntimeKeys = ['import', 'default', 'require'].filter((k) => isJsRuntimeString(obj[k]));
+  const stringBrowserOrNode = ['browser', 'node'].filter((k) => isJsRuntimeString(obj[k]));
+
+  if (directRuntimeKeys.length > 0 || stringBrowserOrNode.length > 0) {
+    if (typeof obj.types !== 'string' || obj.types.length === 0) {
+      violations.push(`${via}: runtime export object is missing a "types" condition`);
+    } else {
+      const typesIdx = keys.indexOf('types');
+      for (const rk of directRuntimeKeys) {
+        const rkIdx = keys.indexOf(rk);
+        if (rkIdx !== -1 && rkIdx < typesIdx) {
+          violations.push(`${via}: "types" condition must precede "${rk}"`);
+        }
+      }
+    }
+  }
+
+  for (const [key, val] of Object.entries(obj)) {
+    if ((key === 'browser' || key === 'node' || key === 'import' || key === 'default' || key === 'require') && val && typeof val === 'object') {
+      checkExportConditionObject(val, `${via}.${key}`, violations);
+    }
+  }
+}
+
+function findExportsTypesOrderViolations(pkg) {
+  const exp = pkg.exports;
+  if (!exp || typeof exp !== 'object' || Array.isArray(exp)) return [];
+  const violations = [];
+  const keys = Object.keys(exp);
+  const isSubpathMap = keys.some((k) => k.startsWith('.'));
+  if (!isSubpathMap) {
+    checkExportConditionObject(exp, 'exports', violations);
+    return violations;
+  }
+  for (const [subpath, target] of Object.entries(exp)) {
+    if (subpath === './package.json' || subpath.endsWith('.json')) continue;
+    if (target && typeof target === 'object') {
+      checkExportConditionObject(target, `exports["${subpath}"]`, violations);
+    }
+  }
+  return violations;
+}
+
 /** Collect all file paths exposed under a `browser` export condition. */
 function collectBrowserTargets(exp, inBrowser, out) {
   if (typeof exp === 'string') {
@@ -290,6 +354,32 @@ function pickBrowserExportTarget(exp) {
   return null;
 }
 
+function matchWildcardExportTarget(exportsObj, subpathKey) {
+  let bestPrefixLen = -1;
+  let bestTarget = null;
+  for (const [pattern, val] of Object.entries(exportsObj)) {
+    if (!pattern.startsWith('./') || !pattern.includes('*')) continue;
+    const starIdx = pattern.indexOf('*');
+    if (pattern.indexOf('*', starIdx + 1) !== -1) continue;
+    const prefix = pattern.slice(0, starIdx);
+    const suffix = pattern.slice(starIdx + 1);
+    if (
+      subpathKey.startsWith(prefix) &&
+      subpathKey.endsWith(suffix) &&
+      subpathKey.length >= prefix.length + suffix.length &&
+      prefix.length > bestPrefixLen
+    ) {
+      const raw = pickBrowserExportTarget(val);
+      if (raw) {
+        const matched = subpathKey.slice(prefix.length, subpathKey.length - suffix.length);
+        bestPrefixLen = prefix.length;
+        bestTarget = raw.replace('*', matched);
+      }
+    }
+  }
+  return bestTarget;
+}
+
 function resolveWorkspaceJsModule(specifier) {
   const parts = specifier.split('/');
   if (parts.length < 2) return null;
@@ -307,6 +397,8 @@ function resolveWorkspaceJsModule(specifier) {
       relTarget = pickBrowserExportTarget(ws.pkg.exports[subpathKey]);
     } else if (subpathKey === '.' && !Object.keys(ws.pkg.exports).some((k) => k.startsWith('.'))) {
       relTarget = pickBrowserExportTarget(ws.pkg.exports);
+    } else {
+      relTarget = matchWildcardExportTarget(ws.pkg.exports, subpathKey);
     }
   } else if (subpathKey === '.' && typeof ws.pkg.main === 'string') {
     relTarget = ws.pkg.main;
@@ -485,13 +577,15 @@ for (const dir of packageDirs()) {
   for (const { path, via } of advertisedEntryPoints(pkg)) {
     if (!inTarball(fileSet, path)) missingFiles.push(`${path} (${via})`);
   }
+  const typesOrderViolations = findExportsTypesOrderViolations(pkg);
   const browserViolations = findBrowserNodeImports(dir, pkg);
   const depViolations = findUndeclaredStarterImports(dir, pkg);
   if (missingFiles.length > 0) failedCategories.add('missing-files');
+  if (typesOrderViolations.length > 0) failedCategories.add('exports-types-order');
   if (browserViolations.length > 0) failedCategories.add('browser-node-imports');
   if (depViolations.length > 0) failedCategories.add('undeclared-deps');
 
-  const issues = [...missingFiles, ...browserViolations, ...depViolations];
+  const issues = [...missingFiles, ...typesOrderViolations, ...browserViolations, ...depViolations];
   if (issues.length > 0) {
     failures.push({ name: pkg.name, issues });
     console.log(`FAIL  ${pkg.name} — ${issues.join(', ')}`);
@@ -513,6 +607,14 @@ if (failures.length > 0) {
       'them. Copy the root LICENSE (and add a README.md) into each affected package\n' +
       'directory above, and make sure advertised main/types/bin/exports paths\n' +
       'exist on disk (usually by running the package build) before packing.',
+    );
+  }
+  if (failedCategories.has('exports-types-order')) {
+    hints.push(
+      'Hint (exports types condition ordering): every runtime ESM subpath object\n' +
+      'in `exports` must declare a `"types"` condition pointing at its `.d.ts` file\n' +
+      'and list `"types"` BEFORE `"import"`, `"default"`, and `"require"` so\n' +
+      'TypeScript NodeNext resolution picks up declarations cleanly.',
     );
   }
   if (failedCategories.has('browser-node-imports')) {

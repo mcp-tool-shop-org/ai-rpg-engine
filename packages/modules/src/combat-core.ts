@@ -12,24 +12,11 @@ import { applyStatus, removeStatus, hasStatus } from './status-core.js';
 import { makeEvent, rejectAction } from './make-event.js';
 import { effectiveStat } from './status-effects.js';
 import { affiliationOf } from './targeting.js';
-import { evaluateConditions } from './condition-eval.js';
-import { hazardBlocksEntry } from './hazard-interpreter.js';
+import { COMBAT_STATES, DEFAULT_STAT_MAPPING, type CombatStatMapping } from './state-keys.js';
+import { getTraversableExits, applyZoneMove } from './movement-gate.js';
 
-/** Maps generic combat roles to starter-specific stat names */
-export type CombatStatMapping = {
-  /** Stat governing attack power / damage (default: 'vigor') */
-  attack: string;
-  /** Stat governing accuracy / evasion (default: 'instinct') */
-  precision: string;
-  /** Stat governing defense / mental resilience (default: 'will') */
-  resolve: string;
-};
-
-export const DEFAULT_STAT_MAPPING: CombatStatMapping = {
-  attack: 'vigor',
-  precision: 'instinct',
-  resolve: 'will',
-};
+export { COMBAT_STATES, DEFAULT_STAT_MAPPING };
+export type { CombatStatMapping };
 
 export type CombatFormulas = {
   /** Maps generic combat roles to starter-specific stat names */
@@ -59,13 +46,6 @@ export type CombatFormulas = {
   /** Whether a target should be eligible for ally interception. Default: player only. */
   shouldIntercept?: (target: EntityState, world: WorldState) => boolean;
 };
-
-export const COMBAT_STATES = {
-  GUARDED: 'combat:guarded',
-  OFF_BALANCE: 'combat:off_balance',
-  EXPOSED: 'combat:exposed',
-  FLEEING: 'combat:fleeing',
-} as const;
 
 export function createCombatCore(formulas?: CombatFormulas): EngineModule {
   return {
@@ -571,19 +551,7 @@ export function getReachableExits(
   zone: ZoneState | undefined,
   actor: EntityState,
 ): string[] {
-  if (!zone?.neighbors?.length) return [];
-  const reachable: string[] = [];
-  for (const nid of zone.neighbors) {
-    const nzone = world.zones[nid];
-    if (!nzone) continue;
-    if (nzone.entryGate?.mode === 'hard') {
-      const { met } = evaluateConditions(nzone.entryGate.conditions ?? [], world, actor.id);
-      if (!met) continue;
-    }
-    if (hazardBlocksEntry(world, nid, actor).blocked) continue;
-    reachable.push(nid);
-  }
-  return reachable;
+  return getTraversableExits(world, zone, actor, { enforceHazards: true });
 }
 
 /** Pick the safest reachable neighbor zone to flee to. Prefers non-chokepoint zones with allies and no enemies. */
@@ -680,12 +648,7 @@ function disengageHandler(
       sourceId: actor.id,
     }, world));
 
-    const fromZoneId = actor.zoneId;
-    const toZoneId = bestExit;
-    actor.zoneId = toZoneId;
-    if (actor.id === world.playerId) {
-      world.locationId = toZoneId;
-    }
+    const { fromZoneId, toZoneId } = applyZoneMove(world, actor, bestExit);
 
     events.push(makeEvent(action, 'combat.disengage.success', {
       entityId: actor.id,

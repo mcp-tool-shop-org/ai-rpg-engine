@@ -9,6 +9,7 @@ import {
   validateQuestDefinition,
   validateEntityPlacementRecord,
   validateEncounterAnchorRecord,
+  validateConnectionRecord,
   validateAbilityDefinition,
   validateStatusDefinition,
   validateDistrictDefinition,
@@ -82,6 +83,7 @@ const REFS_ITERATED_KEYS = [
   // guarded.
   'placements',
   'encounterAnchors',
+  'connections',
   'hazardDefinitions',
   'items',
   'districts',
@@ -298,6 +300,11 @@ export function loadContent(pack: ContentPack): LoadResult {
     const a = (pack.encounterAnchors ?? [])[i];
     const label = `encounterAnchors[${i}](${safeLabelId(a)})`;
     allErrors.push(...validateEncounterAnchorRecord(a, label).errors);
+  }
+  for (let i = 0; i < (pack.connections ?? []).length; i++) {
+    const conn = (pack.connections ?? [])[i];
+    const label = `connections[${i}](${safeLabelId(conn, 'fromZoneId')}->${safeLabelId(conn, 'toZoneId')})`;
+    allErrors.push(...validateConnectionRecord(conn, label).errors);
   }
   // F-b6ded9eb / F-a8d37af0: run standalone per-element checks for abilities
   // and statuses only when the ruleset-bound pack validators below will not run

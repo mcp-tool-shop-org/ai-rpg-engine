@@ -62,7 +62,8 @@ import {
   validateDigestState,
 } from './serializer.js';
 import { MAX_MESSAGE_BYTES, MessageTooLargeError, type RpcMessage } from './framing.js';
-import { FeltPresenter } from './felt.js';
+import { FeltPresenter, type FeltPresenterOptions } from './felt.js';
+import { projectCombatTimeline } from './combat-timeline.js';
 
 export type SidecarServerOptions = {
   /** The booted sim. Built by pack CODE — this server never constructs one. */
@@ -98,6 +99,11 @@ export type SidecarServerOptions = {
    * socket connection already does.
    */
   packIntake?: PackIntakeSummary;
+  /**
+   * Optional soundpack and cue/sting resolver overrides for `capabilities.audio`
+   * (F-ada7105a). Defaults to CORE_SOUND_PACK + built-in resolvers.
+   */
+  felt?: FeltPresenterOptions;
 };
 
 type Outbound = (msg: RpcMessage) => void;
@@ -255,7 +261,7 @@ export class SidecarServer {
   readonly sessionOrder: number;
   private readonly gate: SimGate;
   /** One composer per session so audio cooldowns survive across turns. */
-  private readonly felt = new FeltPresenter();
+  private readonly felt: FeltPresenter;
 
   constructor(
     options: SidecarServerOptions,
@@ -267,6 +273,7 @@ export class SidecarServer {
     this.advanceRound = options.advanceRound ?? ((engine) => engine.advanceRound(1));
     this.onWorldCommitted = options.onWorldCommitted;
     this.packIntake = options.packIntake;
+    this.felt = new FeltPresenter(options.felt);
     this.lastState = structuredClone(this.engine.world) as WorldState;
     const initLog = (this.engine.world.eventLog ?? []) as ResolvedEvent[];
     this.emittedLogCursor = initLog.length;
@@ -294,6 +301,7 @@ export class SidecarServer {
     if (this.clientCapabilities.listActions) caps.listActions = true;
     if (this.clientCapabilities.presentation) caps.presentation = true;
     if (this.clientCapabilities.audio) caps.audio = true;
+    if (this.clientCapabilities.combatTimeline) caps.combatTimeline = true;
     return caps;
   }
 
@@ -480,6 +488,9 @@ export class SidecarServer {
         };
         if (digest.canonicalHash !== undefined) {
           result.canonicalHash = digest.canonicalHash;
+        }
+        if (this.clientCapabilities.combatTimeline) {
+          result.combatTimeline = projectCombatTimeline(state);
         }
         if (hasId) this.reply(id, result, name);
         return;
@@ -871,7 +882,7 @@ export class SidecarServer {
       if (!isPlainObject(params.capabilities)) {
         return { ok: false, message: '"capabilities" must be an object when present.' };
       }
-      for (const key of ['notifications', 'hashes', 'canonicalHashes', 'writes', 'listActions', 'presentation', 'audio'] as const) {
+      for (const key of ['notifications', 'hashes', 'canonicalHashes', 'writes', 'listActions', 'presentation', 'audio', 'combatTimeline'] as const) {
         if (Object.hasOwn(params.capabilities, key) && typeof params.capabilities[key] !== 'boolean') {
           return { ok: false, message: `"capabilities.${key}" must be a boolean when present.` };
         }
@@ -913,6 +924,9 @@ export class SidecarServer {
           ? { presentation: params.capabilities.presentation }
           : {}),
         ...(typeof params.capabilities.audio === 'boolean' ? { audio: params.capabilities.audio } : {}),
+        ...(typeof params.capabilities.combatTimeline === 'boolean'
+          ? { combatTimeline: params.capabilities.combatTimeline }
+          : {}),
       };
     }
     return {
@@ -1052,6 +1066,9 @@ export class SidecarServer {
     const felt = this.clientCapabilities.audio
       ? this.felt.present(this.engine.world, freshRaw)
       : undefined;
+    const combatTimeline = this.clientCapabilities.combatTimeline
+      ? projectCombatTimeline(this.engine.world, freshRaw)
+      : undefined;
 
     // Commit bookkeeping only after validation, quantization, hashing, and delta build succeed.
     this.emittedLogCursor = log.length;
@@ -1080,6 +1097,9 @@ export class SidecarServer {
     }
     if (felt !== undefined) {
       result.felt = felt;
+    }
+    if (combatTimeline !== undefined) {
+      result.combatTimeline = combatTimeline;
     }
     return result;
   }
@@ -1162,6 +1182,9 @@ export class SidecarServer {
         delta: snapshotDelta(digest.projected),
         snapshotSeq: nextSnapshotSeq,
         ...(digest.canonicalHash !== undefined ? { canonicalHash: digest.canonicalHash } : {}),
+        ...(this.clientCapabilities.combatTimeline
+          ? { combatTimeline: projectCombatTimeline(world) }
+          : {}),
       };
     }
     return {
@@ -1347,6 +1370,7 @@ export class SidecarServer {
     };
     if (result.canonicalHash !== undefined) notification.canonicalHash = result.canonicalHash;
     if (result.felt !== undefined) notification.felt = result.felt;
+    if (result.combatTimeline !== undefined) notification.combatTimeline = result.combatTimeline;
     this.outbound({ jsonrpc: '2.0', method: NOTIFICATIONS.TICK, params: notification });
   }
 

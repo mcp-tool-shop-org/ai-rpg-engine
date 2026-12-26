@@ -34,6 +34,8 @@ import { runSidecar } from './sidecar-command.js';
 import { runScaffold } from './scaffold.js';
 import { runProfile } from './profile.js';
 import { runAuditContent } from './audit-content.js';
+import { runSimulate, runAnalyze, runCompare } from './simulate.js';
+import { bootJsonContentPackFile, isJsonPackPath } from './content-boot.js';
 import { runGuardedAction } from './guard.js';
 import { runNpcTurns, runCompanionTurns } from './turns.js';
 import { emitZoneEnteredForPlacement, runWorldTick } from '@ai-rpg-engine/modules';
@@ -70,11 +72,17 @@ function printHelp(log: (msg: string) => void = console.log) {
   log('');
   log('Commands:');
   log('  run [path]     Start a game (default). With no path: choose a bundled starter.');
-  log('                 With a path: load a scaffolded/built game module at that path.');
+  log('                 With a path: load a built JS/ESM module or .json ContentPack.');
   log('                 If a save exists for the selected game, offers Continue / New game.');
   log('  packs          List installed starter ids (id, name, tagline). --json for an array.');
   log('  sidecar        Run the simulation as a JSON-RPC server (stdio or --listen TCP).');
   log('                 Use `ai-rpg-engine sidecar --help` for transport and content flags.');
+  log('  simulate       Run deterministic batch simulations or parameter sweeps over a pack.');
+  log('                 Use `ai-rpg-engine simulate --help` for seed, policy, and sweep flags.');
+  log('  analyze        Analyze balance diagnostics over a pack or saved simulation report.');
+  log('                 Use `ai-rpg-engine analyze --help` for threshold and gate flags.');
+  log('  compare        Compare baseline vs. candidate simulation reports with regression gates.');
+  log('                 Use `ai-rpg-engine compare --help` for regression threshold flags.');
   log('  validate       Validate a content pack JSON file (errors + advisories)');
   log('  scaffold       Write a minimal valid content stub (ability/zone/quest/status/dialogue/entity/item/hazard)');
   log('  profile        Validate a profile/profile-set JSON, or scaffold a starter profile');
@@ -105,7 +113,8 @@ function printHelp(log: (msg: string) => void = console.log) {
   log('  --default-hero With run: skip character creation; keep the pack\'s authored player.');
   log('  --random-hero  With run: skip the wizard; install suggestBuild(catalog, SeededRNG(seed)).');
   log('                 Cannot combine with --default-hero.');
-  log('  --json         With validate, inspect-save, audit-content, packs, or profile validate: machine JSON.');
+  log('  --json         With validate, inspect-save, audit-content, simulate, analyze, compare,');
+  log('                 packs, or profile validate: machine JSON.');
   log('                 Not accepted on interactive run or profile scaffold.');
   log('  --ascii, --plain  7-bit glyphs (also ASCII_ONLY=1 or TERM=dumb). Color stays on NO_COLOR.');
   log('  --version, -v  Print version');
@@ -148,16 +157,21 @@ export type ParsedRunArgs =
       defaultHero: boolean;
       randomHero: boolean;
       listPacks: boolean;
+      hostPackId?: string;
+      manifestPath?: string;
+      startZoneId?: string;
+      unresolvedAiProfile?: 'fail' | 'warn';
     }
   | { ok: false; message: string; hint: string; code: 'INVALID_SEED' | 'INVALID_FLAG' | 'INVALID_PACK' };
 
 const RUN_FLAG_HINT =
-  `run accepts --seed <n> or --seed=<n> (0-${MAX_SEED}), --pack <id>, --list-packs, --default-hero, --random-hero, --ascii, and --plain. Unknown flags are refused so a typo cannot be mistaken for a pack path.`;
+  `run accepts --seed <n> or --seed=<n> (0-${MAX_SEED}), --pack <id|pack.json>, --host <pack-id>, --manifest <manifest.json>, --start <zone-id>, --unresolved-ai-profile fail|warn, --list-packs, --default-hero, --random-hero, --ascii, and --plain. Unknown flags are refused so a typo cannot be mistaken for a pack path.`;
 
 /**
  * Parse `run` arguments: an optional pack path (first non-flag token, as
- * before) plus `--seed <n>` / `--seed=<n>`, `--pack <id>` (exact match
- * against bundled starter meta.id), and `--default-hero` (skip chargen).
+ * before) plus `--seed <n>` / `--seed=<n>`, `--pack <id|pack.json>` (exact match
+ * against bundled starter meta.id or a `.json` ContentPack path), and
+ * `--default-hero` (skip chargen).
  * The seed VALUE is consumed so it can never be mistaken for the pack path.
  * Validation is strict — decimal digits only, 0..MAX_SEED — with a structured
  * rejection (message + hint) instead of a silent NaN world. Unknown `--*`
@@ -169,10 +183,19 @@ export function parseRunArgs(runArgs: string[]): ParsedRunArgs {
   let seenSeed = false;
   let pathArg: string | null = null;
   let packId: string | null = null;
+  let jsonPackFromFlag: string | null = null;
   let seenPack = false;
   let defaultHero = false;
   let randomHero = false;
   let listPacks = false;
+  let hostPackId: string | undefined;
+  let seenHost = false;
+  let manifestPath: string | undefined;
+  let seenManifest = false;
+  let startZoneId: string | undefined;
+  let seenStart = false;
+  let unresolvedAiProfile: 'fail' | 'warn' | undefined;
+  let seenUnresolvedAiProfile = false;
   for (let i = 0; i < runArgs.length; i++) {
     const arg = runArgs[i];
     if (arg === '--seed' || arg.startsWith('--seed=')) {
@@ -214,15 +237,107 @@ export function parseRunArgs(runArgs: string[]): ParsedRunArgs {
           hint: `Installed packs: ${allPacks.map((p) => p.meta.id).join(', ')}. e.g. --pack chapel-threshold.`,
         };
       }
+      if (isJsonPackPath(raw)) {
+        jsonPackFromFlag = raw;
+      } else {
+        if (!allPacks.some((p) => p.meta.id === raw)) {
+          return {
+            ok: false,
+            code: 'INVALID_PACK',
+            message: `--pack "${raw}" is not an installed starter.`,
+            hint: `Installed packs: ${allPacks.map((p) => p.meta.id).join(', ')}. Pass an exact id, e.g. --pack chapel-threshold.`,
+          };
+        }
+        packId = raw;
+      }
+    } else if (arg === '--host' || arg.startsWith('--host=')) {
+      if (seenHost) {
+        return {
+          ok: false,
+          code: 'INVALID_FLAG',
+          message: 'Duplicate flag "--host".',
+          hint: 'Pass --host at most once.',
+        };
+      }
+      seenHost = true;
+      const raw = arg === '--host' ? runArgs[++i] : arg.slice('--host='.length);
+      if (raw === undefined || raw.trim() === '' || raw.startsWith('-')) {
+        return {
+          ok: false,
+          code: 'INVALID_PACK',
+          message: `--host must be a bundled starter id, got ${raw === undefined || raw.trim() === '' ? '(missing)' : `"${raw}"`}.`,
+          hint: `Installed packs: ${allPacks.map((p) => p.meta.id).join(', ')}.`,
+        };
+      }
       if (!allPacks.some((p) => p.meta.id === raw)) {
         return {
           ok: false,
           code: 'INVALID_PACK',
-          message: `--pack "${raw}" is not an installed starter.`,
-          hint: `Installed packs: ${allPacks.map((p) => p.meta.id).join(', ')}. Pass an exact id, e.g. --pack chapel-threshold.`,
+          message: `--host "${raw}" is not an installed starter.`,
+          hint: `Installed packs: ${allPacks.map((p) => p.meta.id).join(', ')}.`,
         };
       }
-      packId = raw;
+      hostPackId = raw;
+    } else if (arg === '--manifest' || arg.startsWith('--manifest=')) {
+      if (seenManifest) {
+        return {
+          ok: false,
+          code: 'INVALID_FLAG',
+          message: 'Duplicate flag "--manifest".',
+          hint: 'Pass --manifest at most once.',
+        };
+      }
+      seenManifest = true;
+      const raw = arg === '--manifest' ? runArgs[++i] : arg.slice('--manifest='.length);
+      if (raw === undefined || raw.trim() === '' || raw.startsWith('-')) {
+        return {
+          ok: false,
+          code: 'INVALID_FLAG',
+          message: `--manifest requires a path, got ${raw === undefined || raw.trim() === '' ? '(missing)' : `"${raw}"`}.`,
+          hint: 'Example: run ./pack.json --manifest ./manifest.json.',
+        };
+      }
+      manifestPath = raw;
+    } else if (arg === '--start' || arg.startsWith('--start=')) {
+      if (seenStart) {
+        return {
+          ok: false,
+          code: 'INVALID_FLAG',
+          message: 'Duplicate flag "--start".',
+          hint: 'Pass --start at most once.',
+        };
+      }
+      seenStart = true;
+      const raw = arg === '--start' ? runArgs[++i] : arg.slice('--start='.length);
+      if (raw === undefined || raw.trim() === '' || raw.startsWith('-')) {
+        return {
+          ok: false,
+          code: 'INVALID_FLAG',
+          message: `--start requires a zone id, got ${raw === undefined || raw.trim() === '' ? '(missing)' : `"${raw}"`}.`,
+          hint: 'Example: run ./pack.json --start quay-probe.',
+        };
+      }
+      startZoneId = raw;
+    } else if (arg === '--unresolved-ai-profile' || arg.startsWith('--unresolved-ai-profile=')) {
+      if (seenUnresolvedAiProfile) {
+        return {
+          ok: false,
+          code: 'INVALID_FLAG',
+          message: 'Duplicate flag "--unresolved-ai-profile".',
+          hint: 'Pass --unresolved-ai-profile at most once.',
+        };
+      }
+      seenUnresolvedAiProfile = true;
+      const raw = arg === '--unresolved-ai-profile' ? runArgs[++i] : arg.slice('--unresolved-ai-profile='.length);
+      if (raw !== 'fail' && raw !== 'warn') {
+        return {
+          ok: false,
+          code: 'INVALID_FLAG',
+          message: `--unresolved-ai-profile must be "fail" or "warn", got ${raw === undefined || raw.trim() === '' ? '(missing)' : `"${raw}"`}.`,
+          hint: 'Pass --unresolved-ai-profile fail (default) or --unresolved-ai-profile warn.',
+        };
+      }
+      unresolvedAiProfile = raw;
     } else if (arg === '--default-hero') {
       defaultHero = true;
     } else if (arg === '--random-hero') {
@@ -261,19 +376,46 @@ export function parseRunArgs(runArgs: string[]): ParsedRunArgs {
       hint: `Use --default-hero to keep the pack's authored player, or --random-hero to generate a seeded legal build ${glyphsFor().emDash} not both.`,
     };
   }
-  if (pathArg !== null && packId !== null) {
+  if (pathArg !== null && (packId !== null || jsonPackFromFlag !== null)) {
     return {
       ok: false,
       code: 'INVALID_FLAG',
       message: 'run accepts either --pack <id> or a module path, not both.',
-      hint: 'Use --pack chapel-threshold for a bundled starter, or `run <path>` for a scaffolded module.',
+      hint: 'Use --pack chapel-threshold for a bundled starter, or `run <path>` for a scaffolded module or .json ContentPack.',
     };
   }
-  return { ok: true, path: pathArg, seed, packId, defaultHero, randomHero, listPacks };
+  const effectivePath = pathArg ?? jsonPackFromFlag;
+  return {
+    ok: true,
+    path: effectivePath,
+    seed,
+    packId,
+    defaultHero,
+    randomHero,
+    listPacks,
+    ...(hostPackId !== undefined ? { hostPackId } : {}),
+    ...(manifestPath !== undefined ? { manifestPath } : {}),
+    ...(startZoneId !== undefined ? { startZoneId } : {}),
+    ...(unresolvedAiProfile !== undefined ? { unresolvedAiProfile } : {}),
+  };
 }
 
 const CLI_VALUE_FLAGS = new Set([
   '--seed',
+  '--seeds',
+  '--runs',
+  '--seed-start',
+  '--base-seed',
+  '--rounds',
+  '--policy',
+  '--sweep',
+  '--min-survival',
+  '--max-defeat',
+  '--min-zones',
+  '--max-stall',
+  '--max-survival-drop',
+  '--max-defeat-increase',
+  '--threshold',
   '--pack',
   '--checkpoint',
   '--manifest',
@@ -354,6 +496,9 @@ async function main() {
     'audit-content',
     'sidecar',
     'packs',
+    'simulate',
+    'analyze',
+    'compare',
   ]);
   if (wantsHelp && !COMMANDS_WITH_OWN_HELP.has(command)) {
     printHelp();
@@ -491,6 +636,24 @@ async function main() {
       // returns the exit code (0 loaded / 1 errors-or-usage) rather than
       // exiting itself — the runValidate/runProfile/runInspectSave contract.
       const code = runAuditContent(args.slice(1));
+      closeReadline();
+      if (code !== 0) process.exit(code);
+      return;
+    }
+    case 'simulate': {
+      const code = await runSimulate(args.slice(1));
+      closeReadline();
+      if (code !== 0) process.exit(code);
+      return;
+    }
+    case 'analyze': {
+      const code = await runAnalyze(args.slice(1));
+      closeReadline();
+      if (code !== 0) process.exit(code);
+      return;
+    }
+    case 'compare': {
+      const code = await runCompare(args.slice(1));
       closeReadline();
       if (code !== 0) process.exit(code);
       return;
@@ -1084,20 +1247,54 @@ async function runGame(runArgs: string[] = []) {
   if (parsed.packId) {
     external = allPacks.find((p) => p.meta.id === parsed.packId) ?? null;
   } else if (pathArg) {
-    try {
-      external = await loadExternalPack(pathArg);
-      console.log(`  Loaded pack "${external.meta.name}" (${external.meta.id}) from ${path.resolve(pathArg)}`);
-    } catch (err) {
-      if (err instanceof PackLoadError) {
+    if (isJsonPackPath(pathArg)) {
+      const booted = bootJsonContentPackFile(pathArg, {
+        seed: parsed.seed ?? undefined,
+        hostPackId: parsed.hostPackId,
+        manifestPath: parsed.manifestPath,
+        startZoneId: parsed.startZoneId,
+        unresolvedAiProfile: parsed.unresolvedAiProfile,
+        emitInitialZoneEntry: false,
+      });
+      if (!booted.ok) {
         const mark = glyphsFor().errorMark;
         console.error(
-          `  ${mark} [${sanitizeDiagnosticText(err.code, 64)}] ${sanitizeDiagnosticText(applyGlyphPunctuation(err.message), 1024)}`,
+          `  ${mark} [RUN_${sanitizeDiagnosticText(booted.code, 64)}] ${sanitizeDiagnosticText(applyGlyphPunctuation(booted.message), 1024)}`,
         );
-        console.error(`  Hint: ${sanitizeDiagnosticText(applyGlyphPunctuation(err.hint), 1024)}`);
+        if (booted.gateReport) {
+          for (const line of booted.gateReport.split('\n')) {
+            console.error(`  ${sanitizeDiagnosticText(applyGlyphPunctuation(line), 1024)}`);
+          }
+        }
+        if (booted.errors) {
+          for (const e of booted.errors) {
+            console.error(`  ${sanitizeDiagnosticText(e.path, 160)}: ${sanitizeDiagnosticText(applyGlyphPunctuation(e.message), 1024)}`);
+          }
+        }
+        console.error(`  Hint: ${sanitizeDiagnosticText(applyGlyphPunctuation(booted.hint), 1024)}`);
         closeReadline();
         process.exit(1);
+        return;
       }
-      throw err;
+      external = booted.loadedPack;
+      booted.booted.dispose();
+      console.log(`  Loaded pack "${external.meta.name}" (${external.meta.id}) from ${path.resolve(pathArg)}`);
+    } else {
+      try {
+        external = await loadExternalPack(pathArg);
+        console.log(`  Loaded pack "${external.meta.name}" (${external.meta.id}) from ${path.resolve(pathArg)}`);
+      } catch (err) {
+        if (err instanceof PackLoadError) {
+          const mark = glyphsFor().errorMark;
+          console.error(
+            `  ${mark} [${sanitizeDiagnosticText(err.code, 64)}] ${sanitizeDiagnosticText(applyGlyphPunctuation(err.message), 1024)}`,
+          );
+          console.error(`  Hint: ${sanitizeDiagnosticText(applyGlyphPunctuation(err.hint), 1024)}`);
+          closeReadline();
+          process.exit(1);
+        }
+        throw err;
+      }
     }
   }
 

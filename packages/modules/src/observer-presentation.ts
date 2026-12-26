@@ -97,6 +97,12 @@ const ruleRegistry = new Map<string, PresentationRule[]>();
 const worldRuleRegistry = new WorldBindingRegistry<PresentationRule[]>();
 const maxDivergencesByWorld = new WorldBindingRegistry<number>();
 
+/** Explicitly drop observer-presentation bindings for a disposed WorldState. */
+export function unregisterObserverPresentation(world: WorldState): void {
+  worldRuleRegistry.deleteWorld(world);
+  maxDivergencesByWorld.deleteWorld(world);
+}
+
 /**
  * Deterministic registry key from rule CONTENT — not just ids (F-d16bd990).
  * Rule ids are author-chosen and nothing enforces cross-pack uniqueness: two

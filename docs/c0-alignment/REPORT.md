@@ -103,6 +103,26 @@
 > and the C3.2 residue (strata / elevation / overworld / markets / lootTables /
 > transitions / landmarks).
 
+> ## ⚠ ADDENDUM 4 — what `ai-rpg-engine v4.2.0` + `@world-forge/export-ai-rpg@5.4.0` closed
+>
+> `ai-rpg-engine v4.2.0` and `@world-forge/export-ai-rpg@5.4.0` close the
+> remaining runtime intake, directed-gate, and dynamic-spawn gaps identified in
+> C0/C1/C3. Note: the export-side tables (`export-table.md` and
+> `export-table.json`) live in the `world-forge` repository at
+> [`world-forge/docs/c0-alignment/export-table.json`](https://github.com/mcp-tool-shop-org/world-forge/blob/main/docs/c0-alignment/export-table.json)
+> and
+> [`world-forge/docs/c0-alignment/export-table.md`](https://github.com/mcp-tool-shop-org/world-forge/blob/main/docs/c0-alignment/export-table.md),
+> not in `ai-rpg-engine`.
+>
+> | Finding | v4.2.0 + export-ai-rpg@5.4.0 State |
+> |---|---|
+> | §3.3 the boot gap — JSON pack host wiring | **CLOSED**. `@ai-rpg-engine/modules/host` exports browser-pure `bootContentPack(pack, options)` with pristine `manifest.contentHash` verification, `BUILTIN_INTENT_PROFILES` resolution, 4-tier `KeyLedgerEntry[]` reporting, `playable: boolean`, and per-Engine `dispose()`. `@ai-rpg-engine/pack-registry/browser` adds `packEntryFromJsonPack` / `registerFromJsonPack`. |
+> | §2 / §3.2 `zones[].exits[].condition` & `pack.connections[]` evaluated nowhere | **CLOSED**. `ZoneState.edgeGates?: Record<string, ZoneEntryGate>` hydrates directed exit/connection conditions onto the origin zone (omitted when empty to preserve legacy hashes). All 4 movement sites (`traversal-core`, `combat-core`, `npc-agency`, `cognition-core`) enforce `edgeGates`, `entryGate`, and hazard passability via `movement-gate.ts`. `checkEdgeGateSelfLocks` detects closed self-locks. |
+> | §2 `placements[].spawnCondition` static-only at tick 0 | **CLOSED**. `applyContentPack` defers conditional `placements[]` into `world.modules['world-spawns']` (`pendingEntities`) and `@ai-rpg-engine/modules` `world-spawns.ts` evaluates conditions on zone entry and `runWorldTick`, emitting `world.entity.spawned`. |
+> | §3.1 hidden / conditional `itemPlacements[]` | **CLOSED**. `ItemPlacementRecord` accepts `hidden?: boolean` and `spawnCondition?: ConditionSpec`; hidden/conditional records defer into `world.modules['world-spawns']` (`pendingItems`) and reveal dynamically via `world.item.revealed` (namespace omitted when empty to preserve legacy hashes). |
+> | §3.1 `playerTemplate` & `spawnPoints` unlifted | **CLOSED**. `extractSessionContent(pack)` lifts `playerTemplate` and `spawnPoints` and records them in `consumedKeys`. |
+> | §5 version skew (exporter pinned to 2.x / 3.8.0) | **CLOSED**. `@world-forge/export-ai-rpg@5.4.0` ships live against the 4.x/4.2.0 engine contract with updated `GENRE_MAP` (`mercantile`, `pursuit`) and major-bumped package lineage. |
+
 # C0 — The Forge↔Engine Alignment Audit
 
 **Cycle:** first rung of the 2.5D arc ([[ai-rpg-engine-2p5d-quality-bar]] §5, row C0).

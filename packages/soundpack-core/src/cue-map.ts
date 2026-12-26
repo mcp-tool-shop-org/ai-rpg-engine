@@ -32,10 +32,15 @@
 //
 //   | gameplay cue         | soundpack id     | timing     | intensity | tier      |
 //   |----------------------|------------------|------------|-----------|-----------|
-//   | combat.hit           | alert_warning    | with-text  | 0.6       | exact     |
-//   | combat.defeat        | alert_critical   | with-text  | 0.9       | exact     |
-//   | combat.victory       | ui_success       | after-text | 0.8       | exact     |
-//   | combat.retreat       | ui_whoosh        | after-text | 0.6       | exact     |
+//   | combat.hit                  | alert_warning          | with-text  | 0.6       | exact     |
+//   | combat.defeat               | alert_critical         | with-text  | 0.9       | exact     |
+//   | combat.victory              | ui_success             | after-text | 0.8       | exact     |
+//   | combat.retreat              | ui_whoosh              | after-text | 0.6       | exact     |
+//   | combat.intent.telegraphed   | combat_telegraph       | immediate  | 0.75      | exact     |
+//   | combat.intent.interrupted   | combat_interrupt       | immediate  | 0.85      | exact     |
+//   | combat.shield.damaged       | combat_shield_hit      | with-text  | 0.5       | exact     |
+//   | combat.entity.broken        | combat_break           | with-text  | 0.95      | exact     |
+//   | combat.entity.break_recovered | combat_break_recovered | with-text | 0.45    | exact     |
 //   | gate.refused         | ui_error         | with-text  | 0.6       | exact     |
 //   | scene.enter          | ui_whoosh        | immediate  | 0.3       | exact     |
 //   | scene.*-reveal       | ui_attention     | immediate  | 0.7       | exact     |
@@ -101,6 +106,11 @@ export const EXACT_CUE_MAP: Readonly<Record<string, CueTarget>> = freezeNullProt
   'combat.defeat': { effectId: 'alert_critical', timing: 'with-text', intensity: 0.9 },
   'combat.victory': { effectId: 'ui_success', timing: 'after-text', intensity: 0.8 },
   'combat.retreat': { effectId: 'ui_whoosh', timing: 'after-text', intensity: 0.6 },
+  'combat.intent.telegraphed': { effectId: 'combat_telegraph', timing: 'immediate', intensity: 0.75 },
+  'combat.intent.interrupted': { effectId: 'combat_interrupt', timing: 'immediate', intensity: 0.85 },
+  'combat.shield.damaged': { effectId: 'combat_shield_hit', timing: 'with-text', intensity: 0.5 },
+  'combat.entity.broken': { effectId: 'combat_break', timing: 'with-text', intensity: 0.95 },
+  'combat.entity.break_recovered': { effectId: 'combat_break_recovered', timing: 'with-text', intensity: 0.45 },
   'gate.refused': { effectId: 'ui_error', timing: 'with-text', intensity: 0.6 },
   'scene.enter': { effectId: 'ui_whoosh', timing: 'immediate', intensity: 0.3 },
   'scene.crypt-reveal': REVEAL_STINGER,
@@ -267,6 +277,8 @@ export const COMBAT_STING_MAP: Readonly<Record<string, StingTarget>> = Object.fr
     'combat.victory': { trackId: 'music_victory_sting' },
     'combat.defeat': { trackId: 'music_defeat_sting' },
     'combat.retreat': { trackId: 'music_retreat_sting' },
+    'combat.entity.broken': { trackId: 'music_break_sting' },
+    'combat.intent.interrupted': { trackId: 'music_interrupt_sting' },
   }),
 );
 

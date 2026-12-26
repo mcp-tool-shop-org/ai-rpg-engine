@@ -19,7 +19,7 @@
 // arrived, and what to do about it. A gate that warns is a gate that is ignored.
 
 import { sha256Hex } from '@ai-rpg-engine/core';
-import type { ContentPack } from './refs.js';
+import { checkEdgeGateSelfLocks, type ContentPack, type EdgeGateReachabilityOptions } from './refs.js';
 import type { ValidationError } from './validate.js';
 import { satisfiesRange, isBareVersion, parseVersion, SemVerError } from './semver-range.js';
 import { sanitizeDiagnosticText } from './diagnostic.js';
@@ -199,6 +199,7 @@ export const SIM_AFFECTING_KEYS = [
  */
 export const SIM_AFFECTING_KEYS_V2 = [
   ...SIM_AFFECTING_KEYS,
+  'connections',
   'items',
   'itemPlacements',
   'entityAi',
@@ -208,7 +209,7 @@ export const SIM_AFFECTING_KEYS_V2 = [
 
 // --- Report shapes --------------------------------------------------------
 
-export type GateCheckId = 'engine-version' | 'module-ids' | 'content-hash' | 'key-allowlist';
+export type GateCheckId = 'engine-version' | 'module-ids' | 'content-hash' | 'key-allowlist' | 'reachability';
 
 /** One check's outcome, in diff shape: expected vs actual vs what to do. */
 export type GateCheckResult = {
@@ -261,6 +262,12 @@ export type GateContext = {
   registeredModuleIds?: readonly string[];
   /** The manifest the pack claims. Omit when the caller has no manifest to check. */
   manifest?: { engineVersion?: unknown; modules?: unknown; contentHash?: unknown };
+  /**
+   * Optional zone reachability & edge-gate self-lock check (F-d45a9c2a).
+   * Omitted by default so existing four-check gate callers stay unchanged;
+   * pass `{ closedAuthority: true }` to refuse provably closed self-locks.
+   */
+  reachability?: EdgeGateReachabilityOptions;
 };
 
 // --- Canonical hashing ----------------------------------------------------
@@ -715,6 +722,23 @@ export function runLoadGate(pack: ContentPack, ctx: GateContext): GateResult {
   }
 
   const ok = checks.every((c) => c.ok);
+  if (isPlainObject(ctx) && ctx.reachability !== undefined) {
+    const reach = checkEdgeGateSelfLocks(pack, ctx.reachability);
+    advisories.push(...reach.advisories);
+    if (!reach.ok) {
+      checks.push({
+        check: 'reachability',
+        ok: false,
+        expected: 'no provably closed edge-gate self-locks',
+        actual: reach.errors.map((e) => e.message).join('\n'),
+        message: `Content pack has ${reach.errors.length} provably closed edge-gate self-lock${reach.errors.length === 1 ? '' : 's'}.`,
+        hint: 'Provide an alternate path, place the key before the gate, or supply initialItems/startingInventory.',
+      });
+      errors.push(...reach.errors);
+      return { ok: false, checks, errors, advisories, report: formatGateReport(checks) };
+    }
+    checks.push({ check: 'reachability', ok: true });
+  }
   return { ok, checks, errors, advisories, report: ok ? '' : formatGateReport(checks) };
 }
 

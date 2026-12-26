@@ -88,7 +88,9 @@ resources: [
 
 Define your manifest, player, enemies, NPCs, zones, and `pack` / `toContentPack()`. `ZoneDefinition` uses `id`, `name`, `tags`, and `neighbors` (no `roomId`).
 
-The template also ships `src/content.json`, the serialized JSON twin of `toContentPack()` used by `ai-rpg-engine validate` and `sidecar --content`. `src/starter.test.ts` asserts exact parity between `src/content.json` and `toContentPack()`, so whenever you edit `src/content.ts` or `src/ruleset.ts`, update `src/content.json` to match.
+The template also ships `src/content.json`, the serialized JSON twin of `toContentPack()` used by `ai-rpg-engine validate`, `ai-rpg-engine simulate`, `ai-rpg-engine run <pack.json>`, and `sidecar --content`. Among the 12 built-in starters, `@ai-rpg-engine/starter-fantasy` exports `./content.json` (`src/content.json`) as the reference JSON pack while the other 11 remain TypeScript-first. `src/starter.test.ts` asserts exact parity between `src/content.json` and `toContentPack()`, so whenever you edit `src/content.ts` or `src/ruleset.ts`, update `src/content.json` to match.
+
+For data-only JSON hosts that do not ship a bespoke `createGame()` factory, prefer `bootContentPack(pack, options)` from `@ai-rpg-engine/modules/host` (see [Chapter 57 — Composition Guide](./57-composition-guide.md)). Code-first starters continue using `applyContentPack` directly inside `src/setup.ts`.
 
 ### 3. `src/setup.ts` — Composition root
 

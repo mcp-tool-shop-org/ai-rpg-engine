@@ -13,7 +13,7 @@ import type {
   ScalarValue,
   EngineModule,
 } from './types.js';
-import { SeededRNG } from './rng.js';
+import { SeededRNG, deriveDomainSeed } from './rng.js';
 import { EventBus, type EventBusListenerErrorHook } from './events.js';
 import { validateGameManifest } from './manifest.js';
 
@@ -322,6 +322,94 @@ export function assertSaveStateShape(state: WorldState): void {
       hint: 'The player entity is missing or renamed — the save is corrupt or was edited by hand. Restore from a backup.',
     });
   }
+  const zones = s.zones as Record<string, unknown>;
+  for (const [zoneId, rawZone] of Object.entries(zones)) {
+    if (typeof rawZone !== 'object' || rawZone === null || Array.isArray(rawZone)) continue;
+    const zoneRec = rawZone as Record<string, unknown>;
+    if (!Object.hasOwn(zoneRec, 'edgeGates') || zoneRec.edgeGates === undefined) continue;
+    assertZoneEdgeGatesShape(zoneId, zoneRec.edgeGates);
+  }
+}
+
+function assertZoneEdgeGatesShape(zoneId: string, edgeGates: unknown): void {
+  const path = `zones["${zoneId}"].edgeGates`;
+  const fail = (field: string, expected: string, got: unknown): never => {
+    throw new SaveLoadError({
+      code: 'SAVE_MALFORMED',
+      message: `Save ${field} must be ${expected}, got ${describeJsonValue(got)}.`,
+      hint: 'The save file is corrupt or was not produced by this engine. Restore from a backup.',
+    });
+  };
+  if (typeof edgeGates !== 'object' || edgeGates === null || Array.isArray(edgeGates)) {
+    fail(path, 'a plain object', edgeGates);
+  }
+  const badGatesKey = findForbiddenOwnKey(edgeGates as object);
+  if (badGatesKey !== undefined) {
+    throw new SaveLoadError({
+      code: 'SAVE_MALFORMED',
+      message: `Save ${path} contains forbidden prototype key "${badGatesKey}".`,
+      hint: 'The save file is corrupt or crafted. Restore from a backup.',
+    });
+  }
+  for (const [toZoneId, rawGate] of Object.entries(edgeGates as Record<string, unknown>)) {
+    const gatePath = `${path}["${toZoneId}"]`;
+    if (toZoneId.length === 0) {
+      fail(gatePath, 'a non-empty target zone id key', '""');
+    }
+    if (typeof rawGate !== 'object' || rawGate === null || Array.isArray(rawGate)) {
+      fail(gatePath, 'a plain object', rawGate);
+    }
+    const badGateKey = findForbiddenOwnKey(rawGate as object);
+    if (badGateKey !== undefined) {
+      throw new SaveLoadError({
+        code: 'SAVE_MALFORMED',
+        message: `Save ${gatePath} contains forbidden prototype key "${badGateKey}".`,
+        hint: 'The save file is corrupt or crafted. Restore from a backup.',
+      });
+    }
+    const gate = rawGate as Record<string, unknown>;
+    if (gate.mode !== 'hard' && gate.mode !== 'soft') {
+      fail(`${gatePath}.mode`, '"hard" or "soft"', gate.mode);
+    }
+    if (!Array.isArray(gate.conditions)) {
+      fail(`${gatePath}.conditions`, 'an array', gate.conditions);
+    }
+    for (let i = 0; i < (gate.conditions as unknown[]).length; i++) {
+      const cond = (gate.conditions as unknown[])[i];
+      const condPath = `${gatePath}.conditions[${i}]`;
+      if (typeof cond !== 'object' || cond === null || Array.isArray(cond)) {
+        fail(condPath, 'a plain object', cond);
+      }
+      const badCondKey = findForbiddenOwnKey(cond as object);
+      if (badCondKey !== undefined) {
+        throw new SaveLoadError({
+          code: 'SAVE_MALFORMED',
+          message: `Save ${condPath} contains forbidden prototype key "${badCondKey}".`,
+          hint: 'The save file is corrupt or crafted. Restore from a backup.',
+        });
+      }
+      const condRec = cond as Record<string, unknown>;
+      if (typeof condRec.type !== 'string' || condRec.type.length === 0) {
+        fail(`${condPath}.type`, 'a non-empty string', condRec.type);
+      }
+      if (Object.hasOwn(condRec, 'params') && condRec.params !== undefined) {
+        if (typeof condRec.params !== 'object' || condRec.params === null || Array.isArray(condRec.params)) {
+          fail(`${condPath}.params`, 'a plain object', condRec.params);
+        }
+        const badParamsKey = findForbiddenOwnKey(condRec.params as object);
+        if (badParamsKey !== undefined) {
+          throw new SaveLoadError({
+            code: 'SAVE_MALFORMED',
+            message: `Save ${condPath}.params contains forbidden prototype key "${badParamsKey}".`,
+            hint: 'The save file is corrupt or crafted. Restore from a backup.',
+          });
+        }
+      }
+    }
+    if (Object.hasOwn(gate, 'reason') && gate.reason !== undefined && typeof gate.reason !== 'string') {
+      fail(`${gatePath}.reason`, 'a string', gate.reason);
+    }
+  }
 }
 
 /**
@@ -504,6 +592,8 @@ export class WorldStore {
   readonly state: WorldState;
   readonly rng: SeededRNG;
   readonly events: EventBus;
+  /** Lazily created domain-partitioned RNG sub-streams keyed by domain name. */
+  private readonly domainRngs = new Map<string, SeededRNG>();
   /** Ruleset-declared bounds honored by getStat/modifyResource (C7). Derived
    *  from code (the ruleset option), so never serialized — like modules, the
    *  caller supplies the ruleset again on deserialize. */
@@ -570,6 +660,22 @@ export class WorldStore {
    */
   genId(prefix: string): string {
     return `${prefix}_${(++this.state.meta.idCounter).toString(36)}`;
+  }
+
+  /**
+   * Obtain a domain-partitioned deterministic RNG sub-stream derived from
+   * `(state.meta.seed, domain)` without touching `this.rng`. Lazily cached and
+   * omitted from {@link serialize} whenever unused so legacy saves remain
+   * byte-identical.
+   */
+  rngFor(domain: string): SeededRNG {
+    assertSafeKey('rngDomain', domain);
+    let sub = this.domainRngs.get(domain);
+    if (!sub) {
+      sub = new SeededRNG(deriveDomainSeed(this.state.meta.seed, domain));
+      this.domainRngs.set(domain, sub);
+    }
+    return sub;
   }
 
   // --- Entity operations ---
@@ -887,16 +993,27 @@ export class WorldStore {
   // --- Serialization ---
 
   serialize(): string {
+    if (this.domainRngs.size === 0) {
+      return JSON.stringify({
+        state: this.state,
+        rngState: this.rng.getState(),
+      });
+    }
+    const rngDomains: Record<string, number> = {};
+    for (const domain of [...this.domainRngs.keys()].sort()) {
+      rngDomains[domain] = this.domainRngs.get(domain)!.getState();
+    }
     return JSON.stringify({
       state: this.state,
       rngState: this.rng.getState(),
+      rngDomains,
     });
   }
 
   static deserialize(json: string, eventBus?: EventBus, ruleset?: RulesetDefinition): WorldStore {
-    let data: { state: WorldState; rngState: number };
+    let data: { state: WorldState; rngState: number; rngDomains?: unknown };
     try {
-      data = JSON.parse(json) as { state: WorldState; rngState: number };
+      data = JSON.parse(json) as { state: WorldState; rngState: number; rngDomains?: unknown };
     } catch {
       throw new SaveLoadError({
         code: 'SAVE_MALFORMED',
@@ -947,6 +1064,44 @@ export class WorldStore {
         message: `Save rngState must be a finite number, got ${describeJsonValue(data.rngState)}.`,
         hint: 'Without a valid rngState the RNG would silently restart from the seed position, breaking replay determinism. The save is corrupt or was produced by an incompatible tool.',
       });
+    }
+
+    if (Object.hasOwn(data, 'rngDomains') && data.rngDomains !== undefined) {
+      if (
+        typeof data.rngDomains !== 'object' ||
+        data.rngDomains === null ||
+        Array.isArray(data.rngDomains)
+      ) {
+        throw new SaveLoadError({
+          code: 'SAVE_MALFORMED',
+          message: `Save rngDomains must be a plain object, got ${describeJsonValue(data.rngDomains)}.`,
+          hint: 'The save file is corrupt or was not produced by this engine. Restore from a backup.',
+        });
+      }
+      const badDomainKey = findForbiddenOwnKey(data.rngDomains as object);
+      if (badDomainKey !== undefined) {
+        throw new SaveLoadError({
+          code: 'SAVE_MALFORMED',
+          message: `Save rngDomains contains forbidden prototype key "${badDomainKey}".`,
+          hint: 'The save file is corrupt or crafted. Restore from a backup.',
+        });
+      }
+      for (const [domain, stateVal] of Object.entries(data.rngDomains as Record<string, unknown>)) {
+        if (domain.length === 0) {
+          throw new SaveLoadError({
+            code: 'SAVE_MALFORMED',
+            message: 'Save rngDomains contains an empty domain key "".',
+            hint: 'Each RNG domain key must be a non-empty string. The save file is corrupt or crafted.',
+          });
+        }
+        if (typeof stateVal !== 'number' || !Number.isFinite(stateVal)) {
+          throw new SaveLoadError({
+            code: 'SAVE_MALFORMED',
+            message: `Save rngDomains["${domain}"] must be a finite number, got ${describeJsonValue(stateVal)}.`,
+            hint: 'Without a finite numeric state the domain RNG stream cannot be reconstructed deterministically. Restore from a backup.',
+          });
+        }
+      }
     }
 
     // Honor the save-version contract: check + migrate before adopting state.
@@ -1004,6 +1159,11 @@ export class WorldStore {
     }
 
     store.rng.setState(data.rngState);
+    if (Object.hasOwn(data, 'rngDomains') && data.rngDomains !== undefined) {
+      for (const [domain, stateVal] of Object.entries(data.rngDomains as Record<string, number>)) {
+        store.domainRngs.set(domain, new SeededRNG(stateVal));
+      }
+    }
     if (eventBus) {
       (store as { events: EventBus }).events = eventBus;
     }

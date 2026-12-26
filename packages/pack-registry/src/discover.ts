@@ -1,38 +1,34 @@
 // Discover / load installed packs into the in-memory registry (Node.js runtime).
 
 import { readFileSync, realpathSync } from 'node:fs';
-import { basename, isAbsolute, relative, resolve } from 'node:path';
+import { isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { ContentPack, GateContext } from '@ai-rpg-engine/content-schema';
 import { runLoadGate, sanitizeDiagnosticText } from '@ai-rpg-engine/content-schema';
 import { getPack, unregisterPack } from './registry.js';
-import {
-  VALID_DIFFICULTIES,
-  VALID_GENRES,
-  VALID_TONES,
-  type DiscoverInstalledPacksOptions,
-  type PackContent,
-  type PackDifficulty,
-  type PackEntry,
-  type PackGenre,
-  type PackMetadata,
-  type PackTone,
+import type {
+  DiscoverInstalledPacksOptions,
+  PackContent,
+  PackEntry,
 } from './types.js';
 import {
-  attachCatalogsFromContent,
   describeValue,
-  isManifest,
-  isObj,
-  isRuleset,
   liftPackModule,
+  metaFromJsonPack,
+  packEntryFromJsonPack,
   packEntryFromModule,
   registerEntryIdempotent,
+  registerFromJsonPack,
   registerFromModule,
-  stubManifest,
-  stubRuleset,
 } from './lift.js';
 
-export { packEntryFromModule, registerFromModule };
+export {
+  metaFromJsonPack,
+  packEntryFromJsonPack,
+  registerFromJsonPack,
+  packEntryFromModule,
+  registerFromModule,
+};
 
 const MAX_SPEC_DIAG_LEN = 256;
 
@@ -308,159 +304,6 @@ function jsonFilePath(spec: string): string {
   return spec;
 }
 
-function metaFromJsonSpec(pack: PackContent, spec: string): PackMetadata {
-  const rawStem = basename(jsonFilePath(spec)).replace(/\.json$/i, '') || 'json-pack';
-  const safeStem = sanitizeDiagnosticText(rawStem, MAX_SPEC_DIAG_LEN).trim() || 'json-pack';
-  return {
-    id: safeStem,
-    name: safeStem,
-    tagline: 'JSON content pack',
-    genres: [],
-    difficulty: 'beginner',
-    tones: [],
-    tags: ['json'],
-    engineVersion: '*',
-    version: typeof pack.schemaVersion === 'string' ? pack.schemaVersion : '0.0.0',
-    description: `Loaded from ${safeStem}.json. Catalog-only until a runtime host supplies createGame.`,
-    narratorTone: '',
-  };
-}
-
-/**
- * Prefer authored ContentPack.meta / ContentPack.manifest over the filename
- * stub. Validates each field explicitly rather than spreading untrusted JSON
- * (F-61499f53), and records non-fatal warnings whenever authored fields are
- * defaulted or dropped (F-b4ddae9f).
- */
-function metaFromJsonPack(
-  pack: PackContent,
-  spec: string,
-): { meta: PackMetadata; warnings: string[] } {
-  const stub = metaFromJsonSpec(pack, spec);
-  const warnings: string[] = [];
-  const authored = pack.meta;
-  if (
-    isObj(authored) &&
-    typeof authored.id === 'string' &&
-    authored.id.length > 0 &&
-    typeof authored.name === 'string' &&
-    authored.name.trim().length > 0
-  ) {
-    let difficulty: PackDifficulty = stub.difficulty;
-    if (authored.difficulty !== undefined) {
-      if (
-        typeof authored.difficulty === 'string' &&
-        (VALID_DIFFICULTIES as readonly string[]).includes(authored.difficulty)
-      ) {
-        difficulty = authored.difficulty as PackDifficulty;
-      } else {
-        warnings.push(
-          `meta.difficulty (${sanitizeDiagnosticText(authored.difficulty)}) is not valid ` +
-            `(allowed: ${VALID_DIFFICULTIES.join(', ')}) — defaulted to "${stub.difficulty}"`,
-        );
-      }
-    }
-
-    let genres: PackGenre[] = stub.genres;
-    if (authored.genres !== undefined) {
-      if (Array.isArray(authored.genres)) {
-        genres = [];
-        for (let i = 0; i < authored.genres.length; i++) {
-          const g = authored.genres[i];
-          if (typeof g === 'string' && (VALID_GENRES as readonly string[]).includes(g)) {
-            genres.push(g as PackGenre);
-          } else {
-            warnings.push(
-              `meta.genres[${i}] (${sanitizeDiagnosticText(g)}) is not a valid genre ` +
-                `(allowed: ${VALID_GENRES.join(', ')}) — dropped`,
-            );
-          }
-        }
-      } else {
-        warnings.push(
-          `meta.genres must be an array (got ${describeValue(authored.genres)}) — defaulted to []`,
-        );
-      }
-    }
-
-    let tones: PackTone[] = stub.tones;
-    if (authored.tones !== undefined) {
-      if (Array.isArray(authored.tones)) {
-        tones = [];
-        for (let i = 0; i < authored.tones.length; i++) {
-          const t = authored.tones[i];
-          if (typeof t === 'string' && (VALID_TONES as readonly string[]).includes(t)) {
-            tones.push(t as PackTone);
-          } else {
-            warnings.push(
-              `meta.tones[${i}] (${sanitizeDiagnosticText(t)}) is not a valid tone ` +
-                `(allowed: ${VALID_TONES.join(', ')}) — dropped`,
-            );
-          }
-        }
-      } else {
-        warnings.push(
-          `meta.tones must be an array (got ${describeValue(authored.tones)}) — defaulted to []`,
-        );
-      }
-    }
-
-    let tags: string[] = stub.tags;
-    if (authored.tags !== undefined) {
-      if (Array.isArray(authored.tags)) {
-        tags = [];
-        for (let i = 0; i < authored.tags.length; i++) {
-          const t = authored.tags[i];
-          if (typeof t === 'string') {
-            tags.push(t);
-          } else {
-            warnings.push(
-              `meta.tags[${i}] (${describeValue(t)}) must be a string — dropped`,
-            );
-          }
-        }
-      } else {
-        warnings.push(
-          `meta.tags must be an array of strings (got ${describeValue(authored.tags)}) — defaulted to ["json"]`,
-        );
-      }
-    }
-
-    return {
-      meta: {
-        id: authored.id,
-        name: authored.name,
-        tagline: typeof authored.tagline === 'string' ? authored.tagline : stub.tagline,
-        genres,
-        difficulty,
-        tones,
-        tags,
-        engineVersion:
-          typeof authored.engineVersion === 'string' ? authored.engineVersion : stub.engineVersion,
-        version: typeof authored.version === 'string' ? authored.version : stub.version,
-        description: typeof authored.description === 'string' ? authored.description : stub.description,
-        narratorTone:
-          typeof authored.narratorTone === 'string' ? authored.narratorTone : stub.narratorTone,
-      },
-      warnings,
-    };
-  }
-  if (isManifest(pack.manifest)) {
-    const m = pack.manifest;
-    return {
-      meta: {
-        ...stub,
-        id: m.id,
-        name: m.title,
-        version: m.version,
-        engineVersion: m.engineVersion,
-      },
-      warnings,
-    };
-  }
-  return { meta: stub, warnings };
-}
-
 function enforceDiscoveryGate(
   spec: string,
   content: PackContent | undefined,
@@ -499,29 +342,33 @@ async function packEntryFromJsonFile(
       `discoverInstalledPacks: JSON "${safeSpec(spec)}" failed loadContentFromFile: ${loaded.summary}`,
     );
   }
-  const content = loaded.pack as PackContent;
-  const authoredManifest = isManifest(content.manifest) ? content.manifest : undefined;
-  enforceDiscoveryGate(spec, content, authoredManifest, options);
-
-  const { meta, warnings } = metaFromJsonPack(content, spec);
-  const ruleset = isRuleset(content.ruleset) ? content.ruleset : stubRuleset(meta);
-  const entry: PackEntry = {
-    meta,
-    manifest: authoredManifest ?? stubManifest(meta, ruleset),
-    ruleset,
-    content,
-  };
-  if (warnings.length > 0) {
-    entry.metadataWarnings = warnings;
+  try {
+    return packEntryFromJsonPack(loaded.pack, {
+      source: filePath,
+      prevalidated: true,
+      createGame: options.createGame,
+      skipGate: options.skipGate,
+      ...(options.skipGate === true
+        ? {}
+        : {
+            gate: {
+              engineVersion: options.gate?.engineVersion ?? getDefaultEngineVersion(),
+              ...(options.gate?.registeredModuleIds !== undefined
+                ? { registeredModuleIds: options.gate.registeredModuleIds }
+                : {}),
+              ...(options.gate?.manifest !== undefined
+                ? { manifest: options.gate.manifest }
+                : {}),
+            },
+          }),
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.startsWith('packEntryFromJsonPack:')) {
+      throw new Error(msg.replace(/^packEntryFromJsonPack:\s*"[^"]*"/, `discoverInstalledPacks: "${safeSpec(spec)}"`));
+    }
+    throw err;
   }
-  if (typeof options.createGame === 'function') {
-    const host = options.createGame;
-    entry.createGame = (seed?: number) => host(content, seed);
-  } else {
-    entry.needsRuntimeHost = true;
-  }
-  attachCatalogsFromContent(entry, content);
-  return entry;
 }
 
 /**

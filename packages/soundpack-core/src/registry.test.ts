@@ -135,8 +135,8 @@ describe('SoundRegistry', () => {
       registry.load(CORE_SOUND_PACK);
       const first = registry.pickMusicSting({}, 0);
       const last = registry.pickMusicSting({}, 1);
-      // id-sorted: 'music_defeat_sting' < 'music_retreat_sting' < 'music_victory_sting'.
-      expect(first?.id).toBe('music_defeat_sting');
+      // id-sorted: 'music_break_sting' < 'music_defeat_sting' < 'music_interrupt_sting' < 'music_retreat_sting' < 'music_victory_sting'.
+      expect(first?.id).toBe('music_break_sting');
       expect(last?.id).toBe('music_victory_sting');
       expect(first?.durationClass).toBe('oneshot');
       expect(registry.pickMusicSting({ mood: ['nope'] }, 0)).toBeUndefined();
@@ -385,7 +385,7 @@ describe('SoundRegistry', () => {
       expect(registry.pickVariant('multi_nan', Number.POSITIVE_INFINITY)).toBe('first.wav');
       expect(registry.pickAmbientBed({}, Number.NaN)?.id).toBe('ambient_drone');
       expect(registry.pickMusicStem({}, Number.NaN)?.id).toBe('music_calm');
-      expect(registry.pickMusicSting({}, Number.NaN)?.id).toBe('music_defeat_sting');
+      expect(registry.pickMusicSting({}, Number.NaN)?.id).toBe('music_break_sting');
     });
 
     it('skips entries with missing or non-string id on load() so pickLoop/pickOneshot never throw TypeError', () => {

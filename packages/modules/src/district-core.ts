@@ -44,9 +44,23 @@ export type DistrictDefinition = {
   stabilityScale?: 1 | 10;
 };
 
+/** Fixed-point denominator for q1e6 rational district dynamics (1_000_000 === 1.0). */
+export const DISTRICT_Q1E6 = 1_000_000;
+
+/** Canonical dynamics version enabling Pillar 3 q1e6 pressure/wear + Schmitt-trigger dwellRounds. */
+export const DISTRICT_DYNAMICS_V2 = 2;
+
 export type DistrictState = DistrictMetrics & {
   lastUpdateTick: number;
   eventCount: number;
+  /** q1e6 integer pressure (0..1_000_000). Present only when districtDynamicsVersion >= 1. */
+  pressureQ?: number;
+  /** q1e6 integer structural wear (0..1_000_000). Present only when districtDynamicsVersion >= 1. */
+  wearQ?: number;
+  /** q1e6 canonical effective stability (0..100_000_000). Present only when districtDynamicsVersion >= 1. */
+  effectiveStabilityQ?: number;
+  /** Schmitt-trigger dwell counters per candidate ZoneCondition. Present only when districtDynamicsVersion >= 1. */
+  dwellRounds?: Record<string, number>;
 };
 
 export type DistrictDecayConfig = {
@@ -59,12 +73,20 @@ export type DistrictDecayConfig = {
 export type DistrictCoreConfig = {
   districts: DistrictDefinition[];
   decay?: Partial<DistrictDecayConfig>;
+  /**
+   * Opt-in living-world dynamics version (Pillar 3, F-a55af12f).
+   * - Omit or 0: legacy v4.1 byte-identical behavior (zero extra fields).
+   * - >= 1 (canonical `2`): enables q1e6 integer pressureQ, wearQ, effectiveStabilityQ,
+   *   and Schmitt-trigger dwellRounds inside `world.modules['district-core']`.
+   */
+  districtDynamicsVersion?: number;
 };
 
 type ModuleState = {
   districts: Record<string, DistrictState>;
   zoneToDistrict: Record<string, string>;
   definitions: Record<string, DistrictDefinition>;
+  dynamicsVersion?: number;
 };
 
 const DEFAULT_METRICS: DistrictMetrics = {
@@ -94,14 +116,49 @@ const DEFAULT_DECAY: DistrictDecayConfig = {
  * code. Duplicating this loop in the intake path is exactly how the two would
  * drift apart.
  */
+function clampInt(min: number, max: number, value: number): number {
+  const n = Math.trunc(value);
+  return n < min ? min : n > max ? max : n;
+}
+
+function safetyGlobalFor(world: WorldState, districtId: string): number {
+  const raw = world.globals?.[`district_${districtId}_safety`];
+  return typeof raw === 'number' && Number.isFinite(raw) ? raw : 0;
+}
+
+function stabilityScaleFor(def: DistrictDefinition | undefined, stability: number): 1 | 10 {
+  if (def?.stabilityScale === 1 || def?.stabilityScale === 10) return def.stabilityScale;
+  if (def?.baseMetrics?.stability !== undefined) return def.baseMetrics.stability > 10 ? 1 : 10;
+  return stability <= 10 ? 10 : 1;
+}
+
+function computeEffectiveStabilityQ(
+  district: DistrictState,
+  def: DistrictDefinition | undefined,
+  safetyGlobal: number,
+): number {
+  const scale = stabilityScaleFor(def, district.stability);
+  const baseScaled = Math.round(district.stability * scale);
+  const wearPenalty = Math.floor(((district.wearQ ?? 0) * 60) / DISTRICT_Q1E6);
+  const eff = Math.max(0, Math.min(100, baseScaled + Math.round(safetyGlobal) - wearPenalty));
+  return eff * DISTRICT_Q1E6;
+}
+
 function seedDistrict(state: ModuleState, def: DistrictDefinition): void {
   state.definitions[def.id] = def;
-  state.districts[def.id] = {
+  const seeded: DistrictState = {
     ...DEFAULT_METRICS,
     ...def.baseMetrics,
     lastUpdateTick: 0,
     eventCount: 0,
   };
+  if (state.dynamicsVersion !== undefined && state.dynamicsVersion >= 1) {
+    seeded.pressureQ = 0;
+    seeded.wearQ = 0;
+    seeded.effectiveStabilityQ = computeEffectiveStabilityQ(seeded, def, 0);
+    seeded.dwellRounds = {};
+  }
+  state.districts[def.id] = seeded;
   for (const zoneId of def.zoneIds) {
     state.zoneToDistrict[zoneId] = def.id;
   }
@@ -146,6 +203,10 @@ const decayConfigByWorld = new WorldBindingRegistry<DistrictDecayConfig>();
 
 export function createDistrictCore(config: DistrictCoreConfig): EngineModule {
   const decayConfig: DistrictDecayConfig = { ...DEFAULT_DECAY, ...config.decay };
+  const dynamicsVersion =
+    typeof config.districtDynamicsVersion === 'number' && config.districtDynamicsVersion >= 1
+      ? Math.trunc(config.districtDynamicsVersion)
+      : undefined;
   const unbinders: Array<() => void> = [];
 
   const buildInitialState = (): ModuleState => {
@@ -153,6 +214,7 @@ export function createDistrictCore(config: DistrictCoreConfig): EngineModule {
       districts: {},
       zoneToDistrict: {},
       definitions: {},
+      ...(dynamicsVersion !== undefined ? { dynamicsVersion } : {}),
     };
     for (const def of config.districts) seedDistrict(state, structuredClone(def));
     return state;
@@ -180,6 +242,17 @@ export function createDistrictCore(config: DistrictCoreConfig): EngineModule {
 
         const delta = event.type === 'combat.entity.defeated' ? 8 : 4;
         district.alertPressure = Math.min(100, district.alertPressure + delta);
+        if (state.dynamicsVersion !== undefined && state.dynamicsVersion >= 1) {
+          const pressureAdd = event.type === 'combat.entity.defeated' ? 180_000 : 45_000;
+          const wearAdd = event.type === 'combat.entity.defeated' ? 140_000 : 30_000;
+          district.pressureQ = clampInt(0, DISTRICT_Q1E6, (district.pressureQ ?? 0) + pressureAdd);
+          district.wearQ = clampInt(0, DISTRICT_Q1E6, (district.wearQ ?? 0) + wearAdd);
+          district.effectiveStabilityQ = computeEffectiveStabilityQ(
+            district,
+            state.definitions[districtId],
+            safetyGlobalFor(world, districtId),
+          );
+        }
         district.eventCount++;
         district.lastUpdateTick = event.tick;
       });
@@ -203,6 +276,9 @@ export function createDistrictCore(config: DistrictCoreConfig): EngineModule {
           const actorFaction = resolveEntityFaction(world, actorId);
           if (actorFaction !== def.controllingFaction) {
             district.intruderLikelihood = Math.min(100, district.intruderLikelihood + 10);
+            if (state.dynamicsVersion !== undefined && state.dynamicsVersion >= 1) {
+              district.pressureQ = clampInt(0, DISTRICT_Q1E6, (district.pressureQ ?? 0) + 60_000);
+            }
           }
         }
 
@@ -217,7 +293,8 @@ export function createDistrictCore(config: DistrictCoreConfig): EngineModule {
         const state = getModuleState(world);
         const district = state.districts[districtId];
         if (!district) return;
-        district.morale = Math.max(0, district.morale - 3);
+        const moraleDrop = state.dynamicsVersion !== undefined && state.dynamicsVersion >= 1 ? 8 : 3;
+        district.morale = Math.max(0, district.morale - moraleDrop);
       });
 
       // Trade activity boosts commerce
@@ -251,6 +328,9 @@ export function createDistrictCore(config: DistrictCoreConfig): EngineModule {
             const district = state.districts[dId];
             if (district) {
               district.rumorDensity = Math.min(100, district.rumorDensity + 5);
+              if (state.dynamicsVersion !== undefined && state.dynamicsVersion >= 1) {
+                district.pressureQ = clampInt(0, DISTRICT_Q1E6, (district.pressureQ ?? 0) + 50_000);
+              }
               district.lastUpdateTick = event.tick;
             }
           }
@@ -313,6 +393,85 @@ export function getDistrictMetric(
 ): number {
   const state = getModuleState(world).districts[districtId];
   return state?.[metric] ?? 0;
+}
+
+/** Return the active district dynamics version (0 when legacy v4.1 mode). */
+export function getDistrictDynamicsVersion(world: WorldState): number {
+  const raw = (world.modules['district-core'] as ModuleState | undefined)?.dynamicsVersion;
+  return typeof raw === 'number' && Number.isFinite(raw) ? raw : 0;
+}
+
+/**
+ * Enable or query v2 q1e6 district dynamics on an existing world state, initializing
+ * missing q1e6 fields deterministically on every district.
+ */
+export function enableDistrictDynamics(world: WorldState, version = DISTRICT_DYNAMICS_V2): void {
+  const state = getModuleState(world);
+  state.dynamicsVersion = Math.max(1, Math.trunc(version));
+  for (const [districtId, district] of Object.entries(state.districts)) {
+    const def = state.definitions[districtId];
+    if (district.pressureQ === undefined) district.pressureQ = 0;
+    if (district.wearQ === undefined) district.wearQ = 0;
+    if (district.dwellRounds === undefined) district.dwellRounds = {};
+    district.effectiveStabilityQ = computeEffectiveStabilityQ(
+      district,
+      def,
+      safetyGlobalFor(world, districtId),
+    );
+  }
+  world.modules['district-core'] = state;
+}
+
+/**
+ * Accrue exact integer q1e6 pressure/wear and optional morale delta onto a
+ * district (activates v2 fields on the district if dynamicsVersion >= 1).
+ */
+export function accrueDistrictDynamics(
+  world: WorldState,
+  districtId: string,
+  deltas: { pressureQ?: number; wearQ?: number; moraleDelta?: number },
+): void {
+  const state = getModuleState(world);
+  const district = state.districts[districtId];
+  if (!district) return;
+  if (deltas.pressureQ !== undefined) {
+    district.pressureQ = clampInt(0, DISTRICT_Q1E6, (district.pressureQ ?? 0) + deltas.pressureQ);
+  }
+  if (deltas.wearQ !== undefined) {
+    district.wearQ = clampInt(0, DISTRICT_Q1E6, (district.wearQ ?? 0) + deltas.wearQ);
+  }
+  if (deltas.moraleDelta !== undefined) {
+    district.morale = Math.max(0, Math.min(100, district.morale + deltas.moraleDelta));
+  }
+  if (state.dynamicsVersion !== undefined && state.dynamicsVersion >= 1) {
+    district.dwellRounds ??= {};
+    district.effectiveStabilityQ = computeEffectiveStabilityQ(
+      district,
+      state.definitions[districtId],
+      safetyGlobalFor(world, districtId),
+    );
+  }
+}
+
+/**
+ * Unified 0..100 effective district stability unifying `district.stability`,
+ * `stabilityScale` (1 vs 10), `world.globals['district_<id>_safety']`, and v2 `wearQ`.
+ *
+ * When legacy v4.1 mode is active (no dynamicsVersion, no safety global, default
+ * 0-10 scale), returns `(district.stability ?? 5) * 10` identically.
+ */
+export function getDistrictEffectiveStability(world: WorldState, districtId: string): number {
+  const state = getModuleState(world);
+  const district = state.districts[districtId];
+  if (!district) return 50;
+  const def = state.definitions[districtId];
+  const safety = safetyGlobalFor(world, districtId);
+  if (state.dynamicsVersion !== undefined && state.dynamicsVersion >= 1) {
+    const effQ = computeEffectiveStabilityQ(district, def, safety);
+    return Math.round(effQ / DISTRICT_Q1E6);
+  }
+  const scale = stabilityScaleFor(def, district.stability);
+  return Math.max(0, Math.min(100, Math.round(district.stability * scale + safety)));
 }
 
 /** Manually modify a district metric */
@@ -440,6 +599,41 @@ export function processDistrictTick(world: WorldState, decayConfig?: DistrictDec
       const factionCog = getFactionCognition(world, def.controllingFaction);
       const boost = Math.round(district.intruderLikelihood * 0.1);
       factionCog.alertLevel = Math.min(100, factionCog.alertLevel + boost);
+    }
+
+    // Pillar 3 (F-a55af12f): exact q1e6 integer pressure/wear relaxation & safety unification
+    if (state.dynamicsVersion !== undefined && state.dynamicsVersion >= 1) {
+      const safety = safetyGlobalFor(world, districtId);
+      let pressureQ = district.pressureQ ?? 0;
+      let wearQ = district.wearQ ?? 0;
+
+      // Unify split-brain with defeat-fallout's negative district_<id>_safety
+      if (safety < 0) {
+        const safetyWearFloor = clampInt(0, DISTRICT_Q1E6, Math.round(Math.abs(safety) * 20_000));
+        if (wearQ < safetyWearFloor) wearQ = safetyWearFloor;
+        const safetyPressureFloor = clampInt(0, DISTRICT_Q1E6, Math.round(Math.abs(safety) * 15_000));
+        if (pressureQ < safetyPressureFloor) pressureQ = safetyPressureFloor;
+      }
+
+      // Sustained high alertPressure feeds rational pressureQ
+      if (district.alertPressure >= 25) {
+        pressureQ = clampInt(0, DISTRICT_Q1E6, pressureQ + Math.round(district.alertPressure * 1_200));
+      }
+
+      // Sustained high pressure converts into structural wearQ; quiet districts slowly heal
+      if (pressureQ >= 400_000) {
+        wearQ = clampInt(0, DISTRICT_Q1E6, wearQ + Math.floor((pressureQ - 300_000) / 5));
+      } else if (pressureQ < 200_000 && wearQ > 0) {
+        wearQ = clampInt(0, DISTRICT_Q1E6, wearQ - 15_000);
+      }
+
+      // Deterministic integer relaxation on pressureQ
+      pressureQ = clampInt(0, DISTRICT_Q1E6, pressureQ - 35_000);
+
+      district.pressureQ = pressureQ;
+      district.wearQ = wearQ;
+      district.dwellRounds ??= {};
+      district.effectiveStabilityQ = computeEffectiveStabilityQ(district, def, safety);
     }
   }
 }

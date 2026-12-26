@@ -9,7 +9,14 @@
 // the state hash (GGPO: audio/video are non-state).
 
 import type { ResolvedEvent, WorldState } from '@ai-rpg-engine/core';
-import { buildNarrationPlan, deriveStingCue } from '@ai-rpg-engine/presentation';
+import {
+  buildNarrationPlan,
+  deriveStingCue,
+  type Interruptibility,
+  type NarrationTone,
+  type SoundCueResolver,
+  type Urgency,
+} from '@ai-rpg-engine/presentation';
 import { AudioDirector, type AudioCommand } from '@ai-rpg-engine/audio-director';
 import {
   CORE_SOUND_PACK,
@@ -18,15 +25,30 @@ import {
   hashRoll,
   resolveMusicSting,
   resolveSoundCue,
+  type SoundPackManifest,
 } from '@ai-rpg-engine/soundpack-core';
 import type { FeltPayload, FeltSpeaker, FeltUiEffect } from './protocol.js';
 
 /** Same clock the terminal presenter uses so cooldowns agree across hosts. */
 export const FELT_TICK_MS = 1000;
 
-function corePackCooldowns(): Record<string, number> {
+/** Custom gameplay-cue -> music-sting resolver signature for {@link FeltPresenterOptions}. */
+export type FeltMusicStingResolver = (cue: string) => { trackId: string } | undefined;
+
+/**
+ * Optional configuration for {@link FeltPresenter} (F-ada7105a).
+ * Omitting every field keeps zero-config behavior identical to CORE_SOUND_PACK
+ * + built-in `resolveSoundCue` / `resolveMusicSting`.
+ */
+export type FeltPresenterOptions = {
+  soundPack?: SoundPackManifest;
+  resolveSoundCue?: SoundCueResolver;
+  resolveMusicSting?: FeltMusicStingResolver;
+};
+
+function packCooldowns(pack: SoundPackManifest): Record<string, number> {
   const out: Record<string, number> = {};
-  for (const entry of CORE_SOUND_PACK.entries) {
+  for (const entry of pack.entries) {
     if (typeof entry.cooldownMs === 'number') out[entry.id] = entry.cooldownMs;
   }
   return out;
@@ -54,11 +76,20 @@ function deriveSceneText(events: readonly ResolvedEvent[]): string {
  * survive across turns the way TurnPresenter does for the CLI.
  */
 export class FeltPresenter {
-  private readonly director = new AudioDirector({ cooldownMs: corePackCooldowns() });
+  private readonly director: AudioDirector;
   private readonly zoneRegistry = new SoundRegistry();
+  private readonly cueResolver: SoundCueResolver;
+  private readonly stingResolver: FeltMusicStingResolver;
 
-  constructor() {
-    this.zoneRegistry.load(CORE_SOUND_PACK);
+  constructor(options?: FeltPresenterOptions) {
+    const pack = options?.soundPack ?? CORE_SOUND_PACK;
+    this.zoneRegistry.load(pack);
+    this.director = new AudioDirector({
+      cooldownMs: packCooldowns(pack),
+      soundRegistry: this.zoneRegistry,
+    });
+    this.cueResolver = options?.resolveSoundCue ?? resolveSoundCue;
+    this.stingResolver = options?.resolveMusicSting ?? resolveMusicSting;
   }
 
   /** Clear accumulated audio state (cooldowns, active layers, active music) on LOAD / timeline rebase. */
@@ -71,7 +102,7 @@ export class FeltPresenter {
     const plan = buildNarrationPlan({
       sceneText: deriveSceneText(events),
       events: [...events],
-      resolveSoundCue,
+      resolveSoundCue: this.cueResolver,
       ...(typeof playerId === 'string' ? { playerId } : {}),
       resolveZoneMood: this.resolveZoneMood,
     });
@@ -82,10 +113,27 @@ export class FeltPresenter {
     const audioCommands = this.director.schedule(plan, now);
 
     const stingCue = deriveStingCue(events, playerId);
-    const sting = stingCue ? resolveMusicSting(stingCue) : undefined;
-    if (sting) this.director.scheduleStingInto(audioCommands, sting.trackId, { now });
+    const sting = stingCue ? this.stingResolver(stingCue) : undefined;
+    if (sting) {
+      const isC2Sting =
+        stingCue === 'combat.entity.broken' || stingCue === 'combat.intent.interrupted';
+      this.director.scheduleStingInto(
+        audioCommands,
+        sting.trackId,
+        isC2Sting
+          ? { now, duck: { target: 'music', duckLevel: 0.35, fadeMs: 120 } }
+          : { now },
+      );
+    }
 
-    return toFeltPayload(audioCommands, plan.speaker, plan.uiEffects);
+    return toFeltPayload(
+      audioCommands,
+      plan.speaker,
+      plan.uiEffects,
+      plan.tone,
+      plan.urgency,
+      plan.interruptibility,
+    );
   }
 
   private resolveZoneMood = (
@@ -109,8 +157,16 @@ function toFeltPayload(
   audio: AudioCommand[],
   speaker: FeltSpeaker | undefined,
   uiEffects: FeltUiEffect[] | undefined,
+  tone: NarrationTone,
+  urgency: Urgency,
+  interruptibility: Interruptibility,
 ): FeltPayload {
-  const payload: FeltPayload = { audio };
+  const payload: FeltPayload = {
+    audio,
+    tone,
+    urgency,
+    interruptibility,
+  };
   if (speaker && typeof speaker.text === 'string' && speaker.text.length > 0) {
     payload.speaker = {
       entityId: speaker.entityId,

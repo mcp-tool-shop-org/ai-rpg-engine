@@ -26,6 +26,7 @@ describe('toJsonSchema (F-fad5db9d)', () => {
       'ItemDefinition',
       'ProgressionTreeDefinition',
       'ItemPlacementRecord',
+      'ConnectionRecord',
       'EntityAiState',
       'RuleProfile',
       'RulesetDefinition',

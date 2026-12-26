@@ -8,8 +8,10 @@ import type {
   AudioDirectorConfig,
   CooldownEntry,
   DuckingRule,
+  ScheduleStingOptions,
   ScheduleWarning,
   SoundLookup,
+  StingDuckOption,
 } from './types.js';
 import { DEFAULT_DOMAIN_PRIORITIES, DEFAULT_DUCKING_RULES } from './types.js';
 import { scheduleAll, compareAudioCommands } from './scheduler.js';
@@ -23,6 +25,7 @@ import { scheduleAll, compareAudioCommands } from './scheduler.js';
  * identical command stream — a requirement of the engine's determinism contract.
  */
 const DEFAULT_COOLDOWN_MS = 2000;
+const VALID_AUDIO_DOMAINS = new Set<string>(['voice', 'sfx', 'ambient', 'music']);
 
 export class AudioDirector {
   private cooldowns = new Map<string, CooldownEntry>();
@@ -316,37 +319,122 @@ export class AudioDirector {
 
   /**
    * Play a music sting — a short one-shot overlay (victory fanfare, defeat
-   * stinger) that layers over whatever stem is already playing (F-fa44e956).
+   * stinger, C2 Break stun, or telegraph interruption) that layers over
+   * whatever stem is already playing (F-fa44e956, F-eff561e0).
    *
    * Deliberately NOT routed through {@link schedule}'s NarrationPlan
    * pipeline: that music-domain loop owns the single-slot `activeMusicId`
-   * bookkeeping (lines ~136-166) — any play/crossfade there stops the
-   * previous track. A sting must never do that, so this method never reads
-   * or writes `activeMusicId` / `activeLayers` at all. The returned command
-   * carries a distinct `action: 'sting'` (never `'play'`/`'crossfade'`/
-   * `'stop'`) so a host renderer can tell at a glance that this is a
-   * fire-and-forget overlay, not a stem replacement.
+   * bookkeeping — any play/crossfade there stops the previous track. A sting
+   * must never do that, so this method never reads or writes `activeMusicId` /
+   * `activeLayers` at all. The returned command carries a distinct
+   * `action: 'sting'` (never `'play'`/`'crossfade'`/`'stop'`) so a host
+   * renderer can tell at a glance that this is a fire-and-forget overlay, not
+   * a stem replacement.
    *
    * Resolves a file-source `resourceId` to its ingested hash via
    * `soundRegistry`, same as a normal play command. When `opts.now` is a
    * finite number, consults {@link isOnCooldown} and writes the sting
    * resource into the cooldown clock (same shape as {@link schedule}'s sfx
-   * path, F-500ba292). Loop-stem music cooldown stays separately open
-   * (F-a360ad62). Omitting `now` skips the clock — time is an explicit
+   * path, F-500ba292). Omitting `now` skips the clock — time is an explicit
    * input, never invented.
    *
-   * @param resourceId A `domain: 'music'`, `durationClass: 'oneshot'` sound
-   *                    id (e.g. a CORE_SOUND_PACK sting, or the result of
-   *                    `SoundRegistry.pickMusicSting`).
-   * @param opts        `priority` (default: the configured music domain
-   *                     priority), `fadeMs` (forwarded to the renderer for
-   *                     a soft fade-in over the mix), and `now` (explicit
-   *                     clock for sting cooldown).
+   * When `opts.duck` is supplied and valid, attaches the normalized duck spec
+   * onto `params.duck` (and {@link scheduleStingInto} also appends a matching
+   * `timing: 0` `action: 'duck'` command before sorting). Non-finite or
+   * out-of-range `duckLevel`/`fadeMs` values degrade safely with a
+   * {@link ScheduleWarning} without dropping the sting.
    */
   scheduleSting(
     resourceId: string,
-    opts?: { priority?: number; fadeMs?: number; now?: number },
+    opts?: ScheduleStingOptions,
   ): AudioCommand | undefined {
+    return this.scheduleStingInternal(resourceId, opts)?.sting;
+  }
+
+  /**
+   * Insert a music sting into an already-scheduled AudioCommand array,
+   * preserving {@link schedule}'s timing/priority ordering contract
+   * (F-b4f0d758 / F-6d29e174 / F-eff561e0).
+   *
+   * When `opts.duck` is supplied and valid (and the sting is not suppressed by
+   * cooldown), also appends a `timing: 0` transient `duck` command targeting
+   * `opts.duck.target ?? 'music'` before sorting with
+   * {@link compareAudioCommands}.
+   */
+  scheduleStingInto(
+    commands: AudioCommand[],
+    resourceId: string,
+    opts?: ScheduleStingOptions,
+  ): AudioCommand[] {
+    const scheduled = this.scheduleStingInternal(resourceId, opts);
+    if (!scheduled) return commands;
+    commands.push(scheduled.sting);
+    if (scheduled.duckCmd) commands.push(scheduled.duckCmd);
+    commands.sort(compareAudioCommands);
+    return commands;
+  }
+
+  private normalizeStingDuck(
+    duck: StingDuckOption | undefined,
+  ): { target: AudioDomain; duckLevel: number; fadeMs: number } | undefined {
+    if (duck === undefined) return undefined;
+    if (duck === null || typeof duck !== 'object') {
+      const warning: ScheduleWarning = {
+        field: 'sting.duck',
+        message: 'scheduleSting() requires opts.duck to be an object when provided (duck skipped)',
+      };
+      this.lastWarnings.push(warning);
+      this.onWarn?.(warning);
+      return undefined;
+    }
+    const target = duck.target ?? 'music';
+    if (typeof target !== 'string' || !VALID_AUDIO_DOMAINS.has(target)) {
+      const warning: ScheduleWarning = {
+        field: 'sting.duck.target',
+        message: `scheduleSting() received an invalid duck target "${String(target)}" (duck skipped)`,
+      };
+      this.lastWarnings.push(warning);
+      this.onWarn?.(warning);
+      return undefined;
+    }
+    if (
+      typeof duck.duckLevel !== 'number' ||
+      !Number.isFinite(duck.duckLevel) ||
+      duck.duckLevel < 0 ||
+      duck.duckLevel > 1
+    ) {
+      const warning: ScheduleWarning = {
+        field: 'sting.duck.duckLevel',
+        message: `scheduleSting() requires finite duckLevel in [0, 1], got ${String(duck.duckLevel)} (duck skipped)`,
+      };
+      this.lastWarnings.push(warning);
+      this.onWarn?.(warning);
+      return undefined;
+    }
+    if (
+      typeof duck.fadeMs !== 'number' ||
+      !Number.isFinite(duck.fadeMs) ||
+      duck.fadeMs < 0
+    ) {
+      const warning: ScheduleWarning = {
+        field: 'sting.duck.fadeMs',
+        message: `scheduleSting() requires finite fadeMs >= 0, got ${String(duck.fadeMs)} (duck skipped)`,
+      };
+      this.lastWarnings.push(warning);
+      this.onWarn?.(warning);
+      return undefined;
+    }
+    return {
+      target: target as AudioDomain,
+      duckLevel: duck.duckLevel,
+      fadeMs: duck.fadeMs,
+    };
+  }
+
+  private scheduleStingInternal(
+    resourceId: string,
+    opts?: ScheduleStingOptions,
+  ): { sting: AudioCommand; duckCmd?: AudioCommand } | undefined {
     if (typeof resourceId !== 'string' || resourceId.trim().length === 0) {
       const warning: ScheduleWarning = {
         field: 'sting.resourceId',
@@ -371,13 +459,18 @@ export class AudioDirector {
         return undefined;
       }
     }
+    const normalizedDuck = this.normalizeStingDuck(opts?.duck);
+    const params: Record<string, unknown> = {};
+    if (opts?.fadeMs !== undefined) params.fadeMs = opts.fadeMs;
+    if (normalizedDuck) params.duck = { ...normalizedDuck };
+    const priority = opts?.priority ?? this.domainPriorities.music;
     const raw: AudioCommand = {
       domain: 'music',
       action: 'play',
       resourceId,
-      priority: opts?.priority ?? this.domainPriorities.music,
+      priority,
       timing: 0,
-      params: opts?.fadeMs !== undefined ? { fadeMs: opts.fadeMs } : {},
+      params,
     };
     const resolved = this.resolveCommand(raw);
     if (typeof now === 'number' && Number.isFinite(now)) {
@@ -387,51 +480,22 @@ export class AudioDirector {
         cooldownMs: this.cooldownFor(resourceId),
       });
     }
-    return { ...resolved, action: 'sting' };
-  }
-
-  /**
-   * Insert a music sting into an already-scheduled AudioCommand array,
-   * preserving {@link schedule}'s timing/priority ordering contract
-   * (F-b4f0d758 / F-6d29e174).
-   *
-   * A bare `commands.push(director.scheduleSting(id))` — the only production
-   * call site was doing exactly this (packages/terminal-ui/src/
-   * presentation.ts's `TurnPresenter.present()`) — appends the sting AFTER
-   * an array `schedule()` already sorted by `(timing, priority)`. Since a
-   * sting always carries `timing: 0` (see {@link scheduleSting}, above), a
-   * bare push silently puts it LAST whenever every other command in the
-   * turn has a strictly later timing (any 'with-text' or 'after-text' sfx,
-   * e.g. the real `combat.victory` cue, which soundpack-core's
-   * EXACT_CUE_MAP marks 'after-text' — several seconds out for a typical
-   * turn) — breaking the "ordered AudioCommands" contract every consumer of
-   * `schedule()`'s return value relies on.
-   *
-   * This method is the correct merge seam: build the sting via
-   * {@link scheduleSting}, push it into `commands`, then re-sort with the
-   * SAME comparator ({@link compareAudioCommands}) `schedule()` itself uses.
-   * `commands` is mutated in place AND returned, so a caller holding
-   * `const audioCommands = director.schedule(...)` can swap a bare
-   * `audioCommands.push(director.scheduleSting(id))` for
-   * `director.scheduleStingInto(audioCommands, id)` as a single-line,
-   * ordering-safe replacement — the array reference the caller already
-   * holds stays valid without needing to consume a return value.
-   *
-   * @param commands   The AudioCommand array to insert into — typically the
-   *                    return value of {@link schedule}. Mutated in place.
-   * @param resourceId Forwarded to {@link scheduleSting}.
-   * @param opts       Forwarded to {@link scheduleSting}.
-   */
-  scheduleStingInto(
-    commands: AudioCommand[],
-    resourceId: string,
-    opts?: { priority?: number; fadeMs?: number; now?: number },
-  ): AudioCommand[] {
-    const sting = this.scheduleSting(resourceId, opts);
-    if (!sting) return commands;
-    commands.push(sting);
-    commands.sort(compareAudioCommands);
-    return commands;
+    const sting: AudioCommand = { ...resolved, action: 'sting' };
+    const duckCmd: AudioCommand | undefined = normalizedDuck
+      ? {
+          domain: normalizedDuck.target,
+          action: 'duck',
+          resourceId: '__all__',
+          priority: sting.priority,
+          timing: 0,
+          params: {
+            duckLevel: normalizedDuck.duckLevel,
+            fadeMs: normalizedDuck.fadeMs,
+            reason: 'sting',
+          },
+        }
+      : undefined;
+    return duckCmd ? { sting, duckCmd } : { sting };
   }
 
   /** Clear all cooldowns (e.g. on scene change). */

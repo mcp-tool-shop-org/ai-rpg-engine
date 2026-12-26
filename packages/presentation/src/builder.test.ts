@@ -988,3 +988,146 @@ describe('buildNarrationPlan: zone-entry actor gate', () => {
     ]);
   });
 });
+
+describe('buildNarrationPlan: C2 combat timeline beats (F-fea46832)', () => {
+  const telegraphEvent: NarrationSourceEvent = {
+    type: 'combat.intent.telegraphed',
+    payload: {
+      actorId: 'ogre',
+      intentId: 'int-1',
+      label: 'Crushing Overhead',
+      targetIds: ['player'],
+      countdown: 2,
+      interruptTags: ['stun', 'heavy'],
+    },
+    presentation: { priority: 'high', soundCues: ['combat.intent.telegraphed'] },
+  };
+
+  const interruptedEvent: NarrationSourceEvent = {
+    type: 'combat.intent.interrupted',
+    payload: {
+      targetId: 'ogre',
+      byActorId: 'player',
+      intentId: 'int-1',
+      label: 'Crushing Overhead',
+      matchedTag: 'heavy',
+    },
+    presentation: { priority: 'high', soundCues: ['combat.intent.interrupted'] },
+  };
+
+  const shieldDamagedEvent: NarrationSourceEvent = {
+    type: 'combat.shield.damaged',
+    payload: {
+      targetId: 'ogre',
+      attackerId: 'player',
+      shieldBefore: 3,
+      shieldAfter: 2,
+      maxShield: 3,
+    },
+    presentation: { priority: 'high', soundCues: ['combat.shield.damaged'] },
+  };
+
+  const brokenEvent: NarrationSourceEvent = {
+    type: 'combat.entity.broken',
+    payload: {
+      targetId: 'ogre',
+      attackerId: 'player',
+      stunTurns: 2,
+    },
+    presentation: { priority: 'high', soundCues: ['combat.entity.broken'] },
+  };
+
+  const recoveredEvent: NarrationSourceEvent = {
+    type: 'combat.entity.break_recovered',
+    payload: {
+      entityId: 'ogre',
+      restoredShield: 3,
+    },
+    presentation: { priority: 'normal', soundCues: ['combat.entity.break_recovered'] },
+  };
+
+  it('telegraphed intent alone yields tense tone, elevated urgency, border-pulse, and no sting', () => {
+    const plan = buildNarrationPlan({
+      sceneText: 'The ogre raises its maul.',
+      events: [telegraphEvent],
+      playerId: 'player',
+    });
+    expect(validateNarrationPlan(plan)).toEqual([]);
+    expect(plan.tone).toBe('tense');
+    expect(plan.urgency).toBe('elevated');
+    expect(plan.interruptibility).toBe('free');
+    expect(plan.uiEffects).toEqual([{ type: 'border-pulse', durationMs: 400 }]);
+    expect(deriveStingCue([telegraphEvent], 'player')).toBeUndefined();
+  });
+
+  it('combat impact outranks tense telegraph tone', () => {
+    expect(deriveTone([telegraphEvent, hitEvent], 'player')).toBe('combat');
+    expect(deriveTone([telegraphEvent, shieldDamagedEvent], 'player')).toBe('combat');
+    expect(deriveTone([telegraphEvent, recoveredEvent], 'player')).toBe('combat');
+  });
+
+  it('Break stun yields critical urgency, soft-lock, shake effect, and combat.entity.broken sting', () => {
+    const plan = buildNarrationPlan({
+      sceneText: 'The ogre staggers, guard shattered!',
+      events: [brokenEvent],
+      playerId: 'player',
+    });
+    expect(validateNarrationPlan(plan)).toEqual([]);
+    expect(plan.tone).toBe('combat');
+    expect(plan.urgency).toBe('critical');
+    expect(plan.interruptibility).toBe('soft-lock');
+    expect(plan.uiEffects).toEqual([{ type: 'shake', durationMs: 350 }]);
+    expect(deriveStingCue([brokenEvent], 'player')).toBe('combat.entity.broken');
+  });
+
+  it('telegraph interruption yields shake effect and combat.intent.interrupted sting', () => {
+    const plan = buildNarrationPlan({
+      sceneText: 'You disrupt the ogre mid-swing!',
+      events: [interruptedEvent],
+      playerId: 'player',
+    });
+    expect(validateNarrationPlan(plan)).toEqual([]);
+    expect(plan.tone).toBe('combat');
+    expect(plan.uiEffects).toEqual([{ type: 'shake', durationMs: 220 }]);
+    expect(deriveStingCue([interruptedEvent], 'player')).toBe('combat.intent.interrupted');
+  });
+
+  it('enforces strict sting precedence: defeat > victory > retreat > break > interrupted', () => {
+    const retreatEvent: NarrationSourceEvent = {
+      type: 'combat.encounter.cleared',
+      payload: { outcome: 'retreat' },
+      presentation: { priority: 'high' },
+    };
+    expect(deriveStingCue([interruptedEvent, brokenEvent], 'player')).toBe('combat.entity.broken');
+    expect(deriveStingCue([interruptedEvent, brokenEvent, retreatEvent], 'player')).toBe('combat.retreat');
+    expect(deriveStingCue([interruptedEvent, brokenEvent, retreatEvent, encounterClearedEvent], 'player')).toBe('combat.victory');
+    expect(
+      deriveStingCue([interruptedEvent, brokenEvent, retreatEvent, encounterClearedEvent, playerDefeatEvent], 'player'),
+    ).toBe('combat.defeat');
+  });
+
+  it('preserves player-defeat fade-out precedence over Break shake and telegraph border-pulse', () => {
+    const plan = buildNarrationPlan({
+      sceneText: 'You shatter the guard as darkness takes you.',
+      events: [telegraphEvent, brokenEvent, playerDefeatEvent],
+      playerId: 'player',
+    });
+    expect(validateNarrationPlan(plan)).toEqual([]);
+    expect(plan.tone).toBe('sorrow');
+    expect(plan.uiEffects).toEqual([{ type: 'fade-out', durationMs: 600 }]);
+  });
+
+  it('ignores non-presentable bookkeeping C2 events', () => {
+    const rawTelegraph: NarrationSourceEvent = { type: 'combat.intent.telegraphed', payload: {} };
+    const rawBroken: NarrationSourceEvent = { type: 'combat.entity.broken', payload: {} };
+    const plan = buildNarrationPlan({
+      sceneText: 'Quiet.',
+      events: [rawTelegraph, rawBroken],
+      playerId: 'player',
+    });
+    expect(plan.tone).toBe('calm');
+    expect(plan.urgency).toBe('normal');
+    expect(plan.uiEffects).toEqual([]);
+    expect(deriveStingCue([rawTelegraph, rawBroken], 'player')).toBeUndefined();
+  });
+});

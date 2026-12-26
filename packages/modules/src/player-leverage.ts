@@ -37,7 +37,8 @@ import { spawnIntentionalRumor, getPlayerRumorState, setPlayerRumorState, applyR
 import { getDisplayTitle } from './player-titles.js';
 import type { PressureKind } from './pressure-system.js';
 import { makePressure, type WorldPressure } from './pressure-system.js';
-import { getWorldTickState, getActivePressures, HEAT_KEY, applyDistrictMetricEffect } from './world-tick.js';
+import { HEAT_KEY } from './state-keys.js';
+import { getWorldTickState, getActivePressures, applyDistrictMetricEffect } from './pressure-lifecycle.js';
 import {
   getPartyState,
   setPartyState,

@@ -13,13 +13,12 @@ import type {
 } from '@ai-rpg-engine/core';
 import { genId } from '@ai-rpg-engine/core';
 import { hasStatus } from './status-core.js';
-import { COMBAT_STATES, DEFAULT_STAT_MAPPING, getReachableExits } from './combat-core.js';
-import type { CombatStatMapping } from './combat-core.js';
+import { getReachableExits } from './combat-core.js';
+import { COMBAT_STATES, DEFAULT_STAT_MAPPING, type CombatStatMapping } from './state-keys.js';
 import { WorldBindingRegistry } from './world-binding.js';
 import { ENGAGEMENT_STATES } from './engagement-core.js';
 import { getCognition } from './cognition-core.js';
-import { BUILTIN_COMBAT_ROLES, COMPANION_ROLE_BIAS } from './combat-roles.js';
-import type { CombatRole } from './combat-roles.js';
+import { BUILTIN_COMBAT_ROLES, COMPANION_ROLE_BIAS, type CombatRole } from './combat-role-data.js';
 import type { CompanionRole } from './companion-core.js';
 import type { CombatResourceProfile } from './combat-resources.js';
 import { applyResourceIntentModifiers } from './combat-resources.js';

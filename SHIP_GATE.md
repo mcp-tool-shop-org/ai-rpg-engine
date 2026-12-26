@@ -38,7 +38,7 @@
 - [ ] `[cli]` SKIP: library, not a standalone CLI tool
 - [ ] `[cli|mcp|desktop]` SKIP: library, no logging levels
 - [ ] `[mcp]` SKIP: not an MCP server
-- [x] `[complex]` HANDBOOK.md: comprehensive handbook at docs/handbook/ with 68 chapters + 4 appendices (2026-09-20; ch.66 visual clients)
+- [x] `[complex]` HANDBOOK.md: comprehensive handbook at docs/handbook/ with 69 chapters + 4 appendices (2026-12-26; ch.66 visual clients, ch.67 Hue and Cry)
 
 ## D. Shipping Hygiene
 

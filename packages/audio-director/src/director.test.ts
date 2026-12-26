@@ -1174,4 +1174,85 @@ describe('AudioDirector', () => {
       expect(director.getActiveMusic()).toBe('theme_boss');
     });
   });
+
+  describe('transient sting ducking (F-eff561e0)', () => {
+    it('appends a timing: 0 music duck command when scheduleStingInto receives valid duck options (default target music)', () => {
+      const director = new AudioDirector();
+      const plan = makePlan({
+        sceneText: 'You shatter the guardian shield with a heavy strike across the chamber.',
+        sfx: [{ effectId: 'combat_break', timing: 'after-text', intensity: 0.95 }],
+      });
+      const commands = director.schedule(plan, 0);
+      const sfxCmd = commands.find((c) => c.domain === 'sfx');
+      expect(sfxCmd!.timing).toBeGreaterThan(0);
+
+      director.scheduleStingInto(commands, 'music_break_sting', {
+        now: 0,
+        duck: { duckLevel: 0.35, fadeMs: 120 },
+      });
+
+      const sting = commands.find((c) => c.action === 'sting');
+      const duck = commands.find((c) => c.action === 'duck' && c.domain === 'music');
+      expect(sting).toBeDefined();
+      expect(sting!.params.duck).toEqual({ target: 'music', duckLevel: 0.35, fadeMs: 120 });
+      expect(duck).toEqual({
+        domain: 'music',
+        action: 'duck',
+        resourceId: '__all__',
+        priority: DEFAULT_DOMAIN_PRIORITIES.music,
+        timing: 0,
+        params: { duckLevel: 0.35, fadeMs: 120, reason: 'sting' },
+      });
+      expect(commands.indexOf(duck!)).toBeLessThan(commands.indexOf(sfxCmd!));
+      expect([...commands].sort(compareAudioCommands)).toEqual(commands);
+    });
+
+    it('supports targeting ambient domain and omits duck when sting is suppressed by cooldown', () => {
+      const director = new AudioDirector({ cooldownMs: { music_interrupt_sting: 500 } });
+      const commands1 = director.schedule(makePlan(), 0);
+      director.scheduleStingInto(commands1, 'music_interrupt_sting', {
+        now: 0,
+        duck: { target: 'ambient', duckLevel: 0.4, fadeMs: 100 },
+      });
+      expect(commands1.filter((c) => c.action === 'sting')).toHaveLength(1);
+      expect(commands1.filter((c) => c.action === 'duck' && c.domain === 'ambient')).toHaveLength(1);
+
+      // Suppressed by cooldown at t=200 -> neither sting nor duck appended.
+      const commands2 = director.schedule(makePlan(), 200);
+      director.scheduleStingInto(commands2, 'music_interrupt_sting', {
+        now: 200,
+        duck: { target: 'ambient', duckLevel: 0.4, fadeMs: 100 },
+      });
+      expect(commands2.filter((c) => c.action === 'sting')).toHaveLength(0);
+      expect(commands2.filter((c) => c.action === 'duck')).toHaveLength(0);
+    });
+
+    it('degrades safely with a ScheduleWarning on non-finite or out-of-range duckLevel/fadeMs without dropping the sting', () => {
+      const warnings: { field: string; message: string }[] = [];
+      const director = new AudioDirector({ onWarn: (w) => warnings.push(w) });
+
+      const cmds1 = director.schedule(makePlan(), 0);
+      director.scheduleStingInto(cmds1, 'music_break_sting', {
+        duck: { duckLevel: Number.NaN, fadeMs: 100 },
+      });
+      expect(cmds1.filter((c) => c.action === 'sting')).toHaveLength(1);
+      expect(cmds1.filter((c) => c.action === 'duck')).toHaveLength(0);
+      expect(warnings.some((w) => w.field === 'sting.duck.duckLevel')).toBe(true);
+
+      const cmds2 = director.schedule(makePlan(), 1000);
+      director.scheduleStingInto(cmds2, 'music_break_sting', {
+        duck: { duckLevel: 0.5, fadeMs: Number.POSITIVE_INFINITY },
+      });
+      expect(cmds2.filter((c) => c.action === 'sting')).toHaveLength(1);
+      expect(cmds2.filter((c) => c.action === 'duck')).toHaveLength(0);
+      expect(warnings.some((w) => w.field === 'sting.duck.fadeMs')).toBe(true);
+
+      const direct = director.scheduleSting('music_break_sting', {
+        duck: { target: 'bogus' as unknown as 'music', duckLevel: 0.5, fadeMs: 100 },
+      });
+      expect(direct).toBeDefined();
+      expect(direct!.params.duck).toBeUndefined();
+      expect(warnings.some((w) => w.field === 'sting.duck.target')).toBe(true);
+    });
+  });
 });

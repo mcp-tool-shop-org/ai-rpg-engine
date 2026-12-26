@@ -31,6 +31,24 @@ export type DuckingRule = {
   fadeMs: number;
 };
 
+/** Optional transient ducking applied alongside a music sting (F-eff561e0). */
+export type StingDuckOption = {
+  /** Domain to duck when the sting fires (defaults to `'music'`). */
+  target?: AudioDomain;
+  /** Target gain level in `[0, 1]`. */
+  duckLevel: number;
+  /** Fade duration in ms (`>= 0`). */
+  fadeMs: number;
+};
+
+/** Options for {@link AudioDirector.scheduleSting} and {@link AudioDirector.scheduleStingInto}. */
+export type ScheduleStingOptions = {
+  priority?: number;
+  fadeMs?: number;
+  now?: number;
+  duck?: StingDuckOption;
+};
+
 /** Tracks cooldown for a resource to prevent spamming. */
 export type CooldownEntry = {
   resourceId: string;

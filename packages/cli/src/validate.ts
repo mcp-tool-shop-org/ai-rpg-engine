@@ -23,9 +23,10 @@ import {
   type GateContext,
 } from '@ai-rpg-engine/content-schema';
 import { BUILTIN_INTENT_PROFILES } from '@ai-rpg-engine/modules';
+import type { KeyLedgerEntry } from '@ai-rpg-engine/modules/host';
 import { applyGlyphPunctuation, glyphsFor } from '@ai-rpg-engine/terminal-ui';
-import { MANIFEST_MAX_BYTES, readBoundedRegularFileSync } from './bounded-read.js';
 import { parseJsonFlag } from './cli-flags.js';
+import { probeContentPackKeyLedger, readBoundedManifestFile } from './content-boot.js';
 import { ENGINE_VERSION } from './engine-version.js';
 
 /** Injectable output sink (defaults to console) so tests can capture lines. */
@@ -284,36 +285,37 @@ export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): n
     const errors = [...result.errors, ...profileErrors];
     const advisories = [...result.advisories];
     let checks: ReturnType<typeof runLoadGate>['checks'] | undefined;
+    let keyLedger: KeyLedgerEntry[] | undefined;
     if (!fileFailed && !skipGate) {
       const ctx: GateContext = { engineVersion: ENGINE_VERSION };
       if (manifestPath !== undefined) {
-        try {
-          const parsed: unknown = JSON.parse(readBoundedRegularFileSync(manifestPath, MANIFEST_MAX_BYTES));
-          if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-            log(JSON.stringify({
-              ok: false,
-              errors: [...errors, { path: 'gate.manifest', message: `"${manifestPath}" is not a JSON object.` }],
-              advisories,
-              file,
-            }));
-            return 1;
-          }
-          ctx.manifest = parsed as GateContext['manifest'];
-        } catch (err) {
-          const reason = err instanceof Error ? err.message : String(err);
+        const man = readBoundedManifestFile(manifestPath);
+        if (!man.ok) {
           log(JSON.stringify({
             ok: false,
-            errors: [...errors, { path: 'gate.manifest', message: `could not read "${manifestPath}": ${reason}` }],
+            errors: [
+              ...errors,
+              {
+                path: 'gate.manifest',
+                message: man.notObject
+                  ? `"${manifestPath}" is not a JSON object.`
+                  : `could not read "${manifestPath}": ${man.reason}`,
+              },
+            ],
             advisories,
             file,
           }));
           return 1;
         }
+        ctx.manifest = man.manifest;
       }
       const gate = runLoadGate(result.pack, ctx);
       checks = gate.checks;
       errors.push(...gate.errors);
       advisories.push(...gate.advisories);
+      if (errors.length === 0) {
+        keyLedger = probeContentPackKeyLedger(result.pack);
+      }
     }
     log(JSON.stringify({
       ok: errors.length === 0,
@@ -321,6 +323,7 @@ export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): n
       advisories,
       ...(profileWarnings.length > 0 ? { warnings: profileWarnings } : {}),
       ...(checks ? { checks } : {}),
+      ...(keyLedger ? { keyLedger } : {}),
       summary: result.summary,
       file,
     }));
@@ -352,22 +355,23 @@ export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): n
   // Structural validity is not loadability. C0's whole headline is that a pack
   // stamped for a two-major-old engine, carrying five keys nothing declares,
   // passed this command clean and exited 0.
+  let humanKeyLedger: KeyLedgerEntry[] | undefined;
   if (result.errors.length === 0 && !skipGate) {
     const ctx: GateContext = { engineVersion: ENGINE_VERSION };
     if (manifestPath !== undefined) {
-      try {
-        const parsed: unknown = JSON.parse(readBoundedRegularFileSync(manifestPath, MANIFEST_MAX_BYTES));
-        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-          error(`${g.errorMark} gate.manifest: "${manifestPath}" is not a JSON object.`);
-          return 1;
+      const man = readBoundedManifestFile(manifestPath);
+      if (!man.ok) {
+        error(
+          man.notObject
+            ? `${g.errorMark} gate.manifest: "${manifestPath}" is not a JSON object.`
+            : `${g.errorMark} gate.manifest: could not read "${manifestPath}": ${man.reason}`,
+        );
+        if (!man.notObject) {
+          error('  Hint: point --manifest at the manifest.json the exporter wrote next to the content pack.');
         }
-        ctx.manifest = parsed as GateContext['manifest'];
-      } catch (err) {
-        const reason = err instanceof Error ? err.message : String(err);
-        error(`${g.errorMark} gate.manifest: could not read "${manifestPath}": ${reason}`);
-        error('  Hint: point --manifest at the manifest.json the exporter wrote next to the content pack.');
         return 1;
       }
+      ctx.manifest = man.manifest;
     }
 
     const gate = runLoadGate(result.pack, ctx);
@@ -387,6 +391,7 @@ export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): n
       if (!a.path.startsWith('gate.')) continue;
       log(`  ${g.warningMark} ${a.path}: ${a.message}`);
     }
+    humanKeyLedger = probeContentPackKeyLedger(result.pack);
   }
 
   if (combinedErrors.length > 0) {
@@ -396,6 +401,16 @@ export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): n
   // Clean (errors === 0). Report the positive summary from the loader.
   log(`${g.okMark} Content valid: ${file}`);
   log(`  ${result.summary}`);
+  if (humanKeyLedger && humanKeyLedger.length > 0) {
+    const countsByTier = new Map<string, number>();
+    for (const entry of humanKeyLedger) {
+      countsByTier.set(entry.tier, (countsByTier.get(entry.tier) ?? 0) + 1);
+    }
+    const tierSummary = [...countsByTier.entries()]
+      .map(([tier, count]) => `${count} ${tier}`)
+      .join(', ');
+    log(`  Key ledger: ${tierSummary}`);
+  }
   if (result.advisories.length > 0) {
     log(`  (${result.advisories.length} advisory note${result.advisories.length === 1 ? '' : 's'} above ${g.emDash} review when convenient.)`);
   }

@@ -159,6 +159,9 @@ export type WorldStackConfig = {
   /** District metric decay overrides. */
   districtDecay?: Partial<DistrictDecayConfig>;
 
+  /** Opt-in Pillar 3 q1e6 district dynamics version (omit for legacy v4.1 byte-identity; pass 2 for v4.2 dynamics). */
+  districtDynamicsVersion?: number;
+
   /** World-specific observer presentation rules (the module's builtins are always included). */
   presentationRules?: PresentationRule[];
 
@@ -288,6 +291,9 @@ export function buildWorldStack(config: WorldStackConfig = {}): WorldStack {
     createDistrictCore({
       districts: config.districts ?? [],
       ...(config.districtDecay ? { decay: config.districtDecay } : {}),
+      ...(config.districtDynamicsVersion !== undefined
+        ? { districtDynamicsVersion: config.districtDynamicsVersion }
+        : {}),
     }),
     // F-d0b5edb5/F-6c3e4fde: always included, same district roster
     // district-core received — see the file-header contract entry above.

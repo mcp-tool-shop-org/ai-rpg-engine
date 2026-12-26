@@ -31,11 +31,11 @@ import {
   generateExperimentPlan, formatExperimentPlan,
   formatExperimentSummary, formatExperimentComparison,
   formatParameterSweepResult, formatRunResults,
-  compareExperiments, isTunableParam, generateSweepValues,
-  runExperiment,
+  compareExperiments, parseAndValidateSweepArgs,
+  runExperiment, runParameterSweep,
   type ExperimentSpec, type ExperimentSummary,
 } from './chat-experiments.js';
-import { createDefaultReplayProducer } from './replay-producer.js';
+import { createDefaultReplayProducer, loadProjectPack } from './replay-producer.js';
 import {
   tryLoadSession, listSessions, formatSessionList, switchSession, exportSession,
   loadSession, saveSession,
@@ -462,6 +462,112 @@ export function formatResumeInFlightBanner(engine: ChatEngine): string | null {
   ].join('\n');
 }
 
+type SimFlagParseResult =
+  | {
+    ok: true;
+    positionals: string[];
+    contentPath?: string;
+    ticks?: number;
+    seed?: number;
+    runs?: number;
+    allowSynthetic: boolean;
+    dryRun: boolean;
+    trailingJson?: string;
+  }
+  | { ok: false; error: string };
+
+function parseStrictPositiveInt(raw: string | undefined): number | null {
+  if (!raw || !/^\d+$/.test(raw)) return null;
+  const parsed = parseInt(raw, 10);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) return null;
+  return parsed;
+}
+
+function parseStrictNonNegativeInt(raw: string | undefined): number | null {
+  if (!raw || !/^\d+$/.test(raw)) return null;
+  const parsed = parseInt(raw, 10);
+  if (!Number.isSafeInteger(parsed) || parsed < 0) return null;
+  return parsed;
+}
+
+function parseSimFlags(
+  tokens: string[],
+  opts: { allowRuns?: boolean; allowDryRun?: boolean; allowJsonTail?: boolean } = {},
+): SimFlagParseResult {
+  const positionals: string[] = [];
+  let contentPath: string | undefined;
+  let ticks: number | undefined;
+  let seed: number | undefined;
+  let runs: number | undefined;
+  let allowSynthetic = false;
+  let dryRun = false;
+
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    if (opts.allowJsonTail && (tok.startsWith('{') || tok.startsWith('['))) {
+      return {
+        ok: true,
+        positionals,
+        contentPath,
+        ticks,
+        seed,
+        runs,
+        allowSynthetic,
+        dryRun,
+        trailingJson: tokens.slice(i).join(' '),
+      };
+    }
+    if (tok === '--content') {
+      const val = tokens[i + 1];
+      if (!val || val.startsWith('--')) {
+        return { ok: false, error: '--content requires a file path.' };
+      }
+      contentPath = val;
+      i++;
+    } else if (tok === '--ticks') {
+      const val = parseStrictPositiveInt(tokens[i + 1]);
+      if (val === null || val > 1000) {
+        return { ok: false, error: '--ticks requires a positive integer between 1 and 1000.' };
+      }
+      ticks = val;
+      i++;
+    } else if (tok === '--seed') {
+      const val = parseStrictNonNegativeInt(tokens[i + 1]);
+      if (val === null) {
+        return { ok: false, error: '--seed requires a non-negative integer.' };
+      }
+      seed = val;
+      i++;
+    } else if (tok === '--allow-synthetic') {
+      allowSynthetic = true;
+    } else if (opts.allowRuns && tok === '--runs') {
+      const val = parseStrictPositiveInt(tokens[i + 1]);
+      if (val === null || val > 1000) {
+        return { ok: false, error: '--runs requires a positive integer between 1 and 1000.' };
+      }
+      runs = val;
+      i++;
+    } else if (opts.allowDryRun && tok === '--dry-run') {
+      dryRun = true;
+    } else if (tok.startsWith('--')) {
+      return { ok: false, error: `Unknown flag: ${tok}` };
+    } else {
+      positionals.push(tok);
+    }
+  }
+
+  return {
+    ok: true,
+    positionals,
+    contentPath,
+    ticks,
+    seed,
+    runs,
+    allowSynthetic,
+    dryRun,
+  };
+}
+
 /** Exported for tests (v2.6 audit F-ed21662f). */
 export async function handleSlashCommand(
   input: string,
@@ -705,13 +811,68 @@ export async function handleSlashCommand(
     }
 
     case 'analyze-balance': {
-      const replay = parts.slice(1).join(' ').trim();
-      if (!replay) {
-        sink.log('Usage: /analyze-balance <replay-json>');
-        return 'handled';
+      const rawArgs = input.slice(1 + parts[0].length).trim();
+      let replay: string | undefined;
+      let contentPath: string | undefined;
+      let ticks: number | undefined;
+      let seed: number | undefined;
+      let allowSynthetic = false;
+
+      if (rawArgs.startsWith('{') || rawArgs.startsWith('[')) {
+        replay = rawArgs;
+      } else if (rawArgs.length > 0) {
+        const parsedFlags = parseSimFlags(parts.slice(1), { allowJsonTail: true });
+        if (!parsedFlags.ok) {
+          sink.log(`Usage: /analyze-balance <replay-json> | [--content <path>] [--ticks <n>] [--seed <n>] [--allow-synthetic]`);
+          sink.log(parsedFlags.error);
+          return 'handled';
+        }
+        contentPath = parsedFlags.contentPath;
+        ticks = parsedFlags.ticks;
+        seed = parsedFlags.seed;
+        allowSynthetic = parsedFlags.allowSynthetic;
+        if (parsedFlags.trailingJson) {
+          replay = parsedFlags.trailingJson;
+        } else if (parsedFlags.positionals.length > 0) {
+          replay = parsedFlags.positionals.join(' ');
+        }
       }
+
+      if (!replay) {
+        let hasPack = Boolean(contentPath);
+        if (!hasPack) {
+          try {
+            hasPack = loadProjectPack(projectRoot) !== null;
+          } catch {
+            hasPack = false;
+          }
+        }
+        if (!hasPack && !allowSynthetic) {
+          sink.log('Usage: /analyze-balance <replay-json>');
+          sink.log('   or: /analyze-balance [--content <path>] [--ticks <n>] [--seed <n>] [--allow-synthetic]');
+          sink.log('No replay JSON provided and no ContentPack found in project.');
+          return 'handled';
+        }
+        try {
+          const producer = (contentPath !== undefined || allowSynthetic)
+            ? createDefaultReplayProducer({
+              projectRoot,
+              ...(contentPath ? { contentPath } : {}),
+              ...(allowSynthetic ? { allowSyntheticFallback: true } : {}),
+            })
+            : (engine.replayProducer ?? createDefaultReplayProducer({ projectRoot }));
+          replay = producer(seed ?? 1, undefined, ticks);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          sink.log(`Balance simulation failed: ${msg}`);
+          return 'handled';
+        }
+      }
+
       const session = await tryLoadSession(projectRoot);
       const analysis = analyzeBalance(replay, session);
+      // F-f0574910: persist analysis on engine so /tune-*, /findings, and /studio see it.
+      engine.lastAnalysis = analysis;
       sink.log('');
       sink.log(formatBalanceAnalysis(analysis));
       sink.log('');
@@ -770,6 +931,13 @@ export async function handleSlashCommand(
       // Use last balance analysis if available
       const argsText = parts.slice(1).join(' ').trim();
       if (!argsText) {
+        if (engine.lastAnalysis) {
+          const fixes = suggestFixes(engine.lastAnalysis.findings);
+          sink.log('');
+          sink.log(formatSuggestedFixes(fixes));
+          sink.log('');
+          return 'handled';
+        }
         sink.log('Usage: /suggest-fixes <findings-json>');
         sink.log('Pass the findings from /analyze-balance.');
         return 'handled';
@@ -981,13 +1149,20 @@ export async function handleSlashCommand(
     }
 
     case 'experiment-run': {
-      const runs = parseInt(parts[1] ?? '20', 10);
+      const parsedFlags = parseSimFlags(parts.slice(1));
+      if (!parsedFlags.ok) {
+        sink.log('Usage: /experiment-run <runs> [label] [--content <path>] [--ticks <n>] [--seed <n>] [--allow-synthetic]');
+        sink.log(parsedFlags.error);
+        return 'handled';
+      }
+      const rawRuns = parsedFlags.positionals[0] ?? '20';
+      const runs = /^\d+$/.test(rawRuns) ? parseInt(rawRuns, 10) : Number.NaN;
       // v2.6 Stage C F-3f6b0d95 — same NaN family as /analyze-window
       // (F-ed21662f): NaN passes a range guard because every comparison
       // against NaN is false, so '/experiment-run abc' printed
       // 'Experiment plan: NaN runs'. Reject explicitly with the usage line.
       if (Number.isNaN(runs)) {
-        sink.log('Usage: /experiment-run <runs> [label]');
+        sink.log('Usage: /experiment-run <runs> [label] [--content <path>] [--ticks <n>] [--seed <n>] [--allow-synthetic]');
         sink.log('Run count must be a number between 1 and 1000.');
         return 'handled';
       }
@@ -995,10 +1170,22 @@ export async function handleSlashCommand(
         sink.log('Run count must be between 1 and 1000.');
         return 'handled';
       }
-      const label = parts[2] ?? 'experiment';
+      const label = parsedFlags.positionals[1] ?? 'experiment';
       sink.log(`Experiment plan: ${runs} runs as "${label}"`);
-      const producer = engine.replayProducer ?? createDefaultReplayProducer({ projectRoot });
-      const spec: ExperimentSpec = { id: label, label, runs, seedStart: 1 };
+      const producer = (parsedFlags.contentPath !== undefined || parsedFlags.allowSynthetic)
+        ? createDefaultReplayProducer({
+          projectRoot,
+          ...(parsedFlags.contentPath ? { contentPath: parsedFlags.contentPath } : {}),
+          ...(parsedFlags.allowSynthetic ? { allowSyntheticFallback: true } : {}),
+        })
+        : (engine.replayProducer ?? createDefaultReplayProducer({ projectRoot }));
+      const spec: ExperimentSpec = {
+        id: label,
+        label,
+        runs,
+        seedStart: parsedFlags.seed ?? 1,
+        ...(parsedFlags.ticks !== undefined ? { tickLimit: parsedFlags.ticks } : {}),
+      };
       if (engine.lastExperiment) {
         engine.baselineExperiment = engine.lastExperiment;
       }
@@ -1011,31 +1198,65 @@ export async function handleSlashCommand(
     }
 
     case 'experiment-sweep': {
-      const param = parts[1];
-      if (!param) {
-        sink.log('Usage: /experiment-sweep <param> <from> <to> <step>');
+      const parsedFlags = parseSimFlags(parts.slice(1), { allowRuns: true, allowDryRun: true });
+      if (!parsedFlags.ok) {
+        sink.log('Usage: /experiment-sweep <param> <from> <to> <step> [--runs <n>] [--ticks <n>] [--seed <n>] [--content <path>] [--allow-synthetic] [--dry-run]');
+        sink.log(parsedFlags.error);
+        return 'handled';
+      }
+      const [paramArg, fromArg, toArg, stepArg] = parsedFlags.positionals;
+      if (!paramArg) {
+        sink.log('Usage: /experiment-sweep <param> <from> <to> <step> [--runs <n>] [--ticks <n>] [--seed <n>] [--content <path>] [--allow-synthetic] [--dry-run]');
         sink.log('Example: /experiment-sweep rumorClarity 0.4 0.8 0.1');
         return 'handled';
       }
-      if (!isTunableParam(param)) {
-        sink.log(`Parameter "${param}" is not tunable.`);
-        sink.log('Tunable: rumorClarity, alertGain, hostilityDecay, escalationThreshold, stabilityReactivity, escalationGain, encounterDifficulty');
+      const validated = parseAndValidateSweepArgs({
+        param: paramArg,
+        from: fromArg ?? '0.3',
+        to: toArg ?? '0.8',
+        step: stepArg ?? '0.1',
+        runs: parsedFlags.runs ?? 5,
+      });
+      if (!validated.ok) {
+        sink.log('Usage: /experiment-sweep <param> <from> <to> <step> [--runs <n>] [--ticks <n>] [--seed <n>] [--content <path>] [--allow-synthetic] [--dry-run]');
+        sink.log(validated.error);
         return 'handled';
       }
-      const from = parseFloat(parts[2] ?? '0.3');
-      const to = parseFloat(parts[3] ?? '0.8');
-      const step = parseFloat(parts[4] ?? '0.1');
-      // v2.6 Stage C F-3f6b0d95 — non-numeric range arguments produced
-      // 'Sweep: rumorClarity from NaN to NaN step NaN (0 points)'
-      // (generateSweepValues returns [] for NaN inputs). Reject with usage.
-      if (Number.isNaN(from) || Number.isNaN(to) || Number.isNaN(step)) {
-        sink.log('Usage: /experiment-sweep <param> <from> <to> <step>');
-        sink.log('from/to/step must be numbers. Example: /experiment-sweep rumorClarity 0.4 0.8 0.1');
-        return 'handled';
-      }
-      const values = generateSweepValues(from, to, step);
+      const { param, from, to, step, runs, values, effectiveValues, truncated } = validated;
       sink.log(`Sweep: ${param} from ${from} to ${to} step ${step} (${values.length} points)`);
-      sink.log('Use the sweep runner API with a ReplayProducer to execute.');
+      if (parsedFlags.dryRun) {
+        const session = await tryLoadSession(projectRoot);
+        const plan = generateExperimentPlan(`sweep ${param}`, session);
+        sink.log(`Dry-run preview: ${effectiveValues.length} point(s) × ${runs} runs/point${truncated ? ' (capped to MAX_EXPERIMENT_RUNS)' : ''}.`);
+        sink.log('');
+        sink.log(formatExperimentPlan(plan));
+        sink.log('');
+        return 'handled';
+      }
+      const producer = (parsedFlags.contentPath !== undefined || parsedFlags.allowSynthetic)
+        ? createDefaultReplayProducer({
+          projectRoot,
+          ...(parsedFlags.contentPath ? { contentPath: parsedFlags.contentPath } : {}),
+          ...(parsedFlags.allowSynthetic ? { allowSyntheticFallback: true } : {}),
+        })
+        : (engine.replayProducer ?? createDefaultReplayProducer({ projectRoot }));
+      const sweepResult = runParameterSweep(
+        {
+          param,
+          values: effectiveValues,
+          baseExperiment: {
+            id: `sweep_${param}`,
+            label: `sweep ${param}`,
+            runs,
+            seedStart: parsedFlags.seed ?? 1,
+            ...(parsedFlags.ticks !== undefined ? { tickLimit: parsedFlags.ticks } : {}),
+          },
+        },
+        producer,
+      );
+      sink.log('');
+      sink.log(formatParameterSweepResult(sweepResult));
+      sink.log('');
       return 'handled';
     }
 

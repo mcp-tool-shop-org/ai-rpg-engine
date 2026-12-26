@@ -353,6 +353,7 @@ export type {
   WindowAnalysis, SuggestedFix,
   DimensionChange, ScenarioComparison,
   TuningStep, TuningStepStatus, TuningPlan, TuningState,
+  ReplayTick, ParsedReplay,
 } from './chat-balance-analyzer.js';
 
 // Tuning engine — operational tuning: bundles, patches, previews, impact predictions (v1.7.0)
@@ -373,25 +374,45 @@ export type {
 
 // Experiment engine — deterministic experiment batches, sweeps, variance analysis (v1.8.0)
 export {
-  runExperiment, runParameterSweep,
+  runExperiment, runExperimentAsync,
+  runParameterSweep, runParameterSweepAsync,
   computeAggregate, detectVarianceFindings,
   compareExperiments, generateExperimentPlan,
   deriveSeeds, extractScenarioMetrics,
-  generateSweepValues, isTunableParam, getTunableParams,
+  generateSweepValues, parseAndValidateSweepArgs,
+  isTunableParam, getTunableParams,
+  formatProvenanceLine,
   formatExperimentSummary, formatExperimentComparison,
   formatParameterSweepResult, formatExperimentPlan,
   formatRunResults, MAX_EXPERIMENT_RUNS, MAX_RETAINED_CURVE_VALUES,
 } from './chat-experiments.js';
 export type {
   ExperimentSpec, ExperimentRunResult, ExperimentSummary,
+  RunProvenanceSource, ExperimentProvenanceSource, RunProvenance, ExperimentProvenance,
   AggregateMetrics, VarianceFinding,
   ExperimentComparison, ParameterSweepSpec,
-  SweepPoint, ParameterSweepResult,
+  SweepPoint, ParameterSweepResult, SweepArgsValidation,
   ExperimentPlanStep, ExperimentPlan,
-  ReplayProducer,
+  ReplayProducer, AsyncReplayProducer, AnyReplayProducer,
+  ExperimentProgress, AsyncExperimentOptions,
+  SweepProgress, AsyncSweepOptions,
 } from './chat-experiments.js';
-export { createDefaultReplayProducer, preloadDefaultReplayProducer, loadProjectPack } from './replay-producer.js';
-export type { DefaultReplayProducerOptions, EngineConstructor, EngineLike } from './replay-producer.js';
+export {
+  createDefaultReplayProducer,
+  preloadDefaultReplayProducer,
+  loadProjectPack,
+  runSimulationPackBatch,
+} from './replay-producer.js';
+export type {
+  DefaultReplayProducerOptions,
+  EngineConstructor,
+  EngineLike,
+  SimulationMode,
+  ReplayProvenanceSource,
+  ReplayMetadata,
+  ReplayEnvelope,
+  SimulationPackBatchOptions,
+} from './replay-producer.js';
 
 // CLI entry
 export { runCli } from './cli.js';

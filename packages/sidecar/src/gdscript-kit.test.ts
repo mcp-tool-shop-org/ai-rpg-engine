@@ -202,4 +202,35 @@ describe('F-c53b68ee — GDScript kit is awaitable and watches transport livenes
     expect(snapBody).toContain('if _snapshot_in_flight == 0:');
     expect(snapBody).toContain('_flush_queued_ticks()');
   });
+
+  it('exposes opt-in combat_timeline signal/accessor parity while preserving DIGEST_SPEC_VERSION := 2 and default initialize capabilities (F-41d318c8)', () => {
+    expect(src).toMatch(/const DIGEST_SPEC_VERSION := 2\b/);
+    expect(src).toContain(
+      'func initialize(capabilities: Dictionary = { "notifications": true, "hashes": true, "canonicalHashes": true, "audio": true }) -> int:',
+    );
+    expect(src).toMatch(/signal combat_timeline_updated\(timeline: Dictionary\)/);
+    expect(src).toMatch(/var last_combat_timeline: Dictionary = \{\}/);
+    expect(src).toContain('func _note_combat_timeline(container: Variant) -> void:');
+    expect(src).toContain('if not d.has("combatTimeline"):');
+    expect(src).toContain('last_combat_timeline = (raw_tl as Dictionary).duplicate(true)');
+    expect(src).toContain('combat_timeline_updated.emit(last_combat_timeline)');
+
+    // Reset on reconnect
+    const connectStart = src.indexOf('func connect_to_host(');
+    const connectEnd = src.indexOf('func poll()', connectStart);
+    expect(src.slice(connectStart, connectEnd)).toContain('last_combat_timeline = {}');
+
+    // Wired into snapshot, submitAction/advance, and sim/tick
+    const snapStart = src.indexOf('func _apply_snapshot(');
+    const snapEnd = src.indexOf('func _flush_queued_ticks()', snapStart);
+    expect(src.slice(snapStart, snapEnd)).toContain('_note_combat_timeline(snap)');
+
+    const tickStart = src.indexOf('func _apply_tick(');
+    const tickEnd = src.indexOf('func _note_position(', tickStart);
+    expect(src.slice(tickStart, tickEnd)).toContain('_note_combat_timeline(tick_msg)');
+
+    const onMsgStart = src.indexOf('func _on_message(');
+    const onMsgEnd = src.indexOf('func _handle_notification(', onMsgStart);
+    expect(src.slice(onMsgStart, onMsgEnd)).toContain('_note_combat_timeline(result)');
+  });
 });

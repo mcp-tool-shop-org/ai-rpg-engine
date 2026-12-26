@@ -8,7 +8,8 @@
 import { describe, it, expect } from 'vitest';
 import { Engine } from './engine.js';
 import { WorldStore, SAVE_VERSION, SaveLoadError, migrateSaveState } from './world.js';
-import { SeededRNG, RngError } from './rng.js';
+import { SeededRNG, RngError, deriveDomainSeed } from './rng.js';
+import { stateHash } from './state-hash.js';
 import type { EngineModule, ActionIntent, WorldState, ResolvedEvent } from './types.js';
 
 const testManifest = {
@@ -374,5 +375,187 @@ describe('core-005 — SeededRNG range guards', () => {
     const r2 = new SeededRNG(42);
     const arr = ['a', 'b', 'c', 'd'] as const;
     expect(r1.pick(arr)).toBe(r2.pick(arr));
+  });
+});
+
+describe('Wave 20 — F-b7a26d91 domain-partitioned deterministic RNG sub-streams', () => {
+  it('deriveDomainSeed is deterministic, unsigned 32-bit, and distinct across seeds and domains', () => {
+    const s1 = deriveDomainSeed(42, 'combat');
+    const s2 = deriveDomainSeed(42, 'combat');
+    const sLoot = deriveDomainSeed(42, 'loot');
+    const sOtherSeed = deriveDomainSeed(43, 'combat');
+
+    expect(s1).toBe(s2);
+    expect(Number.isInteger(s1)).toBe(true);
+    expect(s1).toBeGreaterThanOrEqual(0);
+    expect(s1).toBeLessThanOrEqual(0xffffffff);
+    expect(s1).not.toBe(sLoot);
+    expect(s1).not.toBe(sOtherSeed);
+  });
+
+  it('keeps store.rng and sibling domains strictly independent', () => {
+    const baseline = new WorldStore({ manifest: testManifest, seed: 101 });
+    const partitioned = new WorldStore({ manifest: testManifest, seed: 101 });
+
+    // Heavy draws in combat and loot domains must never move the primary rng.
+    const combatDraws = Array.from({ length: 10 }, () => partitioned.rngFor('combat').next());
+    const lootDraws = Array.from({ length: 10 }, () => partitioned.rngFor('loot').next());
+    expect(combatDraws).not.toEqual(lootDraws);
+
+    expect(partitioned.rng.getState()).toBe(baseline.rng.getState());
+    expect(partitioned.rng.next()).toBe(baseline.rng.next());
+
+    // Conversely, advancing primary rng or combat does not alter a fresh loot stream.
+    const twin = new WorldStore({ manifest: testManifest, seed: 101 });
+    twin.rng.next();
+    twin.rng.next();
+    expect(Array.from({ length: 10 }, () => twin.rngFor('loot').next())).toEqual(lootDraws);
+  });
+
+  it('omits rngDomains from serialize() when unused and keeps stateHash unaffected when used', () => {
+    const storeA = new WorldStore({ manifest: testManifest, seed: 202 });
+    const storeB = new WorldStore({ manifest: testManifest, seed: 202 });
+
+    const serializedUnused = storeA.serialize();
+    expect(serializedUnused).not.toContain('rngDomains');
+    expect(JSON.parse(serializedUnused)).toEqual({
+      state: storeA.state,
+      rngState: storeA.rng.getState(),
+    });
+    expect(storeA.state.meta.saveVersion).toBe(SAVE_VERSION);
+
+    // Calling rngFor advances only the envelope's rngDomains, never WorldState / stateHash.
+    const hashBefore = stateHash(storeA.state);
+    storeA.rngFor('weather').int(1, 100);
+    expect(stateHash(storeA.state)).toBe(hashBefore);
+    expect(stateHash(storeA.state)).toBe(stateHash(storeB.state));
+    expect(storeA.serialize()).toContain('"rngDomains"');
+  });
+
+  it('round-trips domain RNG states in deterministic sorted key order across WorldStore and Engine deserialize', () => {
+    const engineA = freshEngine(303);
+    const engineB = freshEngine(303);
+
+    // Request domains in opposite insertion order on A vs B.
+    engineA.store.rngFor('zeta').next();
+    engineA.store.rngFor('alpha').next();
+    engineB.store.rngFor('alpha').next();
+    engineB.store.rngFor('zeta').next();
+
+    const savedA = engineA.serialize();
+    const savedB = engineB.serialize();
+    expect(savedA).toBe(savedB);
+
+    const parsed = JSON.parse(savedA) as { world: { rngDomains: Record<string, number> } };
+    expect(Object.keys(parsed.world.rngDomains)).toEqual(['alpha', 'zeta']);
+
+    // Save/load continuation matches an un-saved twin byte-for-byte.
+    const restored = Engine.deserialize(savedA, { modules: [echoModule()] });
+    expect(restored.serialize()).toBe(savedA);
+    expect(restored.store.rngFor('alpha').next()).toBe(engineB.store.rngFor('alpha').next());
+    expect(restored.store.rngFor('zeta').next()).toBe(engineB.store.rngFor('zeta').next());
+    expect(restored.store.rngFor('fresh-domain').next()).toBe(engineB.store.rngFor('fresh-domain').next());
+    expect(restored.serialize()).toBe(engineB.serialize());
+  });
+
+  it('isolates domain RNG sub-streams inside Engine.preview()', () => {
+    let activeStore: WorldStore | null = null;
+    const domainRollMod: EngineModule = {
+      id: 'domain-roll',
+      version: '1.0.0',
+      register(ctx) {
+        ctx.actions.registerVerb('roll', (action: ActionIntent): ResolvedEvent[] => {
+          const val = activeStore!.rngFor('combat').int(1, 1_000_000);
+          return [
+            {
+              id: '',
+              tick: action.issuedAtTick,
+              type: 'test.domain_roll',
+              actorId: action.actorId,
+              payload: { val },
+            },
+          ];
+        });
+      },
+    };
+
+    const engine = new Engine({
+      manifest: { ...testManifest, modules: ['domain-roll'] },
+      seed: 404,
+      modules: [domainRollMod],
+    });
+    engine.store.addEntity({
+      id: 'hero',
+      blueprintId: 'bp',
+      type: 'player',
+      name: 'Hero',
+      tags: [],
+      stats: {},
+      resources: {},
+      statuses: [],
+    });
+    engine.store.state.playerId = 'hero';
+
+    // Prime the combat domain stream on the live store.
+    engine.store.rngFor('combat').next();
+    const stateBeforePreview = engine.store.rngFor('combat').getState();
+    const savedBeforePreview = engine.serialize();
+
+    // Preview clones via WorldStore.deserialize(liveStore.serialize()) — verify
+    // that a cloned preview store preserves domain RNG without mutating live state.
+    const previewClone = WorldStore.deserialize(engine.store.serialize());
+    const previewDraw = previewClone.rngFor('combat').int(1, 1_000_000);
+    expect(engine.store.rngFor('combat').getState()).toBe(stateBeforePreview);
+
+    // Also run Engine.preview() end-to-end (verb runs against clone, live store untouched).
+    activeStore = previewClone;
+    const previewEvents = engine.preview('roll');
+    expect(previewEvents.some((e) => e.type === 'test.domain_roll')).toBe(true);
+    expect(engine.store.rngFor('combat').getState()).toBe(stateBeforePreview);
+    expect(engine.serialize()).toBe(savedBeforePreview);
+
+    // Live submit consumes the exact same draw that the preview clone predicted.
+    activeStore = engine.store;
+    const liveEvents = engine.submitAction('roll');
+    expect(liveEvents.find((e) => e.type === 'test.domain_roll')?.payload.val).toBe(previewDraw);
+  });
+
+  it('rejects invalid domain keys in rngFor and malformed rngDomains on deserialize', () => {
+    const store = new WorldStore({ manifest: testManifest, seed: 505 });
+    for (const badDomain of ['', '__proto__', 'constructor', 'prototype']) {
+      expect(() => store.rngFor(badDomain)).toThrow();
+    }
+
+    store.rngFor('loot').next();
+    const validJson = store.serialize();
+
+    const mutate = (fn: (parsed: Record<string, unknown>) => void): string => {
+      const parsed = JSON.parse(validJson) as Record<string, unknown>;
+      fn(parsed);
+      return JSON.stringify(parsed);
+    };
+
+    const badPayloads: Array<[string, string, RegExp]> = [
+      ['null rngDomains', mutate((p) => { p.rngDomains = null; }), /rngDomains/],
+      ['array rngDomains', mutate((p) => { p.rngDomains = [1]; }), /rngDomains/],
+      ['primitive rngDomains', mutate((p) => { p.rngDomains = 123; }), /rngDomains/],
+      ['empty domain key', mutate((p) => { p.rngDomains = { '': 1 }; }), /rngDomains/],
+      ['non-numeric domain state', mutate((p) => { p.rngDomains = { loot: 'bad' }; }), /rngDomains\["loot"\]/],
+      ['non-finite domain state (1e400)', validJson.replace(/"loot":-?\d+/, '"loot":1e400'), /rngDomains\["loot"\]/],
+      ['__proto__ key', validJson.replace('"rngDomains":{', '"rngDomains":{"__proto__":1,'), /__proto__/],
+      ['constructor key', validJson.replace('"rngDomains":{', '"rngDomains":{"constructor":1,'), /constructor/],
+      ['prototype key', validJson.replace('"rngDomains":{', '"rngDomains":{"prototype":1,'), /prototype/],
+    ];
+
+    for (const [label, payload, pattern] of badPayloads) {
+      try {
+        WorldStore.deserialize(payload);
+        throw new Error(`expected SAVE_MALFORMED for ${label}`);
+      } catch (e) {
+        expect(e, label).toBeInstanceOf(SaveLoadError);
+        expect((e as SaveLoadError).code, label).toBe('SAVE_MALFORMED');
+        expect((e as SaveLoadError).message, label).toMatch(pattern);
+      }
+    }
   });
 });

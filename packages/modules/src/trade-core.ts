@@ -43,7 +43,8 @@ import type {
 import { makeEvent, rejectAction } from './make-event.js';
 import type { SupplyCategory, EconomyShift, DistrictEconomy } from './economy-core.js';
 import { getDistrictEconomy, setDistrictEconomy, applyEconomyShift, getSupplyLevel } from './economy-core.js';
-import { getDistrictForZone, getDistrictDefinition } from './district-core.js';
+import { getDistrictForZone, getDistrictDefinition, getDistrictState, getDistrictDynamicsVersion, DISTRICT_Q1E6 } from './district-core.js';
+import { getZoneCondition } from './zone-state.js';
 import {
   computeItemValue,
   formatTradeAdviceForNarrator,
@@ -51,10 +52,14 @@ import {
   type TradeEffect,
 } from './trade-value.js';
 import { composeTradeModifiers } from './leverage-modifiers.js';
-import { getActivePressures, HEAT_KEY } from './world-tick.js';
-import { getStoredFactionAccess } from './player-leverage.js';
+import {
+  peekActivePressures,
+  HEAT_KEY,
+  peekStoredFactionAccess,
+  type StoredFactionAccessLevel,
+} from './state-keys.js';
 import { getFactionAccess } from './social-consequence.js';
-import type { FactionAccessLevel } from './player-leverage.js';
+import type { PressureKind } from './pressure-system.js';
 
 // --- Category inference (no ItemDefinition catalog wired — see file header) ---
 
@@ -102,11 +107,11 @@ function factionTradeAccess(
   world: WorldState,
   actor: { custom?: Record<string, string | number | boolean> } | undefined,
   factionId: string | undefined,
-): FactionAccessLevel | undefined {
+): StoredFactionAccessLevel | undefined {
   if (!factionId) return undefined;
   const reputation =
     (world.factions?.[factionId]?.reputation ?? 0) + numGlobal(world, `reputation_${factionId}`);
-  return getFactionAccess(reputation, getStoredFactionAccess(actor?.custom, factionId));
+  return getFactionAccess(reputation, peekStoredFactionAccess(actor?.custom, factionId));
 }
 
 /**
@@ -153,7 +158,13 @@ function sellHandler(action: ActionIntent, world: WorldState): ResolvedEvent[] {
       numGlobal(world, `reputation_${controllingFactionId}`)
     : 0;
   const playerHeat = numGlobal(world, HEAT_KEY);
-  const activePressureKinds = getActivePressures(world).map((pressure) => pressure.kind);
+  const activePressureKinds = peekActivePressures(world).map((pressure) => pressure.kind as PressureKind);
+
+  const districtDynamicsActive = getDistrictDynamicsVersion(world) >= 1;
+  const districtState = districtDynamicsActive ? getDistrictState(world, districtId) : undefined;
+  const wearMultiplier = districtState?.wearQ !== undefined
+    ? 1 + (districtState.wearQ / DISTRICT_Q1E6) * 0.25
+    : undefined;
 
   const ctx: TradeContext = {
     districtEconomy,
@@ -165,6 +176,12 @@ function sellHandler(action: ActionIntent, world: WorldState): ResolvedEvent[] {
     // The verb layer composes; trade-value.ts stays a pure price function and
     // never learns what a companion or a district mood is.
     externalModifiers: composeTradeModifiers(world, actor),
+    ...(districtDynamicsActive
+      ? {
+          districtCondition: getZoneCondition(world, zoneId),
+          ...(wearMultiplier !== undefined ? { wearMultiplier } : {}),
+        }
+      : {}),
   };
 
   const access = factionTradeAccess(world, actor, controllingFactionId);
@@ -241,7 +258,7 @@ export type BuyableStock = Partial<Record<SupplyCategory, string[]>>;
  * inferSupplyCategory back to the SAME category it's listed under, so a
  * bought-then-resold item never jumps categories.
  */
-const GENRE_BUYABLE_STOCK: Record<string, BuyableStock> = {
+export const GENRE_BUYABLE_STOCK: Record<string, BuyableStock> = {
   fantasy: {
     medicine: ['healing-draught', 'antidote-salts'],
     weapons: ['iron-sword', 'hunting-dagger'],
@@ -424,7 +441,13 @@ export function quoteBuyPrice(world: WorldState, itemId: string, genre?: string)
       numGlobal(world, `reputation_${controllingFactionId}`)
     : 0;
   const playerHeat = numGlobal(world, HEAT_KEY);
-  const activePressureKinds = getActivePressures(world).map((pressure) => pressure.kind);
+  const activePressureKinds = peekActivePressures(world).map((pressure) => pressure.kind as PressureKind);
+
+  const districtDynamicsActive = getDistrictDynamicsVersion(world) >= 1;
+  const districtState = districtDynamicsActive ? getDistrictState(world, districtId) : undefined;
+  const wearMultiplier = districtState?.wearQ !== undefined
+    ? 1 + (districtState.wearQ / DISTRICT_Q1E6) * 0.25
+    : undefined;
 
   const ctx: TradeContext = {
     districtEconomy,
@@ -438,6 +461,12 @@ export function quoteBuyPrice(world: WorldState, itemId: string, genre?: string)
     // the quote and the purchase read the SAME composition. A price the menu
     // shows and a price the verb charges must not be able to disagree.
     externalModifiers: player ? composeTradeModifiers(world, player) : undefined,
+    ...(districtDynamicsActive
+      ? {
+          districtCondition: getZoneCondition(world, zoneId),
+          ...(wearMultiplier !== undefined ? { wearMultiplier } : {}),
+        }
+      : {}),
   };
 
   // Same flat base value + computeItemValue pipeline sellHandler uses — buy

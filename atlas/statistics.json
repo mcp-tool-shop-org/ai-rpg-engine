@@ -1008,8 +1008,8 @@
         "path": "SHIP_GATE.md"
       },
       {
-        "commits": 26,
-        "lines": 974,
+        "commits": 27,
+        "lines": 1015,
         "path": "atlas/README.md"
       },
       {
@@ -1018,18 +1018,18 @@
         "path": "atlas/boundaries.yaml"
       },
       {
-        "commits": 26,
-        "lines": 6840,
+        "commits": 27,
+        "lines": 7013,
         "path": "atlas/page.json"
       },
       {
-        "commits": 26,
-        "lines": 55772,
+        "commits": 27,
+        "lines": 55842,
         "path": "atlas/statistics.json"
       },
       {
-        "commits": 26,
-        "lines": 161076,
+        "commits": 27,
+        "lines": 162891,
         "path": "atlas/structure.json"
       },
       {
@@ -1153,8 +1153,8 @@
         "path": "docs/examples/vitest.config.ts"
       },
       {
-        "commits": 3,
-        "lines": 41,
+        "commits": 4,
+        "lines": 43,
         "path": "docs/handbook/01-what-ai-rpg-engine-is.md"
       },
       {
@@ -1163,18 +1163,18 @@
         "path": "docs/handbook/02-engine-philosophy.md"
       },
       {
-        "commits": 2,
-        "lines": 28,
+        "commits": 3,
+        "lines": 30,
         "path": "docs/handbook/03-quick-start.md"
       },
       {
-        "commits": 1,
-        "lines": 2,
+        "commits": 2,
+        "lines": 4,
         "path": "docs/handbook/04-simulation-core.md"
       },
       {
-        "commits": 1,
-        "lines": 96,
+        "commits": 2,
+        "lines": 98,
         "path": "docs/handbook/05-event-system.md"
       },
       {
@@ -1183,24 +1183,44 @@
         "path": "docs/handbook/06-modules.md"
       },
       {
-        "commits": 2,
-        "lines": 12,
+        "commits": 1,
+        "lines": 4,
+        "path": "docs/handbook/07-rulesets.md"
+      },
+      {
+        "commits": 3,
+        "lines": 16,
         "path": "docs/handbook/08-ai-cognition.md"
       },
       {
         "commits": 1,
-        "lines": 2,
-        "path": "docs/handbook/13-content-files.md"
-      },
-      {
-        "commits": 3,
-        "lines": 10,
-        "path": "docs/handbook/14-rooms-and-zones.md"
+        "lines": 8,
+        "path": "docs/handbook/10-environment-simulation.md"
       },
       {
         "commits": 1,
-        "lines": 6,
+        "lines": 4,
+        "path": "docs/handbook/11-progression-system.md"
+      },
+      {
+        "commits": 2,
+        "lines": 4,
+        "path": "docs/handbook/13-content-files.md"
+      },
+      {
+        "commits": 4,
+        "lines": 12,
+        "path": "docs/handbook/14-rooms-and-zones.md"
+      },
+      {
+        "commits": 2,
+        "lines": 12,
         "path": "docs/handbook/15-entities.md"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "docs/handbook/17-items-and-status-effects.md"
       },
       {
         "commits": 1,
@@ -1208,9 +1228,64 @@
         "path": "docs/handbook/18-writing-a-module.md"
       },
       {
-        "commits": 2,
-        "lines": 126,
+        "commits": 1,
+        "lines": 2,
+        "path": "docs/handbook/20-chapel-threshold.md"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "docs/handbook/21-neon-lockbox.md"
+      },
+      {
+        "commits": 1,
+        "lines": 4,
+        "path": "docs/handbook/22-gaslight-detective.md"
+      },
+      {
+        "commits": 1,
+        "lines": 4,
+        "path": "docs/handbook/23-black-flag-requiem.md"
+      },
+      {
+        "commits": 1,
+        "lines": 4,
+        "path": "docs/handbook/24-ashfall-dead.md"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "docs/handbook/25-dust-devils-bargain.md"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "docs/handbook/26-signal-loss.md"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "docs/handbook/27-character-creation.md"
+      },
+      {
+        "commits": 1,
+        "lines": 4,
+        "path": "docs/handbook/28-asset-registry.md"
+      },
+      {
+        "commits": 1,
+        "lines": 6,
+        "path": "docs/handbook/29-image-generation.md"
+      },
+      {
+        "commits": 3,
+        "lines": 130,
         "path": "docs/handbook/30-equipment.md"
+      },
+      {
+        "commits": 1,
+        "lines": 4,
+        "path": "docs/handbook/31-character-profiles.md"
       },
       {
         "commits": 1,
@@ -1218,34 +1293,54 @@
         "path": "docs/handbook/32-save-files.md"
       },
       {
-        "commits": 1,
-        "lines": 15,
+        "commits": 2,
+        "lines": 17,
         "path": "docs/handbook/33-deterministic-replay.md"
       },
       {
-        "commits": 5,
-        "lines": 30,
+        "commits": 1,
+        "lines": 16,
+        "path": "docs/handbook/34-observability.md"
+      },
+      {
+        "commits": 6,
+        "lines": 32,
         "path": "docs/handbook/35-planned-systems.md"
       },
       {
-        "commits": 4,
-        "lines": 104,
+        "commits": 5,
+        "lines": 123,
         "path": "docs/handbook/36-ai-worldbuilding.md"
       },
       {
-        "commits": 3,
-        "lines": 20,
+        "commits": 1,
+        "lines": 10,
+        "path": "docs/handbook/37-npc-agency.md"
+      },
+      {
+        "commits": 1,
+        "lines": 8,
+        "path": "docs/handbook/38-district-life.md"
+      },
+      {
+        "commits": 4,
+        "lines": 28,
         "path": "docs/handbook/39-companions.md"
       },
       {
-        "commits": 3,
-        "lines": 23,
+        "commits": 4,
+        "lines": 31,
         "path": "docs/handbook/40-economy-trade.md"
       },
       {
-        "commits": 5,
-        "lines": 26,
+        "commits": 6,
+        "lines": 30,
         "path": "docs/handbook/41-crafting-salvage.md"
+      },
+      {
+        "commits": 1,
+        "lines": 6,
+        "path": "docs/handbook/42-quest-webs.md"
       },
       {
         "commits": 4,
@@ -1254,13 +1349,38 @@
       },
       {
         "commits": 1,
-        "lines": 4,
-        "path": "docs/handbook/47-combat-system.md"
+        "lines": 2,
+        "path": "docs/handbook/43-endgames.md"
       },
       {
         "commits": 1,
+        "lines": 2,
+        "path": "docs/handbook/44-crimson-court.md"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "docs/handbook/45-iron-colosseum.md"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "docs/handbook/46-jade-veil.md"
+      },
+      {
+        "commits": 2,
         "lines": 6,
+        "path": "docs/handbook/47-combat-system.md"
+      },
+      {
+        "commits": 2,
+        "lines": 10,
         "path": "docs/handbook/48-abilities-system.md"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "docs/handbook/49a-combat-overview.md"
       },
       {
         "commits": 2,
@@ -1268,63 +1388,78 @@
         "path": "docs/handbook/51-zone-positioning.md"
       },
       {
-        "commits": 2,
-        "lines": 4,
-        "path": "docs/handbook/55-combat-pack-guide.md"
+        "commits": 1,
+        "lines": 6,
+        "path": "docs/handbook/52-defeat-flow.md"
       },
       {
         "commits": 1,
+        "lines": 8,
+        "path": "docs/handbook/53-precision-vs-force.md"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "docs/handbook/54-companion-interception.md"
+      },
+      {
+        "commits": 3,
         "lines": 6,
+        "path": "docs/handbook/55-combat-pack-guide.md"
+      },
+      {
+        "commits": 2,
+        "lines": 8,
         "path": "docs/handbook/56-tuning-philosophy.md"
       },
       {
-        "commits": 3,
-        "lines": 12,
+        "commits": 4,
+        "lines": 14,
         "path": "docs/handbook/57-composition-guide.md"
       },
       {
-        "commits": 5,
-        "lines": 417,
+        "commits": 6,
+        "lines": 419,
         "path": "docs/handbook/58-create-your-own-starter.md"
       },
       {
-        "commits": 3,
-        "lines": 600,
+        "commits": 4,
+        "lines": 604,
         "path": "docs/handbook/59-plugin-profiles.md"
+      },
+      {
+        "commits": 4,
+        "lines": 200,
+        "path": "docs/handbook/60-xrpl-ledger-adapter.md"
+      },
+      {
+        "commits": 5,
+        "lines": 394,
+        "path": "docs/handbook/61-xrpl-nft-gear.md"
+      },
+      {
+        "commits": 4,
+        "lines": 178,
+        "path": "docs/handbook/62-salt-road-ledger.md"
+      },
+      {
+        "commits": 3,
+        "lines": 192,
+        "path": "docs/handbook/63-running-the-instrument.md"
       },
       {
         "commits": 3,
         "lines": 198,
-        "path": "docs/handbook/60-xrpl-ledger-adapter.md"
-      },
-      {
-        "commits": 4,
-        "lines": 390,
-        "path": "docs/handbook/61-xrpl-nft-gear.md"
-      },
-      {
-        "commits": 3,
-        "lines": 176,
-        "path": "docs/handbook/62-salt-road-ledger.md"
-      },
-      {
-        "commits": 2,
-        "lines": 190,
-        "path": "docs/handbook/63-running-the-instrument.md"
-      },
-      {
-        "commits": 2,
-        "lines": 196,
         "path": "docs/handbook/64-lighting-a-dormant-layer.md"
       },
       {
-        "commits": 2,
-        "lines": 202,
+        "commits": 3,
+        "lines": 204,
         "path": "docs/handbook/65-consequences-that-leave-marks.md"
       },
       {
-        "commits": 11,
-        "lines": 160,
+        "commits": 12,
+        "lines": 162,
         "path": "docs/handbook/66-visual-clients.md"
       },
       {
@@ -1333,13 +1468,13 @@
         "path": "docs/handbook/appendix-a-event-vocabulary.md"
       },
       {
-        "commits": 5,
-        "lines": 512,
+        "commits": 6,
+        "lines": 514,
         "path": "docs/handbook/appendix-d-cli-reference.md"
       },
       {
-        "commits": 14,
-        "lines": 40,
+        "commits": 15,
+        "lines": 90,
         "path": "docs/handbook/index.md"
       },
       {
@@ -1528,13 +1663,13 @@
         "path": "packages/audio-director/package.json"
       },
       {
-        "commits": 18,
-        "lines": 1293,
+        "commits": 19,
+        "lines": 1326,
         "path": "packages/audio-director/src/director.test.ts"
       },
       {
-        "commits": 16,
-        "lines": 746,
+        "commits": 17,
+        "lines": 764,
         "path": "packages/audio-director/src/director.ts"
       },
       {
@@ -1563,13 +1698,13 @@
         "path": "packages/campaign-memory/package.json"
       },
       {
-        "commits": 10,
-        "lines": 390,
+        "commits": 11,
+        "lines": 415,
         "path": "packages/campaign-memory/src/finale.test.ts"
       },
       {
-        "commits": 13,
-        "lines": 429,
+        "commits": 14,
+        "lines": 442,
         "path": "packages/campaign-memory/src/finale.ts"
       },
       {
@@ -1598,13 +1733,13 @@
         "path": "packages/campaign-memory/src/memory-bank.ts"
       },
       {
-        "commits": 16,
-        "lines": 1954,
+        "commits": 17,
+        "lines": 1989,
         "path": "packages/campaign-memory/src/memory-core.test.ts"
       },
       {
-        "commits": 16,
-        "lines": 1606,
+        "commits": 17,
+        "lines": 1615,
         "path": "packages/campaign-memory/src/memory-core.ts"
       },
       {
@@ -1708,13 +1843,13 @@
         "path": "packages/character-creation/src/resolve.ts"
       },
       {
-        "commits": 5,
-        "lines": 225,
+        "commits": 6,
+        "lines": 267,
         "path": "packages/character-creation/src/serialize.test.ts"
       },
       {
-        "commits": 5,
-        "lines": 223,
+        "commits": 6,
+        "lines": 245,
         "path": "packages/character-creation/src/serialize.ts"
       },
       {
@@ -1818,13 +1953,13 @@
         "path": "packages/character-profile/src/profile-core.ts"
       },
       {
-        "commits": 9,
-        "lines": 224,
+        "commits": 10,
+        "lines": 252,
         "path": "packages/character-profile/src/profile.test.ts"
       },
       {
-        "commits": 9,
-        "lines": 150,
+        "commits": 10,
+        "lines": 154,
         "path": "packages/character-profile/src/profile.ts"
       },
       {
@@ -1898,13 +2033,13 @@
         "path": "packages/cli/src/__fixtures__/forge-passive-roles-pack.json"
       },
       {
-        "commits": 9,
-        "lines": 1239,
+        "commits": 10,
+        "lines": 1251,
         "path": "packages/cli/src/audit-content.test.ts"
       },
       {
-        "commits": 11,
-        "lines": 1914,
+        "commits": 12,
+        "lines": 1995,
         "path": "packages/cli/src/audit-content.ts"
       },
       {
@@ -1913,8 +2048,8 @@
         "path": "packages/cli/src/bin.test.ts"
       },
       {
-        "commits": 54,
-        "lines": 6550,
+        "commits": 55,
+        "lines": 6586,
         "path": "packages/cli/src/bin.ts"
       },
       {
@@ -2038,23 +2173,23 @@
         "path": "packages/cli/src/create-starter.ts"
       },
       {
-        "commits": 26,
-        "lines": 2304,
+        "commits": 27,
+        "lines": 2308,
         "path": "packages/cli/src/director.test.ts"
       },
       {
-        "commits": 26,
-        "lines": 1641,
+        "commits": 27,
+        "lines": 1714,
         "path": "packages/cli/src/director.ts"
       },
       {
-        "commits": 21,
-        "lines": 2046,
+        "commits": 22,
+        "lines": 2050,
         "path": "packages/cli/src/endgame.test.ts"
       },
       {
-        "commits": 23,
-        "lines": 1765,
+        "commits": 24,
+        "lines": 1835,
         "path": "packages/cli/src/endgame.ts"
       },
       {
@@ -2073,8 +2208,8 @@
         "path": "packages/cli/src/external-pack.test.ts"
       },
       {
-        "commits": 5,
-        "lines": 506,
+        "commits": 6,
+        "lines": 512,
         "path": "packages/cli/src/external-pack.ts"
       },
       {
@@ -2098,8 +2233,8 @@
         "path": "packages/cli/src/inspect.test.ts"
       },
       {
-        "commits": 17,
-        "lines": 1216,
+        "commits": 18,
+        "lines": 1296,
         "path": "packages/cli/src/inspect.ts"
       },
       {
@@ -2108,8 +2243,8 @@
         "path": "packages/cli/src/menu.test.ts"
       },
       {
-        "commits": 32,
-        "lines": 4390,
+        "commits": 33,
+        "lines": 4411,
         "path": "packages/cli/src/menu.ts"
       },
       {
@@ -2173,8 +2308,8 @@
         "path": "packages/cli/src/packs-verb-reachability.test.ts"
       },
       {
-        "commits": 13,
-        "lines": 291,
+        "commits": 14,
+        "lines": 301,
         "path": "packages/cli/src/packs.ts"
       },
       {
@@ -2193,8 +2328,8 @@
         "path": "packages/cli/src/prompts.test.ts"
       },
       {
-        "commits": 11,
-        "lines": 532,
+        "commits": 12,
+        "lines": 564,
         "path": "packages/cli/src/prompts.ts"
       },
       {
@@ -2261,6 +2396,11 @@
         "commits": 1,
         "lines": 387,
         "path": "packages/cli/src/wave14-cli-humanization.test.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 384,
+        "path": "packages/cli/src/wave17-visual-polish.test.ts"
       },
       {
         "commits": 1,
@@ -2373,13 +2513,13 @@
         "path": "packages/content-schema/src/diagnostic.ts"
       },
       {
-        "commits": 5,
-        "lines": 237,
+        "commits": 6,
+        "lines": 267,
         "path": "packages/content-schema/src/gate-next-major.test.ts"
       },
       {
-        "commits": 27,
-        "lines": 1419,
+        "commits": 28,
+        "lines": 1428,
         "path": "packages/content-schema/src/gate.ts"
       },
       {
@@ -2388,13 +2528,13 @@
         "path": "packages/content-schema/src/index.ts"
       },
       {
-        "commits": 33,
-        "lines": 4075,
+        "commits": 34,
+        "lines": 4167,
         "path": "packages/content-schema/src/intake.test.ts"
       },
       {
-        "commits": 38,
-        "lines": 4767,
+        "commits": 39,
+        "lines": 4812,
         "path": "packages/content-schema/src/intake.ts"
       },
       {
@@ -2408,23 +2548,23 @@
         "path": "packages/content-schema/src/json-schema.ts"
       },
       {
-        "commits": 9,
-        "lines": 116,
+        "commits": 10,
+        "lines": 130,
         "path": "packages/content-schema/src/loader-from-file.test.ts"
       },
       {
-        "commits": 5,
-        "lines": 65,
+        "commits": 6,
+        "lines": 67,
         "path": "packages/content-schema/src/loader-node.ts"
       },
       {
-        "commits": 20,
-        "lines": 647,
+        "commits": 21,
+        "lines": 669,
         "path": "packages/content-schema/src/loader.test.ts"
       },
       {
-        "commits": 24,
-        "lines": 825,
+        "commits": 25,
+        "lines": 829,
         "path": "packages/content-schema/src/loader.ts"
       },
       {
@@ -2793,13 +2933,13 @@
         "path": "packages/equipment/src/item-chronicle.ts"
       },
       {
-        "commits": 3,
-        "lines": 56,
+        "commits": 4,
+        "lines": 82,
         "path": "packages/equipment/src/provenance.test.ts"
       },
       {
-        "commits": 3,
-        "lines": 91,
+        "commits": 4,
+        "lines": 95,
         "path": "packages/equipment/src/provenance.ts"
       },
       {
@@ -2843,13 +2983,13 @@
         "path": "packages/image-gen/src/comfyui-provider.test.ts"
       },
       {
-        "commits": 29,
-        "lines": 1747,
+        "commits": 30,
+        "lines": 1758,
         "path": "packages/image-gen/src/comfyui-provider.ts"
       },
       {
-        "commits": 6,
-        "lines": 801,
+        "commits": 7,
+        "lines": 863,
         "path": "packages/image-gen/src/external-io-regression.test.ts"
       },
       {
@@ -2868,23 +3008,23 @@
         "path": "packages/image-gen/src/pipeline.ts"
       },
       {
-        "commits": 8,
-        "lines": 194,
+        "commits": 9,
+        "lines": 263,
         "path": "packages/image-gen/src/placeholder-provider.test.ts"
       },
       {
-        "commits": 10,
-        "lines": 408,
+        "commits": 11,
+        "lines": 487,
         "path": "packages/image-gen/src/placeholder-provider.ts"
       },
       {
-        "commits": 5,
-        "lines": 194,
+        "commits": 6,
+        "lines": 205,
         "path": "packages/image-gen/src/prompt-builder.test.ts"
       },
       {
-        "commits": 9,
-        "lines": 162,
+        "commits": 10,
+        "lines": 180,
         "path": "packages/image-gen/src/prompt-builder.ts"
       },
       {
@@ -3193,8 +3333,8 @@
         "path": "packages/modules/src/ability-intent.test.ts"
       },
       {
-        "commits": 3,
-        "lines": 45,
+        "commits": 4,
+        "lines": 47,
         "path": "packages/modules/src/ability-intent.ts"
       },
       {
@@ -3293,8 +3433,8 @@
         "path": "packages/modules/src/combat-intent.test.ts"
       },
       {
-        "commits": 11,
-        "lines": 380,
+        "commits": 12,
+        "lines": 382,
         "path": "packages/modules/src/combat-intent.ts"
       },
       {
@@ -3348,8 +3488,8 @@
         "path": "packages/modules/src/combat-summary.test.ts"
       },
       {
-        "commits": 1,
-        "lines": 53,
+        "commits": 2,
+        "lines": 81,
         "path": "packages/modules/src/combat-summary.ts"
       },
       {
@@ -3413,8 +3553,8 @@
         "path": "packages/modules/src/crafting-recipes.test.ts"
       },
       {
-        "commits": 16,
-        "lines": 1916,
+        "commits": 17,
+        "lines": 1919,
         "path": "packages/modules/src/crafting-recipes.ts"
       },
       {
@@ -3483,8 +3623,8 @@
         "path": "packages/modules/src/encounter-spawn.ts"
       },
       {
-        "commits": 2,
-        "lines": 30,
+        "commits": 3,
+        "lines": 46,
         "path": "packages/modules/src/endgame-detection.ts"
       },
       {
@@ -3628,8 +3768,8 @@
         "path": "packages/modules/src/npc-agency.test.ts"
       },
       {
-        "commits": 17,
-        "lines": 981,
+        "commits": 18,
+        "lines": 990,
         "path": "packages/modules/src/npc-agency.ts"
       },
       {
@@ -3648,8 +3788,8 @@
         "path": "packages/modules/src/opportunity-core.test.ts"
       },
       {
-        "commits": 12,
-        "lines": 1032,
+        "commits": 13,
+        "lines": 1074,
         "path": "packages/modules/src/opportunity-core.ts"
       },
       {
@@ -3658,8 +3798,8 @@
         "path": "packages/modules/src/opportunity-resolution.test.ts"
       },
       {
-        "commits": 29,
-        "lines": 2477,
+        "commits": 30,
+        "lines": 2487,
         "path": "packages/modules/src/opportunity-resolution.ts"
       },
       {
@@ -3708,9 +3848,14 @@
         "path": "packages/modules/src/pressure-resolution.test.ts"
       },
       {
-        "commits": 3,
-        "lines": 181,
+        "commits": 4,
+        "lines": 190,
         "path": "packages/modules/src/pressure-resolution.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 26,
+        "path": "packages/modules/src/pressure-system.ts"
       },
       {
         "commits": 2,
@@ -3818,13 +3963,13 @@
         "path": "packages/modules/src/status-resistance.test.ts"
       },
       {
-        "commits": 2,
-        "lines": 442,
+        "commits": 3,
+        "lines": 444,
         "path": "packages/modules/src/strategic-map.test.ts"
       },
       {
-        "commits": 3,
-        "lines": 45,
+        "commits": 4,
+        "lines": 91,
         "path": "packages/modules/src/strategic-map.ts"
       },
       {
@@ -3848,13 +3993,13 @@
         "path": "packages/modules/src/trade-core.test.ts"
       },
       {
-        "commits": 13,
-        "lines": 1682,
+        "commits": 14,
+        "lines": 1688,
         "path": "packages/modules/src/trade-core.ts"
       },
       {
-        "commits": 4,
-        "lines": 74,
+        "commits": 5,
+        "lines": 98,
         "path": "packages/modules/src/trade-value.ts"
       },
       {
@@ -3888,6 +4033,11 @@
         "path": "packages/modules/src/wave14-modules-amend.test.ts"
       },
       {
+        "commits": 1,
+        "lines": 511,
+        "path": "packages/modules/src/wave17-modules-amend.test.ts"
+      },
+      {
         "commits": 2,
         "lines": 841,
         "path": "packages/modules/src/wave2-modules-amend.test.ts"
@@ -3918,8 +4068,8 @@
         "path": "packages/modules/src/world-stack.ts"
       },
       {
-        "commits": 36,
-        "lines": 5547,
+        "commits": 37,
+        "lines": 5549,
         "path": "packages/modules/src/world-tick.test.ts"
       },
       {
@@ -4028,8 +4178,8 @@
         "path": "packages/ollama/src/chat-engine.test.ts"
       },
       {
-        "commits": 24,
-        "lines": 1644,
+        "commits": 25,
+        "lines": 1653,
         "path": "packages/ollama/src/chat-engine.ts"
       },
       {
@@ -4103,23 +4253,23 @@
         "path": "packages/ollama/src/chat-router.ts"
       },
       {
-        "commits": 19,
-        "lines": 2062,
+        "commits": 20,
+        "lines": 2360,
         "path": "packages/ollama/src/chat-shell.test.ts"
       },
       {
-        "commits": 29,
-        "lines": 1451,
+        "commits": 30,
+        "lines": 2006,
         "path": "packages/ollama/src/chat-shell.ts"
       },
       {
-        "commits": 7,
-        "lines": 46,
+        "commits": 8,
+        "lines": 64,
         "path": "packages/ollama/src/chat-studio.test.ts"
       },
       {
-        "commits": 8,
-        "lines": 20,
+        "commits": 9,
+        "lines": 27,
         "path": "packages/ollama/src/chat-studio.ts"
       },
       {
@@ -4173,13 +4323,13 @@
         "path": "packages/ollama/src/cli-emit.test.ts"
       },
       {
-        "commits": 29,
-        "lines": 1466,
+        "commits": 30,
+        "lines": 1537,
         "path": "packages/ollama/src/cli-run.test.ts"
       },
       {
-        "commits": 29,
-        "lines": 1978,
+        "commits": 30,
+        "lines": 2038,
         "path": "packages/ollama/src/cli.ts"
       },
       {
@@ -4338,8 +4488,8 @@
         "path": "packages/ollama/src/emit-pack.test.ts"
       },
       {
-        "commits": 6,
-        "lines": 1303,
+        "commits": 7,
+        "lines": 1339,
         "path": "packages/ollama/src/external-io-regression.test.ts"
       },
       {
@@ -4588,13 +4738,13 @@
         "path": "packages/pack-registry/src/catalog.test.ts"
       },
       {
-        "commits": 14,
-        "lines": 1064,
+        "commits": 15,
+        "lines": 1105,
         "path": "packages/pack-registry/src/discover.test.ts"
       },
       {
-        "commits": 12,
-        "lines": 1819,
+        "commits": 13,
+        "lines": 1860,
         "path": "packages/pack-registry/src/discover.ts"
       },
       {
@@ -4628,13 +4778,13 @@
         "path": "packages/pack-registry/src/registry.ts"
       },
       {
-        "commits": 9,
-        "lines": 420,
+        "commits": 10,
+        "lines": 468,
         "path": "packages/pack-registry/src/rubric.test.ts"
       },
       {
-        "commits": 9,
-        "lines": 486,
+        "commits": 10,
+        "lines": 510,
         "path": "packages/pack-registry/src/rubric.ts"
       },
       {
@@ -4663,13 +4813,13 @@
         "path": "packages/presentation/package.json"
       },
       {
-        "commits": 16,
-        "lines": 1651,
+        "commits": 17,
+        "lines": 1754,
         "path": "packages/presentation/src/builder.test.ts"
       },
       {
-        "commits": 16,
-        "lines": 1371,
+        "commits": 17,
+        "lines": 1388,
         "path": "packages/presentation/src/builder.ts"
       },
       {
@@ -4713,13 +4863,13 @@
         "path": "packages/rumor-system/src/engine.ts"
       },
       {
-        "commits": 9,
-        "lines": 490,
+        "commits": 10,
+        "lines": 669,
         "path": "packages/rumor-system/src/format.test.ts"
       },
       {
-        "commits": 9,
-        "lines": 617,
+        "commits": 10,
+        "lines": 853,
         "path": "packages/rumor-system/src/format.ts"
       },
       {
@@ -4768,8 +4918,8 @@
         "path": "packages/sidecar/gdscript/framing.gd"
       },
       {
-        "commits": 13,
-        "lines": 1454,
+        "commits": 14,
+        "lines": 1466,
         "path": "packages/sidecar/gdscript/sidecar_client.gd"
       },
       {
@@ -4808,8 +4958,8 @@
         "path": "packages/sidecar/src/framing.ts"
       },
       {
-        "commits": 10,
-        "lines": 267,
+        "commits": 11,
+        "lines": 291,
         "path": "packages/sidecar/src/gdscript-kit.test.ts"
       },
       {
@@ -4883,13 +5033,13 @@
         "path": "packages/soundpack-core/package.json"
       },
       {
-        "commits": 2,
-        "lines": 66,
+        "commits": 3,
+        "lines": 73,
         "path": "packages/soundpack-core/src/authoring-json.ts"
       },
       {
-        "commits": 3,
-        "lines": 233,
+        "commits": 4,
+        "lines": 255,
         "path": "packages/soundpack-core/src/authoring.test.ts"
       },
       {
@@ -4938,13 +5088,13 @@
         "path": "packages/soundpack-core/src/node.ts"
       },
       {
-        "commits": 14,
-        "lines": 397,
+        "commits": 15,
+        "lines": 420,
         "path": "packages/soundpack-core/src/registry.test.ts"
       },
       {
-        "commits": 16,
-        "lines": 340,
+        "commits": 17,
+        "lines": 347,
         "path": "packages/soundpack-core/src/registry.ts"
       },
       {
@@ -5013,8 +5163,8 @@
         "path": "packages/starter-bounty-hunter/package.json"
       },
       {
-        "commits": 9,
-        "lines": 791,
+        "commits": 10,
+        "lines": 813,
         "path": "packages/starter-bounty-hunter/src/anti-inert.test.ts"
       },
       {
@@ -5043,8 +5193,8 @@
         "path": "packages/starter-bounty-hunter/src/intent-profiles.test.ts"
       },
       {
-        "commits": 8,
-        "lines": 1324,
+        "commits": 9,
+        "lines": 1333,
         "path": "packages/starter-bounty-hunter/src/pursuit-core.ts"
       },
       {
@@ -5053,8 +5203,8 @@
         "path": "packages/starter-bounty-hunter/src/quests.test.ts"
       },
       {
-        "commits": 3,
-        "lines": 372,
+        "commits": 4,
+        "lines": 383,
         "path": "packages/starter-bounty-hunter/src/ruleset.ts"
       },
       {
@@ -5643,13 +5793,13 @@
         "path": "packages/starter-merchant/src/content.ts"
       },
       {
-        "commits": 7,
-        "lines": 1130,
+        "commits": 8,
+        "lines": 1143,
         "path": "packages/starter-merchant/src/contract-core.test.ts"
       },
       {
-        "commits": 11,
-        "lines": 1931,
+        "commits": 12,
+        "lines": 1940,
         "path": "packages/starter-merchant/src/contract-core.ts"
       },
       {
@@ -6228,13 +6378,13 @@
         "path": "packages/terminal-ui/src/relic-hud.test.ts"
       },
       {
-        "commits": 38,
-        "lines": 4541,
+        "commits": 39,
+        "lines": 4641,
         "path": "packages/terminal-ui/src/renderer.test.ts"
       },
       {
-        "commits": 42,
-        "lines": 4002,
+        "commits": 43,
+        "lines": 4258,
         "path": "packages/terminal-ui/src/renderer.ts"
       },
       {
@@ -6293,8 +6443,8 @@
         "path": "site/package.json"
       },
       {
-        "commits": 3,
-        "lines": 18,
+        "commits": 4,
+        "lines": 20,
         "path": "site/src/content/docs/handbook/01-what-ai-rpg-engine-is.md"
       },
       {
@@ -6303,34 +6453,119 @@
         "path": "site/src/content/docs/handbook/02-engine-philosophy.md"
       },
       {
-        "commits": 2,
-        "lines": 28,
+        "commits": 3,
+        "lines": 30,
         "path": "site/src/content/docs/handbook/03-quick-start.md"
       },
       {
-        "commits": 2,
-        "lines": 12,
+        "commits": 1,
+        "lines": 2,
+        "path": "site/src/content/docs/handbook/04-simulation-core.md"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "site/src/content/docs/handbook/05-event-system.md"
+      },
+      {
+        "commits": 1,
+        "lines": 4,
+        "path": "site/src/content/docs/handbook/07-rulesets.md"
+      },
+      {
+        "commits": 3,
+        "lines": 16,
         "path": "site/src/content/docs/handbook/08-ai-cognition.md"
       },
       {
         "commits": 1,
-        "lines": 2,
+        "lines": 8,
+        "path": "site/src/content/docs/handbook/10-environment-simulation.md"
+      },
+      {
+        "commits": 1,
+        "lines": 4,
+        "path": "site/src/content/docs/handbook/11-progression-system.md"
+      },
+      {
+        "commits": 2,
+        "lines": 4,
         "path": "site/src/content/docs/handbook/13-content-files.md"
       },
       {
-        "commits": 3,
-        "lines": 10,
+        "commits": 4,
+        "lines": 12,
         "path": "site/src/content/docs/handbook/14-rooms-and-zones.md"
       },
       {
         "commits": 1,
-        "lines": 2,
-        "path": "site/src/content/docs/handbook/17-items-and-status-effects.md"
+        "lines": 6,
+        "path": "site/src/content/docs/handbook/15-entities.md"
       },
       {
         "commits": 2,
-        "lines": 126,
+        "lines": 4,
+        "path": "site/src/content/docs/handbook/17-items-and-status-effects.md"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "site/src/content/docs/handbook/20-chapel-threshold.md"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "site/src/content/docs/handbook/21-neon-lockbox.md"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "site/src/content/docs/handbook/22-gaslight-detective.md"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "site/src/content/docs/handbook/23-black-flag-requiem.md"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "site/src/content/docs/handbook/24-ashfall-dead.md"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "site/src/content/docs/handbook/25-dust-devils-bargain.md"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "site/src/content/docs/handbook/26-signal-loss.md"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "site/src/content/docs/handbook/27-character-creation.md"
+      },
+      {
+        "commits": 1,
+        "lines": 4,
+        "path": "site/src/content/docs/handbook/28-asset-registry.md"
+      },
+      {
+        "commits": 1,
+        "lines": 6,
+        "path": "site/src/content/docs/handbook/29-image-generation.md"
+      },
+      {
+        "commits": 3,
+        "lines": 130,
         "path": "site/src/content/docs/handbook/30-equipment.md"
+      },
+      {
+        "commits": 1,
+        "lines": 4,
+        "path": "site/src/content/docs/handbook/31-character-profiles.md"
       },
       {
         "commits": 1,
@@ -6338,34 +6573,54 @@
         "path": "site/src/content/docs/handbook/32-save-files.md"
       },
       {
-        "commits": 1,
-        "lines": 13,
+        "commits": 2,
+        "lines": 15,
         "path": "site/src/content/docs/handbook/33-deterministic-replay.md"
       },
       {
-        "commits": 3,
-        "lines": 20,
+        "commits": 1,
+        "lines": 14,
+        "path": "site/src/content/docs/handbook/34-observability.md"
+      },
+      {
+        "commits": 4,
+        "lines": 22,
         "path": "site/src/content/docs/handbook/35-planned-systems.md"
       },
       {
-        "commits": 5,
-        "lines": 104,
+        "commits": 6,
+        "lines": 120,
         "path": "site/src/content/docs/handbook/36-ai-worldbuilding.md"
       },
       {
-        "commits": 5,
-        "lines": 12,
+        "commits": 1,
+        "lines": 10,
+        "path": "site/src/content/docs/handbook/37-npc-agency.md"
+      },
+      {
+        "commits": 1,
+        "lines": 8,
+        "path": "site/src/content/docs/handbook/38-district-life.md"
+      },
+      {
+        "commits": 6,
+        "lines": 20,
         "path": "site/src/content/docs/handbook/39-companions.md"
       },
       {
-        "commits": 5,
-        "lines": 15,
+        "commits": 6,
+        "lines": 23,
         "path": "site/src/content/docs/handbook/40-economy-trade.md"
       },
       {
-        "commits": 5,
-        "lines": 14,
+        "commits": 6,
+        "lines": 18,
         "path": "site/src/content/docs/handbook/41-crafting-salvage.md"
+      },
+      {
+        "commits": 1,
+        "lines": 6,
+        "path": "site/src/content/docs/handbook/42-quest-webs.md"
       },
       {
         "commits": 5,
@@ -6374,13 +6629,38 @@
       },
       {
         "commits": 1,
-        "lines": 6,
-        "path": "site/src/content/docs/handbook/47-combat-system.md"
+        "lines": 2,
+        "path": "site/src/content/docs/handbook/43-endgames.md"
       },
       {
         "commits": 1,
-        "lines": 6,
+        "lines": 2,
+        "path": "site/src/content/docs/handbook/44-crimson-court.md"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "site/src/content/docs/handbook/45-iron-colosseum.md"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "site/src/content/docs/handbook/46-jade-veil.md"
+      },
+      {
+        "commits": 2,
+        "lines": 8,
+        "path": "site/src/content/docs/handbook/47-combat-system.md"
+      },
+      {
+        "commits": 2,
+        "lines": 10,
         "path": "site/src/content/docs/handbook/48-abilities-system.md"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "site/src/content/docs/handbook/49a-combat-overview.md"
       },
       {
         "commits": 2,
@@ -6388,18 +6668,33 @@
         "path": "site/src/content/docs/handbook/51-zone-positioning.md"
       },
       {
+        "commits": 1,
+        "lines": 6,
+        "path": "site/src/content/docs/handbook/52-defeat-flow.md"
+      },
+      {
+        "commits": 1,
+        "lines": 8,
+        "path": "site/src/content/docs/handbook/53-precision-vs-force.md"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "site/src/content/docs/handbook/54-companion-interception.md"
+      },
+      {
         "commits": 3,
         "lines": 8,
         "path": "site/src/content/docs/handbook/55-combat-pack-guide.md"
       },
       {
-        "commits": 1,
-        "lines": 6,
+        "commits": 2,
+        "lines": 8,
         "path": "site/src/content/docs/handbook/56-tuning-philosophy.md"
       },
       {
-        "commits": 2,
-        "lines": 307,
+        "commits": 3,
+        "lines": 309,
         "path": "site/src/content/docs/handbook/57-composition-guide.md"
       },
       {
@@ -6408,43 +6703,43 @@
         "path": "site/src/content/docs/handbook/58-create-your-own-starter.md"
       },
       {
-        "commits": 4,
-        "lines": 624,
+        "commits": 5,
+        "lines": 628,
         "path": "site/src/content/docs/handbook/59-plugin-profiles.md"
       },
       {
-        "commits": 4,
-        "lines": 214,
+        "commits": 5,
+        "lines": 216,
         "path": "site/src/content/docs/handbook/60-xrpl-ledger-adapter.md"
       },
       {
-        "commits": 4,
-        "lines": 404,
+        "commits": 5,
+        "lines": 408,
         "path": "site/src/content/docs/handbook/61-xrpl-nft-gear.md"
       },
       {
-        "commits": 3,
-        "lines": 186,
+        "commits": 4,
+        "lines": 188,
         "path": "site/src/content/docs/handbook/62-salt-road-ledger.md"
       },
       {
-        "commits": 2,
-        "lines": 200,
+        "commits": 3,
+        "lines": 202,
         "path": "site/src/content/docs/handbook/63-running-the-instrument.md"
       },
       {
-        "commits": 2,
-        "lines": 206,
+        "commits": 3,
+        "lines": 208,
         "path": "site/src/content/docs/handbook/64-lighting-a-dormant-layer.md"
       },
       {
-        "commits": 2,
-        "lines": 212,
+        "commits": 3,
+        "lines": 214,
         "path": "site/src/content/docs/handbook/65-consequences-that-leave-marks.md"
       },
       {
-        "commits": 11,
-        "lines": 170,
+        "commits": 12,
+        "lines": 172,
         "path": "site/src/content/docs/handbook/66-visual-clients.md"
       },
       {
@@ -6463,8 +6758,8 @@
         "path": "site/src/content/docs/handbook/appendix-c-module-api.md"
       },
       {
-        "commits": 6,
-        "lines": 424,
+        "commits": 7,
+        "lines": 426,
         "path": "site/src/content/docs/handbook/appendix-d-cli-reference.md"
       },
       {
@@ -6473,14 +6768,19 @@
         "path": "site/src/content/docs/handbook/beginners.md"
       },
       {
-        "commits": 21,
-        "lines": 494,
+        "commits": 22,
+        "lines": 544,
         "path": "site/src/content/docs/handbook/index.md"
       },
       {
-        "commits": 21,
-        "lines": 146,
+        "commits": 22,
+        "lines": 153,
         "path": "site/src/site-config.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 24,
+        "path": "site/src/styles/starlight-custom.css"
       },
       {
         "commits": 2,
@@ -6558,9 +6858,9 @@
     "level": "full",
     "reason": "at least 30 qualifying commits, and at least 20 source files reach 10 revisions"
   },
-  "generatedAt": "2026-12-26T03:50:56.460Z",
+  "generatedAt": "2026-12-26T05:01:28.031Z",
   "generatedFrom": {
-    "commit": "6069a9b794c4161011a5c35f4c7b1df95b1827af"
+    "commit": "d5338e03f2eff9c2638f55bb8c86ab3e200ec3aa"
   },
   "packageImports": {
     "filesWithLeftOutImports": 0,
@@ -9984,8 +10284,8 @@
     "floor": "strong",
     "floorHeld": false,
     "floorTrigger": null,
-    "headDate": "2026-12-25T22:24:29-05:00",
-    "inScopeFiles": 1464,
+    "headDate": "2026-12-25T22:51:09-05:00",
+    "inScopeFiles": 1505,
     "pinnedStart": null,
     "priorFloor": "strong",
     "qualifyingCommits": 452,
@@ -9993,7 +10293,7 @@
     "revisions": 5,
     "shared": 10,
     "sharedFloorUsed": 10,
-    "since": "2026-06-29T03:24:29.000Z",
+    "since": "2026-06-29T03:51:09.000Z",
     "sourceExtensions": [
       ".js",
       ".mjs",

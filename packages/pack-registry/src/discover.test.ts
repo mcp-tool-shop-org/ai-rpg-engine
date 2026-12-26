@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -858,5 +858,79 @@ describe('discoverInstalledPacks', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('F-b996e260: browser-pure packEntryFromJsonPack and registerFromJsonPack validate, gate, lift catalogs, and register idempotently', async () => {
+    const browserMod = await import('./browser.js');
+    expect(typeof browserMod.metaFromJsonPack).toBe('function');
+    expect(typeof browserMod.packEntryFromJsonPack).toBe('function');
+    expect(typeof browserMod.registerFromJsonPack).toBe('function');
+
+    const pack = {
+      schemaVersion: '5.4.0',
+      meta: {
+        id: 'browser-json-pack',
+        name: 'Browser JSON Pack',
+        genres: ['fantasy', 'not-a-genre'],
+        difficulty: 'beginner',
+        tones: ['dark'],
+        tags: ['browser'],
+      },
+      manifest: {
+        id: 'browser-json-pack',
+        title: 'Browser JSON Pack',
+        version: '1.0.0',
+        engineVersion: '>=4.0.0 <5.0.0',
+        ruleset: 'std',
+        modules: [],
+      },
+      zones: [{ id: 'z1', name: 'Entry' }],
+      entities: [{ id: 'hero', type: 'player', name: 'Hero' }],
+      items: [{ id: 'lantern', name: 'Lantern' }],
+      statuses: [{ id: 'lit', name: 'Lit', tags: ['light'], stacking: 'refresh' }],
+      districts: [{ id: 'd1', name: 'D1', zoneIds: ['z1'], tags: [] }],
+    };
+
+    const lifted = browserMod.packEntryFromJsonPack(pack, {
+      source: 'https://cdn.example/packs/browser-json-pack.json?v=1',
+      gate: { engineVersion: '4.2.0' },
+    });
+    expect(lifted.meta.id).toBe('browser-json-pack');
+    expect(lifted.meta.genres).toEqual(['fantasy']);
+    expect(lifted.metadataWarnings?.length).toBe(1);
+    expect(lifted.needsRuntimeHost).toBe(true);
+    expect(lifted.itemCatalog?.items?.map((i) => i.id)).toEqual(['lantern']);
+    expect(lifted.districts).toHaveLength(1);
+    expect(lifted.statusDefinitions).toHaveLength(1);
+
+    // Refuses unknown top-level keys by default (fail-closed load gate)
+    expect(() =>
+      browserMod.packEntryFromJsonPack({ zones: [{ id: 'z1', name: 'Z1' }], rogueKey: 1 }),
+    ).toThrow(/failed load gate/);
+
+    // Refuses invalid pack shapes via loadContent
+    expect(() =>
+      browserMod.packEntryFromJsonPack({ zones: 'not-an-array' }),
+    ).toThrow(/failed loadContent/);
+
+    // Registers idempotently, binds createGame host, and forwards metadataWarnings
+    const warnings: string[] = [];
+    const hostFactory = vi.fn(() => ({} as unknown as import('@ai-rpg-engine/core').Engine));
+    const registered = browserMod.registerFromJsonPack(pack, {
+      createGame: hostFactory,
+      gate: { engineVersion: '4.2.0' },
+      onWarning: (w) => warnings.push(w),
+    });
+    expect(registered.needsRuntimeHost).toBeUndefined();
+    expect(typeof registered.createGame).toBe('function');
+    registered.createGame!(42);
+    expect(hostFactory).toHaveBeenCalledWith(expect.objectContaining({ schemaVersion: '5.4.0' }), 42);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('[browser-json-pack]');
+    expect(getPack('browser-json-pack')).toBe(registered);
+
+    // Idempotent second call returns existing entry
+    const again = browserMod.registerFromJsonPack(pack, { gate: { engineVersion: '4.2.0' } });
+    expect(again).toBe(registered);
   });
 });

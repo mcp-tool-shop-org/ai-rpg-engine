@@ -208,72 +208,93 @@
   ],
   "changes": {
     "fileCounts": {
-      "added": 2,
+      "added": 41,
       "assigned": 0,
-      "changed": 198,
+      "changed": 122,
       "moved": 0,
-      "parts": 20,
+      "parts": 21,
       "removed": 0,
       "unassigned": 0
     },
     "items": [
       {
         "kind": "door",
-        "sentence": "CI runs 2 more files than before.",
+        "sentence": "CI runs 12 more files than before.",
         "subjects": [
           ".github/workflows/ci.yml"
         ]
       },
       {
         "kind": "door",
-        "sentence": "Release runs 2 more files than before.",
+        "sentence": "Release runs 12 more files than before.",
         "subjects": [
           ".github/workflows/release.yml"
         ]
       },
       {
         "kind": "landing",
-        "sentence": "packages/cli/ is now also read by packages/cli/src/wave17-visual-polish.test.ts.",
+        "sentence": "packages/ is now also read by packages/starter-fantasy/src/boot-host-e2e.test.ts.",
         "subjects": [
-          "packages/cli/",
-          "packages/cli/src/wave17-visual-polish.test.ts"
+          "packages/",
+          "packages/starter-fantasy/src/boot-host-e2e.test.ts"
         ]
       },
       {
+        "kind": "landing",
+        "sentence": "packages/asset-registry/package.json is now read by packages/content-schema/src/browser-purity.test.ts.",
+        "subjects": [
+          "packages/asset-registry/package.json",
+          "packages/content-schema/src/browser-purity.test.ts"
+        ]
+      },
+      {
+        "kind": "landing",
+        "sentence": "packages/asset-registry/src/browser.ts is now read by packages/content-schema/src/browser-purity.test.ts.",
+        "subjects": [
+          "packages/asset-registry/src/browser.ts",
+          "packages/content-schema/src/browser-purity.test.ts"
+        ]
+      },
+      {
+        "kind": "landing",
+        "sentence": "And 29 more new writers and readers of places.",
+        "subjects": []
+      },
+      {
         "kind": "sequence",
-        "sentence": "In packages/cli/src/bin.ts, `main` gained a step, `sanitizeDiagnosticText`, before `applyGlyphPunctuation`.",
+        "sentence": "In packages/cli/src/bin.ts, `main` gained a step, `isJsonPackPath`, before `some`.",
         "subjects": [
           "packages/cli/src/bin.ts"
         ]
       },
       {
         "kind": "sequence",
-        "sentence": "In packages/cli/src/bin.ts, `main` gained a step, `sanitizeDiagnosticText`, before `applyGlyphPunctuation`.",
+        "sentence": "In packages/cli/src/bin.ts, `main` gained a step, `map`, before `some`.",
         "subjects": [
           "packages/cli/src/bin.ts"
         ]
       },
       {
         "kind": "sequence",
-        "sentence": "In packages/cli/src/bin.ts, `main` gained a step, `applyGlyphPunctuation`, before `sanitizeDiagnosticText`.",
+        "sentence": "In packages/cli/src/bin.ts, `main` gained a step, `some`, before `map`.",
         "subjects": [
           "packages/cli/src/bin.ts"
         ]
       },
       {
         "kind": "sequence",
-        "sentence": "And 5 more changes to the order of work.",
+        "sentence": "And 9 more changes to the order of work.",
         "subjects": []
       },
       {
         "kind": "counts",
-        "sentence": "2 files added and 198 changed content, across 20 parts.",
+        "sentence": "41 files added and 122 changed content, across 21 parts.",
         "subjects": []
       }
     ],
     "since": {
-      "commit": "d1a23b3d7edc97339a649aeee0c6b6e78da7906a",
-      "generatedAt": "2026-12-26T03:24:19.844Z"
+      "commit": "6069a9b794c4161011a5c35f4c7b1df95b1827af",
+      "generatedAt": "2026-12-26T03:50:56.460Z"
     },
     "unchanged": false
   },
@@ -359,9 +380,9 @@
     "Window: 180 days; a pair counts from 10 shared commits, since 62 source files reach 10 revisions; the floor falls to 3 when fewer than 20 do."
   ],
   "changesTogetherWithTests": 12,
-  "commit": "6069a9b794c4161011a5c35f4c7b1df95b1827af",
+  "commit": "d5338e03f2eff9c2638f55bb8c86ab3e200ec3aa",
   "defaultBranch": "main",
-  "derived": "40 parts, mostly TypeScript (859 files), JavaScript (14), GDScript (3), CSS (2) and Astro (1). Work enters through 7 doors; CI and Release each reach 35 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.",
+  "derived": "40 parts, mostly TypeScript (898 files), JavaScript (14), GDScript (3), CSS (2) and Astro (1). Work enters through 7 doors; CI and Release each reach 35 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.",
   "doors": [
     {
       "builds": [
@@ -421,12 +442,12 @@
         {
           "boundary": "cli",
           "depth": 0,
-          "files": 80
+          "files": 85
         },
         {
           "boundary": "content-schema",
           "depth": 0,
-          "files": 26
+          "files": 27
         },
         {
           "boundary": "core",
@@ -456,7 +477,7 @@
         {
           "boundary": "modules",
           "depth": 0,
-          "files": 184
+          "files": 212
         },
         {
           "boundary": "ollama",
@@ -491,7 +512,7 @@
         {
           "boundary": "sidecar",
           "depth": 0,
-          "files": 20
+          "files": 22
         },
         {
           "boundary": "soundpack-core",
@@ -526,7 +547,7 @@
         {
           "boundary": "starter-fantasy",
           "depth": 0,
-          "files": 13
+          "files": 16
         },
         {
           "boundary": "starter-gladiator",
@@ -600,10 +621,10 @@
         "packages/cli/src/c0-reverse-table.test.ts",
         "packages/cli/src/c0-version-skew.test.ts",
         "packages/content-schema/src/ability-pack-validate.test.ts",
+        "packages/content-schema/src/browser-purity.test.ts",
         "packages/content-schema/src/build-catalog.test.ts",
         "packages/content-schema/src/gate-next-major.test.ts",
         "packages/content-schema/src/intake.test.ts",
-        "packages/content-schema/src/json-schema.test.ts",
         "packages/core/src/actions.test.ts",
         "packages/core/src/channels.test.ts",
         "packages/core/src/deserialize-rebind.test.ts",
@@ -656,10 +677,10 @@
         "packages/rumor-system/src/format.test.ts",
         "packages/rumor-system/src/mutations.test.ts",
         "packages/sidecar/src/client.test.ts",
+        "packages/sidecar/src/combat-timeline.test.ts",
         "packages/sidecar/src/felt.test.ts",
         "packages/sidecar/src/framing.test.ts",
         "packages/sidecar/src/gdscript-kit.test.ts",
-        "packages/sidecar/src/serializer.test.ts",
         "packages/soundpack-core/src/authoring.test.ts",
         "packages/soundpack-core/src/cue-map.test.ts",
         "packages/soundpack-core/src/ingest.test.ts",
@@ -685,11 +706,11 @@
         "packages/starter-detective/src/content.test.ts",
         "packages/starter-detective/src/intent-profiles.test.ts",
         "packages/starter-detective/src/perception.test.ts",
+        "packages/starter-fantasy/src/boot-host-e2e.test.ts",
+        "packages/starter-fantasy/src/c2-combat-slice.test.ts",
         "packages/starter-fantasy/src/content-truth.test.ts",
         "packages/starter-fantasy/src/content.test.ts",
-        "packages/starter-fantasy/src/intent-profiles.test.ts",
-        "packages/starter-fantasy/src/json-boot-recipe.test.ts",
-        "packages/starter-fantasy/src/narration.test.ts",
+        "packages/starter-fantasy/src/district-hysteresis.test.ts",
         "packages/starter-gladiator/src/ability-integration.test.ts",
         "packages/starter-gladiator/src/content-truth.test.ts",
         "packages/starter-gladiator/src/content.test.ts",
@@ -730,8 +751,8 @@
         "scripts/gates.test.ts",
         "templates/starter/src/starter.test.ts"
       ],
-      "runsCount": 435,
-      "runsMore": 432,
+      "runsCount": 447,
+      "runsMore": 444,
       "sends": [
         "uploads coverage to Codecov"
       ],
@@ -800,12 +821,12 @@
         {
           "boundary": "cli",
           "depth": 0,
-          "files": 80
+          "files": 85
         },
         {
           "boundary": "content-schema",
           "depth": 0,
-          "files": 26
+          "files": 27
         },
         {
           "boundary": "core",
@@ -835,7 +856,7 @@
         {
           "boundary": "modules",
           "depth": 0,
-          "files": 184
+          "files": 212
         },
         {
           "boundary": "ollama",
@@ -870,7 +891,7 @@
         {
           "boundary": "sidecar",
           "depth": 0,
-          "files": 20
+          "files": 22
         },
         {
           "boundary": "soundpack-core",
@@ -905,7 +926,7 @@
         {
           "boundary": "starter-fantasy",
           "depth": 0,
-          "files": 13
+          "files": 16
         },
         {
           "boundary": "starter-gladiator",
@@ -979,10 +1000,10 @@
         "packages/cli/src/c0-reverse-table.test.ts",
         "packages/cli/src/c0-version-skew.test.ts",
         "packages/content-schema/src/ability-pack-validate.test.ts",
+        "packages/content-schema/src/browser-purity.test.ts",
         "packages/content-schema/src/build-catalog.test.ts",
         "packages/content-schema/src/gate-next-major.test.ts",
         "packages/content-schema/src/intake.test.ts",
-        "packages/content-schema/src/json-schema.test.ts",
         "packages/core/src/actions.test.ts",
         "packages/core/src/channels.test.ts",
         "packages/core/src/deserialize-rebind.test.ts",
@@ -1035,10 +1056,10 @@
         "packages/rumor-system/src/format.test.ts",
         "packages/rumor-system/src/mutations.test.ts",
         "packages/sidecar/src/client.test.ts",
+        "packages/sidecar/src/combat-timeline.test.ts",
         "packages/sidecar/src/felt.test.ts",
         "packages/sidecar/src/framing.test.ts",
         "packages/sidecar/src/gdscript-kit.test.ts",
-        "packages/sidecar/src/serializer.test.ts",
         "packages/soundpack-core/src/authoring.test.ts",
         "packages/soundpack-core/src/cue-map.test.ts",
         "packages/soundpack-core/src/ingest.test.ts",
@@ -1064,11 +1085,11 @@
         "packages/starter-detective/src/content.test.ts",
         "packages/starter-detective/src/intent-profiles.test.ts",
         "packages/starter-detective/src/perception.test.ts",
+        "packages/starter-fantasy/src/boot-host-e2e.test.ts",
+        "packages/starter-fantasy/src/c2-combat-slice.test.ts",
         "packages/starter-fantasy/src/content-truth.test.ts",
         "packages/starter-fantasy/src/content.test.ts",
-        "packages/starter-fantasy/src/intent-profiles.test.ts",
-        "packages/starter-fantasy/src/json-boot-recipe.test.ts",
-        "packages/starter-fantasy/src/narration.test.ts",
+        "packages/starter-fantasy/src/district-hysteresis.test.ts",
         "packages/starter-gladiator/src/ability-integration.test.ts",
         "packages/starter-gladiator/src/content-truth.test.ts",
         "packages/starter-gladiator/src/content.test.ts",
@@ -1109,8 +1130,8 @@
         "scripts/gates.test.ts",
         "templates/starter/src/starter.test.ts"
       ],
-      "runsCount": 435,
-      "runsMore": 432,
+      "runsCount": 447,
+      "runsMore": 444,
       "sends": [
         "publishes workspace packages to npm and a container image (on a run by hand, only with dry_run false)"
       ],
@@ -1221,7 +1242,7 @@
         {
           "boundary": "cli",
           "depth": 0,
-          "files": 22
+          "files": 24
         },
         {
           "boundary": "character-creation",
@@ -1246,7 +1267,7 @@
         {
           "boundary": "modules",
           "depth": 1,
-          "files": 80
+          "files": 88
         },
         {
           "boundary": "terminal-ui",
@@ -1266,7 +1287,7 @@
         {
           "boundary": "sidecar",
           "depth": 2,
-          "files": 9
+          "files": 10
         },
         {
           "boundary": "starter-bounty-hunter",
@@ -1382,7 +1403,7 @@
         {
           "boundary": "modules",
           "depth": 3,
-          "files": 80
+          "files": 88
         },
         {
           "boundary": "core",
@@ -1665,18 +1686,18 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-26T03:50:56.460Z",
+  "generatedAt": "2026-12-26T05:01:28.031Z",
   "limits": [
     "6 imports could not be resolved: `fixtures/verify_state_digest_vectors.gd` imports `res://framing.gd`; `fixtures/verify_state_digest_vectors.gd` imports `res://sidecar_client.gd`; `packages/cli/src/external-pack.ts` imports a path built at run time; and 3 more.",
     "7 writes and 45 reads use paths built at run time and are not named here.",
     "1 write goes to places this repository does not track, so it is not listed as generated.",
-    "10 writes and 135 reads go to a path their caller passes, not to this repository.",
+    "13 writes and 140 reads go to a path their caller passes, not to this repository.",
     "10 writes and 13 reads go to the directory the command is run in or a path their caller passes, not to this repository.",
     "13 writes and 9 reads go to the directory the command is run in, not to this repository.",
-    "7 writes and 3 reads go to a temporary directory, not to this repository.",
+    "8 writes and 3 reads go to a temporary directory, not to this repository.",
     "7 commands are built at run time and not followed, 4 of them in tests.",
-    "CI runs or checks 476 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 476.",
-    "Release runs or checks 476 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 476."
+    "CI runs or checks 488 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 488.",
+    "Release runs or checks 488 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 488."
   ],
   "mainDoor": ".github/workflows/ci.yml",
   "partLabels": {
@@ -1767,12 +1788,24 @@
               "part": "cli",
               "partLabel": "cli",
               "phrase": "`map`"
+            },
+            {
+              "name": "map",
+              "part": "cli",
+              "partLabel": "cli",
+              "phrase": "`map`"
             }
           ],
           "when": "raw === undefined || raw.trim() === '' || raw.startsWith('-…"
         },
         {
           "steps": [
+            {
+              "name": "map",
+              "part": "cli",
+              "partLabel": "cli",
+              "phrase": "`map`"
+            },
             {
               "name": "map",
               "part": "cli",
@@ -1830,47 +1863,10 @@
         {
           "steps": [
             {
-              "name": "find",
-              "part": "cli",
-              "partLabel": "cli",
-              "phrase": "`find`"
-            }
-          ],
-          "when": "slot.gameId"
-        },
-        {
-          "steps": [
-            {
               "name": "glyphsFor",
               "part": "terminal-ui",
               "partLabel": "terminal-ui",
               "phrase": "`glyphsFor`"
-            },
-            {
-              "name": "resolveRenderWidth",
-              "part": "terminal-ui",
-              "partLabel": "terminal-ui",
-              "phrase": "`resolveRenderWidth`"
-            }
-          ],
-          "when": "restorable.length === 1"
-        }
-      ],
-      "entry": "main",
-      "file": "packages/cli/src/bin.ts",
-      "inner": [
-        {
-          "file": "packages/cli/src/external-pack.ts",
-          "name": "loadExternalPack",
-          "part": "cli",
-          "partLabel": "cli",
-          "phrase": "`loadExternalPack`",
-          "steps": [
-            {
-              "name": "readBoundedRegularFileSync",
-              "part": "cli",
-              "partLabel": "cli",
-              "phrase": "`readBoundedRegularFileSync`"
             },
             {
               "name": "sanitizeDiagnosticText",
@@ -1879,10 +1875,72 @@
               "phrase": "`sanitizeDiagnosticText`"
             },
             {
-              "name": "glyphsFor",
+              "name": "applyGlyphPunctuation",
               "part": "terminal-ui",
               "partLabel": "terminal-ui",
-              "phrase": "`glyphsFor`"
+              "phrase": "`applyGlyphPunctuation`"
+            },
+            {
+              "name": "sanitizeDiagnosticText",
+              "part": "content-schema",
+              "partLabel": "content-schema",
+              "phrase": "`sanitizeDiagnosticText`"
+            },
+            {
+              "name": "applyGlyphPunctuation",
+              "part": "terminal-ui",
+              "partLabel": "terminal-ui",
+              "phrase": "`applyGlyphPunctuation`"
+            },
+            {
+              "name": "sanitizeDiagnosticText",
+              "part": "content-schema",
+              "partLabel": "content-schema",
+              "phrase": "`sanitizeDiagnosticText`"
+            }
+          ],
+          "when": "!booted.ok"
+        }
+      ],
+      "entry": "main",
+      "file": "packages/cli/src/bin.ts",
+      "inner": [
+        {
+          "file": "packages/cli/src/content-boot.ts",
+          "name": "bootJsonContentPackFile",
+          "part": "cli",
+          "partLabel": "cli",
+          "phrase": "`bootJsonContentPackFile`",
+          "steps": [
+            {
+              "name": "readBoundedRegularFileSync",
+              "part": "cli",
+              "partLabel": "cli",
+              "phrase": "`readBoundedRegularFileSync`"
+            },
+            {
+              "name": "loadContent",
+              "part": "content-schema",
+              "partLabel": "content-schema",
+              "phrase": "`loadContent`"
+            },
+            {
+              "name": "readBoundedRegularFileSync",
+              "part": "cli",
+              "partLabel": "cli",
+              "phrase": "`readBoundedRegularFileSync`"
+            },
+            {
+              "name": "find",
+              "part": "cli",
+              "partLabel": "cli",
+              "phrase": "`find`"
+            },
+            {
+              "name": "bootContentPack",
+              "part": "modules",
+              "partLabel": "modules",
+              "phrase": "`bootContentPack`"
             }
           ]
         }
@@ -1892,70 +1950,29 @@
       "phrase": "`main`",
       "steps": [
         {
-          "name": "some",
+          "name": "isJsonPackPath",
           "part": "cli",
           "partLabel": "cli",
-          "phrase": "`some`"
+          "phrase": "`isJsonPackPath`"
         },
         {
-          "name": "find",
+          "count": 3,
+          "name": null,
           "part": "cli",
           "partLabel": "cli",
-          "phrase": "`find`"
+          "phrase": "`packs.ts`"
         },
         {
-          "name": "loadExternalPack",
+          "name": "isJsonPackPath",
           "part": "cli",
           "partLabel": "cli",
-          "phrase": "`loadExternalPack`"
+          "phrase": "`isJsonPackPath`"
         },
         {
-          "name": "glyphsFor",
-          "part": "terminal-ui",
-          "partLabel": "terminal-ui",
-          "phrase": "`glyphsFor`"
-        },
-        {
-          "name": "sanitizeDiagnosticText",
-          "part": "content-schema",
-          "partLabel": "content-schema",
-          "phrase": "`sanitizeDiagnosticText`"
-        },
-        {
-          "name": "applyGlyphPunctuation",
-          "part": "terminal-ui",
-          "partLabel": "terminal-ui",
-          "phrase": "`applyGlyphPunctuation`"
-        },
-        {
-          "name": "sanitizeDiagnosticText",
-          "part": "content-schema",
-          "partLabel": "content-schema",
-          "phrase": "`sanitizeDiagnosticText`"
-        },
-        {
-          "name": "applyGlyphPunctuation",
-          "part": "terminal-ui",
-          "partLabel": "terminal-ui",
-          "phrase": "`applyGlyphPunctuation`"
-        },
-        {
-          "name": "sanitizeDiagnosticText",
-          "part": "content-schema",
-          "partLabel": "content-schema",
-          "phrase": "`sanitizeDiagnosticText`"
-        },
-        {
-          "name": "closeReadline",
+          "name": "bootJsonContentPackFile",
           "part": "cli",
           "partLabel": "cli",
-          "phrase": "`closeReadline`"
-        },
-        {
-          "name": "glyphsFor",
-          "part": "terminal-ui",
-          "partLabel": "terminal-ui",
-          "phrase": "`glyphsFor`"
+          "phrase": "`bootJsonContentPackFile`"
         }
       ]
     }
@@ -1974,33 +1991,33 @@
   ],
   "summary": null,
   "summaryFrom": null,
-  "testFiles": 433,
+  "testFiles": 445,
   "testedBy": {
     "asset-registry": 8,
     "audio-director": 3,
     "campaign-memory": 10,
-    "character-creation": 126,
+    "character-creation": 129,
     "character-profile": 13,
-    "cli": 51,
-    "content-schema": 229,
-    "core": 318,
-    "equipment": 182,
+    "cli": 52,
+    "content-schema": 237,
+    "core": 329,
+    "equipment": 185,
     "image-gen": 7,
     "ledger-adapter": 18,
-    "modules": 268,
+    "modules": 278,
     "ollama": 41,
-    "pack-registry": 114,
+    "pack-registry": 116,
     "presentation": 6,
     "rumor-system": 3,
     "scripts": 1,
-    "sidecar": 20,
+    "sidecar": 22,
     "soundpack-core": 8,
     "starter": 3,
     "starter-bounty-hunter": 43,
     "starter-colony": 48,
     "starter-cyberpunk": 53,
     "starter-detective": 49,
-    "starter-fantasy": 62,
+    "starter-fantasy": 64,
     "starter-gladiator": 55,
     "starter-merchant": 50,
     "starter-pirate": 51,
@@ -2008,7 +2025,7 @@
     "starter-vampire": 50,
     "starter-weird-west": 50,
     "starter-zombie": 49,
-    "terminal-ui": 44
+    "terminal-ui": 45
   },
   "testedCodeParts": 33,
   "unnamedWrites": 7,

@@ -39,6 +39,10 @@ export type TradeContext = {
     districtMoodScale?: { scale: number; source: string };
     companionCommerceBonus?: { amount: number; source: string };
   };
+  /** Optional Pillar 3 derived district/zone condition affecting trade scarcity pricing. */
+  districtCondition?: 'intact' | 'strained' | 'occupied' | 'damaged' | 'ruined';
+  /** Optional Pillar 3 wear-derived price multiplier (e.g. 1.0..1.25). */
+  wearMultiplier?: number;
 };
 
 /** Breakdown of all value modifiers */
@@ -66,6 +70,8 @@ export type ValueModifiers = {
    * hand-built TradeContext in the tree keeps its exact arithmetic.
    */
   districtMoodScale?: number;
+  /** Optional Pillar 3 multiplier from Damaged/Ruined/Occupied condition and wearQ. */
+  districtConditionMultiplier?: number;
 };
 
 /** Trade advice categories */
@@ -187,6 +193,23 @@ function computeDistrictProsperity(economy: DistrictEconomy): number {
   return 1.2;
 }
 
+function computeDistrictConditionMultiplier(
+  condition: TradeContext['districtCondition'],
+  wearMultiplier: number | undefined,
+): number | undefined {
+  if (condition === undefined && wearMultiplier === undefined) return undefined;
+  const conditionFactor =
+    condition === 'ruined' ? 1.4
+      : condition === 'damaged' ? 1.25
+        : condition === 'occupied' ? 1.15
+          : condition === 'strained' ? 1.08
+            : 1.0;
+  const wear = typeof wearMultiplier === 'number' && Number.isFinite(wearMultiplier) && wearMultiplier > 0
+    ? wearMultiplier
+    : 1.0;
+  return Math.max(0.75, Math.min(2.0, Math.round(conditionFactor * wear * 100) / 100));
+}
+
 // --- Main Valuation ---
 
 /** Compute an item's contextual value given all trade factors */
@@ -197,6 +220,10 @@ export function computeItemValue(
 ): ItemValueResult {
   const supplyLevel = getSupplyLevel(ctx.districtEconomy, supplyCategory);
   const blackMarketActive = isBlackMarketCondition(ctx.districtEconomy);
+  const districtConditionMultiplier = computeDistrictConditionMultiplier(
+    ctx.districtCondition,
+    ctx.wearMultiplier,
+  );
 
   const modifiers: ValueModifiers = {
     scarcityMultiplier: computeScarcityMultiplier(supplyLevel),
@@ -208,6 +235,9 @@ export function computeItemValue(
     ...(ctx.externalModifiers?.districtMoodScale
       ? { districtMoodScale: ctx.externalModifiers.districtMoodScale.scale }
       : {}),
+    ...(districtConditionMultiplier !== undefined
+      ? { districtConditionMultiplier }
+      : {}),
   };
 
   const rawMult =
@@ -217,7 +247,8 @@ export function computeItemValue(
     modifiers.contrabandPenalty *
     modifiers.districtProsperity *
     modifiers.pressureModifier *
-    (modifiers.districtMoodScale ?? 1);
+    (modifiers.districtMoodScale ?? 1) *
+    (modifiers.districtConditionMultiplier ?? 1);
 
   // The party's commerce bonus is FLAT and applied after the multipliers, on
   // purpose: a percentage would make a trader companion worth nothing on cheap

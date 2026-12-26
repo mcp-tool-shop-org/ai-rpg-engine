@@ -188,6 +188,13 @@ export type ServerCapabilities = {
    * SpeakerCue + UiEffects. Presentation-only; never hashed.
    */
   audio?: boolean;
+  /**
+   * Echoed when the client requested `combatTimeline`. Snapshot, submitAction,
+   * advance, and `sim/tick` carry a read-only `combatTimeline` projection of
+   * active telegraphs, interruptions, shields, and Break-stun states.
+   * Presentation-only; never hashed.
+   */
+  combatTimeline?: boolean;
 };
 
 export type ClientCapabilities = {
@@ -219,6 +226,12 @@ export type ClientCapabilities = {
    * existing exact-match results stay stable.
    */
   audio?: boolean;
+  /**
+   * Request the read-only C2 combatTimeline projection on snapshot,
+   * submitAction, advance, and `sim/tick`. Default omitted so existing
+   * exact-match results stay stable.
+   */
+  combatTimeline?: boolean;
 };
 
 /**
@@ -399,6 +412,11 @@ export type TickNotification = {
    * negotiated `capabilities.audio`. Never hashed.
    */
   felt?: FeltPayload;
+  /**
+   * Read-only C2 combat timeline projection for this tick. Present only when
+   * this session negotiated `capabilities.combatTimeline`. Never hashed.
+   */
+  combatTimeline?: CombatTimelineSummary;
 };
 
 /**
@@ -438,6 +456,11 @@ export type SnapshotResult = {
   snapshotSeq: number;
   /** The whole world (or a projection), as a delta from an EMPTY baseline. */
   delta: StatePatch[];
+  /**
+   * Read-only C2 combat timeline projection. Present only when this session
+   * negotiated `capabilities.combatTimeline`. Never hashed.
+   */
+  combatTimeline?: CombatTimelineSummary;
 };
 
 export type SubmitActionResult = {
@@ -453,6 +476,12 @@ export type SubmitActionResult = {
    * is off, so existing exact-match clients stay byte-stable.
    */
   felt?: FeltPayload;
+  /**
+   * Read-only C2 combat timeline projection for the committed turn. Present
+   * only when this session negotiated `capabilities.combatTimeline`. Omitted
+   * when off; never hashed.
+   */
+  combatTimeline?: CombatTimelineSummary;
 };
 
 /** One scheduled cue for a renderer that owns speakers. */
@@ -483,11 +512,59 @@ export type FeltUiEffect = {
 /**
  * One composed beat for a felt client. `audio` is the cue-id contract;
  * `speaker` is the spoken line exactly once; `uiEffects` is the lie budget.
+ * `tone`, `urgency`, and `interruptibility` are additive narration signals
+ * (RFC 9413 tolerant-out; never hashed).
  */
 export type FeltPayload = {
   audio: FeltAudioCommand[];
   speaker?: FeltSpeaker;
   uiEffects?: FeltUiEffect[];
+  tone?: string;
+  urgency?: string;
+  interruptibility?: string;
+};
+
+export type CombatTimelineTelegraphWire = {
+  intentId: string;
+  actorId: string;
+  label: string;
+  targetIds: string[];
+  countdown: number;
+  interruptTags: string[];
+  damageMultiplierQ?: number;
+};
+
+export type CombatTimelineInterruptedWire = {
+  intentId: string;
+  targetId: string;
+  byActorId: string;
+  label: string;
+  matchedTag: string;
+  tick: number;
+};
+
+export type CombatTimelineShieldWire = {
+  current: number;
+  max: number;
+  weaknesses: string[];
+};
+
+export type CombatTimelineBrokenWire = {
+  stunTurnsRemaining: number;
+  brokenAtTick: number;
+  restoreShieldTo: number;
+};
+
+/**
+ * Presentation-only, read-only projection of C2 combat state (telegraphs,
+ * interruptions, shields, and Break-stun states). Present only when the
+ * session negotiated `capabilities.combatTimeline`. Never hashed.
+ */
+export type CombatTimelineSummary = {
+  activeTelegraphs: Record<string, CombatTimelineTelegraphWire>;
+  interruptedTelegraphs: CombatTimelineInterruptedWire[];
+  shieldStates: Record<string, CombatTimelineShieldWire>;
+  brokenEntities: Record<string, CombatTimelineBrokenWire>;
 };
 
 export type PreviewResult = {

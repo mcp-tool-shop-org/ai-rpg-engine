@@ -33,8 +33,9 @@
 import type { Engine } from '@ai-rpg-engine/core';
 
 /**
- * Strip every zone's `entryGate` from a booted world, and return how many were
- * removed.
+ * Strip every zone's `entryGate` and directed `edgeGates` from a booted world,
+ * materialize any conditional entity placements staged onto
+ * `world.modules['world-spawns']`, and return how many gates were opened.
  *
  * Callers assert on the count when they want to be sure the fixture still
  * authors gates — a helper that silently removed nothing would let a probe pass
@@ -46,6 +47,27 @@ export function openAllGates(engine: Engine): number {
     if (zone.entryGate !== undefined) {
       delete zone.entryGate;
       removed++;
+    }
+    if (zone.edgeGates !== undefined) {
+      removed += Object.keys(zone.edgeGates).length;
+      delete zone.edgeGates;
+    }
+  }
+  const spawns = engine.world.modules['world-spawns'] as
+    | { pendingEntities?: Array<{ entityId: string; zoneId: string; spawned?: boolean }>; pendingItems?: unknown[] }
+    | undefined;
+  if (spawns && Array.isArray(spawns.pendingEntities)) {
+    for (const pending of spawns.pendingEntities) {
+      const target = engine.world.entities[pending.entityId];
+      if (target && !pending.spawned) {
+        target.zoneId = pending.zoneId;
+        pending.spawned = true;
+        removed++;
+      }
+    }
+    spawns.pendingEntities = [];
+    if (!Array.isArray(spawns.pendingItems) || spawns.pendingItems.length === 0) {
+      delete engine.world.modules['world-spawns'];
     }
   }
   return removed;

@@ -198,10 +198,14 @@ describe('C3/P2 — a HARD gate refuses the move, and says why', () => {
 
   it('RED: an UNGATED move is never refused', () => {
     // The instrument's own failure mode, checked. If ungated moves also refused,
-    // "the gate refused" would be evidence of nothing.
+    // "the gate refused" would be evidence of nothing. The C0 fixture authors
+    // both a destination entryGate on vault and a directed exit condition on
+    // yard -> vault, so opening the passage clears both.
     const engine = bootWithExport();
     const zone = engine.world.zones[GATED.vault] as ZoneState;
+    const yard = engine.world.zones[GATED.yard] as ZoneState;
     delete zone.entryGate;
+    delete yard.edgeGates;
     const r = attemptMove(engine, GATED.yard, GATED.vault);
     expect(r.refused).toBe(false);
     expect(r.warned).toBe(false);

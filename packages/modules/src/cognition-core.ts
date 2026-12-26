@@ -11,10 +11,9 @@ import type {
 } from '@ai-rpg-engine/core';
 import { genId } from '@ai-rpg-engine/core';
 import { hasStatus, applyStatus } from './status-core.js';
-import { COMBAT_STATES } from './combat-core.js';
+import { COMBAT_STATES } from './state-keys.js';
 import { affiliationOf } from './targeting.js';
-import { hazardBlocksEntry } from './hazard-interpreter.js';
-import { evaluateConditions } from './condition-eval.js';
+import { checkZoneEntry, getTraversableExits } from './movement-gate.js';
 import { WorldBindingRegistry } from './world-binding.js';
 
 // --- Knowledge Model ---
@@ -1006,15 +1005,13 @@ export const passiveProfile: IntentProfile = {
   },
 };
 
-function canFollowerEnterZone(world: WorldState, zoneId: string, entity: EntityState): boolean {
-  const zone = world.zones[zoneId];
-  if (!zone) return false;
-  if (zone.entryGate?.mode === 'hard') {
-    const { met } = evaluateConditions(zone.entryGate.conditions ?? [], world, entity.id);
-    if (!met) return false;
-  }
-  if (hazardBlocksEntry(world, zoneId, entity).blocked) return false;
-  return true;
+function canFollowerEnterZone(
+  world: WorldState,
+  fromZoneId: string,
+  zoneId: string,
+  entity: EntityState,
+): boolean {
+  return checkZoneEntry(world, fromZoneId, zoneId, entity, { enforceHazards: true }).allowed;
 }
 
 function findNextStepTowardZone(
@@ -1031,7 +1028,7 @@ function findNextStepTowardZone(
 
   for (const neighbor of start.neighbors) {
     if (!world.zones[neighbor] || visited.has(neighbor)) continue;
-    if (entity && !canFollowerEnterZone(world, neighbor, entity)) continue;
+    if (entity && !canFollowerEnterZone(world, fromZoneId, neighbor, entity)) continue;
     if (neighbor === toZoneId) return neighbor;
     visited.add(neighbor);
     queue.push({ zoneId: neighbor, firstStep: neighbor });
@@ -1042,7 +1039,7 @@ function findNextStepTowardZone(
     const zone = world.zones[current.zoneId];
     for (const neighbor of zone.neighbors) {
       if (!world.zones[neighbor] || visited.has(neighbor)) continue;
-      if (entity && !canFollowerEnterZone(world, neighbor, entity)) continue;
+      if (entity && !canFollowerEnterZone(world, current.zoneId, neighbor, entity)) continue;
       if (neighbor === toZoneId) return current.firstStep;
       visited.add(neighbor);
       queue.push({ zoneId: neighbor, firstStep: current.firstStep });
@@ -1068,7 +1065,7 @@ export const followerProfile: IntentProfile = {
     // Fleeing entities can only disengage — suppress all other intents
     if (hasStatus(entity, COMBAT_STATES.FLEEING)) {
       const zoneState = world.zones[zone ?? ''];
-      if (zoneState?.neighbors.length) {
+      if (getTraversableExits(world, zoneState, entity, { enforceHazards: true }).length > 0) {
         options.push({
           verb: 'disengage',
           priority: 100,

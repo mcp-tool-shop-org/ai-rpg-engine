@@ -159,27 +159,51 @@ describe('handleSlashCommand — /experiment-run + /experiment-sweep NaN guards 
     expect(logged).not.toContain('NaN');
   });
 
-  it('/experiment-sweep with a valid range still sweeps', async () => {
+  it('/experiment-sweep with a valid range executes runParameterSweep and prints formatted results (F-d3a8b565)', async () => {
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const engine = createChatEngine({
+      client: mockClient(),
+      projectRoot: '/fake/project-root',
+      replayProducer: (seed, overrides) => JSON.stringify({
+        ticks: [{ tick: 0, metrics: { alertPressure: Number(overrides?.rumorClarity ?? 0.3) + seed * 0.01 } }],
+        metadata: { source: 'simulation', provenance: 'simulation', seed, tickLimit: 1, syntheticFallback: false },
+      }),
+    });
     const result = await handleSlashCommand(
-      '/experiment-sweep rumorClarity 0.4 0.8 0.2',
-      makeEngine(), createTranscript(null), '/fake/project-root', false,
+      '/experiment-sweep rumorClarity 0.4 0.8 0.2 --runs 2',
+      engine, createTranscript(null), '/fake/project-root', false,
     );
     expect(result).toBe('handled');
     const logged = logSpy.mock.calls.flat().join('\n');
     expect(logged).toContain('Sweep: rumorClarity from 0.4 to 0.8 step 0.2');
+    expect(logged).toContain('Parameter Sweep: rumorClarity');
+    expect(logged).toContain('Points: 3');
     expect(logged).not.toContain('Usage: /experiment-sweep');
+    expect(logged).not.toContain('Use the sweep runner API');
   });
 
-  it('/experiment-sweep with a tiny step is capped, never millions of points', async () => {
+  it('/experiment-sweep with step <= 0 shows usage and rejects cleanly (F-d3a8b565)', async () => {
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     const result = await handleSlashCommand(
-      '/experiment-sweep rumorClarity 0 1 1e-8',
+      '/experiment-sweep rumorClarity 0.4 0.8 0',
+      makeEngine(), createTranscript(null), '/fake/project-root', false,
+    );
+    expect(result).toBe('handled');
+    const logged = logSpy.mock.calls.flat().join('\n');
+    expect(logged).toContain('Usage: /experiment-sweep');
+    expect(logged).toContain('positive');
+  });
+
+  it('/experiment-sweep with a tiny step is capped in --dry-run, never millions of points', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const result = await handleSlashCommand(
+      '/experiment-sweep rumorClarity 0 1 1e-8 --dry-run',
       makeEngine(), createTranscript(null), '/fake/project-root', false,
     );
     expect(result).toBe('handled');
     const logged = logSpy.mock.calls.flat().join('\n');
     expect(logged).toContain(`(${MAX_EXPERIMENT_RUNS} points)`);
+    expect(logged).toContain('Dry-run preview:');
     expect(logged).not.toMatch(/\(\d{6,} points\)/);
   });
 });
@@ -1178,6 +1202,78 @@ describe('chat-shell Wave 17 Stage D regressions', () => {
       const out = logSpy.mock.calls.flat().join('\n');
       expect(out, `alias "/${alias}" must not hit Unknown command`).not.toContain('Unknown command:');
       logSpy.mockRestore();
+    }
+  });
+
+  it('F-f0574910: /analyze-balance persists engine.lastAnalysis so /tune-bundles, /findings, and /studio see it', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const engine = makeEngine();
+    const transcript = createTranscript(null);
+    const replay = JSON.stringify(
+      Array.from({ length: 20 }, (_, i) => ({
+        tick: i,
+        metrics: { alertPressure: 0.1 },
+      })),
+    );
+
+    expect(engine.lastAnalysis).toBeNull();
+    await handleSlashCommand(`/analyze-balance ${replay}`, engine, transcript, '/fake/project-root', false);
+    expect(engine.lastAnalysis).not.toBeNull();
+    expect(engine.lastAnalysis!.findings.some((f) => f.code === 'DIFFICULTY_FLAT')).toBe(true);
+
+    // /tune-bundles should now use engine.lastAnalysis instead of saying "No analysis available"
+    logSpy.mockClear();
+    await handleSlashCommand('/tune-bundles', engine, transcript, '/fake/project-root', false);
+    const bundlesOut = logSpy.mock.calls.flat().join('\n');
+    expect(bundlesOut).not.toContain('No analysis available');
+
+    // /findings should now surface the balance finding
+    logSpy.mockClear();
+    await handleSlashCommand('/findings', engine, transcript, '/fake/project-root', false);
+    const findingsOut = logSpy.mock.calls.flat().join('\n');
+    expect(findingsOut).toContain('DIFFICULTY_FLAT');
+  });
+
+  it('F-f0574910: /analyze-balance and /experiment-run support --content, --ticks, --seed, --allow-synthetic with strict validation', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'chat-w20-flags-'));
+    try {
+      const { mkdir } = await import('node:fs/promises');
+      await mkdir(join(root, 'content'), { recursive: true });
+      await writeFile(join(root, 'content', 'pack.json'), JSON.stringify({
+        meta: { id: 'flag-pack', name: 'Flag Pack' },
+        zones: [{ id: 'square', name: 'Square', tags: [], neighbors: [], light: 0.8 }],
+        entities: [{ id: 'player', type: 'player', name: 'Hero', tags: ['player'], baseStats: { vigor: 5 }, baseResources: { hp: 20, maxHp: 20 } }],
+        placements: [{ entityId: 'player', zoneId: 'square' }],
+      }), 'utf-8');
+
+      // Invalid flags rejected strictly
+      for (const bad of ['/analyze-balance --ticks abc', '/analyze-balance --ticks 0', '/analyze-balance --seed -1', '/experiment-run 3 --ticks nope']) {
+        const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+        await handleSlashCommand(bad, makeEngine(root), createTranscript(null), root, false);
+        const out = logSpy.mock.calls.flat().join('\n');
+        expect(out, `expected usage for "${bad}"`).toContain('Usage:');
+        logSpy.mockRestore();
+      }
+
+      // Valid live /analyze-balance targeting project pack without pasting replay JSON
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const engine = makeEngine(root);
+      await handleSlashCommand('/analyze-balance --content content/pack.json --ticks 6 --seed 4', engine, createTranscript(null), root, false);
+      expect(engine.lastAnalysis).not.toBeNull();
+      expect(engine.lastAnalysis!.metrics.totalTicks).toBe(6);
+      logSpy.mockRestore();
+
+      // Valid /experiment-run with --content, --ticks, --seed
+      const expSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      await handleSlashCommand('/experiment-run 2 flagged --content content/pack.json --ticks 5 --seed 7', engine, createTranscript(null), root, false);
+      expect(engine.lastExperiment).not.toBeNull();
+      expect(engine.lastExperiment!.spec.tickLimit).toBe(5);
+      expect(engine.lastExperiment!.spec.seedStart).toBe(7);
+      expect(engine.lastExperiment!.completedRuns).toBe(2);
+      expect(engine.lastExperiment!.provenance?.packId).toBe('flag-pack');
+      expSpy.mockRestore();
+    } finally {
+      await rm(root, { recursive: true, force: true });
     }
   });
 });

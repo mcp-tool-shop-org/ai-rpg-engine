@@ -171,3 +171,41 @@ Districts should feel inhabited, not spreadsheet-heavy. The system achieves this
 - **Baseline-seeking decay** — districts recover naturally, making player/NPC impact visible as deviation from equilibrium
 
 The goal is not municipal simulation — it is atmospheric consequence.
+
+---
+
+## Fixed-Point Dynamics & Hysteresis (v4.2.0)
+
+Legacy v4.1 worlds keep byte-identical floating-point district ticks by default. Worlds that opt into `districtDynamicsVersion: 2` on `createDistrictCore` (or `buildWorldStack` / `bootContentPack`) activate integer fixed-point `q1e6` dynamics (`1_000_000 = 1.0`) persisted directly inside `world.modules['district-core']` (zero duplicate root `WorldState` fields):
+
+```typescript
+import { createDistrictCore } from '@ai-rpg-engine/modules/districts';
+
+const districtsModule = createDistrictCore({
+  districts: myDistricts,
+  districtDynamicsVersion: 2,
+});
+```
+
+### Fixed-Point Scalars (`q1e6`)
+
+| Field | Scale | Meaning |
+|-------|-------|---------|
+| `pressureQ` | `0..1_000_000` | Rational district pressure accrued from combat, defeats, and active world pressures |
+| `wearQ` | `0..1_000_000` | Cumulative physical and social wear; feeds `Damaged` / `Ruined` / `Occupied` zone condition transitions |
+| `effectiveStabilityQ` | `0..1_000_000` | Unified stability reconciling `district_<id>_safety` globals and `0–10` / `0–100` `stabilityScale` |
+| `dwellRounds` | integer `>= 0` | Per-candidate Schmitt-trigger dwell counter guarding state transitions |
+
+All transitions use exact integer arithmetic so cross-runtime replays (Node, browser, Godot digest verification) produce identical state hashes with zero IEEE-754 rounding drift.
+
+### Schmitt-Trigger Hysteresis Deadband
+
+Without hysteresis, a metric hovering near a boundary (e.g. alert crossing `30` -> `29` -> `30` on adjacent ticks) causes single-tick descriptor and zone-condition flapping. Under `districtDynamicsVersion: 2`, candidate transitions must remain past the entry threshold for `dwellRounds` consecutive ticks before committing, and recovery requires clearing the deadband margin on the opposite side:
+
+| Condition Band | Entry Signal | Deadband Guard | Downstream Effect |
+|----------------|--------------|----------------|-------------------|
+| **Damaged** | Sustained elevated `pressureQ` / `wearQ` | Requires consecutive `dwellRounds` above threshold | Modulates `tickDistrictEconomy` supply recovery and `computeItemValue` trade pricing |
+| **Ruined** | Severe cumulative `wearQ` and collapsed `effectiveStabilityQ` | Requires dwell confirmation beyond Damaged | Accelerates scarcity decay and raises district trade friction |
+| **Occupied** | Hostile faction dominance + high `pressureQ` | Held until control/pressure clears recovery margin | Shifts zone condition, narrator mood hints, and leverage costs |
+
+`zoneStateCore` (included in `buildWorldStack`) reads these `q1e6` district dynamics automatically in `deriveZoneConditionWithReason`, and `world-tick` forwards the unified `0–100` effective stability and wear multiplier into `economy-core` and `trade-value`.

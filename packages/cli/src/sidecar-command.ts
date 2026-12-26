@@ -12,25 +12,22 @@
 // a verb, which v3.6 learned by shipping a probe that could never have seen it.
 
 import { startStdioServer, startSocketServer, type PackIntakeSummary } from '@ai-rpg-engine/sidecar';
+import { sanitizeDiagnosticText } from '@ai-rpg-engine/content-schema';
 import {
-  applyContentPack,
-  loadContentFromFile,
-  sanitizeDiagnosticText,
-  type GateContext,
-} from '@ai-rpg-engine/content-schema';
-import {
-  createStandardChannels,
-  getRegisteredIntentProfiles,
   modifyDistrictMetric,
   emitZoneEnteredForPlacement,
 } from '@ai-rpg-engine/modules';
-import type { WorldState } from '@ai-rpg-engine/core';
+import type { Engine, WorldState } from '@ai-rpg-engine/core';
 import { applyGlyphPunctuation, glyphsFor } from '@ai-rpg-engine/terminal-ui';
 import { allPacks } from './packs.js';
 import { runHostileRound } from './bin.js';
-import { MANIFEST_MAX_BYTES, readBoundedRegularFileSync } from './bounded-read.js';
 import { ENGINE_VERSION } from './engine-version.js';
 import { loadExternalPack, PackLoadError, type LoadedPack } from './external-pack.js';
+import {
+  applyJsonContentPackToHostEngine,
+  bootJsonContentPackFile,
+  isJsonPackPath,
+} from './content-boot.js';
 
 /** One value-flag: space form (`--flag value`) or equals form (`--flag=value`). */
 type FlagRead = {
@@ -381,7 +378,9 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
     return 1;
   }
 
-  if (manifest.present && !content.present) {
+  const standaloneJsonPack = isJsonPackPath(packId);
+
+  if (manifest.present && !content.present && !standaloneJsonPack) {
     error(`${g.errorMark} [SIDECAR_MANIFEST_WITHOUT_CONTENT] --manifest requires --content <pack.json>.`);
     error('  Hint: pass --content <pack.json> --manifest <manifest.json>, or omit --manifest.');
     return 1;
@@ -412,181 +411,155 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
     }
   }
 
-  // Bundled id first. Only call loadExternalPack when the token actually looks
-  // like a filesystem path so a typo in a pack id never executes code from cwd.
+  // Bundled id first. When the positional is a `.json` ContentPack, boot it
+  // directly via `@ai-rpg-engine/modules/host` (`bootContentPack`) through our
+  // shared `content-boot.ts` adapter. Otherwise only call `loadExternalPack`
+  // when the token looks like a filesystem path so a typo in a pack id never
+  // executes code from cwd.
   let pack: LoadedPack | undefined = allPacks.find((p) => p.meta.id === packId);
-  if (!pack) {
-    if (!looksLikePath(packId)) {
-      error(`${g.errorMark} [SIDECAR_PACK_UNKNOWN] No pack "${packId}".`);
-      error(`  Available: ${allPacks.map((p) => p.meta.id).join(', ')}`);
-      error('  Hint: pass a bundled id, or sidecar <path> (e.g. ./my-pack) for a scaffolded module.');
-      return 1;
-    }
-    try {
-      pack = await loadExternalPack(packId);
-    } catch (err) {
-      if (err instanceof PackLoadError) {
-        error(`${g.errorMark} [SIDECAR_PACK_UNKNOWN] No pack "${packId}".`);
-        error(`  Hint: sidecar <path> loads a scaffolded module the same way run [path] / replay --pack do.`);
-        error(`  ${err.message}`);
-        error(`  Hint: ${err.hint}`);
-        return 1;
-      }
-      throw err;
-    }
-  }
-
-  const engine = pack.createGame(seedValue);
-  const loaded = { meta: pack.meta, createGame: pack.createGame };
-
-  // ── Authored content into the booted world ──────────────────────────────────
-  //
-  // C1 settled the boot contract on evidence: a pack stays a FUNCTION, and
-  // declarative content is routed INTO the world that code builds. It built
-  // `applyContentPack` for exactly that and proved it in tests — and until now
-  // nothing in production ever called it. C4 is the reason it exists: a diorama that
-  // could only render a bundled starter would make the whole authoring layer
-  // invisible, which is the gap C0 measured in the first place.
-  //
-  // `applyContentPack` runs the four-check load gate BEFORE any mutation, so a pack
-  // claiming the wrong engine version, naming a module this engine never registered,
-  // carrying an unknown top-level key, or failing its content hash is refused here
-  // rather than half-applied. And `dropped` is reported rather than swallowed: C0's
-  // headline failure was not that data was lost, it was that data was lost SILENTLY
-  // while an instrument reported 100% lossless.
-  //
-  // F-c6ff0f97: declared outside the block (like `cue` below) so its value
-  // survives to the serverOptions construction further down. Stays
-  // undefined when --content is never passed, or when nothing was dropped
-  // or advised — a JSON-RPC client sees no `packIntake` field at all rather
-  // than an empty-but-present one (matches the pack keys' own byte-absent
-  // convention elsewhere in this engine).
+  let engine: Engine;
   let packIntakeSummary: PackIntakeSummary | undefined;
-  if (contentRaw !== undefined) {
-    const load = loadContentFromFile(contentRaw);
-    if (!load.ok) {
-      error(`${g.errorMark} [SIDECAR_CONTENT_INVALID] ${load.summary}`);
-      for (const e of load.errors) error(`  ${e.path}: ${e.message}`);
+  let startAlreadyApplied = false;
+
+  if (!pack && standaloneJsonPack) {
+    if (contentRaw !== undefined) {
+      error(`${g.errorMark} [SIDECAR_CONTENT_INVALID] Cannot combine a JSON ContentPack positional with --content.`);
+      error('  Hint: pass either `sidecar <pack.json>` or `sidecar <host-pack> --content <pack.json>`.');
       return 1;
     }
-
-    // ⚠ THE GATE IS OPT-IN, and forgetting to opt in is silent. `applyContentPack`
-    // runs the four checks only `if (options.gate)` (intake.ts:403). The first version
-    // of this command passed no gate while its own help text promised "the four-check
-    // load gate runs BEFORE any mutation" — a documented gate that executed nothing,
-    // measured by giving it a pack with a nonsense top-level key and watching it load
-    // clean. That is the studio's named `gates_verify_reality_not_attestation` failure,
-    // committed by the person who had just written the sentence.
-    //
-    // `registeredModuleIds` comes from the ENGINE, not from a catalog: resolution
-    // against reality is what kills C0's phantom nine and what lets a pack ship its own
-    // module without being wrongly refused.
-    if (!manifest.present) {
-      error(`${g.errorMark} [SIDECAR_MANIFEST_REQUIRED] --content requires --manifest <manifest.json>.`);
-      error('  Hint: the four-check load gate cannot verify engine-version, module-ids, or content-hash without the exporter\'s sibling manifest.');
-      return 1;
-    }
-
-    let gateManifest: GateContext['manifest'];
-    try {
-      const parsed: unknown = JSON.parse(readBoundedRegularFileSync(manifest.raw!, MANIFEST_MAX_BYTES));
-      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        error(`${g.errorMark} [SIDECAR_MANIFEST_INVALID] "${manifest.raw}" is not a JSON object.`);
-        return 1;
-      }
-      gateManifest = parsed as GateContext['manifest'];
-    } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
-      error(`${g.errorMark} [SIDECAR_MANIFEST_INVALID] could not read "${manifest.raw}": ${reason}`);
-      error('  Hint: point --manifest at the manifest.json the exporter wrote next to the content pack.');
-      return 1;
-    }
-
-    const applied = applyContentPack(engine, load.pack, {
-      channels: createStandardChannels(),
-      profiles: getRegisteredIntentProfiles(engine),
+    const booted = bootJsonContentPackFile(packId, {
+      seed: seedValue,
+      manifestPath: manifest.present ? manifest.raw : undefined,
+      startZoneId: start.present ? start.raw : undefined,
       unresolvedAiProfile: unresolvedAiProfilePolicy,
-      gate: {
-        engineVersion: ENGINE_VERSION,
-        registeredModuleIds: engine.moduleManager.getModules().map((m) => m.id),
-        manifest: gateManifest,
-      },
+      emitInitialZoneEntry: true,
     });
-    if (!applied.ok) {
-      error(`${g.errorMark} [SIDECAR_CONTENT_REFUSED] the content pack was refused.`);
-      // The gate's `report` is the diff-style "expected / actual / what to do" C1
-      // built, and it is where the offending KEY, VERSION or MODULE ID is actually
-      // named. `errors[]` keeps only message+hint — the conversion drops `expected`
-      // and `actual` — so a first version of this printed a refusal that never said
-      // WHAT was wrong. Printing the report first is the difference between a
-      // refusal and a usable one.
-      if (applied.gate?.report) {
-        for (const line of applied.gate.report.split('\n')) error(`  ${line}`);
+    if (!booted.ok) {
+      const codeMap: Record<typeof booted.code, string> = {
+        CONTENT_INVALID: 'SIDECAR_CONTENT_INVALID',
+        MANIFEST_REQUIRED: 'SIDECAR_MANIFEST_REQUIRED',
+        MANIFEST_INVALID: 'SIDECAR_MANIFEST_INVALID',
+        HOST_PACK_UNKNOWN: 'SIDECAR_PACK_UNKNOWN',
+        CONTENT_REFUSED: 'SIDECAR_CONTENT_REFUSED',
+        START_UNKNOWN_ZONE: 'SIDECAR_START_UNKNOWN_ZONE',
+      };
+      error(`${g.errorMark} [${codeMap[booted.code]}] ${booted.message}`);
+      if (booted.gateReport) {
+        for (const line of booted.gateReport.split('\n')) error(`  ${line}`);
       }
-      for (const e of applied.errors) error(`  ${e.path}: ${e.message}`);
+      if (booted.errors) {
+        for (const e of booted.errors) error(`  ${e.path}: ${e.message}`);
+      }
+      if (booted.availableZones) {
+        error(`  Zones: ${booted.availableZones.join(', ')}`);
+      } else if (booted.hint) {
+        error(`  Hint: ${booted.hint}`);
+      }
       return 1;
     }
-
-    const counts = Object.entries(applied.applied)
+    pack = booted.loadedPack;
+    engine = booted.booted.engine;
+    packIntakeSummary = booted.packIntakeSummary;
+    startAlreadyApplied = start.present;
+    const appliedCounts = Object.entries(booted.booted.intake.applied)
       .map(([k, n]) => `${k}=${n}`)
       .join(' ');
-    error(`[sidecar] applied ${contentRaw}${counts ? ` (${counts})` : ''}`);
-    // Dropped fields, advisories, and warn-mode profile warnings are all announced on stderr.
-    for (const d of applied.dropped) error(`[sidecar] dropped ${d.path}: ${d.reason} ${g.emDash} ${d.detail}`);
-    for (const a of applied.advisories) error(`[sidecar] advisory ${a.path}: ${a.message}`);
-    for (const w of applied.warnings) error(`[sidecar] warning [${w.code}] ${w.path}: ${w.message}`);
-
-    // F-c6ff0f97: the same signal, structured, for a JSON-RPC client — 1:1
-    // field mapping off applied.dropped / applied.advisories / applied.warnings.
-    if (applied.dropped.length > 0 || applied.advisories.length > 0 || applied.warnings.length > 0) {
-      packIntakeSummary = {
-        dropped: applied.dropped.map((d) => ({ path: d.path, reason: d.reason, detail: d.detail })),
-        advisories: applied.advisories.map((a) => ({ path: a.path, message: a.message })),
-        ...(applied.warnings.length > 0
-          ? {
-              warnings: applied.warnings.map((w) => ({
-                code: w.code,
-                path: w.path,
-                ...(w.entityId !== undefined ? { entityId: w.entityId } : {}),
-                ...(w.profileId !== undefined ? { profileId: w.profileId } : {}),
-                message: w.message,
-              })),
-            }
-          : {}),
-      };
+    error(`[sidecar] applied ${packId}${appliedCounts ? ` (${appliedCounts})` : ''}`);
+    for (const d of booted.booted.intake.dropped) {
+      error(`[sidecar] dropped ${d.path}: ${d.reason} ${g.emDash} ${d.detail}`);
+    }
+    for (const a of booted.booted.intake.advisories) {
+      error(`[sidecar] advisory ${a.path}: ${a.message}`);
+    }
+    for (const w of booted.booted.intake.warnings) {
+      error(`[sidecar] warning [${w.code}] ${w.path}: ${w.message}`);
+    }
+    if (start.present && start.raw) {
+      error(`[sidecar] player starts in ${start.raw}`);
+    }
+  } else {
+    if (!pack) {
+      if (!looksLikePath(packId)) {
+        error(`${g.errorMark} [SIDECAR_PACK_UNKNOWN] No pack "${packId}".`);
+        error(`  Available: ${allPacks.map((p) => p.meta.id).join(', ')}`);
+        error('  Hint: pass a bundled id, or sidecar <path> (e.g. ./my-pack) for a scaffolded module.');
+        return 1;
+      }
+      try {
+        pack = await loadExternalPack(packId);
+      } catch (err) {
+        if (err instanceof PackLoadError) {
+          error(`${g.errorMark} [SIDECAR_PACK_UNKNOWN] No pack "${packId}".`);
+          error(`  Hint: sidecar <path> loads a scaffolded module the same way run [path] / replay --pack do.`);
+          error(`  ${err.message}`);
+          error(`  Hint: ${err.hint}`);
+          return 1;
+        }
+        throw err;
+      }
     }
 
-    // Authored zones merge into the host graph and the two are not connected.
-    // Applying without --start leaves the player in the host opening zone.
-    const authoredZoneIds = (Array.isArray(load.pack.zones) ? load.pack.zones : [])
-      .map((z) => (z && typeof z === 'object' && typeof (z as { id?: unknown }).id === 'string'
-        ? (z as { id: string }).id
-        : null))
-      .filter((id): id is string => id !== null);
-    if ((applied.applied.zones ?? 0) > 0 && !start.present) {
-      error(`${g.errorMark} [SIDECAR_START_REQUIRED] --content applied authored zones but --start was not given.`);
-      error(`  Zones: ${authoredZoneIds.join(', ')}`);
-      error('  Hint: pass --start <zone-id> so the player stands in the authored world (the graphs are not connected).');
-      return 1;
+    engine = pack.createGame(seedValue);
+
+    // ── Authored content into the booted world ────────────────────────────────
+    //
+    // Shared bounded-read + gate + 1:1 PackIntakeSummary pipeline via
+    // `content-boot.ts` (`applyJsonContentPackToHostEngine`).
+    if (contentRaw !== undefined) {
+      const intake = applyJsonContentPackToHostEngine(engine, contentRaw, {
+        manifestPath: manifest.present ? manifest.raw : undefined,
+        unresolvedAiProfile: unresolvedAiProfilePolicy,
+      });
+      if (!intake.ok) {
+        const codeMap: Record<typeof intake.code, string> = {
+          CONTENT_INVALID: 'SIDECAR_CONTENT_INVALID',
+          MANIFEST_REQUIRED: 'SIDECAR_MANIFEST_REQUIRED',
+          MANIFEST_INVALID: 'SIDECAR_MANIFEST_INVALID',
+          CONTENT_REFUSED: 'SIDECAR_CONTENT_REFUSED',
+        };
+        error(`${g.errorMark} [${codeMap[intake.code]}] ${intake.message}`);
+        if (intake.gateReport) {
+          for (const line of intake.gateReport.split('\n')) error(`  ${line}`);
+        }
+        if (intake.errors) {
+          for (const e of intake.errors) error(`  ${e.path}: ${e.message}`);
+        }
+        if (intake.code === 'MANIFEST_REQUIRED' || intake.code === 'MANIFEST_INVALID') {
+          error(`  Hint: ${intake.hint}`);
+        }
+        return 1;
+      }
+
+      const { applied, pack: contentPack } = intake;
+      const counts = Object.entries(applied.applied)
+        .map(([k, n]) => `${k}=${n}`)
+        .join(' ');
+      error(`[sidecar] applied ${contentRaw}${counts ? ` (${counts})` : ''}`);
+      for (const d of applied.dropped) error(`[sidecar] dropped ${d.path}: ${d.reason} ${g.emDash} ${d.detail}`);
+      for (const a of applied.advisories) error(`[sidecar] advisory ${a.path}: ${a.message}`);
+      for (const w of applied.warnings) error(`[sidecar] warning [${w.code}] ${w.path}: ${w.message}`);
+
+      packIntakeSummary = intake.packIntakeSummary;
+
+      // Authored zones merge into the host graph and the two are not connected.
+      // Applying without --start leaves the player in the host opening zone.
+      const authoredZoneIds = (Array.isArray(contentPack.zones) ? contentPack.zones : [])
+        .map((z) => (z && typeof z === 'object' && typeof (z as { id?: unknown }).id === 'string'
+          ? (z as { id: string }).id
+          : null))
+        .filter((id): id is string => id !== null);
+      if ((applied.applied.zones ?? 0) > 0 && !start.present) {
+        error(`${g.errorMark} [SIDECAR_START_REQUIRED] --content applied authored zones but --start was not given.`);
+        error(`  Zones: ${authoredZoneIds.join(', ')}`);
+        error('  Hint: pass --start <zone-id> so the player stands in the authored world (the graphs are not connected).');
+        return 1;
+      }
     }
   }
 
-  // ── Where the session begins ────────────────────────────────────────────────
-  //
-  // Applying a world nobody can stand in is applying a world nobody plays.
-  //
-  // `applyContentPack` MERGES authored zones into the world the host pack built, and
-  // the two graphs are not connected — measured on Salt Road: the player starts in
-  // the host pack's opening zone with no path to any authored one, so a client would
-  // render six harbour zones and a player who cannot reach them. The forge authors a
-  // default `spawnPoint`; `spawnPoints` is now a declared pack key (`evaluated-not-mapped`)
-  // that still never crosses into the world.
-  //
-  // `setPlayerLocation` is the engine's own primitive — it moves `locationId` AND the
-  // player entity's `zoneId` together, which is the bookkeeping a caller writing
-  // `locationId` from outside would get half-right (a C3 ledger entry, learned by
-  // doing exactly that).
-  if (start.present) {
+  const loaded = { meta: pack.meta, createGame: pack.createGame };
+
+  if (start.present && !startAlreadyApplied) {
     const zoneId = start.raw;
     if (zoneId === undefined || zoneId === '') {
       error(`${g.errorMark} [SIDECAR_START_MISSING_ZONE] --start requires a zone id.`);

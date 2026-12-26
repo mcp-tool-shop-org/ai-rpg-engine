@@ -37,10 +37,13 @@ import {
   type Engine,
   type EntityState,
   type ResistanceLevel,
+  type ScalarValue,
+  type ZoneEntryGate,
   type ZoneState,
 } from '@ai-rpg-engine/core';
 import type {
   AuthoredFactionMembership,
+  ConnectionRecord,
   ContentPack,
   EntityAiState,
   EntityPlacementRecord,
@@ -48,9 +51,10 @@ import type {
   PackFactionRecord,
   PackRuleProfile,
 } from './refs.js';
-import type { EntityBlueprint, ZoneDefinition } from './schemas.js';
+import type { ConditionSpec, EntityBlueprint, ZoneDefinition } from './schemas.js';
 import type { ValidationError } from './validate.js';
 import {
+  validateConnectionRecord,
   validateEntityBlueprint,
   validateZoneDefinition,
   validateEntityPlacementRecord,
@@ -241,7 +245,92 @@ export type ApplyContentPackResult = {
   warnings: UnresolvedAiProfileWarning[];
   /** Non-fatal observations (unhandled channels, inert-by-construction data). */
   advisories: ValidationError[];
+  /**
+   * Sorted list of present pack keys acknowledged as already handled by the host
+   * via `options.consumedKeys` / `options.sessionKeysHandled` (F-a8f6b8b9).
+   * Omitted when empty so legacy results stay unchanged.
+   */
+  consumedByHost?: string[];
 };
+
+// --- Deferred world-spawns ledger types (v4.2.0 §2.2 / F-1c540a80) --------
+
+export type PendingEntitySpawnRecord = {
+  id: string;
+  entityId: string;
+  zoneId: string;
+  spawnCondition: { type: string; params?: Record<string, string | number | boolean> };
+  spawned: boolean;
+};
+
+export type PendingItemSpawnRecord = {
+  id: string;
+  itemId: string;
+  zoneId?: string;
+  containerId?: string;
+  entityId?: string;
+  quantity: number;
+  slot?: string;
+  hidden?: boolean;
+  spawnCondition?: { type: string; params?: Record<string, string | number | boolean> };
+  revealed: boolean;
+};
+
+export type WorldSpawnsModuleState = {
+  pendingEntities: PendingEntitySpawnRecord[];
+  pendingItems: PendingItemSpawnRecord[];
+};
+
+/** Local structural view of ZoneState with optional directed edgeGates (v4.2.0 §1.1 / §2.1). */
+type ZoneStateWithEdgeGates = ZoneState & {
+  edgeGates?: Record<string, ZoneEntryGate>;
+};
+
+function cloneConditionSpec(
+  cond: ConditionSpec | { type: string; params?: Record<string, ScalarValue> },
+): { type: string; params?: Record<string, ScalarValue> } {
+  if (isRecord(cond.params)) {
+    const params: Record<string, ScalarValue> = {};
+    for (const [k, v] of Object.entries(cond.params)) {
+      if (DANGEROUS_KEYS.has(k)) continue;
+      if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
+        params[k] = v;
+      }
+    }
+    return { type: cond.type, params };
+  }
+  return { type: cond.type };
+}
+
+function mergeEdgeGate(
+  zone: ZoneStateWithEdgeGates,
+  targetZoneId: string,
+  condition: ConditionSpec | { type: string; params?: Record<string, ScalarValue> },
+  mode: 'hard' | 'soft',
+  reason?: string,
+): void {
+  if (DANGEROUS_KEYS.has(targetZoneId) || targetZoneId.length === 0) return;
+  const cloned = cloneConditionSpec(condition);
+  if (!zone.edgeGates) {
+    zone.edgeGates = {};
+  }
+  const existing = Object.hasOwn(zone.edgeGates, targetZoneId)
+    ? zone.edgeGates[targetZoneId]
+    : undefined;
+  if (existing) {
+    existing.conditions.push(cloned);
+    if (mode === 'hard') existing.mode = 'hard';
+    if (existing.reason === undefined && typeof reason === 'string') {
+      existing.reason = reason;
+    }
+  } else {
+    zone.edgeGates[targetZoneId] = {
+      conditions: [cloned],
+      mode,
+      ...(typeof reason === 'string' ? { reason } : {}),
+    };
+  }
+}
 
 // --- The hazard truth, stated once ----------------------------------------
 
@@ -290,15 +379,6 @@ export function zoneDefinitionToState(def: ZoneDefinition, dropped?: DroppedFiel
       detail: 'ZoneState carries no prose; description is presentation content with no runtime counterpart.',
     });
   }
-  if (def.exits !== undefined && def.exits.length > 0) {
-    dropped?.push({
-      path: `${p}.exits`,
-      reason: 'no-runtime-field',
-      detail:
-        'ZoneState has no `exits` field and nothing evaluates a zone ConditionSpec. Traversal reads `neighbors`. ' +
-        'Typed/gated edges are C3 (REPORT §9).',
-    });
-  }
   if (def.entities !== undefined && def.entities.length > 0) {
     dropped?.push({
       path: `${p}.entities`,
@@ -335,13 +415,38 @@ export function zoneDefinitionToState(def: ZoneDefinition, dropped?: DroppedFiel
   // why it needs its own control: these converters are exported and callable
   // without a store, and a caller that mutated the result would silently corrupt
   // the pack it converted from. (Found by that control, not by review.)
-  const state: ZoneState = {
+  const state: ZoneStateWithEdgeGates = {
     id: def.id,
     roomId: def.id,
     name: def.name,
     tags: [...(def.tags ?? [])],
     neighbors: [...(def.neighbors ?? [])],
   };
+  // F-d45a9c2a: hydrate directed exits[].condition into state.edgeGates[targetZoneId]
+  // and ensure exit targets appear in state.neighbors. Leave state.edgeGates omitted
+  // (undefined, not {}) whenever no exit has a condition so legacy hashes never drift.
+  if (Array.isArray(def.exits)) {
+    for (const exit of def.exits) {
+      if (!isRecord(exit) || typeof exit.targetZoneId !== 'string' || exit.targetZoneId.length === 0) {
+        continue;
+      }
+      if (DANGEROUS_KEYS.has(exit.targetZoneId)) continue;
+      if (!state.neighbors.includes(exit.targetZoneId)) {
+        state.neighbors.push(exit.targetZoneId);
+      }
+      if (isRecord(exit.condition) && typeof exit.condition.type === 'string' && exit.condition.type.length > 0) {
+        const mode: 'hard' | 'soft' = exit.mode === 'soft' ? 'soft' : 'hard';
+        const reason = typeof exit.reason === 'string' ? exit.reason : undefined;
+        mergeEdgeGate(
+          state,
+          exit.targetZoneId,
+          exit.condition as ConditionSpec,
+          mode,
+          reason,
+        );
+      }
+    }
+  }
   if (def.light !== undefined) state.light = def.light;
   if (def.noise !== undefined) state.noise = def.noise;
   if (def.hazards !== undefined) state.hazards = [...def.hazards];
@@ -661,7 +766,7 @@ export function entityBlueprintToState(
  * `placements` joins them at C3/P1: it writes `EntityState.zoneId`, a core field,
  * so it needs no module vocabulary and stays on this side of the layering.
  */
-export const CORE_INTAKE_KEYS = ['zones', 'entities', 'placements', 'items', 'itemPlacements', 'entityAi', 'ruleProfiles', 'factions'] as const;
+export const CORE_INTAKE_KEYS = ['zones', 'connections', 'entities', 'placements', 'items', 'itemPlacements', 'entityAi', 'ruleProfiles', 'factions'] as const;
 
 /**
  * Pack keys that need a module's own vocabulary and can still be routed into an
@@ -729,10 +834,8 @@ export const EVALUATED_NOT_MAPPED_KEYS: Record<string, string> = {
     'EVALUATED, do not map: `{zoneId, pressureType, baseProbability}` would be a fourth '
     + 'parallel spawn system beside encounter-spawn, the pressure system and typed hazards. '
     + '`evaluatePressures` is driven by live district state, not by authored hotspots.',
-  connections:
-    'EVALUATED, not mapped into runtime intake: engine traversal reads only `zones[].neighbors`; '
-    + '`zones[].exits` is dropped with `no-runtime-field`; typed edge records (`kind`, '
-    + '`bidirectional`, `condition`) have no WorldState channel yet.',
+  // `connections` used to live here; promoted to CORE_INTAKE_KEYS in v4.2.0 (F-d45a9c2a),
+  // hydrating ZoneState.neighbors and ZoneState.edgeGates[toZoneId].
   spawnPoints:
     'EVALUATED, not mapped into runtime intake: initial player/spawn setup is host-driven rather '
     + 'than ingested into a post-boot `WorldState.spawnPoints` collection.',
@@ -961,6 +1064,9 @@ export function applyContentPack(
       : Array.isArray(options.consumedKeys)
         ? new Set(options.consumedKeys)
         : new Set<string>();
+  const consumedByHostSet = new Set<string>();
+  const stagedPendingEntities: PendingEntitySpawnRecord[] = [];
+  const stagedPendingItems: PendingItemSpawnRecord[] = [];
 
   // --- zones (core-only) ---
   const zones = pack.zones ?? [];
@@ -982,6 +1088,70 @@ export function applyContentPack(
       count++;
     }
     if (count > 0) applied.zones = count;
+  }
+
+  // --- connections (core-only, F-d45a9c2a) ---
+  // Hydrate directed (and bidirectional) edges into ZoneState.neighbors and
+  // ZoneState.edgeGates[toZoneId]. Omit edgeGates when no conditioned edge exists.
+  const connections = pack.connections ?? [];
+  if (!Array.isArray(connections)) {
+    errors.push({ path: 'pack.connections', message: 'must be an array if provided.' });
+  } else {
+    let count = 0;
+    for (let i = 0; i < connections.length; i++) {
+      const rec = connections[i];
+      const label = `connections[${i}](${sanitizeDiagnosticText(isRecord(rec) ? (rec.fromZoneId ?? '?') : '?')}->${sanitizeDiagnosticText(isRecord(rec) ? (rec.toZoneId ?? '?') : '?')})`;
+      if (!options.prevalidated) {
+        const r = validateConnectionRecord(rec, label);
+        if (r.errors.length > 0) {
+          errors.push(...r.errors);
+          continue;
+        }
+      }
+      const { fromZoneId, toZoneId, bidirectional, condition, mode, reason } = rec as ConnectionRecord;
+      if (DANGEROUS_KEYS.has(fromZoneId) || DANGEROUS_KEYS.has(toZoneId)) {
+        errors.push({
+          path: label,
+          message: `connection references disallowed prototype key "${sanitizeDiagnosticText(DANGEROUS_KEYS.has(fromZoneId) ? fromZoneId : toZoneId)}"`,
+        });
+        continue;
+      }
+      const fromZone = hasOwnKey(engine.store.state.zones, fromZoneId)
+        ? (engine.store.state.zones[fromZoneId] as ZoneStateWithEdgeGates)
+        : undefined;
+      if (!fromZone) {
+        errors.push({
+          path: `${label}.fromZoneId`,
+          message: `no zone "${sanitizeDiagnosticText(fromZoneId)}" in the booted world`,
+        });
+        continue;
+      }
+      const toZone = hasOwnKey(engine.store.state.zones, toZoneId)
+        ? (engine.store.state.zones[toZoneId] as ZoneStateWithEdgeGates)
+        : undefined;
+      if (!toZone) {
+        errors.push({
+          path: `${label}.toZoneId`,
+          message: `no zone "${sanitizeDiagnosticText(toZoneId)}" in the booted world`,
+        });
+        continue;
+      }
+      if (!fromZone.neighbors.includes(toZoneId)) {
+        fromZone.neighbors.push(toZoneId);
+      }
+      if (bidirectional === true && !toZone.neighbors.includes(fromZoneId)) {
+        toZone.neighbors.push(fromZoneId);
+      }
+      if (condition !== undefined) {
+        const gateMode: 'hard' | 'soft' = mode === 'soft' ? 'soft' : 'hard';
+        mergeEdgeGate(fromZone, toZoneId, condition, gateMode, reason);
+        if (bidirectional === true) {
+          mergeEdgeGate(toZone, fromZoneId, condition, gateMode, reason);
+        }
+      }
+      count++;
+    }
+    if (count > 0) applied.connections = count;
   }
 
   // --- entities (core-only) ---
@@ -1066,8 +1236,12 @@ export function applyContentPack(
   // --- placements (core-only) ---
   // WHERE the entities stand. Runs AFTER entities so the referent exists in the
   // store — a placement is a write to an EntityState the previous pass created,
-  // not a second way to create one.
+  // not a second way to create one. Unconditional placements write target.zoneId
+  // immediately; conditional placements (spawnCondition present) leave the entity
+  // unplaced at tick 0 and stage a PendingEntitySpawnRecord onto
+  // world.modules['world-spawns'] (v4.2.0 §2.2 / F-1c540a80).
   const placements = pack.placements ?? [];
+  const placedOrStagedEntityIds = new Set<string>();
   if (!Array.isArray(placements)) {
     errors.push({ path: 'pack.placements', message: 'must be an array if provided.' });
   } else {
@@ -1084,12 +1258,6 @@ export function applyContentPack(
       }
       const { entityId, zoneId, spawnCondition } = rec as EntityPlacementRecord;
 
-      // Referential checks against the STORE, not against the pack. The pack's
-      // own refs pass already resolved intra-pack references; here the question
-      // is different and sharper — does this entity/zone exist in the world the
-      // pack's code built? A pack whose placements resolve on paper and not in
-      // the booted world is the "carried, therefore alive" error, and it is the
-      // one C1 measured on `light`.
       const target = hasOwnKey(engine.store.state.entities, entityId)
         ? engine.store.state.entities[entityId]
         : undefined;
@@ -1112,39 +1280,27 @@ export function applyContentPack(
         continue;
       }
 
-      // A spawn condition is carried, NOT evaluated here. Intake is not a tick:
-      // there is no actor, no party and no tick to evaluate `party-level:>=10`
-      // against, and a condition evaluated at the wrong moment is worse than one
-      // deferred. It is REPORTED so a pack author is never left thinking a
-      // conditional placement was gated at load.
       if (spawnCondition !== undefined) {
-        dropped.push({
-          path: `${label}.spawnCondition`,
-          reason: 'needs-module-vocabulary',
-          detail:
-            `carried and NOT evaluated at intake: the entity is placed unconditionally. ` +
-            'Conditional placement needs a tick-time evaluator with a party/inventory/flag ' +
-            'reader — the same input chain zone entry gates need (C3/P2).',
+        stagedPendingEntities.push({
+          id: `spawn:entity:${entityId}@${zoneId}`,
+          entityId,
+          zoneId,
+          spawnCondition: cloneConditionSpec(spawnCondition),
+          spawned: false,
         });
+      } else {
+        target.zoneId = zoneId;
       }
-
-      target.zoneId = zoneId;
+      placedOrStagedEntityIds.add(entityId);
       count++;
     }
     if (count > 0) applied.placements = count;
   }
-  // Entities with no placement are named ONCE, with the count — the honest
-  // remainder of the advisory C1 had to emit for every pack. Only report valid
-  // string IDs that were actually added to engine.store.state.entities (F-30661e5f),
-  // sanitized against control/ANSI characters (F-42ea7588).
+  // Entities with no placement (neither immediately placed nor conditionally staged)
+  // are named ONCE, with the count.
   if (addedEntityIds.length > 0) {
-    const placedIds = new Set(
-      (Array.isArray(placements) ? placements : [])
-        .filter((p): p is EntityPlacementRecord => isRecord(p) && typeof p.entityId === 'string' && p.entityId.length > 0)
-        .map((p) => p.entityId),
-    );
     const unplaced = addedEntityIds.filter(
-      (id) => hasOwnKey(engine.store.state.entities, id) && !placedIds.has(id),
+      (id) => hasOwnKey(engine.store.state.entities, id) && !placedOrStagedEntityIds.has(id),
     );
     if (unplaced.length > 0) {
       const displayIds = unplaced.slice(0, 8).map((id) => sanitizeDiagnosticText(id)).join(', ');
@@ -1219,12 +1375,13 @@ export function applyContentPack(
     }
   }
 
-  // --- itemPlacements (authored giveItem) ---
+  // --- itemPlacements (authored giveItem; F-1c540a80 deferred hidden/conditional staging) ---
   const itemPlacements = pack.itemPlacements ?? [];
   if (!Array.isArray(itemPlacements)) {
     errors.push({ path: 'pack.itemPlacements', message: 'must be an array if provided.' });
   } else {
     let count = 0;
+    const itemSpawnIdCounts = new Map<string, number>();
     for (let i = 0; i < itemPlacements.length; i++) {
       const rec = itemPlacements[i];
       const label = `itemPlacements[${i}](${sanitizeDiagnosticText(isRecord(rec) ? (rec.itemId ?? '?') : '?')})`;
@@ -1235,7 +1392,7 @@ export function applyContentPack(
           continue;
         }
       }
-      const { itemId, entityId } = rec as ItemPlacementRecord;
+      const { itemId, entityId, hidden, spawnCondition } = rec as ItemPlacementRecord;
       if (itemCatalogIds.size > 0 && !itemCatalogIds.has(itemId)) {
         errors.push({
           path: `${label}.itemId`,
@@ -1254,13 +1411,36 @@ export function applyContentPack(
         });
         continue;
       }
-      const inv = holder.inventory ?? [];
-      if (!inv.includes(itemId)) {
-        holder.inventory = [...inv, itemId];
+      if (hidden === true || spawnCondition !== undefined) {
+        const baseId = `spawn:item:${entityId}:${itemId}`;
+        const occ = (itemSpawnIdCounts.get(baseId) ?? 0) + 1;
+        itemSpawnIdCounts.set(baseId, occ);
+        const spawnId = occ === 1 ? baseId : `${baseId}#${occ}`;
+        stagedPendingItems.push({
+          id: spawnId,
+          itemId,
+          entityId,
+          quantity: 1,
+          ...(hidden === true ? { hidden: true } : {}),
+          ...(spawnCondition !== undefined ? { spawnCondition: cloneConditionSpec(spawnCondition) } : {}),
+          revealed: false,
+        });
+      } else {
+        const inv = holder.inventory ?? [];
+        if (!inv.includes(itemId)) {
+          holder.inventory = [...inv, itemId];
+        }
       }
       count++;
     }
     if (count > 0) applied.itemPlacements = count;
+  }
+
+  // Persist staged conditional entity & hidden/conditional item spawns into
+  // world.modules['world-spawns'] ONLY when at least one deferred record exists
+  // (omitted completely when empty so legacy pack hashes stay byte-identical).
+  if (stagedPendingEntities.length > 0 || stagedPendingItems.length > 0) {
+    mergeWorldSpawnsLedger(engine, stagedPendingEntities, stagedPendingItems);
   }
 
   // --- ruleProfiles (core WorldState, F-0987c369; merge semantics F-9930b9b6) ---
@@ -1400,6 +1580,10 @@ export function applyContentPack(
       if (failedChannelKeys.has(key)) continue;
       const channel = byKey.get(key);
       if (!channel) {
+        if (consumedKeys.has(key)) {
+          consumedByHostSet.add(key);
+          continue;
+        }
         pushSliceAdvisory({
           path: `pack.${key}`,
           message:
@@ -1521,7 +1705,11 @@ export function applyContentPack(
     // mistakes in order: first the gate refused an ordinary export, then declaring the keys
     // swallowed them without a word.
     for (const [key, detail] of Object.entries(EVALUATED_NOT_MAPPED_KEYS)) {
-      if (raw[key] === undefined) continue;
+      if (!Object.hasOwn(raw, key) || raw[key] === undefined) continue;
+      if (consumedKeys.has(key)) {
+        consumedByHostSet.add(key);
+        continue;
+      }
       dropped.push({ path: `pack.${key}`, reason: 'evaluated-not-mapped', detail });
     }
 
@@ -1531,7 +1719,10 @@ export function applyContentPack(
     // `sessionKeysHandled` or `consumedKeys` (F-73ec5bad).
     for (const key of SESSION_SCOPED_KEYS) {
       if (!Object.hasOwn(raw, key) || raw[key] === undefined) continue;
-      if (options.sessionKeysHandled === true || consumedKeys.has(key)) continue;
+      if (options.sessionKeysHandled === true || consumedKeys.has(key)) {
+        consumedByHostSet.add(key);
+        continue;
+      }
       dropped.push({
         path: `pack.${key}`,
         reason: 'session-scoped',
@@ -1559,10 +1750,15 @@ export function applyContentPack(
       const v = raw[key];
       if (v === undefined) continue;
       if (Array.isArray(v) && v.length === 0) continue;
-      if (consumedKeys.has(key)) continue;
+      if (consumedKeys.has(key)) {
+        consumedByHostSet.add(key);
+        continue;
+      }
       dropped.push({ path: `pack.${key}`, reason: 'needs-module-vocabulary', detail });
     }
   }
+
+  const consumedByHost = !didRollback ? [...consumedByHostSet].sort() : [];
 
   return {
     ok: errors.length === 0,
@@ -1572,6 +1768,7 @@ export function applyContentPack(
     errors,
     warnings,
     advisories,
+    ...(consumedByHost.length > 0 ? { consumedByHost } : {}),
   };
 }
 
@@ -1741,6 +1938,16 @@ export type SessionContent = {
    * bag for hosts that seed the interpreter; apply still needs a channel.
    */
   hazardDefinitions?: unknown[];
+  /**
+   * Session/chargen player template metadata (F-a8f6b8b9). Present only if the
+   * pack carried the key as a plain object.
+   */
+  playerTemplate?: Record<string, unknown>;
+  /**
+   * Initial spawn point records for host/session setup (F-a8f6b8b9). Present
+   * only if the pack carried the key as an array.
+   */
+  spawnPoints?: unknown[];
   /** Keys found but unusable, with the reason — never silently omitted. */
   advisories: ValidationError[];
 };
@@ -1875,6 +2082,20 @@ export function extractSessionContent(pack: ContentPack): SessionContent {
   liftSessionArray(raw, 'encounterAnchors', 'must be an array of EncounterAnchorRecord — skipped.', out, advisories);
   liftSessionArray(raw, 'hazardDefinitions', 'must be an array of HazardSpec — skipped.', out, advisories);
 
+  // F-a8f6b8b9: lift session-scoped playerTemplate and spawnPoints so hosts
+  // (e.g. bootContentPack) can wire them and pass consumedKeysFromSession(session).
+  if (raw.playerTemplate !== undefined) {
+    if (!isRecord(raw.playerTemplate)) {
+      advisories.push({
+        path: 'pack.playerTemplate',
+        message: 'must be a plain object — skipped.',
+      });
+    } else {
+      out.playerTemplate = raw.playerTemplate;
+    }
+  }
+  liftSessionArray(raw, 'spawnPoints', 'must be an array of spawn points — skipped.', out, advisories);
+
   return out;
 }
 
@@ -1901,7 +2122,8 @@ type SessionArrayKey =
   | 'items'
   | 'districts'
   | 'encounterAnchors'
-  | 'hazardDefinitions';
+  | 'hazardDefinitions'
+  | 'spawnPoints';
 
 function liftSessionArray(
   raw: Record<string, unknown>,
@@ -2288,4 +2510,116 @@ function registerItemCatalog(
   if (hadCycleError) return 0;
   modules['content-pack-items'] = merged;
   return incomingIds.size;
+}
+
+/**
+ * Merge staged conditional entity placements and hidden/conditional item placements
+ * onto `engine.store.state.modules['world-spawns']` with overlay-merge semantics
+ * (keyed by deterministic `id`), matching {@link registerItemCatalog}.
+ * Callers only invoke this when at least one deferred record is staged so legacy
+ * packs never materialize an empty `world-spawns` slice.
+ */
+function mergeWorldSpawnsLedger(
+  engine: Engine,
+  incomingEntities: readonly PendingEntitySpawnRecord[],
+  incomingItems: readonly PendingItemSpawnRecord[],
+): void {
+  const modules = engine.store.state.modules;
+  if (!isRecord(modules)) return;
+
+  const existingSlice = isRecord(modules['world-spawns'])
+    ? (modules['world-spawns'] as Partial<WorldSpawnsModuleState>)
+    : undefined;
+
+  const mergedEntities: PendingEntitySpawnRecord[] = [];
+  const entityIndexById = new Map<string, number>();
+  if (Array.isArray(existingSlice?.pendingEntities)) {
+    for (const prev of existingSlice.pendingEntities) {
+      if (!isRecord(prev) || typeof prev.id !== 'string') continue;
+      const cloned: PendingEntitySpawnRecord = {
+        id: prev.id,
+        entityId: typeof prev.entityId === 'string' ? prev.entityId : '',
+        zoneId: typeof prev.zoneId === 'string' ? prev.zoneId : '',
+        spawnCondition: isRecord(prev.spawnCondition) && typeof prev.spawnCondition.type === 'string'
+          ? cloneConditionSpec(prev.spawnCondition as ConditionSpec)
+          : { type: 'never' },
+        spawned: Boolean(prev.spawned),
+      };
+      const idx = entityIndexById.get(cloned.id);
+      if (idx !== undefined) mergedEntities[idx] = cloned;
+      else {
+        entityIndexById.set(cloned.id, mergedEntities.length);
+        mergedEntities.push(cloned);
+      }
+    }
+  }
+  for (const rec of incomingEntities) {
+    const cloned: PendingEntitySpawnRecord = {
+      id: rec.id,
+      entityId: rec.entityId,
+      zoneId: rec.zoneId,
+      spawnCondition: cloneConditionSpec(rec.spawnCondition),
+      spawned: rec.spawned,
+    };
+    const idx = entityIndexById.get(cloned.id);
+    if (idx !== undefined) mergedEntities[idx] = cloned;
+    else {
+      entityIndexById.set(cloned.id, mergedEntities.length);
+      mergedEntities.push(cloned);
+    }
+  }
+
+  const mergedItems: PendingItemSpawnRecord[] = [];
+  const itemIndexById = new Map<string, number>();
+  if (Array.isArray(existingSlice?.pendingItems)) {
+    for (const prev of existingSlice.pendingItems) {
+      if (!isRecord(prev) || typeof prev.id !== 'string') continue;
+      const cloned: PendingItemSpawnRecord = {
+        id: prev.id,
+        itemId: typeof prev.itemId === 'string' ? prev.itemId : '',
+        ...(typeof prev.zoneId === 'string' ? { zoneId: prev.zoneId } : {}),
+        ...(typeof prev.containerId === 'string' ? { containerId: prev.containerId } : {}),
+        ...(typeof prev.entityId === 'string' ? { entityId: prev.entityId } : {}),
+        quantity: typeof prev.quantity === 'number' && Number.isFinite(prev.quantity) ? prev.quantity : 1,
+        ...(typeof prev.slot === 'string' ? { slot: prev.slot } : {}),
+        ...(prev.hidden === true ? { hidden: true } : {}),
+        ...(isRecord(prev.spawnCondition) && typeof prev.spawnCondition.type === 'string'
+          ? { spawnCondition: cloneConditionSpec(prev.spawnCondition as ConditionSpec) }
+          : {}),
+        revealed: Boolean(prev.revealed),
+      };
+      const idx = itemIndexById.get(cloned.id);
+      if (idx !== undefined) mergedItems[idx] = cloned;
+      else {
+        itemIndexById.set(cloned.id, mergedItems.length);
+        mergedItems.push(cloned);
+      }
+    }
+  }
+  for (const rec of incomingItems) {
+    const cloned: PendingItemSpawnRecord = {
+      id: rec.id,
+      itemId: rec.itemId,
+      ...(rec.zoneId !== undefined ? { zoneId: rec.zoneId } : {}),
+      ...(rec.containerId !== undefined ? { containerId: rec.containerId } : {}),
+      ...(rec.entityId !== undefined ? { entityId: rec.entityId } : {}),
+      quantity: rec.quantity,
+      ...(rec.slot !== undefined ? { slot: rec.slot } : {}),
+      ...(rec.hidden === true ? { hidden: true } : {}),
+      ...(rec.spawnCondition !== undefined ? { spawnCondition: cloneConditionSpec(rec.spawnCondition) } : {}),
+      revealed: rec.revealed,
+    };
+    const idx = itemIndexById.get(cloned.id);
+    if (idx !== undefined) mergedItems[idx] = cloned;
+    else {
+      itemIndexById.set(cloned.id, mergedItems.length);
+      mergedItems.push(cloned);
+    }
+  }
+
+  const state: WorldSpawnsModuleState = {
+    pendingEntities: mergedEntities,
+    pendingItems: mergedItems,
+  };
+  modules['world-spawns'] = state;
 }

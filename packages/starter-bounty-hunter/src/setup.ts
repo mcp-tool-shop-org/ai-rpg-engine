@@ -167,12 +167,12 @@ export function createGame(seed?: number): Engine {
     presentationRules: [swornOnSight],
     encounterSpawn: { gameId: manifest.id, ...encounterSpawnContent },
     quests: { gameId: manifest.id, quests: bountyHunterQuests },
-    // This starter's own bare genre key ('bounty-hunter-minimal' minus its
-    // '-minimal' suffix). No GENRE_* table entry exists for 'bounty-hunter',
-    // so these fall back to the universal tables — which is the RIGHT answer
-    // here and was the wrong one for merchant: this pack's economy is names
-    // and warrants, not stock. Its distinctive trade is `fence`, which is a
-    // pack verb with its own handler, not a genre table.
+    // Bare genre key ('bounty-hunter-minimal' minus its '-minimal' suffix).
+    // Authored GENRE_* tables in @ai-rpg-engine/modules currently cover 8
+    // genres (fantasy, cyberpunk, pirate, zombie, detective, colony,
+    // weird-west, merchant); 'bounty-hunter' intentionally falls back to the
+    // universal tables because its economy is driven by warrants, informants,
+    // and the pack-native `fence` verb rather than a custom merchant catalog.
     tradeGenre: 'bounty-hunter',
     craftingGenre: 'bounty-hunter',
     economyGenre: 'bounty-hunter',

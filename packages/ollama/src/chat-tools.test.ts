@@ -705,3 +705,67 @@ describe('experiment-run tool (F-fc88ce5e)', () => {
     expect(parsed.completedRuns).toBe(3);
   });
 });
+
+describe('experiment-sweep tool (F-d3a8b565)', () => {
+  it('executes runParameterSweep with the injected producer and returns formatted sweep results', async () => {
+    const tool = findToolForIntent('experiment_sweep')!;
+    const seenValues: Array<number | string | boolean | undefined> = [];
+    const producer = (seed: number, overrides?: Record<string, number | string | boolean>) => {
+      seenValues.push(overrides?.rumorClarity);
+      return JSON.stringify({
+        ticks: [{ tick: 0, metrics: { alertPressure: 0.2 + seed * 0.05 }, encounterActive: false }],
+        metadata: { source: 'simulation', provenance: 'simulation', seed, tickLimit: 1, syntheticFallback: false },
+      });
+    };
+
+    const result = await tool.execute(makeParams({
+      params: { param: 'rumorClarity', from: '0.4', to: '0.8', step: '0.2', runs: '2' },
+      replayProducer: producer,
+    }));
+
+    expect(result.ok).toBe(true);
+    expect(result.summary).toContain('Parameter Sweep: rumorClarity');
+    expect(result.summary).toContain('Points: 3');
+    expect(result.summary).not.toContain('Use the sweep runner API');
+    expect(seenValues).toEqual([0.4, 0.4, 0.6, 0.6, 0.8, 0.8]);
+    expect(result.sessionEvents?.[0]?.kind).toBe('experiment_sweep_completed');
+
+    const parsed = JSON.parse(result.output!) as { param: string; points: Array<{ value: number }> };
+    expect(parsed.param).toBe('rumorClarity');
+    expect(parsed.points.map((pt) => pt.value)).toEqual([0.4, 0.6, 0.8]);
+  });
+
+  it('supports planOnly/dryRun preview without executing the producer', async () => {
+    const tool = findToolForIntent('experiment_sweep')!;
+    let called = false;
+    const result = await tool.execute(makeParams({
+      params: { param: 'rumorClarity', from: '0.4', to: '0.8', step: '0.2', runs: '2', planOnly: 'true' },
+      replayProducer: () => {
+        called = true;
+        return '[]';
+      },
+    }));
+    expect(result.ok).toBe(true);
+    expect(called).toBe(false);
+    expect(result.summary).toContain('dry-run');
+  });
+
+  it('rejects NaN bounds, step <= 0, and non-tunable params', async () => {
+    const tool = findToolForIntent('experiment_sweep')!;
+    const badStep = await tool.execute(makeParams({
+      params: { param: 'rumorClarity', from: '0.4', to: '0.8', step: '0' },
+    }));
+    expect(badStep.ok).toBe(false);
+    expect(badStep.summary).toContain('positive');
+
+    const badNan = await tool.execute(makeParams({
+      params: { param: 'rumorClarity', from: 'abc', to: '0.8', step: '0.1' },
+    }));
+    expect(badNan.ok).toBe(false);
+
+    const badParam = await tool.execute(makeParams({
+      params: { param: 'unknownKnob', from: '0.4', to: '0.8', step: '0.1' },
+    }));
+    expect(badParam.ok).toBe(false);
+  });
+});

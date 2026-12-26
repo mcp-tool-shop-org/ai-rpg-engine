@@ -251,7 +251,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 }
 
 /** Minimal typed replay structure we expect from JSON. */
-type ReplayTick = {
+export type ReplayTick = {
   tick: number;
   entities?: Array<{
     id?: string;
@@ -262,13 +262,16 @@ type ReplayTick = {
     type?: string;
     source?: string;
     target?: string;
+    actorId?: string;
+    payload?: Record<string, unknown>;
     [key: string]: unknown;
   }>;
   metrics?: Record<string, number>;
+  encounterActive?: boolean;
   [key: string]: unknown;
 };
 
-type ParsedReplay = {
+export type ParsedReplay = {
   ticks: ReplayTick[];
   metadata?: Record<string, unknown>;
 };
@@ -377,6 +380,67 @@ function forEachCappedEvent(tick: ReplayTick, fn: (event: Record<string, unknown
   }
 }
 
+const TOP_LEVEL_METRIC_KEYS = [
+  'alertPressure',
+  'alert',
+  'escalation',
+  'rumorSpread',
+  'hostility',
+  'factionHostility',
+  'districtStability',
+  'stability',
+] as const;
+
+function isRumorEventType(type: unknown): boolean {
+  if (typeof type !== 'string') return false;
+  return type === 'rumor_spread'
+    || type === 'gossip_received'
+    || type.startsWith('rumor.')
+    || type === 'defeat.fallout.rumor';
+}
+
+function extractRumorTarget(event: Record<string, unknown>): string | null {
+  if (typeof event.target === 'string' && event.target.length > 0) {
+    return event.target;
+  }
+  const payload = isRecord(event.payload) ? event.payload : undefined;
+  if (payload) {
+    for (const key of [
+      'targetFactionId',
+      'toFactionId',
+      'factionId',
+      'targetId',
+      'target',
+      'recipientId',
+      'districtId',
+      'zoneId',
+    ]) {
+      const val = payload[key];
+      if (typeof val === 'string' && val.length > 0) return val;
+    }
+  }
+  const type = typeof event.type === 'string' ? event.type : '';
+  if (type.startsWith('rumor.') || type === 'defeat.fallout.rumor') {
+    if (typeof event.actorId === 'string' && event.actorId.length > 0) {
+      return event.actorId;
+    }
+    if (typeof event.source === 'string' && event.source.length > 0) {
+      return event.source;
+    }
+  }
+  return null;
+}
+
+function isEncounterEventType(type: unknown): boolean {
+  if (typeof type !== 'string') return false;
+  return type === 'encounter_active'
+    || type === 'encounter_tick'
+    || type === 'encounter.spawned'
+    || type === 'encounter.active'
+    || type === 'encounter.tick'
+    || type === 'combat.ambush.triggered';
+}
+
 export function extractMetrics(replay: ParsedReplay): ScenarioMetrics {
   const ticks = collectTicks(replay);
   const totalTicks = ticks.length;
@@ -385,10 +449,20 @@ export function extractMetrics(replay: ParsedReplay): ScenarioMetrics {
   // Collect all metric names across ticks (capped).
   const metricNames = new Set<string>();
   for (const tick of ticks) {
-    if (!isRecord(tick.metrics)) continue;
-    for (const name of Object.keys(tick.metrics)) {
-      metricNames.add(name);
-      if (metricNames.size >= MAX_METRIC_NAMES) break;
+    if (isRecord(tick.metrics)) {
+      for (const name of Object.keys(tick.metrics)) {
+        metricNames.add(name);
+        if (metricNames.size >= MAX_METRIC_NAMES) break;
+      }
+    }
+    if (metricNames.size < MAX_METRIC_NAMES) {
+      for (const key of TOP_LEVEL_METRIC_KEYS) {
+        const val = tick[key];
+        if (typeof val === 'number' && Number.isFinite(val)) {
+          metricNames.add(key);
+          if (metricNames.size >= MAX_METRIC_NAMES) break;
+        }
+      }
     }
     if (metricNames.size >= MAX_METRIC_NAMES) break;
   }
@@ -398,8 +472,13 @@ export function extractMetrics(replay: ParsedReplay): ScenarioMetrics {
     const values: number[] = [];
     for (const tick of ticks) {
       const metrics = isRecord(tick.metrics) ? tick.metrics : undefined;
-      const v = metrics?.[name];
-      values.push(typeof v === 'number' && Number.isFinite(v) ? v : 0);
+      const fromNested = metrics?.[name];
+      const v = typeof fromNested === 'number' && Number.isFinite(fromNested)
+        ? fromNested
+        : (typeof tick[name] === 'number' && Number.isFinite(tick[name] as number)
+          ? (tick[name] as number)
+          : 0);
+      values.push(v);
     }
     const { peak, peakTick } = peakOf(values);
     const mean = values.length > 0
@@ -418,25 +497,32 @@ export function extractMetrics(replay: ParsedReplay): ScenarioMetrics {
     if (idx >= 0) escalationTick = idx;
   }
 
-  // Rumor spread — count distinct factions reached (per-tick event cap).
+  // Rumor spread — count distinct factions/targets reached (per-tick event cap).
+  // Supports both legacy snake_case events (rumor_spread, gossip_received)
+  // and live dotted engine events (rumor.*, defeat.fallout.rumor) (F-785bdba0).
   let rumorSpreadReach = 0;
   const factionsReached = new Set<string>();
   for (const tick of ticks) {
     forEachCappedEvent(tick, (event) => {
-      if (event.type === 'rumor_spread' || event.type === 'gossip_received') {
-        if (typeof event.target === 'string') factionsReached.add(event.target);
+      if (isRumorEventType(event.type)) {
+        const target = extractRumorTarget(event);
+        if (target) factionsReached.add(target);
       }
     });
   }
   rumorSpreadReach = factionsReached.size;
 
   // Encounter duration — ticks with active encounters (bounded .some).
+  // Recognizes legacy encounter_active/encounter_tick, live dotted engine
+  // events (encounter.spawned, combat.ambush.triggered), and tick.encounterActive (F-785bdba0).
   let encounterTicks = 0;
   for (const tick of ticks) {
-    let active = false;
-    forEachCappedEvent(tick, (event) => {
-      if (event.type === 'encounter_active' || event.type === 'encounter_tick') active = true;
-    });
+    let active = tick.encounterActive === true;
+    if (!active) {
+      forEachCappedEvent(tick, (event) => {
+        if (isEncounterEventType(event.type)) active = true;
+      });
+    }
     if (active) encounterTicks++;
   }
   const encounterDuration = encounterTicks;

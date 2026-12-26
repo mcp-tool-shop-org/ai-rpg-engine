@@ -56,8 +56,8 @@ import {
   generateExperimentPlan, formatExperimentPlan,
   formatExperimentSummary, formatExperimentComparison,
   formatParameterSweepResult,
-  compareExperiments, isTunableParam,
-  runExperiment,
+  compareExperiments, parseAndValidateSweepArgs,
+  runExperiment, runParameterSweep,
   type ExperimentSummary, type ExperimentSpec,
 } from './chat-experiments.js';
 import { createDefaultReplayProducer } from './replay-producer.js';
@@ -1180,40 +1180,99 @@ const experimentSweepTool: ChatTool = {
   intents: ['experiment_sweep'],
   mutates: false,
   async execute(p: ChatToolParams): Promise<ChatToolResult> {
-    const param = p.params.param;
-    if (!param) {
+    if (!p.params.param) {
       return { ok: false, summary: 'I need a parameter name to sweep. Example: "sweep rumorClarity from 0.4 to 0.8"', actions: [] };
     }
-    if (!isTunableParam(param)) {
-      return { ok: false, summary: `Parameter "${param}" is not in the tunable whitelist. Tunable params: rumorClarity, alertGain, hostilityDecay, escalationThreshold, stabilityReactivity, escalationGain, encounterDifficulty.`, actions: [] };
+
+    const validated = parseAndValidateSweepArgs({
+      param: p.params.param,
+      from: p.params.from ?? '0.3',
+      to: p.params.to ?? '0.8',
+      step: p.params.step ?? '0.1',
+      runs: p.params.runs ?? '10',
+    });
+    if (!validated.ok) {
+      return { ok: false, summary: validated.error, actions: [] };
     }
 
-    const from = parseFloat(p.params.from ?? '0.3');
-    const to = parseFloat(p.params.to ?? '0.8');
-    const step = parseFloat(p.params.step ?? '0.1');
-    const runs = parseInt(p.params.runs ?? '10', 10);
+    const { param, from, to, step, runs, values, effectiveValues, totalRuns } = validated;
 
+    // Optional seed & tick limit validation
+    let seedStart = 1;
+    if (p.params.seedStart !== undefined || p.params.seed !== undefined) {
+      const rawSeed = (p.params.seedStart ?? p.params.seed ?? '').trim();
+      const parsedSeed = /^\d+$/.test(rawSeed) ? parseInt(rawSeed, 10) : Number.NaN;
+      if (!Number.isSafeInteger(parsedSeed) || parsedSeed < 0) {
+        return { ok: false, summary: 'Seed must be a non-negative integer.', actions: [] };
+      }
+      seedStart = parsedSeed;
+    }
+
+    let tickLimit: number | undefined;
+    if (p.params.tickLimit !== undefined || p.params.ticks !== undefined) {
+      const rawTicks = (p.params.tickLimit ?? p.params.ticks ?? '').trim();
+      const parsedTicks = /^\d+$/.test(rawTicks) ? parseInt(rawTicks, 10) : Number.NaN;
+      if (!Number.isSafeInteger(parsedTicks) || parsedTicks < 1 || parsedTicks > 1000) {
+        return { ok: false, summary: 'Tick limit must be a positive integer between 1 and 1000.', actions: [] };
+      }
+      tickLimit = parsedTicks;
+    }
+
+    const planOnly = p.params.planOnly === 'true' || p.params.dryRun === 'true';
     const a = action('experiment-sweep', `Sweep ${param} from ${from} to ${to} step ${step}`, false);
 
-    const plan = generateExperimentPlan(`sweep ${param}`, p.session);
-    const pointCount = Math.floor((to - from) / step) + 1;
+    if (planOnly) {
+      const plan = generateExperimentPlan(`sweep ${param}`, p.session);
+      return {
+        ok: true,
+        summary: [
+          `Parameter sweep plan (dry-run): ${param}`,
+          `Range: ${from} → ${to} (step ${step}, ${values.length} points)`,
+          `Runs per point: ${runs}`,
+          `Total estimated runs: ${totalRuns}`,
+          '',
+          formatExperimentPlan(plan),
+        ].join('\n'),
+        output: JSON.stringify({ param, from, to, step, runs, values, effectiveValues, pointCount: effectiveValues.length, planOnly: true }),
+        actions: [executed(a, `${effectiveValues.length}-point sweep planned`)],
+        sessionEvents: [
+          { kind: 'experiment_started', detail: `Sweep plan: ${param} (${from}→${to}, ${effectiveValues.length} points)` },
+        ],
+      };
+    }
+
+    const contentPath = p.params.contentPath ?? p.params.content;
+    const allowSynthetic = p.params.allowSynthetic === 'true';
+    const producer = (contentPath || allowSynthetic)
+      ? createDefaultReplayProducer({
+        projectRoot: p.projectRoot,
+        ...(contentPath ? { contentPath } : {}),
+        ...(allowSynthetic ? { allowSyntheticFallback: true } : {}),
+      })
+      : (p.replayProducer ?? createDefaultReplayProducer({ projectRoot: p.projectRoot }));
+
+    const sweepResult = runParameterSweep(
+      {
+        param,
+        values: effectiveValues,
+        baseExperiment: {
+          id: `sweep_${param}`,
+          label: `sweep ${param}`,
+          runs,
+          seedStart,
+          ...(tickLimit !== undefined ? { tickLimit } : {}),
+        },
+      },
+      producer,
+    );
 
     return {
       ok: true,
-      summary: [
-        `Parameter sweep: ${param}`,
-        `Range: ${from} → ${to} (step ${step}, ${pointCount} points)`,
-        `Runs per point: ${runs}`,
-        `Total estimated runs: ${pointCount * runs}`,
-        '',
-        formatExperimentPlan(plan),
-        '',
-        'Use the sweep runner API with a ReplayProducer to execute.',
-      ].join('\n'),
-      output: JSON.stringify({ param, from, to, step, runs, pointCount }),
-      actions: [executed(a, `${pointCount}-point sweep planned`)],
+      summary: formatParameterSweepResult(sweepResult),
+      output: JSON.stringify(sweepResult),
+      actions: [executed(a, `${sweepResult.points.length}-point sweep completed`)],
       sessionEvents: [
-        { kind: 'experiment_started', detail: `Sweep: ${param} (${from}→${to}, ${pointCount} points)` },
+        { kind: 'experiment_sweep_completed', detail: `Sweep: ${param} (${from}→${to}, ${sweepResult.points.length} points)` },
       ],
     };
   },

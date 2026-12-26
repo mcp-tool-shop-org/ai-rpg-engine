@@ -19,6 +19,10 @@ import { getDistrictForZone, getDistrictState, getDistrictDefinition } from './d
 import { computeDistrictMood, computeDistrictModifiers } from './district-mood.js';
 import { getPressuresForFaction } from './pressure-system.js';
 import { getRumorsKnownToFaction, type PlayerRumor } from './player-rumor.js';
+import { getTraversableExits } from './movement-gate.js';
+import { relationshipBaseKey, RELATIONSHIP_AXIS_RANGE } from './state-keys.js';
+
+export { relationshipBaseKey, RELATIONSHIP_AXIS_RANGE };
 
 // --- Types ---
 
@@ -974,10 +978,11 @@ export function resolveNpcAction(
       break;
 
     case 'flee':
-      // NPC leaves the zone
+      // NPC leaves the zone via a traversable exit (directed edgeGates, entryGate, typed hazards)
       if (npc?.zoneId) {
         const zone = world.zones[npc.zoneId];
-        const exitZone = zone?.neighbors[0];
+        const traversable = getTraversableExits(world, zone, npc, { enforceHazards: true });
+        const exitZone = traversable[0];
         if (exitZone) {
           effects.push({
             type: 'zone-change',
@@ -1685,18 +1690,6 @@ export function createObligation(
  * shape as the milestone ledger and the obligation ledgers before their own
  * sinks landed.
  */
-export function relationshipBaseKey(axis: 'trust' | 'fear'): string {
-  return `player-${axis}`;
-}
-
-/** The range each stored disposition axis can express, matching the clamps
- *  deriveNpcRelationship applies to its own output. A base stored outside
- *  these could never be reached by derivation and would never recover. */
-export const RELATIONSHIP_AXIS_RANGE: Record<'trust' | 'fear', { min: number; max: number }> = {
-  trust: { min: -100, max: 100 },
-  fear: { min: 0, max: 100 },
-};
-
 /** Add an obligation to a ledger. Returns new ledger (immutable). */
 export function addObligation(
   ledger: NpcObligationLedger,

@@ -14,7 +14,7 @@ import {
   getPlayerRumorState,
   setPlayerRumorState,
 } from './player-rumor.js';
-import { relationshipBaseKey, RELATIONSHIP_AXIS_RANGE } from './npc-agency.js';
+import { relationshipBaseKey, RELATIONSHIP_AXIS_RANGE } from './state-keys.js';
 import {
   getPartyState,
   setPartyState,

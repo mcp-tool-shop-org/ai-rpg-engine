@@ -55,8 +55,12 @@
 
 import type { WorldState, EntityState } from '@ai-rpg-engine/core';
 import { getActiveCompanions, getPartyState } from './companion-core.js';
-import { deriveNpcRelationship, getPersistedNpcObligations } from './npc-agency.js';
-import type { NpcObligationLedger, NpcRelationship } from './npc-agency.js';
+import {
+  deriveNpcRelationshipPure,
+  peekNpcObligations,
+  type PeekedNpcObligationLedger,
+  type PeekedNpcRelationship,
+} from './state-keys.js';
 
 type FactionAccessLevel = 'denied' | 'restricted' | 'normal' | 'privileged';
 
@@ -418,7 +422,7 @@ export function evaluateCondition(
 
     case 'npc-relationship-at-least': {
       const npcId = str(params, 'npcId');
-      const axis = str(params, 'axis') as keyof NpcRelationship | undefined;
+      const axis = str(params, 'axis') as keyof PeekedNpcRelationship | undefined;
       const amount = num(params, 'amount');
       if (!npcId || !axis || amount === undefined) {
         return {
@@ -427,7 +431,7 @@ export function evaluateCondition(
           reason: 'npc-relationship-at-least needs `npcId`, `axis`, and a numeric `amount`',
         };
       }
-      const rel = deriveNpcRelationship(world, npcId, actor.id);
+      const rel = deriveNpcRelationshipPure(world, npcId, actor.id);
       const value = rel[axis];
       if (typeof value !== 'number') {
         return { ok: false, evaluable: true, reason: `unknown relationship axis "${String(axis)}"` };
@@ -443,7 +447,7 @@ export function evaluateCondition(
       // import); still no subject → any persisted ledger matches.
       const npcId = str(params, 'npcId');
       const direction = str(params, 'direction');
-      const ledgers = getPersistedNpcObligations(world);
+      const ledgers = peekNpcObligations(world);
       let subjectNpcId = npcId;
       if (!subjectNpcId) {
         const dState = world.modules['dialogue-core'];
@@ -452,8 +456,8 @@ export function evaluateCondition(
           : undefined;
         if (typeof speaker === 'string' && speaker.length > 0) subjectNpcId = speaker;
       }
-      const subjectLedgers: NpcObligationLedger[] = subjectNpcId
-        ? [ledgers.get(subjectNpcId)].filter((l): l is NpcObligationLedger => l !== undefined)
+      const subjectLedgers: PeekedNpcObligationLedger[] = subjectNpcId
+        ? [ledgers.get(subjectNpcId)].filter((l): l is PeekedNpcObligationLedger => l !== undefined)
         : Array.from(ledgers.values());
       const found = subjectLedgers.some((ledger) =>
         ledger.obligations.some((o) => !direction || o.direction === direction),

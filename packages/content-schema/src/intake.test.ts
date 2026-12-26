@@ -15,15 +15,24 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Engine, type GameManifest, type ZoneState, type EntityState } from '@ai-rpg-engine/core';
+import { Engine, canonicalStateHash, type GameManifest, type ZoneEntryGate, type ZoneState, type EntityState } from '@ai-rpg-engine/core';
 import {
   applyContentPack,
   runLoadGate,
+  loadContent,
+  validateRefs,
+  validateConnectionRecord,
+  validateItemPlacementRecord,
+  checkEdgeGateSelfLocks,
+  checkZoneReachability,
+  computeContentHash,
+  computeContentHashV2,
   zoneDefinitionToState,
   entityBlueprintToState,
   checkUnresolvedAiProfiles,
   sanitizeDiagnosticText,
   extractSessionContent,
+  consumedKeysFromSession,
   seedWorldFactionsFromMembership,
   MODULE_INTAKE_KEYS,
   SESSION_SCOPED_KEYS,
@@ -32,9 +41,11 @@ import {
   UNROUTED_DECLARED_KEYS,
   ALLOWED_PACK_KEYS,
   SIM_AFFECTING_KEYS,
+  SIM_AFFECTING_KEYS_V2,
   type ContentPack,
   type DroppedField,
   type IntakeChannel,
+  type WorldSpawnsModuleState,
 } from './index.js';
 
 const MANIFEST: GameManifest = {
@@ -101,9 +112,9 @@ describe('C1/P1 — ZoneDefinition → ZoneState', () => {
     expect(state.authority).toBeUndefined();
   });
 
-  it('CONTROL: names every field it drops, with a reason', () => {
+  it('CONTROL: names every field it drops, with a reason (and hydrates exits[].condition into edgeGates)', () => {
     const dropped: DroppedField[] = [];
-    zoneDefinitionToState(
+    const state = zoneDefinitionToState(
       {
         id: 'z',
         name: 'Z',
@@ -113,14 +124,18 @@ describe('C1/P1 — ZoneDefinition → ZoneState', () => {
         hazards: ['loose cobbles'],
       },
       dropped,
-    );
+    ) as ZoneState & { edgeGates?: Record<string, ZoneEntryGate> };
 
     expect(pathsOf(dropped)).toEqual([
       'zones(z).description',
       'zones(z).entities',
-      'zones(z).exits',
       'zones(z).hazards',
     ]);
+    expect(state.neighbors).toContain('other');
+    expect(state.edgeGates?.other).toEqual({
+      conditions: [{ type: 'has-item', params: { id: 'rope' } }],
+      mode: 'hard',
+    });
     for (const d of dropped) {
       expect(d.detail.length, `${d.path} needs an actionable detail`).toBeGreaterThan(20);
     }
@@ -468,11 +483,7 @@ describe('C1/P1 — applyContentPack routes content into a booted world', () => 
     expect(r.errors.some((e) => e.message.includes('ghost'))).toBe(true);
   });
 
-  it('C3/P1: a spawnCondition is CARRIED and reported unevaluated, never silently applied', () => {
-    // Intake is not a tick: there is no actor, no party and no tick to evaluate
-    // `party-level:>=10` against. Carrying it and saying so is honest; evaluating
-    // it at the wrong moment, or dropping it silently, are the two ways to be
-    // wrong here.
+  it('F-1c540a80: a spawnCondition leaves the entity unplaced at tick 0 and stages into world.modules["world-spawns"]', () => {
     const engine = bootEngine();
     const r = applyContentPack(engine, {
       ...PACK,
@@ -481,12 +492,24 @@ describe('C1/P1 — applyContentPack routes content into a booted world', () => 
       ],
     });
     expect(r.ok).toBe(true);
-    // Placed unconditionally…
-    expect(engine.world.entities['npc-1'].zoneId).toBe('zone-a');
-    // …and the deferral is NAMED.
-    const drop = r.dropped.find((d) => d.path.includes('spawnCondition'));
-    expect(drop?.reason).toBe('needs-module-vocabulary');
-    expect(drop?.detail).toContain('NOT evaluated at intake');
+    // Entity stays unplaced at tick 0 until runtime evaluates spawnCondition.
+    expect(engine.world.entities['npc-1'].zoneId).toBeUndefined();
+    // Staged in world.modules['world-spawns'] rather than dropped or warned unplaced.
+    expect(r.dropped.find((d) => d.path.includes('spawnCondition'))).toBeUndefined();
+    expect(r.advisories.find((a) => a.path === 'pack.placements')).toBeUndefined();
+    const spawns = engine.world.modules['world-spawns'] as WorldSpawnsModuleState | undefined;
+    expect(spawns).toEqual({
+      pendingEntities: [
+        {
+          id: 'spawn:entity:npc-1@zone-a',
+          entityId: 'npc-1',
+          zoneId: 'zone-a',
+          spawnCondition: { type: 'has-item', params: { id: 'rope' } },
+          spawned: false,
+        },
+      ],
+      pendingItems: [],
+    });
   });
 
   it('CONTROL: an empty declared key produces no drop noise', () => {
@@ -1848,9 +1871,8 @@ describe('F-749aba8e — seedWorldFactionsFromMembership', () => {
   });
 });
 
-describe('Step 1 Route E — 13 world-forge C4 keys declared, dropped as evaluated-not-mapped, typos still refused', () => {
-  const THIRTEEN_FORGE_KEYS = [
-    'connections',
+describe('Step 1 Route E — world-forge C4 keys declared, evaluated-not-mapped keys dropped, connections promoted to core intake', () => {
+  const TWELVE_EVALUATED_FORGE_KEYS = [
     'spawnPoints',
     'playerTemplate',
     'lootTables',
@@ -1865,9 +1887,13 @@ describe('Step 1 Route E — 13 world-forge C4 keys declared, dropped as evaluat
     'strongholds',
   ] as const;
 
-  it('allows all 13 keys through runLoadGate and leaves them out of SIM_AFFECTING_KEYS', () => {
-    const pack: Record<string, unknown> = { zones: [], entities: [] };
-    for (const k of THIRTEEN_FORGE_KEYS) {
+  it('allows all 12 evaluated-not-mapped keys and connections through runLoadGate and leaves them out of v1 SIM_AFFECTING_KEYS', () => {
+    const pack: Record<string, unknown> = { zones: [], entities: [], connections: [] };
+    expect([...ALLOWED_PACK_KEYS]).toContain('connections');
+    expect([...SIM_AFFECTING_KEYS]).not.toContain('connections');
+    expect([...SIM_AFFECTING_KEYS_V2]).toContain('connections');
+    expect([...CORE_INTAKE_KEYS]).toContain('connections');
+    for (const k of TWELVE_EVALUATED_FORGE_KEYS) {
       pack[k] = k === 'playerTemplate' ? { name: 'Hero' } : [];
       expect([...ALLOWED_PACK_KEYS]).toContain(k);
       expect([...SIM_AFFECTING_KEYS]).not.toContain(k);
@@ -1879,16 +1905,16 @@ describe('Step 1 Route E — 13 world-forge C4 keys declared, dropped as evaluat
     expect(gate.ok, gate.report).toBe(true);
   });
 
-  it('applyContentPack reports each present key among the 13 in dropped[] as evaluated-not-mapped', () => {
+  it('applyContentPack reports each present evaluated-not-mapped key in dropped[] when not consumed by host', () => {
     const engine = bootEngine();
     const pack: Record<string, unknown> = { zones: [], entities: [] };
-    for (const k of THIRTEEN_FORGE_KEYS) {
+    for (const k of TWELVE_EVALUATED_FORGE_KEYS) {
       pack[k] = k === 'playerTemplate' ? { name: 'Hero' } : [{ id: `${k}-1` }];
     }
 
     const r = applyContentPack(engine, pack as unknown as ContentPack);
     expect(r.ok).toBe(true);
-    for (const k of THIRTEEN_FORGE_KEYS) {
+    for (const k of TWELVE_EVALUATED_FORGE_KEYS) {
       const entry = r.dropped.find((d) => d.path === `pack.${k}`);
       expect(entry, `expected dropped entry for pack.${k}`).toBeDefined();
       expect(entry!.reason).toBe('evaluated-not-mapped');
@@ -1896,7 +1922,7 @@ describe('Step 1 Route E — 13 world-forge C4 keys declared, dropped as evaluat
     }
   });
 
-  it('still refuses a typo key by name even with the 13 C4 keys allowed', () => {
+  it('still refuses a typo key by name even with the C4 keys allowed', () => {
     const gate = runLoadGate(
       { zones: [], connectionz: [] } as unknown as ContentPack,
       { engineVersion: '3.12.1' },
@@ -1908,24 +1934,43 @@ describe('Step 1 Route E — 13 world-forge C4 keys declared, dropped as evaluat
     expect(gate.report).toContain('connectionz');
   });
 
-  it('connections reason agrees with zoneDefinitionToState: traversal reads only neighbors and exits is dropped with no-runtime-field', () => {
-    const reason = EVALUATED_NOT_MAPPED_KEYS.connections;
-    expect(reason).not.toMatch(/\breads\b[^;]*\bexits\b/i);
-    expect(reason.startsWith('EVALUATED, not mapped into runtime intake:')).toBe(true);
-    expect(reason).toContain('only `zones[].neighbors`');
-    expect(reason).toContain('`zones[].exits` is dropped with `no-runtime-field`');
-    expect(reason).toContain('typed edge records (`kind`, `bidirectional`, `condition`) have no WorldState channel yet');
-
+  it('F-d45a9c2a: pack.connections hydrates neighbors and directed/bidirectional edgeGates instead of dropping', () => {
     const engine = bootEngine();
     const r = applyContentPack(engine, {
-      zones: [],
+      zones: [
+        { id: 'a', name: 'A' },
+        { id: 'b', name: 'B' },
+      ],
       entities: [],
-      connections: [{ fromZoneId: 'a', toZoneId: 'b', kind: 'door', bidirectional: true }],
-    } as unknown as ContentPack);
-    const droppedConn = r.dropped.find((d) => d.path === 'pack.connections');
-    expect(droppedConn).toBeDefined();
-    expect(droppedConn!.detail).not.toMatch(/\breads\b[^;]*\bexits\b/i);
-    expect(droppedConn!.detail).toContain('only `zones[].neighbors`');
+      connections: [
+        {
+          fromZoneId: 'a',
+          toZoneId: 'b',
+          kind: 'door',
+          bidirectional: true,
+          condition: { type: 'has-item', params: { id: 'brass-key' } },
+          mode: 'hard',
+          reason: 'Locked brass door',
+        },
+      ],
+    });
+    expect(r.ok).toBe(true);
+    expect(r.applied.connections).toBe(1);
+    expect(r.dropped.find((d) => d.path === 'pack.connections')).toBeUndefined();
+    const zoneA = engine.world.zones['a'] as ZoneState & { edgeGates?: Record<string, ZoneEntryGate> };
+    const zoneB = engine.world.zones['b'] as ZoneState & { edgeGates?: Record<string, ZoneEntryGate> };
+    expect(zoneA.neighbors).toContain('b');
+    expect(zoneB.neighbors).toContain('a');
+    expect(zoneA.edgeGates?.b).toEqual({
+      conditions: [{ type: 'has-item', params: { id: 'brass-key' } }],
+      mode: 'hard',
+      reason: 'Locked brass door',
+    });
+    expect(zoneB.edgeGates?.a).toEqual({
+      conditions: [{ type: 'has-item', params: { id: 'brass-key' } }],
+      mode: 'hard',
+      reason: 'Locked brass door',
+    });
   });
 });
 
@@ -2615,6 +2660,530 @@ describe('Wave 2 intake hardening — F-12cef80e, F-15abf76a, F-72ad1409, F-73ec
     expect(rbAdv).toBeDefined();
     expect(rbAdv!.message).toContain('external intake channel rollbacks failed');
     expect(rbAdv!.message).not.toContain('no state was persisted');
+  });
+});
+
+// --- Wave 20 v4.2.0 Feature Tests: F-d45a9c2a, F-1c540a80, F-a8f6b8b9 ---
+
+describe('Wave 20 F-d45a9c2a — directed edgeGates hydration, hash invariance, and self-lock diagnostics', () => {
+  it('omits zoneState.edgeGates completely when no outgoing edge is conditioned (legacy hash invariant)', () => {
+    const legacyEngine = bootEngine();
+    const withUncondConn = bootEngine();
+
+    applyContentPack(legacyEngine, {
+      zones: [
+        { id: 'a', name: 'A', neighbors: ['b'] },
+        { id: 'b', name: 'B', neighbors: ['a'] },
+      ],
+    });
+    applyContentPack(withUncondConn, {
+      zones: [
+        { id: 'a', name: 'A', exits: [{ targetZoneId: 'b', label: 'East' }] },
+        { id: 'b', name: 'B' },
+      ],
+      connections: [{ fromZoneId: 'b', toZoneId: 'a', kind: 'passage' }],
+    });
+
+    expect('edgeGates' in legacyEngine.world.zones['a']).toBe(false);
+    expect('edgeGates' in withUncondConn.world.zones['a']).toBe(false);
+    expect('edgeGates' in withUncondConn.world.zones['b']).toBe(false);
+    expect(canonicalStateHash(withUncondConn.world)).toBe(canonicalStateHash(legacyEngine.world));
+  });
+
+  it('validates ConnectionRecord shapes, endpoint refs, and operand advisories', () => {
+    expect(validateConnectionRecord({ fromZoneId: 'a', toZoneId: 'b', bidirectional: 'yes' }).ok).toBe(false);
+    expect(validateConnectionRecord({ fromZoneId: 'a', toZoneId: 'b', mode: 'invalid' }).ok).toBe(false);
+    expect(
+      validateConnectionRecord({
+        fromZoneId: 'a',
+        toZoneId: 'b',
+        condition: { type: 'has-item', params: { id: 'key' } },
+        mode: 'soft',
+        reason: 'Slippery ledge',
+      }).ok,
+    ).toBe(true);
+
+    const badRef = loadContent({
+      zones: [{ id: 'a', name: 'A' }],
+      connections: [{ fromZoneId: 'a', toZoneId: 'ghost' }],
+    });
+    expect(badRef.ok).toBe(false);
+    expect(badRef.errors.some((e) => e.message.includes('ghost'))).toBe(true);
+
+    const refs = validateRefs({
+      zones: [
+        {
+          id: 'a',
+          name: 'A',
+          exits: [{ targetZoneId: 'b', condition: { type: 'has-item', params: { id: 'missing-key' } } }],
+        },
+        { id: 'b', name: 'B' },
+      ],
+      connections: [
+        {
+          fromZoneId: 'a',
+          toZoneId: 'b',
+          condition: { type: 'party-member', params: { id: 'ghost-companion' } },
+        },
+      ],
+      entities: [{ id: 'hero', type: 'player', name: 'Hero' }],
+      items: [{ id: 'real-key', name: 'Real Key' }],
+    });
+    expect(refs.ok).toBe(true);
+    expect(refs.advisories.some((a) => a.path.includes('exits[0].condition'))).toBe(true);
+    expect(refs.advisories.some((a) => a.path.includes('connections[0].condition'))).toBe(true);
+  });
+
+  it('checkEdgeGateSelfLocks emits hard error ONLY under closedAuthority:true for provably closed self-locks', () => {
+    const neverLockedPack: ContentPack = {
+      zones: [
+        { id: 'start', name: 'Start' },
+        { id: 'vault', name: 'Vault' },
+      ],
+      connections: [
+        { fromZoneId: 'start', toZoneId: 'vault', condition: { type: 'never', params: {} }, mode: 'hard' },
+      ],
+    };
+
+    const advisoryOnly = checkEdgeGateSelfLocks(neverLockedPack);
+    expect(advisoryOnly.ok).toBe(true);
+    expect(advisoryOnly.errors).toHaveLength(0);
+    expect(advisoryOnly.advisories.some((a) => a.code === 'EDGE_GATE_SELF_LOCK')).toBe(true);
+    expect(advisoryOnly.unreachableZoneIds).toEqual(['vault']);
+
+    const closedHard = checkEdgeGateSelfLocks(neverLockedPack, { closedAuthority: true });
+    expect(closedHard.ok).toBe(false);
+    expect(closedHard.errors.some((e) => e.code === 'EDGE_GATE_SELF_LOCK')).toBe(true);
+
+    // Gate integration when reachability option is passed
+    const gated = runLoadGate(neverLockedPack, {
+      engineVersion: '4.2.0',
+      reachability: { closedAuthority: true },
+    });
+    expect(gated.ok).toBe(false);
+    expect(gated.checks.find((c) => c.check === 'reachability')?.ok).toBe(false);
+
+    // Circular key self-lock: key placed solely on entity inside locked room
+    const keyBehindDoorPack: ContentPack = {
+      zones: [
+        { id: 'hall', name: 'Hall' },
+        { id: 'cellar', name: 'Cellar' },
+      ],
+      entities: [
+        { id: 'player', type: 'player', name: 'Hero' },
+        { id: 'keeper', type: 'npc', name: 'Keeper', inventory: ['cellar-key'] },
+      ],
+      items: [{ id: 'cellar-key', name: 'Cellar Key' }],
+      placements: [
+        { entityId: 'player', zoneId: 'hall' },
+        { entityId: 'keeper', zoneId: 'cellar' },
+      ],
+      connections: [
+        { fromZoneId: 'hall', toZoneId: 'cellar', condition: { type: 'has-item', params: { id: 'cellar-key' } }, mode: 'hard' },
+      ],
+    };
+
+    expect(checkZoneReachability(keyBehindDoorPack, { closedAuthority: true }).ok).toBe(false);
+    expect(checkZoneReachability(keyBehindDoorPack, { closedAuthority: false }).ok).toBe(true);
+    // Supplying initialItems or an alternate path resolves the self-lock cleanly
+    expect(checkZoneReachability(keyBehindDoorPack, { closedAuthority: true, initialItems: ['cellar-key'] }).ok).toBe(true);
+    const withBypass: ContentPack = {
+      ...keyBehindDoorPack,
+      zones: [
+        { id: 'hall', name: 'Hall', neighbors: ['tunnel'] },
+        { id: 'tunnel', name: 'Tunnel', neighbors: ['cellar'] },
+        { id: 'cellar', name: 'Cellar' },
+      ],
+    };
+    expect(checkZoneReachability(withBypass, { closedAuthority: true }).ok).toBe(true);
+
+    // Soft gate never self-locks
+    const softPack: ContentPack = {
+      ...keyBehindDoorPack,
+      connections: [
+        { fromZoneId: 'hall', toZoneId: 'cellar', condition: { type: 'has-item', params: { id: 'cellar-key' } }, mode: 'soft' },
+      ],
+    };
+    expect(checkEdgeGateSelfLocks(softPack, { closedAuthority: true }).ok).toBe(true);
+  });
+});
+
+describe('Wave 20 F-1c540a80 — deferred conditional entity & hidden/conditional item spawn ledger', () => {
+  it('validates ItemPlacementRecord hidden and spawnCondition strictly and emits operand advisories', () => {
+    expect(validateItemPlacementRecord({ itemId: 'gem', entityId: 'npc', hidden: 'yes' }).ok).toBe(false);
+    expect(validateItemPlacementRecord({ itemId: 'gem', entityId: 'npc', spawnCondition: 'bad' }).ok).toBe(false);
+    expect(
+      validateItemPlacementRecord({
+        itemId: 'gem',
+        entityId: 'npc',
+        hidden: true,
+        spawnCondition: { type: 'flag', params: { flag: 'found_cache' } },
+      }).ok,
+    ).toBe(true);
+
+    const refs = validateRefs({
+      zones: [{ id: 'z1', name: 'Z1' }],
+      entities: [{ id: 'npc', type: 'npc', name: 'NPC' }],
+      items: [{ id: 'gem', name: 'Gem' }],
+      placements: [
+        { entityId: 'npc', zoneId: 'z1', spawnCondition: { type: 'has-item', params: { id: 'missing-charm' } } },
+      ],
+      itemPlacements: [
+        { itemId: 'gem', entityId: 'npc', spawnCondition: { type: 'party-member', params: { id: 'missing-ally' } } },
+      ],
+    });
+    expect(refs.ok).toBe(true);
+    expect(refs.advisories.some((a) => a.path === 'refs.placements[0].spawnCondition')).toBe(true);
+    expect(refs.advisories.some((a) => a.path === 'refs.itemPlacements[0].spawnCondition')).toBe(true);
+  });
+
+  it('stages hidden/conditional items & conditional entities without tick-0 leakage, omits empty ledger, and supports overlay-merge + rollback', () => {
+    // 1. Legacy pack with zero deferred records omits world.modules['world-spawns']
+    const legacyEngine = bootEngine();
+    const legacyRes = applyContentPack(legacyEngine, {
+      zones: [{ id: 'z1', name: 'Z1' }],
+      entities: [{ id: 'hero', type: 'player', name: 'Hero' }],
+      items: [{ id: 'torch', name: 'Torch' }],
+      placements: [{ entityId: 'hero', zoneId: 'z1' }],
+      itemPlacements: [{ itemId: 'torch', entityId: 'hero' }],
+    });
+    expect(legacyRes.ok).toBe(true);
+    expect(legacyEngine.world.entities['hero'].zoneId).toBe('z1');
+    expect(legacyEngine.world.entities['hero'].inventory).toEqual(['torch']);
+    expect('world-spawns' in legacyEngine.world.modules).toBe(false);
+
+    // 2. Conditional entity ({ type: 'never' }) + hidden item + conditional item stay unplaced/ungranted at tick 0
+    const engine = bootEngine();
+    const res = applyContentPack(engine, {
+      zones: [{ id: 'z1', name: 'Z1' }],
+      entities: [
+        { id: 'hero', type: 'player', name: 'Hero' },
+        { id: 'ghost', type: 'npc', name: 'Ghost' },
+      ],
+      items: [
+        { id: 'torch', name: 'Torch' },
+        { id: 'secret-ring', name: 'Secret Ring' },
+        { id: 'boss-crown', name: 'Boss Crown' },
+      ],
+      placements: [
+        { entityId: 'hero', zoneId: 'z1' },
+        { entityId: 'ghost', zoneId: 'z1', spawnCondition: { type: 'never', params: {} } },
+      ],
+      itemPlacements: [
+        { itemId: 'torch', entityId: 'hero' },
+        { itemId: 'secret-ring', entityId: 'hero', hidden: true },
+        { itemId: 'boss-crown', entityId: 'ghost', spawnCondition: { type: 'flag', params: { flag: 'boss_slain' } } },
+      ],
+    });
+    expect(res.ok).toBe(true);
+    expect(engine.world.entities['hero'].zoneId).toBe('z1');
+    expect(engine.world.entities['ghost'].zoneId).toBeUndefined();
+    expect(engine.world.entities['hero'].inventory).toEqual(['torch']);
+    expect(engine.world.entities['ghost'].inventory).toBeUndefined();
+    expect(res.advisories.find((a) => a.path === 'pack.placements')).toBeUndefined();
+
+    const ledger = engine.world.modules['world-spawns'] as WorldSpawnsModuleState;
+    expect(ledger.pendingEntities).toEqual([
+      {
+        id: 'spawn:entity:ghost@z1',
+        entityId: 'ghost',
+        zoneId: 'z1',
+        spawnCondition: { type: 'never', params: {} },
+        spawned: false,
+      },
+    ]);
+    expect(ledger.pendingItems).toEqual([
+      {
+        id: 'spawn:item:hero:secret-ring',
+        itemId: 'secret-ring',
+        entityId: 'hero',
+        quantity: 1,
+        hidden: true,
+        revealed: false,
+      },
+      {
+        id: 'spawn:item:ghost:boss-crown',
+        itemId: 'boss-crown',
+        entityId: 'ghost',
+        quantity: 1,
+        spawnCondition: { type: 'flag', params: { flag: 'boss_slain' } },
+        revealed: false,
+      },
+    ]);
+
+    // 3. Overlay-merge adds a second pending item without clobbering existing ledger
+    const overlayRes = applyContentPack(engine, {
+      items: [{ id: 'relic', name: 'Relic' }],
+      itemPlacements: [{ itemId: 'relic', entityId: 'hero', hidden: true }],
+    });
+    expect(overlayRes.ok).toBe(true);
+    const mergedLedger = engine.world.modules['world-spawns'] as WorldSpawnsModuleState;
+    expect(mergedLedger.pendingEntities).toHaveLength(1);
+    expect(mergedLedger.pendingItems.map((i) => i.itemId)).toEqual(['secret-ring', 'boss-crown', 'relic']);
+
+    // 4. Atomic rollback reverts world-spawns cleanly on error
+    const badRes = applyContentPack(engine, {
+      items: [{ id: 'bad-item', name: 'Bad Item' }],
+      itemPlacements: [
+        { itemId: 'bad-item', entityId: 'hero', hidden: true },
+        { itemId: 'bad-item', entityId: 'nonexistent-entity', hidden: true },
+      ],
+    });
+    expect(badRes.ok).toBe(false);
+    expect((engine.world.modules['world-spawns'] as WorldSpawnsModuleState).pendingItems.map((i) => i.itemId)).toEqual([
+      'secret-ring',
+      'boss-crown',
+      'relic',
+    ]);
+  });
+});
+
+describe('Wave 20 F-a8f6b8b9 — session lifting of playerTemplate/spawnPoints, host-aware consumedKeys, and golden world-forge C0 compatibility', () => {
+  it('extractSessionContent lifts playerTemplate and spawnPoints and consumedKeysFromSession suppresses all host-consumed notices', () => {
+    const pack: ContentPack = {
+      zones: [{ id: 'z1', name: 'Z1' }],
+      entities: [{ id: 'hero', type: 'player', name: 'Hero' }],
+      placements: [{ entityId: 'hero', zoneId: 'z1' }],
+      districts: [{ id: 'd1', name: 'Old Quarter', zoneIds: ['z1'], tags: [] }],
+      encounterAnchors: [
+        { id: 'enc1', zoneId: 'z1', encounterType: 'patrol', enemyIds: [], probability: 0.25, cooldownTurns: 3, tags: [] },
+      ],
+      hazardDefinitions: [{ id: 'h1', trigger: 'on-enter', effects: [{ type: 'damage', amount: 1 }] }],
+      playerTemplate: { name: 'Wanderer', defaultArchetype: 'scout' },
+      spawnPoints: [{ id: 'sp1', zoneId: 'z1', isDefault: true }],
+    };
+
+    const session = extractSessionContent(pack);
+    expect(session.advisories).toEqual([]);
+    expect(session.playerTemplate).toEqual({ name: 'Wanderer', defaultArchetype: 'scout' });
+    expect(session.spawnPoints).toEqual([{ id: 'sp1', zoneId: 'z1', isDefault: true }]);
+
+    const consumed = consumedKeysFromSession(session);
+    expect(consumed.has('playerTemplate')).toBe(true);
+    expect(consumed.has('spawnPoints')).toBe(true);
+    expect(consumed.has('districts')).toBe(true);
+
+    const engine = bootEngine();
+    const res = applyContentPack(engine, pack, { consumedKeys: consumed });
+    expect(res.ok).toBe(true);
+    expect(res.dropped).toEqual([]);
+    expect(res.advisories.filter((a) => a.path.startsWith('pack.'))).toEqual([]);
+    expect(res.consumedByHost).toEqual([
+      'districts',
+      'encounterAnchors',
+      'hazardDefinitions',
+      'playerTemplate',
+      'spawnPoints',
+    ]);
+
+    // Malformed playerTemplate / spawnPoints produce advisories instead of crashing
+    const badSession = extractSessionContent({
+      playerTemplate: ['not-an-object'] as unknown as Record<string, unknown>,
+      spawnPoints: 'not-an-array' as unknown as unknown[],
+    });
+    expect(badSession.playerTemplate).toBeUndefined();
+    expect(badSession.spawnPoints).toBeUndefined();
+    expect(badSession.advisories.map((a) => a.path)).toEqual(['pack.playerTemplate', 'pack.spawnPoints']);
+  });
+
+  it('golden @world-forge/export-ai-rpg@5.4.0 C0 pack: loadContent -> runLoadGate (v1 & v2) -> extractSessionContent -> applyContentPack passes with zero false-positive dropped[]', () => {
+    const basePack: ContentPack = {
+      schemaVersion: '5.4.0',
+      meta: {
+        id: 'wf-c0-golden',
+        name: 'World Forge Golden C0',
+        tagline: 'Golden C0 export compatibility fixture',
+        genres: ['fantasy'],
+        difficulty: 'beginner',
+        tones: ['atmospheric'],
+        tags: ['world-forge', 'c0'],
+        engineVersion: '>=4.0.0 <5.0.0',
+        version: '1.0.0',
+        description: 'Fixture matching @world-forge/export-ai-rpg@5.4.0 output.',
+        narratorTone: 'measured',
+      },
+      ruleset: {
+        id: 'wf-std',
+        name: 'World Forge Standard',
+        version: '1.0.0',
+        stats: [{ id: 'might', name: 'Might', min: 1, max: 20, default: 10 }],
+        resources: [{ id: 'hp', name: 'HP', min: 0, max: 100, default: 25 }],
+        verbs: [{ id: 'strike', name: 'Strike' }],
+        formulas: [{ id: 'dmg', name: 'Damage', inputs: ['might'], output: 'hp' }],
+        defaultModules: ['traversal-core', 'combat-core'],
+        progressionModels: ['tree'],
+      },
+      zones: [
+        {
+          id: 'yard',
+          name: 'Chapel Yard',
+          tags: ['outdoor'],
+          neighbors: ['nave'],
+          exits: [{ targetZoneId: 'crypt', condition: { type: 'has-item', params: { id: 'crypt-key' } }, mode: 'hard', reason: 'Iron grate is locked' }],
+          hazardRefs: ['cold-draft'],
+          scene: { biome: 'chapel-stone', timeOfDay: 'dusk', dressingDensity: 'normal' },
+        },
+        { id: 'nave', name: 'Nave', tags: ['indoor'], neighbors: ['yard'] },
+        { id: 'crypt', name: 'Crypt', tags: ['underground'], neighbors: ['yard'] },
+      ],
+      connections: [
+        {
+          fromZoneId: 'nave',
+          toZoneId: 'crypt',
+          kind: 'stairs',
+          bidirectional: true,
+          condition: { type: 'flag', params: { flag: 'altar_shifted' } },
+          mode: 'soft',
+          reason: 'A narrow hidden stair',
+        },
+      ],
+      entities: [
+        { id: 'hero', type: 'player', name: 'Pilgrim', baseStats: { might: 10 }, baseResources: { hp: 25 }, inventory: ['lantern'], faction: 'pilgrims', ruleProfileId: 'martial' },
+        { id: 'warden', type: 'npc', name: 'Warden', baseStats: { might: 12 }, baseResources: { hp: 30 }, aiProfile: 'guard', faction: 'order', ruleProfileId: 'martial' },
+        { id: 'shade', type: 'enemy', name: 'Crypt Shade', baseStats: { might: 14 }, baseResources: { hp: 20 }, aiProfile: 'stalker' },
+      ],
+      placements: [
+        { entityId: 'hero', zoneId: 'yard' },
+        { entityId: 'warden', zoneId: 'nave' },
+        { entityId: 'shade', zoneId: 'crypt', spawnCondition: { type: 'flag', params: { flag: 'crypt_disturbed' } } },
+      ],
+      items: [
+        { id: 'lantern', name: 'Lantern' },
+        { id: 'crypt-key', name: 'Crypt Key' },
+        { id: 'silver-seal', name: 'Silver Seal' },
+      ],
+      itemPlacements: [
+        { itemId: 'crypt-key', entityId: 'warden' },
+        { itemId: 'silver-seal', entityId: 'warden', hidden: true },
+      ],
+      dialogues: [
+        {
+          id: 'warden-intro',
+          speakers: ['warden'],
+          entryNodeId: 'n1',
+          nodes: { n1: { id: 'n1', speaker: 'warden', text: 'Hold, pilgrim.' } },
+        },
+      ],
+      quests: [
+        {
+          id: 'open-crypt',
+          name: 'Open the Crypt',
+          stages: [{ id: 's1', name: 'Find the key' }],
+        },
+      ],
+      abilities: [
+        {
+          id: 'heavy-blow',
+          name: 'Heavy Blow',
+          verb: 'strike',
+          tags: ['melee'],
+          target: { type: 'single' },
+          effects: [{ type: 'damage', params: { amount: 5 } }],
+          cooldown: 1,
+        },
+      ],
+      statuses: [
+        { id: 'chilled', name: 'Chilled', tags: ['cold'], stacking: 'refresh', duration: { type: 'ticks', value: 2 } },
+      ],
+      districts: [{ id: 'abbey', name: 'Abbey Precinct', zoneIds: ['yard', 'nave', 'crypt'], tags: ['sacred'], controllingFaction: 'order' }],
+      encounterAnchors: [
+        { id: 'crypt-patrol', zoneId: 'crypt', encounterType: 'patrol', enemyIds: ['shade'], probability: 0.3, cooldownTurns: 4, tags: ['undead'] },
+      ],
+      hazardDefinitions: [
+        { id: 'cold-draft', name: 'Cold Draft', trigger: 'on-enter', effects: [{ type: 'apply-status', statusId: 'chilled' }] },
+      ],
+      buildCatalog: {
+        packId: 'wf-c0-golden',
+        requiredFlaws: 0,
+        maxTraits: 2,
+        traits: [],
+        archetypes: [{ id: 'pilgrim', name: 'Pilgrim', startingInventory: ['lantern'] }],
+        backgrounds: [],
+      },
+      progressionTrees: [
+        { id: 'pilgrim-path', name: 'Pilgrim Path', currency: 'xp', nodes: [{ id: 'n1', name: 'Resolve', cost: 1, effects: [{ type: 'stat-modify', params: { stat: 'might', amount: 1 } }] }] },
+      ],
+      ruleProfiles: { martial: { statMapping: { attack: 'might', precision: 'might', resolve: 'might' } } },
+      factions: {
+        pilgrims: { id: 'pilgrims', name: 'Pilgrims', reputation: 0, disposition: 'neutral' },
+        order: { id: 'order', name: 'Abbey Order', reputation: 10, disposition: 'friendly' },
+      },
+      entityAi: {
+        warden: { profileId: 'guard', goals: ['patrol'] },
+        shade: { profileId: 'stalker', goals: ['ambush'] },
+      },
+      playerTemplate: { name: 'Pilgrim', archetypeId: 'pilgrim' },
+      spawnPoints: [{ id: 'start', zoneId: 'yard', isDefault: true }],
+      _debug: { exporter: '@world-forge/export-ai-rpg@5.4.0' },
+    };
+
+    // 1. Validate with loadContent
+    const loaded = loadContent(basePack);
+    expect(loaded.ok, loaded.summary).toBe(true);
+
+    // 2. Verify BOTH v1 sha256: pin (unaffected by connections) and v2 sha256-v2: pin (covers connections)
+    const v1Hash = computeContentHash(basePack);
+    const v2Hash = computeContentHashV2(basePack);
+    expect(v1Hash).toBe(computeContentHash({ ...basePack, connections: undefined }));
+    expect(v2Hash).not.toBe(computeContentHashV2({ ...basePack, connections: undefined }));
+
+    const registeredModuleIds = ['traversal-core', 'combat-core'];
+    const v1Manifest: GameManifest = {
+      id: 'wf-c0-golden',
+      title: 'World Forge Golden C0',
+      version: '1.0.0',
+      engineVersion: '>=4.0.0 <5.0.0',
+      ruleset: 'wf-std',
+      modules: registeredModuleIds,
+      contentPacks: ['wf-c0-golden'],
+      contentHash: v1Hash,
+    };
+    const v2Manifest: GameManifest = { ...v1Manifest, contentHash: v2Hash };
+
+    const packWithManifest: ContentPack = { ...basePack, manifest: v2Manifest };
+    expect(runLoadGate(packWithManifest, { engineVersion: '4.2.0', manifest: v1Manifest, registeredModuleIds }).ok).toBe(true);
+    expect(runLoadGate(packWithManifest, { engineVersion: '4.2.0', manifest: v2Manifest, registeredModuleIds }).ok).toBe(true);
+
+    // 3. Extract session content + apply with host-aware consumedKeys
+    const session = extractSessionContent(packWithManifest);
+    expect(session.advisories).toEqual([]);
+    expect(session.playerTemplate).toEqual({ name: 'Pilgrim', archetypeId: 'pilgrim' });
+    expect(session.spawnPoints).toEqual([{ id: 'start', zoneId: 'yard', isDefault: true }]);
+
+    const engine = bootEngine();
+    const applyRes = applyContentPack(engine, packWithManifest, {
+      profiles: [{ id: 'guard' }, { id: 'stalker' }],
+      consumedKeys: consumedKeysFromSession(session),
+      gate: { engineVersion: '4.2.0', manifest: v2Manifest, registeredModuleIds },
+    });
+
+    expect(applyRes.ok, JSON.stringify(applyRes.errors)).toBe(true);
+    expect(applyRes.dropped).toEqual([]);
+    expect(applyRes.advisories).toEqual([]);
+    expect(applyRes.warnings).toEqual([]);
+    expect(applyRes.applied.zones).toBe(3);
+    expect(applyRes.applied.connections).toBe(1);
+    expect(applyRes.applied.entities).toBe(3);
+    expect(applyRes.applied.placements).toBe(3);
+    expect(applyRes.applied.itemPlacements).toBe(2);
+    expect(applyRes.consumedByHost).toContain('playerTemplate');
+    expect(applyRes.consumedByHost).toContain('spawnPoints');
+
+    // Verify hydrated edgeGates and staged world-spawns
+    const yard = engine.world.zones['yard'] as ZoneState & { edgeGates?: Record<string, ZoneEntryGate> };
+    expect(yard.edgeGates?.crypt?.conditions).toEqual([{ type: 'has-item', params: { id: 'crypt-key' } }]);
+    const nave = engine.world.zones['nave'] as ZoneState & { edgeGates?: Record<string, ZoneEntryGate> };
+    expect(nave.edgeGates?.crypt?.mode).toBe('soft');
+    expect(engine.world.entities['shade'].zoneId).toBeUndefined();
+    expect(engine.world.entities['warden'].inventory).toEqual(['crypt-key']);
+    const spawns = engine.world.modules['world-spawns'] as WorldSpawnsModuleState;
+    expect(spawns.pendingEntities).toHaveLength(1);
+    expect(spawns.pendingItems).toHaveLength(1);
+    expect(spawns.pendingItems[0].itemId).toBe('silver-seal');
+    expect(spawns.pendingItems[0].hidden).toBe(true);
+
+    // Reachability check passes under closedAuthority:true (crypt-key is on warden in reachable nave)
+    expect(checkEdgeGateSelfLocks(packWithManifest, { closedAuthority: true }).ok).toBe(true);
   });
 });
 

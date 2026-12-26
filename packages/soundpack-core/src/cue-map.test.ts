@@ -44,7 +44,17 @@ import { SoundRegistry } from './registry.js';
 //     scene.<moment> stinger per starter (including conviction / seizure)
 // If a module starts emitting a NEW cue family, add it here — the totality
 // test below is the contract that no emitted cue rides the fallback tier.
-const MODULE_EVENT_CUES = ['combat.hit', 'combat.defeat', 'scene.enter', 'gate.refused'];
+const MODULE_EVENT_CUES = [
+  'combat.hit',
+  'combat.defeat',
+  'combat.intent.telegraphed',
+  'combat.intent.interrupted',
+  'combat.shield.damaged',
+  'combat.entity.broken',
+  'combat.entity.break_recovered',
+  'scene.enter',
+  'gate.refused',
+];
 
 const STARTER_STINGER_CUES = [
   'combat.victory',
@@ -146,6 +156,11 @@ describe('cue-map: mapping table is stable', () => {
       'combat.defeat': { effectId: 'alert_critical', timing: 'with-text', intensity: 0.9 },
       'combat.victory': { effectId: 'ui_success', timing: 'after-text', intensity: 0.8 },
       'combat.retreat': { effectId: 'ui_whoosh', timing: 'after-text', intensity: 0.6 },
+      'combat.intent.telegraphed': { effectId: 'combat_telegraph', timing: 'immediate', intensity: 0.75 },
+      'combat.intent.interrupted': { effectId: 'combat_interrupt', timing: 'immediate', intensity: 0.85 },
+      'combat.shield.damaged': { effectId: 'combat_shield_hit', timing: 'with-text', intensity: 0.5 },
+      'combat.entity.broken': { effectId: 'combat_break', timing: 'with-text', intensity: 0.95 },
+      'combat.entity.break_recovered': { effectId: 'combat_break_recovered', timing: 'with-text', intensity: 0.45 },
       'gate.refused': { effectId: 'ui_error', timing: 'with-text', intensity: 0.6 },
       'scene.enter': { effectId: 'ui_whoosh', timing: 'immediate', intensity: 0.3 },
       'scene.crypt-reveal': reveal,
@@ -581,5 +596,55 @@ describe('package index re-exports sting family (F-3b35e0ec)', () => {
     expect(indexCombatStingTargetIds).toBe(combatStingTargetIds);
     expect(indexResolveMusicSting).toBe(resolveMusicSting);
     expect(indexCombatStingTargetIds()).toEqual(combatStingTargetIds());
+  });
+});
+
+describe('C2 combat SFX & music-sting mappings (F-c9b50b3f)', () => {
+  it('maps all 5 exact C2 combat events to distinct exact-tier SFX entries with short cooldowns', () => {
+    const c2Events = [
+      'combat.intent.telegraphed',
+      'combat.intent.interrupted',
+      'combat.shield.damaged',
+      'combat.entity.broken',
+      'combat.entity.break_recovered',
+    ] as const;
+
+    const resolvedIds = new Set<string>();
+    for (const evt of c2Events) {
+      const resolved = resolveSoundCue(evt);
+      expect(resolved.via, evt).toBe('exact');
+      expect(resolved.effectId, evt).not.toBe(NAMESPACE_CUE_MAP.combat.effectId);
+      resolvedIds.add(resolved.effectId);
+      const entry = CORE_SOUND_PACK.entries.find((e) => e.id === resolved.effectId);
+      expect(entry, resolved.effectId).toBeDefined();
+      expect(entry!.domain).toBe('sfx');
+      expect(entry!.durationClass).toBe('oneshot');
+      expect(entry!.cooldownMs).toBeGreaterThanOrEqual(500);
+      expect(entry!.cooldownMs).toBeLessThanOrEqual(1000);
+    }
+    expect(resolvedIds.size).toBe(5);
+  });
+
+  it('maps combat.entity.broken and combat.intent.interrupted to short-cooldown music stings', () => {
+    expect(resolveMusicSting('combat.entity.broken')).toEqual({
+      trackId: 'music_break_sting',
+      via: 'exact',
+    });
+    expect(resolveMusicSting('combat.intent.interrupted')).toEqual({
+      trackId: 'music_interrupt_sting',
+      via: 'exact',
+    });
+    expect(resolveMusicSting('combat.intent.telegraphed')).toBeUndefined();
+    expect(resolveMusicSting('combat.shield.damaged')).toBeUndefined();
+    expect(resolveMusicSting('combat.entity.break_recovered')).toBeUndefined();
+
+    for (const id of ['music_break_sting', 'music_interrupt_sting']) {
+      const entry = CORE_SOUND_PACK.entries.find((e) => e.id === id);
+      expect(entry, id).toBeDefined();
+      expect(entry!.domain).toBe('music');
+      expect(entry!.durationClass).toBe('oneshot');
+      expect(entry!.cooldownMs).toBeGreaterThanOrEqual(500);
+      expect(entry!.cooldownMs).toBeLessThanOrEqual(1000);
+    }
   });
 });

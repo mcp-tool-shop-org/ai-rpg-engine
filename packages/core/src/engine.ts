@@ -37,6 +37,59 @@ export type ActionLogRetention =
   | { mode: 'keep-all' }
   | { mode: 'keep-last'; maxEntries: number };
 
+/** Options for {@link createBrowserHostRetentionPreset}. */
+export type BrowserHostRetentionPresetOptions = {
+  /** Number of recent ticks to retain in `eventLog`. Default: `16`. */
+  keepTicks?: number;
+  /** Maximum recent entries to retain in `actionLog`. Default: `256`. */
+  maxActionLog?: number;
+};
+
+/** Bounded retention policies returned by {@link createBrowserHostRetentionPreset}. */
+export type BrowserHostRetentionPreset = {
+  eventLogRetention: EventLogRetention;
+  actionLogRetention: ActionLogRetention;
+};
+
+/**
+ * Strictly opt-in bounded retention preset for browser/client hosts (keeping
+ * core's default at `{ mode: 'keep-all' }`). Spread into `new Engine({ ... })`
+ * or `Engine.deserialize(json, { ... })`.
+ */
+export const BROWSER_HOST_RETENTION: Readonly<{
+  readonly eventLogRetention: Readonly<Extract<EventLogRetention, { mode: 'keep-last-ticks' }>>;
+  readonly actionLogRetention: Readonly<Extract<ActionLogRetention, { mode: 'keep-last' }>>;
+}> = Object.freeze({
+  eventLogRetention: Object.freeze({ mode: 'keep-last-ticks' as const, ticks: 16 }),
+  actionLogRetention: Object.freeze({ mode: 'keep-last' as const, maxEntries: 256 }),
+});
+
+/**
+ * Build an opt-in bounded retention preset (`eventLogRetention` +
+ * `actionLogRetention`) for browser/client hosts without altering core's
+ * `{ mode: 'keep-all' }` default.
+ */
+export function createBrowserHostRetentionPreset(
+  options?: BrowserHostRetentionPresetOptions,
+): BrowserHostRetentionPreset {
+  const rawTicks = options?.keepTicks ?? 16;
+  if (typeof rawTicks !== 'number' || !Number.isFinite(rawTicks) || rawTicks < 0) {
+    throw new Error(
+      `Invalid BrowserHostRetentionPreset keepTicks (${String(rawTicks)}): expected a finite non-negative number.`,
+    );
+  }
+  const rawMaxActions = options?.maxActionLog ?? 256;
+  if (typeof rawMaxActions !== 'number' || !Number.isFinite(rawMaxActions) || rawMaxActions < 0) {
+    throw new Error(
+      `Invalid BrowserHostRetentionPreset maxActionLog (${String(rawMaxActions)}): expected a finite non-negative number.`,
+    );
+  }
+  return {
+    eventLogRetention: { mode: 'keep-last-ticks', ticks: Math.floor(rawTicks) },
+    actionLogRetention: { mode: 'keep-last', maxEntries: Math.floor(rawMaxActions) },
+  };
+}
+
 export type EngineOptions = {
   manifest: GameManifest;
   seed?: number;
@@ -641,7 +694,11 @@ export class Engine {
    */
   serialize(): string {
     const retention = this.store.getEventLogRetention();
-    const worldData = JSON.parse(this.store.serialize()) as { state: WorldState; rngState: number };
+    const worldData = JSON.parse(this.store.serialize()) as {
+      state: WorldState;
+      rngState: number;
+      rngDomains?: Record<string, number>;
+    };
     if (retention && retention.mode !== 'keep-all') {
       compactEventLogState(worldData.state, retention);
     }

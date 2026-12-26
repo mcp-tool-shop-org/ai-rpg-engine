@@ -683,6 +683,45 @@ describe('formatExperimentBrowser', () => {
     );
     expect(output).toContain('stability dropped');
   });
+
+  it('renders provenance source, synthetic warning, and comparison warnings (F-555e8bd1)', () => {
+    const simSummary = makeExperimentSummary({
+      provenance: {
+        source: 'simulation',
+        provenance: 'simulation',
+        simulationMode: 'full-round',
+        packSource: 'in-memory',
+        packId: 'chapel-demo',
+        syntheticFallback: false,
+        sources: ['simulation'],
+      },
+    });
+    const synthSummary = makeExperimentSummary({
+      spec: { id: 'exp-2', label: 'Synthetic Run', runs: 5 },
+      provenance: {
+        source: 'synthetic',
+        provenance: 'synthetic',
+        syntheticFallback: true,
+        sources: ['synthetic'],
+      },
+    });
+
+    const output = formatExperimentBrowser(
+      [simSummary, synthSummary],
+      {
+        verdict: 'Mixed',
+        improvements: [],
+        regressions: [],
+        warnings: ['Provenance mismatch: comparing "simulation" baseline against "synthetic" candidate'],
+      },
+    );
+
+    expect(output).toContain('Source: simulation (full-round, pack: chapel-demo)');
+    expect(output).toContain('Source: synthetic (synthetic fallback)');
+    expect(output).toContain('WARNING: Synthetic fallback ticks');
+    expect(output).toContain('Warnings:');
+    expect(output).toContain('Provenance mismatch');
+  });
 });
 
 // ============================================================

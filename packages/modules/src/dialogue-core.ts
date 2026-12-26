@@ -15,18 +15,27 @@ import type { DialogueDefinition, DialogueNode, EffectDefinition } from '@ai-rpg
 // demeanor attach on enterNode without rewriting authored node.text. Write
 // effects still call player-leverage. Neither player-leverage nor npc-agency
 // import dialogue-core.ts, so this stays a one-directional edge.
-import { getLeverageState, applyLeverageDeltas, getStoredFactionAccess } from './player-leverage.js';
+import {
+  peekLeverageState,
+  applyLeverageDeltasDirect,
+  peekStoredFactionAccess,
+  peekNpcLastActions,
+  peekNpcProfiles,
+  generateNpcTexturesPure,
+  peekActivePressures,
+  peekPersistedOpportunities,
+  formatOpportunityDialogueHint,
+  formatPressureDialogueHint,
+  type LeverageCurrencyKey,
+  type PeekedPressure,
+} from './state-keys.js';
 import { evaluateCondition as evaluateCompiledCondition, KNOWN_CONDITION_TYPES } from './condition-eval.js';
-import type { LeverageCurrency } from './player-leverage.js';
-import { generateNpcTextures, getPersistedNpcLastActions, getPersistedNpcProfiles } from './npc-agency.js';
 import { getReputationConsequence } from './social-consequence.js';
 import { getEntityFaction } from './faction-cognition.js';
-import { getVisiblePressures, formatPressureForDialogue, type WorldPressure } from './pressure-system.js';
 import { getPartyState, getActiveCompanions, formatPartyPresence } from './companion-core.js';
-import { getPersistedOpportunities, getOpportunitiesForNpc, formatOpportunityForDialogue } from './opportunity-core.js';
 
 const KNOWN_CONDITION_TYPE_SET: ReadonlySet<string> = new Set(KNOWN_CONDITION_TYPES);
-const VALID_LEVERAGE_CURRENCIES: ReadonlySet<string> = new Set<LeverageCurrency>([
+const VALID_LEVERAGE_CURRENCIES: ReadonlySet<string> = new Set<LeverageCurrencyKey>([
   'favor',
   'debt',
   'blackmail',
@@ -389,7 +398,7 @@ function applyDialogueEffect(
         reason: `leverage-adjust requires a finite numeric 'delta' (got ${String(delta)})`,
       })];
     }
-    const currency = currencyRaw as LeverageCurrency;
+    const currency = currencyRaw as LeverageCurrencyKey;
     const player = world.entities[world.playerId];
     if (!player) {
       // Same warn-and-degrade posture as the fallback below — a dialogue
@@ -405,8 +414,8 @@ function applyDialogueEffect(
     // applyLeverageDeltas clamps 0-100 via player-leverage.ts's adjustLeverage
     // — write back, then re-read so the emitted value reflects the CLAMPED
     // result, not the raw requested delta.
-    player.custom = applyLeverageDeltas(player.custom ?? {}, { [currency]: delta });
-    const value = getLeverageState(player.custom)[currency];
+    player.custom = applyLeverageDeltasDirect(player.custom ?? {}, { [currency as LeverageCurrencyKey]: delta });
+    const value = peekLeverageState(player.custom)[currency as LeverageCurrencyKey];
     return [makeEvent(action, 'leverage.adjusted', { currency, delta, value })];
   }
 
@@ -495,7 +504,7 @@ function dialogueBiasForSpeaker(world: WorldState, speakerId: string | null | un
   const factionId = getEntityFaction(world, speakerId) ?? world.entities[speakerId]?.faction;
   if (!factionId) return '';
   const player = world.entities[world.playerId];
-  const stored = getStoredFactionAccess(player?.custom, factionId);
+  const stored = peekStoredFactionAccess(player?.custom, factionId);
   return getReputationConsequence(factionReputationFor(world, factionId), stored).dialogueBias;
 }
 
@@ -506,7 +515,7 @@ function dialogueBiasForSpeaker(world: WorldState, speakerId: string | null | un
  */
 function dialogueHintForSpeaker(world: WorldState, speakerId: string | null | undefined): string {
   if (!speakerId) return '';
-  const last = getPersistedNpcLastActions(world).find((r) => r.action.npcId === speakerId);
+  const last = peekNpcLastActions(world).find((r) => r.action.npcId === speakerId);
   return typeof last?.dialogueHint === 'string' ? last.dialogueHint : '';
 }
 
@@ -517,9 +526,9 @@ function dialogueHintForSpeaker(world: WorldState, speakerId: string | null | un
  */
 function textureHintForSpeaker(world: WorldState, speakerId: string | null | undefined): string {
   if (!speakerId) return '';
-  const profiles = getPersistedNpcProfiles(world).filter((p) => p.npcId === speakerId);
+  const profiles = peekNpcProfiles(world).filter((p) => p.npcId === speakerId);
   if (profiles.length === 0) return '';
-  return generateNpcTextures(profiles, world, world.playerId)[0] ?? '';
+  return generateNpcTexturesPure(profiles, world, world.playerId)[0] ?? '';
 }
 
 /**
@@ -547,39 +556,24 @@ function partyPresenceHint(world: WorldState): string {
  */
 function opportunityHintForSpeaker(world: WorldState, speakerId: string | null | undefined): string {
   if (!speakerId) return '';
-  const open = getOpportunitiesForNpc(getPersistedOpportunities(world), speakerId)
-    .filter((o) => (o.status === 'available' || o.status === 'accepted') && o.visibility !== 'hidden');
+  const open = peekPersistedOpportunities(world)
+    .filter((o) => o.sourceNpcId === speakerId && (o.status === 'available' || o.status === 'accepted') && o.visibility !== 'hidden');
   if (open.length === 0) return '';
   let highest = open[0];
   for (let i = 1; i < open.length; i++) {
     if (open[i].urgency > highest.urgency) highest = open[i];
   }
-  return formatOpportunityForDialogue(highest);
-}
-
-/**
- * Highest-urgency visible pressure, formatted by formatPressureForDialogue
- * (F-da7751a0). Peeks the world-tick namespace rather than importing the
- * tick driver (player-leverage already cycles with world-tick). Empty when
- * no visible pressure is persisted.
- */
-function peekActivePressures(world: WorldState): WorldPressure[] {
-  const ns = world.modules['world-tick'];
-  if (!ns || typeof ns !== 'object' || Array.isArray(ns)) return [];
-  const pressures = (ns as { pressures?: unknown }).pressures;
-  return Array.isArray(pressures)
-    ? pressures.filter((p): p is WorldPressure => typeof p === 'object' && p !== null)
-    : [];
+  return formatOpportunityDialogueHint(highest);
 }
 
 function pressureHintForWorld(world: WorldState): string {
-  const visible = getVisiblePressures(peekActivePressures(world));
+  const visible = peekActivePressures<PeekedPressure>(world).filter((p) => p.visibility !== 'hidden');
   if (visible.length === 0) return '';
   let highest = visible[0];
   for (let i = 1; i < visible.length; i++) {
     if (visible[i].urgency > highest.urgency) highest = visible[i];
   }
-  return formatPressureForDialogue(highest);
+  return formatPressureDialogueHint(highest);
 }
 
 function evaluateConditionVerdict(

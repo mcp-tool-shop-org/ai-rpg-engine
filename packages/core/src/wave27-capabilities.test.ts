@@ -5,7 +5,11 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Engine } from './engine.js';
+import {
+  Engine,
+  BROWSER_HOST_RETENTION,
+  createBrowserHostRetentionPreset,
+} from './engine.js';
 import { WorldStore, SaveLoadError } from './world.js';
 import { ActionDispatcher } from './actions.js';
 import { createTestEngine } from './test-harness.js';
@@ -821,5 +825,192 @@ describe('Stage A regressions — prototype-key hardening, state-hash rounding, 
       modules: [],
     });
     expect(engine.world.meta.gameId).toBe('my-game');
+  });
+});
+
+async function gzipCompressBytes(bytes: Uint8Array): Promise<Uint8Array> {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const stream = new Blob([copy]).stream().pipeThrough(new CompressionStream('gzip'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+async function gzipDecompressBytes(bytes: Uint8Array): Promise<Uint8Array> {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const stream = new Blob([copy]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+describe('Wave 20 — F-29efcb8b opt-in browser-host retention preset & real Web Streams gzip budget', () => {
+  it('exports BROWSER_HOST_RETENTION and createBrowserHostRetentionPreset without changing core keep-all defaults', () => {
+    expect(Object.isFrozen(BROWSER_HOST_RETENTION)).toBe(true);
+    expect(BROWSER_HOST_RETENTION).toEqual({
+      eventLogRetention: { mode: 'keep-last-ticks', ticks: 16 },
+      actionLogRetention: { mode: 'keep-last', maxEntries: 256 },
+    });
+    expect(createBrowserHostRetentionPreset()).toEqual(BROWSER_HOST_RETENTION);
+    expect(createBrowserHostRetentionPreset({ keepTicks: 32, maxActionLog: 64 })).toEqual({
+      eventLogRetention: { mode: 'keep-last-ticks', ticks: 32 },
+      actionLogRetention: { mode: 'keep-last', maxEntries: 64 },
+    });
+
+    expect(() => createBrowserHostRetentionPreset({ keepTicks: -1 })).toThrow();
+    expect(() => createBrowserHostRetentionPreset({ keepTicks: Number.NaN })).toThrow();
+    expect(() => createBrowserHostRetentionPreset({ maxActionLog: Number.POSITIVE_INFINITY })).toThrow();
+
+    // Control: default Engine and WorldStore stay strictly keep-all.
+    const defaultEngine = new Engine({ manifest: { ...manifest, modules: ['echo'] }, seed: 9, modules: [echoModule()] });
+    withPlayer(defaultEngine);
+    expect(defaultEngine.store.getEventLogRetention()).toEqual({ mode: 'keep-all' });
+    expect(defaultEngine.getActionLogRetention()).toEqual({ mode: 'keep-all' });
+    for (let i = 0; i < 40; i++) {
+      defaultEngine.submitAction('nudge');
+      defaultEngine.advanceRound();
+    }
+    expect(defaultEngine.getActionLog()).toHaveLength(40);
+    expect(defaultEngine.world.eventLog.some((e) => e.type === 'event.log.compacted')).toBe(false);
+    expect(defaultEngine.world.eventLog.filter((e) => e.type === 'test.nudged')).toHaveLength(40);
+  });
+
+  it('keeps a 320-round rich simulation within <= 512 KiB raw JSON and <= 64 KiB real RFC 1952 gzip and restores deterministically', async () => {
+    const richSimModule = (): EngineModule => ({
+      id: 'rich-sim',
+      version: '1.0.0',
+      register(ctx) {
+        ctx.actions.registerVerb('skirmish', (action: ActionIntent, world: WorldState): ResolvedEvent[] => {
+          const round = (typeof world.globals.round === 'number' ? world.globals.round : 0) + 1;
+          world.globals.round = round;
+          const dmg = (round % 7) + 3;
+          return [
+            {
+              id: '',
+              tick: action.issuedAtTick,
+              type: 'combat.contact.hit',
+              actorId: action.actorId,
+              targetIds: ['raider'],
+              payload: {
+                round,
+                damage: dmg,
+                weapon: 'iron-sabre',
+                zone: world.locationId,
+                narrative: `Round ${round}: steel flashes across the rain-slick cobbles for ${dmg} damage.`,
+                telemetry: { roll: round * 3, bonus: 2, armor: 1 },
+              },
+              presentation: { channels: ['objective', 'narrator'], priority: 'normal' },
+            },
+            {
+              id: '',
+              tick: action.issuedAtTick,
+              type: 'combat.damage.applied',
+              actorId: action.actorId,
+              targetIds: ['raider'],
+              payload: { targetId: 'raider', amount: dmg, remainingHp: Math.max(1, 500 - round) },
+            },
+          ];
+        });
+        ctx.lifecycle.onRound((c) => {
+          const w = c.getWorld!();
+          c.events.emit({
+            id: '',
+            tick: w.meta.tick,
+            type: 'world.zone.state.changed',
+            payload: {
+              zoneId: w.locationId,
+              tick: w.meta.tick,
+              ambient: 'Harbour mist drifts along the lantern posts while distant bells chime.',
+            },
+          });
+        });
+      },
+    });
+
+    const buildSimEngine = (): Engine => {
+      const eng = new Engine({
+        manifest: { ...manifest, modules: ['rich-sim'] },
+        seed: 2026,
+        modules: [richSimModule()],
+        ...BROWSER_HOST_RETENTION,
+      });
+      withPlayer(eng);
+      eng.store.state.locationId = 'room-a';
+      eng.store.addZone({
+        id: 'room-a',
+        roomId: 'r-a',
+        name: 'Harbour Steps',
+        tags: ['exterior'],
+        neighbors: [],
+      });
+      eng.store.addEntity({
+        id: 'raider',
+        blueprintId: 'bp-raider',
+        type: 'npc',
+        name: 'Dock Raider',
+        tags: ['hostile'],
+        stats: { might: 4, agility: 3 },
+        resources: { hp: 500 },
+        statuses: [],
+        zoneId: 'room-a',
+      });
+      return eng;
+    };
+
+    const engine = buildSimEngine();
+    for (let round = 0; round < 320; round++) {
+      engine.submitAction('skirmish', { targetIds: ['raider'] });
+      engine.advanceRound();
+    }
+
+    expect(engine.world.globals.round).toBe(320);
+    expect(engine.getActionLog().length).toBeLessThanOrEqual(256);
+
+    const serialized = engine.serialize();
+    const rawBytes = new TextEncoder().encode(serialized);
+    expect(rawBytes.byteLength).toBeLessThanOrEqual(512 * 1024);
+
+    // Real Web Streams CompressionStream('gzip') — RFC 1952 header 0x1f 0x8b.
+    const gzipBytes = await gzipCompressBytes(rawBytes);
+    expect(gzipBytes[0]).toBe(0x1f);
+    expect(gzipBytes[1]).toBe(0x8b);
+    expect(gzipBytes.byteLength).toBeLessThanOrEqual(64 * 1024);
+
+    // Real Web Streams DecompressionStream('gzip') -> exact JSON -> Engine.deserialize().
+    const inflatedBytes = await gzipDecompressBytes(gzipBytes);
+    const inflatedJson = new TextDecoder().decode(inflatedBytes);
+    expect(inflatedJson).toBe(serialized);
+
+    const restored = Engine.deserialize(inflatedJson, {
+      modules: [richSimModule()],
+      ...BROWSER_HOST_RETENTION,
+    });
+    const twinRestored = Engine.deserialize(serialized, {
+      modules: [richSimModule()],
+      ...BROWSER_HOST_RETENTION,
+    });
+
+    expect(restored.serialize()).toBe(twinRestored.serialize());
+    expect(restored.world.meta.tick).toBe(engine.world.meta.tick);
+    expect(restored.world.globals).toEqual(engine.world.globals);
+    expect(restored.world.entities).toEqual(engine.world.entities);
+    expect(restored.store.rng.getState()).toBe(engine.store.rng.getState());
+    expect(restored.getActionLog()).toEqual(engine.getActionLog());
+
+    // Continue deterministically for 12 more rounds across restored vs twinRestored & live engine.
+    for (let i = 0; i < 12; i++) {
+      const liveEvts = engine.submitAction('skirmish', { targetIds: ['raider'] });
+      const restoredEvts = restored.submitAction('skirmish', { targetIds: ['raider'] });
+      const twinEvts = twinRestored.submitAction('skirmish', { targetIds: ['raider'] });
+      expect(restoredEvts).toEqual(twinEvts);
+      expect(restoredEvts.map((e) => ({ type: e.type, payload: e.payload }))).toEqual(
+        liveEvts.map((e) => ({ type: e.type, payload: e.payload })),
+      );
+      engine.advanceRound();
+      restored.advanceRound();
+      twinRestored.advanceRound();
+    }
+    expect(restored.hash()).toBe(twinRestored.hash());
+    expect(restored.serialize()).toBe(twinRestored.serialize());
+    expect(restored.world.globals).toEqual(engine.world.globals);
+    expect(restored.world.entities).toEqual(engine.world.entities);
   });
 });

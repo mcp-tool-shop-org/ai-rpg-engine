@@ -162,18 +162,16 @@ export function createGame(seed?: number): Engine {
         ],
     });
 
-    // Author data → runtime. JSON hosts: extractSessionContent(pack) →
-    // construct modules (traversalCore/statusCore/combatCore/inventoryCore/
-    // cognitionCore/environmentCore/districtCore/encounterSpawn +
-    // presence/length-gated quests/dialogues/abilities/equipment — NOT
-    // buildWorldStack; see content-schema's extractSessionContent JSDoc for
-    // the full recipe, F-c9309691) →
-    // applyContentPack({ profiles, channels: createStandardChannels() }).
-    // Import createStandardChannels from @ai-rpg-engine/modules — do not
-    // auto-inject. This factory still wires named catalogs at construction;
-    // apply copies EntityBlueprint relations/custom/resistances/faction/
-    // ruleProfileId and resolves aiProfile against cognition profiles +
-    // pack.entityAi.
+    // Author data → runtime. JSON hosts: prefer `bootContentPack(pack, options)`
+    // from `@ai-rpg-engine/modules/host` — it runs the canonical single-call
+    // load-gate, contentHash check, session lifting, module wiring, intent-profile
+    // resolution, and 4-tier key-ledger pipeline in browser-pure form. For bespoke
+    // manual composition, `extractSessionContent(pack)` → construct modules →
+    // `applyContentPack(engine, pack, { profiles, channels: createStandardChannels() })`
+    // remains supported and non-deprecated. This TypeScript-first starter wires
+    // its named catalogs at construction and applies `pack` directly so entity
+    // relations/custom/resistances/faction/ruleProfileId and aiProfiles validate
+    // strictly.
     const applied = applyContentPack(engine, pack, { profiles: getRegisteredIntentProfiles(engine), unresolvedAiProfile: 'fail' });
     if (!applied.ok) {
         const detail = applied.errors.map((e) => `${e.path}: ${e.message}`).join('\n');

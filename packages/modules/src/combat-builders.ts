@@ -22,6 +22,7 @@ import { createCombatIntent, BUILTIN_PACK_BIASES } from './combat-intent.js';
 import { createCombatRecovery } from './combat-recovery.js';
 import { createCombatStateNarration } from './combat-state-narration.js';
 import { createCognitionCore, type CognitionCoreConfig } from './cognition-core.js';
+import { createCombatC2, type CombatC2Config } from './combat-timeline.js';
 
 // ---------------------------------------------------------------------------
 // buildCombatFormulas — eliminates the 20-line formula copy-paste
@@ -145,6 +146,13 @@ export type CombatStackConfig = {
    * - false → no cognition module included (caller must provide their own)
    */
   cognition?: CognitionCoreConfig | false;
+
+  /**
+   * Opt-in single-slice C2 combat module (Pillar 6, F-cbdfbc81): q1e6 round timeline,
+   * telegraphed intents + tag-lock interrupts, and shield/Break turn-slot stun.
+   * Omit or false for 100% byte-identical legacy v4.1 combat stacks.
+   */
+  c2?: CombatC2Config | boolean;
 };
 
 export type CombatStack = {
@@ -264,6 +272,15 @@ export function buildCombatStack(config: CombatStackConfig): CombatStack {
 
   // State narration
   modules.push(createCombatStateNarration());
+
+  // Opt-in Pillar 6 C2 combat slice (omitted by default for legacy byte-identity)
+  if (config.c2) {
+    const c2Config: CombatC2Config =
+      typeof config.c2 === 'object'
+        ? { speedStat: mapping.precision, ...config.c2 }
+        : { speedStat: mapping.precision };
+    modules.push(createCombatC2(c2Config));
+  }
 
   return { formulas: tracedFormulas, modules, warnings };
 }

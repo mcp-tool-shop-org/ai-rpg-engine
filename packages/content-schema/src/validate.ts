@@ -345,6 +345,8 @@ function vExitDefinition(path: string, v: unknown): ValidationError[] {
   if (v.condition !== undefined) {
     c.errors.push(...vConditionSpec(`${path}.condition`, v.condition));
   }
+  optEnum(c, v, 'mode', ['hard', 'soft']);
+  optStr(c, v, 'reason');
   return c.errors;
 }
 
@@ -647,12 +649,36 @@ export function validateEntityPlacementRecord(v: unknown, path = 'EntityPlacemen
   return { ok: c.errors.length === 0, errors: c.errors };
 }
 
-/** Authored giveItem: itemId onto entityId. */
+/** Authored giveItem: itemId onto entityId, optionally hidden or conditionally spawned. */
 export function validateItemPlacementRecord(v: unknown, path = 'ItemPlacementRecord'): ValidationResult {
   if (!isObj(v)) return fail([{ path, message: 'must be an object' }]);
   const c = checker(path);
   reqStr(c, v, 'itemId');
   reqStr(c, v, 'entityId');
+  if (v.hidden !== undefined && typeof v.hidden !== 'boolean') {
+    c.errors.push({ path: `${path}.hidden`, message: `must be a boolean if provided (got ${describeReceived(v.hidden)})` });
+  }
+  if (v.spawnCondition !== undefined) {
+    c.errors.push(...vConditionSpec(`${path}.spawnCondition`, v.spawnCondition));
+  }
+  return { ok: c.errors.length === 0, errors: c.errors };
+}
+
+/** Directed or bidirectional zone connection record (F-d45a9c2a). */
+export function validateConnectionRecord(v: unknown, path = 'ConnectionRecord'): ValidationResult {
+  if (!isObj(v)) return fail([{ path, message: 'must be an object' }]);
+  const c = checker(path);
+  reqStr(c, v, 'fromZoneId');
+  reqStr(c, v, 'toZoneId');
+  optStr(c, v, 'kind');
+  if (v.bidirectional !== undefined && typeof v.bidirectional !== 'boolean') {
+    c.errors.push({ path: `${path}.bidirectional`, message: `must be a boolean if provided (got ${describeReceived(v.bidirectional)})` });
+  }
+  if (v.condition !== undefined) {
+    c.errors.push(...vConditionSpec(`${path}.condition`, v.condition));
+  }
+  optEnum(c, v, 'mode', ['hard', 'soft']);
+  optStr(c, v, 'reason');
   return { ok: c.errors.length === 0, errors: c.errors };
 }
 

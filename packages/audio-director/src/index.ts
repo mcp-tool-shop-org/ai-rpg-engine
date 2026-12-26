@@ -2,6 +2,8 @@ export type {
   AudioDomain,
   AudioCommand,
   DuckingRule,
+  StingDuckOption,
+  ScheduleStingOptions,
   CooldownEntry,
   AudioDirectorConfig,
   ScheduleWarning,

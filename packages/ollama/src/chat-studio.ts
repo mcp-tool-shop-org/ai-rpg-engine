@@ -5,7 +5,12 @@
 import type {
   DesignSession, SessionEvent, SessionEventKind, SessionIssue,
 } from './session.js';
-import type { ExperimentSummary, VarianceFinding } from './chat-experiments.js';
+import {
+  formatProvenanceLine,
+  type ExperimentSummary,
+  type ExperimentProvenance,
+  type VarianceFinding,
+} from './chat-experiments.js';
 import type { BalanceAnalysis, BalanceFinding } from './chat-balance-analyzer.js';
 import type { BuildState } from './chat-build-planner.js';
 import type { TuningState } from './chat-balance-analyzer.js';
@@ -616,6 +621,7 @@ export type ExperimentEntry = {
   focusMetrics: Record<string, number>;
   rates: Record<string, number>;
   varianceFindingsCount: number;
+  provenance?: ExperimentProvenance;
   verdict?: string;
 };
 
@@ -628,12 +634,13 @@ export function buildExperimentEntry(summary: ExperimentSummary): ExperimentEntr
     focusMetrics: { ...summary.aggregate.means },
     rates: { ...summary.aggregate.rates },
     varianceFindingsCount: summary.varianceFindings.length,
+    ...(summary.provenance ? { provenance: summary.provenance } : {}),
   };
 }
 
 export function formatExperimentBrowser(
   experiments: ExperimentSummary[],
-  comparison?: { verdict: string; improvements: string[]; regressions: string[] } | null,
+  comparison?: { verdict: string; improvements: string[]; regressions: string[]; warnings?: string[] } | null,
 ): string {
   const lines: string[] = [];
 
@@ -649,6 +656,12 @@ export function formatExperimentBrowser(
     const entry = buildExperimentEntry(exp);
     lines.push(`  ${entry.label}`);
     lines.push(`    Runs: ${entry.completedRuns} completed${entry.failedRuns > 0 ? `, ${entry.failedRuns} failed` : ''}`);
+    if (entry.provenance) {
+      lines.push(`    Source: ${formatProvenanceLine(entry.provenance)}`);
+      if (entry.provenance.syntheticFallback || entry.provenance.source === 'synthetic') {
+        lines.push('    WARNING: Synthetic fallback ticks — results do not reflect live engine simulation.');
+      }
+    }
 
     const metricLines = Object.entries(entry.focusMetrics)
       .slice(0, 4)
@@ -670,6 +683,12 @@ export function formatExperimentBrowser(
   if (comparison) {
     lines.push('Comparison:');
     lines.push(`  Verdict: ${comparison.verdict}`);
+    if (comparison.warnings && comparison.warnings.length > 0) {
+      lines.push('  Warnings:');
+      for (const warn of comparison.warnings) {
+        lines.push(`    ! ${warn}`);
+      }
+    }
     if (comparison.improvements.length > 0) {
       lines.push('  Improved:');
       for (const imp of comparison.improvements) {

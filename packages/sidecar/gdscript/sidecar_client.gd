@@ -37,6 +37,7 @@ signal closing_with_code(code: String, reason: String)
 signal framing_fault(kind: String, detail: String)
 signal resync_required(notice: Dictionary)
 signal stale(report: Dictionary)
+signal combat_timeline_updated(timeline: Dictionary)
 signal rpc_error(code: int, message: String, data: Variant)
 signal completed(id: int, result: Variant)
 
@@ -46,6 +47,7 @@ var has_baseline: bool = false
 var applied_snapshot_seq: int = 0
 var last_tick: int = -1
 var last_hash: String = ""
+var last_combat_timeline: Dictionary = {}
 var last_close_reason: String = ""
 var last_close_code: String = ""
 var canonical_hashes: bool = false
@@ -86,6 +88,7 @@ func connect_to_host(host: String, port: int) -> int:
 	applied_snapshot_seq = 0
 	last_tick = -1
 	last_hash = ""
+	last_combat_timeline = {}
 	last_close_reason = ""
 	last_close_code = ""
 	framing.reset()
@@ -380,6 +383,8 @@ func _on_message(msg: Dictionary) -> void:
 	elif method == METHOD_SUBMIT_ACTION or method == METHOD_ADVANCE or method == METHOD_LOAD:
 		if typeof(result) == TYPE_DICTIONARY:
 			_note_position(_safe_int(result.get("tick", null), last_tick), str(result.get("hash", last_hash)))
+			if method == METHOD_SUBMIT_ACTION or method == METHOD_ADVANCE:
+				_note_combat_timeline(result)
 	if typeof(id) == TYPE_FLOAT or typeof(id) == TYPE_INT:
 		completed.emit(int(id), result)
 
@@ -430,6 +435,7 @@ func _apply_snapshot(result: Variant) -> void:
 		_note_position(snap_tick, str(snap.get("hash", "")))
 		if canonical_hashes and snap.has("canonicalHash"):
 			_check_canonical(snap_tick, str(snap["canonicalHash"]))
+		_note_combat_timeline(snap)
 	if _snapshot_in_flight > 0:
 		_snapshot_in_flight -= 1
 	if _snapshot_in_flight == 0:
@@ -455,7 +461,21 @@ func _apply_tick(tick_msg: Dictionary) -> void:
 	_note_position(_safe_int(tick_msg.get("tick", null), last_tick), str(tick_msg.get("hash", last_hash)))
 	if canonical_hashes and tick_msg.has("canonicalHash"):
 		_check_canonical(_safe_int(tick_msg.get("tick", null), 0), str(tick_msg["canonicalHash"]))
+	_note_combat_timeline(tick_msg)
 	tick.emit(tick_msg)
+
+
+func _note_combat_timeline(container: Variant) -> void:
+	if typeof(container) != TYPE_DICTIONARY:
+		return
+	var d := container as Dictionary
+	if not d.has("combatTimeline"):
+		return
+	var raw_tl: Variant = d.get("combatTimeline", null)
+	if typeof(raw_tl) != TYPE_DICTIONARY:
+		return
+	last_combat_timeline = (raw_tl as Dictionary).duplicate(true)
+	combat_timeline_updated.emit(last_combat_timeline)
 
 
 func _note_position(tick_n: int, hash: String) -> void:

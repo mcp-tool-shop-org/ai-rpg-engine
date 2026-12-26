@@ -433,6 +433,104 @@ const ITEM_CHRONICLE_NAMESPACE = 'item-chronicle';
 const EQUIPMENT_NAMESPACE = 'equipment-core';
 
 /**
+ * combat-timeline.ts's persisted namespace key, duplicated structurally for the
+ * same reason as equipment-core / item-chronicle (no runtime dependency on
+ * @ai-rpg-engine/modules). Non-attaching: absent or empty yields undefined and
+ * keeps the scene/HUD byte-identical to pre-v4.2.0.
+ */
+const COMBAT_C2_NAMESPACE = 'combat-c2';
+
+type C2EntityHudState = {
+  shield?: { current: number; max: number };
+  broken?: { stunTurnsRemaining?: number };
+  telegraph?: { label: string; countdown?: number };
+};
+
+function readCombatC2EntityState(world: WorldState, entityId: string): C2EntityHudState | undefined {
+  const ns = world.modules[COMBAT_C2_NAMESPACE];
+  if (!ns || typeof ns !== 'object' || Array.isArray(ns)) return undefined;
+  const raw = ns as {
+    shieldStates?: unknown;
+    brokenEntities?: unknown;
+    activeTelegraphs?: unknown;
+  };
+
+  const result: C2EntityHudState = {};
+
+  if (raw.shieldStates && typeof raw.shieldStates === 'object' && !Array.isArray(raw.shieldStates)) {
+    const sh = (raw.shieldStates as Record<string, unknown>)[entityId];
+    if (sh && typeof sh === 'object' && !Array.isArray(sh)) {
+      const cur = (sh as { current?: unknown }).current;
+      const max = (sh as { max?: unknown }).max;
+      if (typeof cur === 'number' && Number.isFinite(cur) && typeof max === 'number' && Number.isFinite(max) && max > 0) {
+        result.shield = { current: cur, max };
+      }
+    }
+  }
+
+  if (raw.brokenEntities && typeof raw.brokenEntities === 'object' && !Array.isArray(raw.brokenEntities)) {
+    const br = (raw.brokenEntities as Record<string, unknown>)[entityId];
+    if (br && typeof br === 'object' && !Array.isArray(br)) {
+      const rem = (br as { stunTurnsRemaining?: unknown }).stunTurnsRemaining;
+      if (rem === undefined) {
+        result.broken = {};
+      } else if (typeof rem === 'number' && Number.isFinite(rem) && rem > 0) {
+        result.broken = { stunTurnsRemaining: rem };
+      }
+    }
+  }
+
+  if (raw.activeTelegraphs && typeof raw.activeTelegraphs === 'object' && !Array.isArray(raw.activeTelegraphs)) {
+    const map = raw.activeTelegraphs as Record<string, unknown>;
+    const direct = map[entityId];
+    let matched: unknown =
+      direct && typeof direct === 'object' && !Array.isArray(direct) && (direct as { actorId?: unknown }).actorId === entityId
+        ? direct
+        : undefined;
+    if (!matched) {
+      for (const entry of Object.values(map)) {
+        if (entry && typeof entry === 'object' && !Array.isArray(entry) && (entry as { actorId?: unknown }).actorId === entityId) {
+          matched = entry;
+          break;
+        }
+      }
+    }
+    if (matched && typeof matched === 'object') {
+      const label = (matched as { label?: unknown }).label;
+      const countdown = (matched as { countdown?: unknown }).countdown;
+      if (typeof label === 'string' && label.length > 0) {
+        result.telegraph = {
+          label,
+          ...(typeof countdown === 'number' && Number.isFinite(countdown) ? { countdown } : {}),
+        };
+      }
+    }
+  }
+
+  return result.shield || result.broken || result.telegraph ? result : undefined;
+}
+
+function formatCombatC2Chips(c2: C2EntityHudState, pal: Palette): string[] {
+  const chips: string[] = [];
+  if (c2.shield) {
+    chips.push(pal.cyan(`Shield ${c2.shield.current}/${c2.shield.max}`));
+  }
+  if (c2.broken) {
+    const label = c2.broken.stunTurnsRemaining !== undefined
+      ? `Broken (${c2.broken.stunTurnsRemaining})`
+      : 'Broken';
+    chips.push(pal.yellow(label));
+  }
+  if (c2.telegraph) {
+    const label = c2.telegraph.countdown !== undefined
+      ? `Telegraph: ${c2.telegraph.label} (${c2.telegraph.countdown})`
+      : `Telegraph: ${c2.telegraph.label}`;
+    chips.push(pal.yellow(label));
+  }
+  return chips;
+}
+
+/**
  * What the player currently has in their slots, as `[slot, itemId]` pairs in
  * a stable slot order. Empty when equipment-core is not wired or this entity
  * has never equipped anything.
@@ -587,7 +685,7 @@ const ENTITY_ICONS: Record<EntityKind, string> = {
  * hit-point readout is noise. CS-C amend preserved: defeated entities show
  * `· defeated` and suppress live status tags, and never a raw `HP 0`.
  */
-function entityLine(entity: EntityState, pal: Palette): string {
+function entityLine(entity: EntityState, pal: Palette, c2?: C2EntityHudState): string {
   const kind = entityKind(entity);
   const rawHp = entity.resources.hp;
   const hp = typeof rawHp === 'number' && Number.isFinite(rawHp) ? rawHp : undefined;
@@ -600,6 +698,9 @@ function entityLine(entity: EntityState, pal: Palette): string {
     if ((kind === 'enemy' || kind === 'ally') && hp !== undefined) {
       const max = maxOf(entity, 'hp');
       parts.push(max !== undefined ? `HP ${hp}/${max}` : `HP ${hp}`);
+    }
+    if (c2) {
+      parts.push(...formatCombatC2Chips(c2, pal));
     }
     if (entity.statuses.length > 0) {
       parts.push(entity.statuses.map(s => humanizeStateId(s.statusId)).join(', '));
@@ -738,7 +839,11 @@ function renderSceneInner(
     e => e.zoneId === zone.id && e.id !== world.playerId
   );
   if (entities.length > 0) {
-    groups.push(entities.map(e => wrapToWidth(entityLine(e, pal), width).join('\n')).join('\n'));
+    groups.push(
+      entities
+        .map(e => wrapToWidth(entityLine(e, pal, readCombatC2EntityState(world, e.id)), width).join('\n'))
+        .join('\n'),
+    );
   }
 
   if (zone.interactables && zone.interactables.length > 0) {
@@ -759,6 +864,14 @@ function renderSceneInner(
   const player = world.entities[world.playerId];
   if (player) {
     const hud: string[] = playerVitals(player, pal, width).split('\n');
+    const playerC2 = readCombatC2EntityState(world, player.id);
+    if (playerC2) {
+      const c2Chips = formatCombatC2Chips(playerC2, pal);
+      if (c2Chips.length > 0) {
+        const dot = glyphsFor().midDot;
+        hud.push(...wrapToWidth(`${BODY_INDENT}${c2Chips.join(` ${pal.dim(dot)} `)}`, width));
+      }
+    }
     const statChips = playerStatChips(player);
     if (statChips.length > 0) hud.push(...wrapJoined(statChips, width));
     const identity = playerIdentityParts(player);
@@ -813,6 +926,7 @@ export const EVENT_LOG_LOOKBACK = 100;
 // the formatted text is identical either way.
 const DAMAGE_EVENTS = new Set([
   'combat.damage.applied',
+  'combat.shield.damaged',
   'status.periodic.damage',
   'hazard.damage.applied',
   'combat.aftermath.injury',
@@ -826,6 +940,9 @@ const HEAL_EVENTS = new Set([
 const ALERT_EVENTS = new Set([
   'combat.entity.defeated',
   'combat.guard.broken',
+  'combat.intent.telegraphed',
+  'combat.entity.broken',
+  'world.entity.spawned',
   'combat.companion.intercepted',
   'boss.phase.transition',
   'combat.ambush.triggered',
@@ -839,6 +956,7 @@ const REJECT_EVENTS = new Set([
   'ability.rejected',
   'ability.check.failed',
   'progression.unlock.rejected',
+  'combat.intent.interrupted',
   'combat.disengage.fail',
   'combat.reposition.fail',
   'module.init.failed',
@@ -856,6 +974,7 @@ const REJECT_EVENTS = new Set([
 ]);
 const MUTED_EVENTS = new Set([
   'combat.contact.miss',
+  'combat.entity.break_recovered',
   'status.removed',
   'status.expired',
   'status.periodic.expired',
@@ -1332,6 +1451,26 @@ function formatEventLineRaw(event: ResolvedEvent, playerId?: string): string | n
       if (to) return `> ${zone} is now ${humanizeStateId(to)}.`;
       return `> ${zone} shifts.`;
     }
+    case 'world.entity.spawned': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      const rawZone = payloadString(p, 'zoneId');
+      const zoneLabel = payloadString(p, 'zoneName') ?? (rawZone ? humanizeStateId(rawZone) : undefined);
+      return describedOr(
+        p,
+        zoneLabel ? `> ${name} appears in ${zoneLabel}.` : `> ${name} appears.`,
+      );
+    }
+    case 'world.item.revealed': {
+      const rawItem = payloadString(p, 'itemId');
+      const item = payloadString(p, 'itemName') ?? (rawItem ? humanizeStateId(rawItem) : 'an item');
+      const qty = payloadNumber(p, 'quantity');
+      const qtyPart = qty !== undefined && qty > 1 ? ` x${qty}` : '';
+      const container = payloadString(p, 'containerId');
+      const rawZone = payloadString(p, 'zoneId');
+      const zoneLabel = payloadString(p, 'zoneName') ?? (rawZone ? humanizeStateId(rawZone) : undefined);
+      const where = container ? ` in ${humanizeStateId(container)}` : zoneLabel ? ` in ${zoneLabel}` : '';
+      return describedOr(p, `> Revealed ${item}${qtyPart}${where}.`);
+    }
 
     // Hazards & runtime failure surfacing
     case 'hazard.damage.applied': {
@@ -1424,6 +1563,57 @@ function formatEventLineRaw(event: ResolvedEvent, playerId?: string): string | n
     case 'combat.entity.defeated': {
       const entityName = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'An adversary';
       return `> ${entityName} defeated!`;
+    }
+    case 'combat.intent.telegraphed': {
+      const actor = payloadString(p, 'actorName') ?? payloadString(p, 'actorId') ?? 'An adversary';
+      const rawIntent = payloadString(p, 'intentId');
+      const label = payloadString(p, 'label') ?? (rawIntent ? humanizeStateId(rawIntent) : 'a heavy attack');
+      const countdown = payloadNumber(p, 'countdown');
+      const countPart = countdown !== undefined ? ` (${countdown} ${countdown === 1 ? 'turn' : 'turns'})` : '';
+      const tags = Array.isArray(p.interruptTags)
+        ? (p.interruptTags as unknown[]).filter((t): t is string => typeof t === 'string' && t.length > 0)
+        : [];
+      const interruptPart = tags.length > 0 ? ` — interrupt: ${tags.map(humanizeStateId).join(', ')}` : '';
+      return describedOr(p, `> ${actor} telegraphs ${label}${countPart}${interruptPart}!`);
+    }
+    case 'combat.intent.interrupted': {
+      const by = payloadString(p, 'byActorName') ?? payloadString(p, 'byActorId') ?? 'Someone';
+      const target = payloadString(p, 'targetName') ?? payloadString(p, 'targetId') ?? 'the adversary';
+      const rawIntent = payloadString(p, 'intentId');
+      const label = payloadString(p, 'label') ?? (rawIntent ? humanizeStateId(rawIntent) : undefined);
+      const tag = payloadString(p, 'matchedTag');
+      const labelPart = label ? `'s ${label}` : '';
+      const tagPart = tag ? ` (${humanizeStateId(tag)})` : '';
+      return describedOr(p, `> ${by} interrupts ${target}${labelPart}${tagPart}!`);
+    }
+    case 'combat.shield.damaged': {
+      const target = payloadString(p, 'targetName') ?? payloadString(p, 'targetId') ?? 'Target';
+      const before = payloadNumber(p, 'shieldBefore');
+      const after = payloadNumber(p, 'shieldAfter');
+      const max = payloadNumber(p, 'maxShield');
+      const dtype = payloadString(p, 'damageType');
+      const typePart = dtype ? ` (${humanizeStateId(dtype)})` : '';
+      if (before !== undefined && after !== undefined) {
+        const maxPart = max !== undefined ? `/${max}` : '';
+        return describedOr(p, `> ${target}'s shield takes damage${typePart}: ${before} → ${after}${maxPart}.`);
+      }
+      if (after !== undefined) {
+        const maxPart = max !== undefined ? `/${max}` : '';
+        return describedOr(p, `> ${target}'s shield is at ${after}${maxPart}${typePart}.`);
+      }
+      return describedOr(p, `> ${target}'s shield is damaged${typePart}.`);
+    }
+    case 'combat.entity.broken': {
+      const target = payloadString(p, 'targetName') ?? payloadString(p, 'targetId') ?? 'Target';
+      const turns = payloadNumber(p, 'stunTurns');
+      const turnPart = turns !== undefined ? ` — stunned for ${turns} ${turns === 1 ? 'turn' : 'turns'}` : '';
+      return describedOr(p, `> ${target}'s guard is broken${turnPart}!`);
+    }
+    case 'combat.entity.break_recovered': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      const restored = payloadNumber(p, 'restoredShield');
+      const shieldPart = restored !== undefined && restored > 0 ? ` (shield ${restored})` : '';
+      return describedOr(p, `> ${name} recovers from break${shieldPart}.`);
     }
     case 'boss.phase.transition': {
       const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'The boss';

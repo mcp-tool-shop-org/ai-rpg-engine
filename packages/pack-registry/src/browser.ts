@@ -45,6 +45,10 @@ export {
 export { validatePackRubric } from './rubric.js';
 
 export {
+  metaFromJsonPack,
+  packEntryFromJsonPack,
+  registerFromJsonPack,
   packEntryFromModule,
   registerFromModule,
+  type JsonPackLiftOptions,
 } from './lift.js';

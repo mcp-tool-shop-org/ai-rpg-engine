@@ -104,7 +104,7 @@ const STABILITY_DRIFT_THRESHOLD = 30; // below this, negative drift accelerates
 const STABILITY_DRIFT_BONUS = 0.5; // extra decay rate per stability deficit
 
 /** Genre-specific starting supply profiles */
-const GENRE_SUPPLY_DEFAULTS: Record<string, Partial<Record<SupplyCategory, number>>> = {
+export const GENRE_SUPPLY_DEFAULTS: Record<string, Partial<Record<SupplyCategory, number>>> = {
   fantasy:     { medicine: 40, weapons: 50, food: 55, luxuries: 45, components: 35 },
   cyberpunk:   { components: 60, contraband: 55, medicine: 40, ammunition: 50, fuel: 45 },
   pirate:      { ammunition: 45, food: 35, luxuries: 60, medicine: 30, fuel: 40 },
@@ -361,18 +361,34 @@ export function deriveEconomyDescriptor(economy: DistrictEconomy): EconomyDescri
 
 // --- Tick Processing ---
 
-/** Tick a district economy — baseline-seeking decay, stability modulation */
+export type EconomyDynamicsInput = {
+  /** q1e6 structural wear (0..1_000_000) from district-core v2 dynamics. */
+  wearQ?: number;
+  /** Current derived zone/district condition ('intact' | 'strained' | 'occupied' | 'damaged' | 'ruined'). */
+  condition?: string;
+};
+
+/** Tick a district economy — baseline-seeking decay, stability & wear/condition modulation */
 export function tickDistrictEconomy(
   economy: DistrictEconomy,
   commerce: number,
   stability: number,
   currentTick: number,
+  dynamics?: EconomyDynamicsInput,
 ): DistrictEconomy {
   const safeCommerce = typeof commerce === 'number' && Number.isFinite(commerce) ? commerce : BASELINE;
   const safeStability = typeof stability === 'number' && Number.isFinite(stability) ? stability : BASELINE;
   const newSupplies = {} as Record<SupplyCategory, SupplyLevel>;
   const stabilityDeficit = Math.max(0, STABILITY_DRIFT_THRESHOLD - safeStability);
-  const negDriftBonus = stabilityDeficit * STABILITY_DRIFT_BONUS * 0.1;
+  const wearFraction = dynamics?.wearQ !== undefined && Number.isFinite(dynamics.wearQ)
+    ? Math.max(0, Math.min(1, dynamics.wearQ / 1_000_000))
+    : 0;
+  const conditionDrag =
+    dynamics?.condition === 'ruined' ? 0.65
+      : dynamics?.condition === 'damaged' ? 0.4
+        : dynamics?.condition === 'occupied' ? 0.3
+          : 0;
+  const negDriftBonus = stabilityDeficit * STABILITY_DRIFT_BONUS * 0.1 + wearFraction * 0.4 + conditionDrag;
   // High commerce buffers surplus (slows decay of high supply)
   const commerceBuffer = (safeCommerce - BASELINE) * 0.02;
 
@@ -390,13 +406,18 @@ export function tickDistrictEconomy(
       // Baseline-seeking decay
       let decay = DECAY_RATE;
       if (distFromBaseline < 0) {
-        // Below baseline (F-b2db8dbc): low stability and low commerce slow recovery toward baseline
+        // Below baseline (F-b2db8dbc): low stability, wear, and low commerce slow recovery toward baseline
         decay = Math.max(0.1, decay - negDriftBonus + commerceBuffer);
       } else {
         // Above baseline: high commerce slows surplus decay
         decay = Math.max(0.2, decay - commerceBuffer);
       }
       level -= Math.sign(distFromBaseline) * Math.min(decay, Math.abs(distFromBaseline));
+    }
+
+    // Pillar 3: damaged/ruined/occupied districts visibly erode essential supplies
+    if (conditionDrag > 0 && cat !== 'contraband' && cat !== 'weapons') {
+      level -= conditionDrag * 2;
     }
 
     level = clamp(level);
