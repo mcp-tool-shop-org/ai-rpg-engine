@@ -621,6 +621,7 @@ const REJECT_EVENTS = new Set([
   'boss.phase.spawn.unresolved',
   'ability.effect.unknown',
   'dialogue.effect.unknown',
+  'progression.effect.unknown',
   'combat.resource.trigger.unknown',
 ]);
 const MUTED_EVENTS = new Set([
@@ -764,13 +765,15 @@ export function renderActions(
 ): string {
   const pal = paletteFor(opts);
   const ascii = opts?.ascii ?? detectAsciiOnly();
-  return withGlyphs(ascii, () => renderActionsInner(world, pal, opts?.extras ?? []));
+  const width = resolveRenderWidth(opts);
+  return withGlyphs(ascii, () => renderActionsInner(world, pal, opts?.extras ?? [], width));
 }
 
 function renderActionsInner(
   world: WorldState,
   pal: Palette,
   extras: readonly ExtraMenuEntry[],
+  width: number = SCREEN_WIDTH,
 ): string {
   const actions = buildActionList(world);
   // Right-align numbers when the menu reaches double digits: [ 9] / [10].
@@ -786,7 +789,7 @@ function renderActionsInner(
     }
     prevGroup = group;
     const num = paddedMenuIndex(index, total);
-    lines.push(`  ${pal.cyan(num)} ${label}`);
+    lines.push(...wrapToWidth(`  ${pal.cyan(num)} ${label}`, width));
   };
   actions.forEach((action, i) => push(action.label, action.group, i));
   // Appended entries continue the numbering — the same numbers
@@ -1761,7 +1764,12 @@ function renderDialogueInner(world: WorldState, pal: Palette, width: number = SC
       if (lastNode) {
         const speaker = payloadString(lastNode.payload, 'speaker') ?? 'Someone';
         const text = payloadString(lastNode.payload, 'text') ?? '';
-        return `  ${pal.bold(speaker)}: "${text}"\n`;
+        const spokenLines = wrapToWidth(`${BODY_INDENT}${speaker}: "${text}"`, width);
+        return (
+          spokenLines
+            .map((line, i) => (i === 0 ? line.replace(`${speaker}:`, () => `${pal.bold(speaker)}:`) : line))
+            .join('\n') + '\n'
+        );
       }
     }
     return null;

@@ -21,6 +21,8 @@ import type { Engine, RulesetDefinition } from '@ai-rpg-engine/core';
 import type { PackMetadata } from '@ai-rpg-engine/pack-registry';
 import type { BuildCatalog } from '@ai-rpg-engine/character-creation';
 import type { ProgressionTreeDefinition } from '@ai-rpg-engine/content-schema';
+import { applyGlyphPunctuation, glyphsFor } from '@ai-rpg-engine/terminal-ui';
+import { MANIFEST_MAX_BYTES, readBoundedRegularFileSync } from './bounded-read.js';
 
 /**
  * Pack identity the run loop actually reads. Bundled packs carry a full
@@ -43,10 +45,10 @@ export class PackLoadError extends Error {
   readonly code: string;
   readonly hint: string;
   constructor(opts: { code: string; message: string; hint: string }) {
-    super(opts.message);
+    super(applyGlyphPunctuation(opts.message));
     this.name = 'PackLoadError';
     this.code = opts.code;
-    this.hint = opts.hint;
+    this.hint = applyGlyphPunctuation(opts.hint);
   }
 }
 
@@ -69,7 +71,7 @@ function assertAllowedJsEntryFile(candidatePath: string, realPath: string): void
   if (TS_SOURCE_EXT_RE.test(realPath)) {
     throw new PackLoadError({
       code: 'PACK_NOT_BUILT',
-      message: `${candidatePath} is a TypeScript source file — the runner imports built JavaScript.`,
+      message: `${candidatePath} is a TypeScript source file ${glyphsFor().emDash} the runner imports built JavaScript.`,
       hint: 'Build the pack first (npx tsc inside it), then run its built entry (e.g. dist/index.js) or the package directory.',
     });
   }
@@ -121,7 +123,7 @@ export function resolveExternalEntry(rawPath: string): string {
     if (TS_SOURCE_EXT_RE.test(realAbs)) {
       throw new PackLoadError({
         code: 'PACK_NOT_BUILT',
-        message: `${abs} is a TypeScript source file — the runner imports built JavaScript.`,
+        message: `${abs} is a TypeScript source file ${glyphsFor().emDash} the runner imports built JavaScript.`,
         hint: 'Build the pack first (npx tsc inside it), then run its built entry (e.g. dist/index.js) or the package directory.',
       });
     }
@@ -134,7 +136,7 @@ export function resolveExternalEntry(rawPath: string): string {
   if (fs.existsSync(pkgJsonPath)) {
     let pkgMain: string | undefined;
     try {
-      const pkg = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf-8')) as { main?: unknown };
+      const pkg = JSON.parse(readBoundedRegularFileSync(pkgJsonPath, MANIFEST_MAX_BYTES)) as { main?: unknown };
       if (typeof pkg.main === 'string' && pkg.main.trim().length > 0) {
         pkgMain = pkg.main;
       }
@@ -145,7 +147,8 @@ export function resolveExternalEntry(rawPath: string): string {
       const mainPath = path.resolve(realAbs, pkgMain);
       const resolved = resolveContainedDirEntry(realAbs, mainPath);
       if (resolved !== null) return resolved;
-      tried.push(`package.json main → ${mainPath} (missing — is the pack built?)`);
+      const g = glyphsFor();
+      tried.push(`package.json main ${g.arrow} ${mainPath} (missing ${g.emDash} is the pack built?)`);
     }
   }
   for (const candidate of ['dist/index.js', 'index.js', 'index.mjs']) {

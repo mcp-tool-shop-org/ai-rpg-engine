@@ -1098,4 +1098,78 @@ describe('Wave 2 validator hardening — F-8313eccc, F-973328f3, F-f1bf7597', ()
     expect(abRes.ok).toBe(false);
     expect(abRes.advisories.some((a) => a.message.includes('Expensive Weak') && a.message.includes('lowest damage'))).toBe(true);
   });
+
+  it('F-e06ded62: sanitizes ANSI/control characters in duplicate/ref diagnostics across status, quest, dialogue, progression, and ability validators', async () => {
+    const { validateAbilityPack } = await import('./validate.js');
+    const dirty = 'bad\x1b[31m\nid';
+    const assertClean = (items: Array<{ path: string; message: string }>) => {
+      expect(items.length).toBeGreaterThan(0);
+      for (const item of items) {
+        expect(item.path).not.toContain('\x1b');
+        expect(item.path).not.toContain('\n');
+        expect(item.message).not.toContain('\x1b');
+        expect(item.message).not.toContain('\n');
+      }
+    };
+
+    const stRes = validateStatusDefinitionPack(
+      [
+        { id: dirty, name: 'S1', tags: ['t\x1b[32m\nbad'], stacking: 'replace' },
+        { id: dirty, name: 'S2', tags: [], stacking: 'replace' },
+      ],
+      ['buff'],
+    );
+    assertClean(stRes.errors);
+    expect(stRes.errors.some((e) => e.message.includes('bad\\x1b[31m\\nid'))).toBe(true);
+
+    const qRes = validateQuestDefinition({
+      id: 'q1',
+      name: 'Q1',
+      stages: [
+        { id: dirty, name: 'S1', nextStage: 'missing\x1b[33m\nstage' },
+        { id: dirty, name: 'S2', failStage: 'fail\x1b[34m\nstage' },
+      ],
+    });
+    assertClean(qRes.errors);
+    expect(qRes.errors.some((e) => e.message.includes('bad\\x1b[31m\\nid'))).toBe(true);
+
+    const dRes = validateDialogueDefinition({
+      id: 'd1',
+      speakers: ['npc'],
+      entryNodeId: 'missing\x1b[35m\nentry',
+      nodes: {
+        [dirty]: {
+          id: 'other\x1b[36m\nid',
+          text: 'hi',
+          nextNodeId: 'ghost\x1b[37m\nnext',
+          choices: [{ id: 'c1', text: 'go', nextNodeId: 'ghost\x1b[31m\nchoice' }],
+        },
+      },
+    });
+    assertClean(dRes.errors);
+    expect(dRes.errors.some((e) => e.message.includes('missing\\x1b[35m\\nentry'))).toBe(true);
+
+    const pRes = validateProgressionTreeDefinition({
+      id: 't1',
+      name: 'T1',
+      currency: 'xp',
+      nodes: [
+        { id: dirty, name: 'N1', cost: 1, requires: ['missing\x1b[32m\nreq'], effects: [] },
+        { id: dirty, name: 'N2', cost: 1, effects: [] },
+      ],
+    });
+    assertClean(pRes.errors);
+    expect(pRes.errors.some((e) => e.message.includes('bad\\x1b[31m\\nid'))).toBe(true);
+
+    const abRes = validateAbilityPack(
+      [
+        { id: dirty, name: dirty, verb: 'cast', tags: [], target: { type: 'single' }, costs: [{ resourceId: 'res\x1b[33m\nbad', amount: 1 }], effects: [] },
+        { id: dirty, name: 'Ab2', verb: 'cast', tags: [], target: { type: 'single' }, effects: [] },
+      ],
+      { stats: [{ id: 'might' }], resources: [{ id: 'mana' }] },
+    );
+    assertClean(abRes.errors);
+    assertClean(abRes.advisories);
+    expect(abRes.errors.some((e) => e.message.includes('bad\\x1b[31m\\nid'))).toBe(true);
+  });
 });

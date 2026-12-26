@@ -586,16 +586,25 @@ function evaluateConditionVerdict(
   condition: import('@ai-rpg-engine/content-schema').ConditionSpec,
   world: WorldState,
 ): { ok: boolean; reason?: string } {
+  const params = (
+    condition.params && typeof condition.params === 'object' ? condition.params : {}
+  ) as Record<string, unknown>;
   if (condition.type === 'global-equals') {
-    const key = condition.params.key as string;
-    const expected = condition.params.value;
+    const key = params.key;
+    if (typeof key !== 'string' || key.length === 0) {
+      return { ok: false, reason: "global-equals requires a non-empty string 'key'" };
+    }
+    const expected = params.value;
     const actual = world.globals[key];
     return actual === expected
       ? { ok: true }
       : { ok: false, reason: `global "${key}" is ${String(actual)}, expected ${String(expected)}` };
   }
   if (condition.type === 'global-set') {
-    const key = condition.params.key as string;
+    const key = params.key;
+    if (typeof key !== 'string' || key.length === 0) {
+      return { ok: false, reason: "global-set requires a non-empty string 'key'" };
+    }
     return world.globals[key] !== undefined
       ? { ok: true }
       : { ok: false, reason: `global "${key}" is not set` };

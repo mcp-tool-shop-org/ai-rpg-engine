@@ -181,11 +181,17 @@ type ModuleState = {
   recoveryEntries: RecoveryEntry[];
 };
 
-function getRecoveryState(world: WorldState): ModuleState {
-  return (world.modules['combat-recovery'] ?? {
+function getRecoveryState(world: WorldState, attach = false): ModuleState {
+  const existing = world.modules['combat-recovery'] as ModuleState | undefined;
+  if (existing) return existing;
+  const fresh: ModuleState = {
     triggeredZones: [],
     recoveryEntries: [],
-  }) as ModuleState;
+  };
+  if (attach) {
+    world.modules['combat-recovery'] = fresh;
+  }
+  return fresh;
 }
 
 // ---------------------------------------------------------------------------
@@ -241,13 +247,14 @@ export function createCombatRecovery(config: CombatRecoveryConfig = {}): EngineM
         if (livingEnemies.length > 0) return;
 
         // Zone is clear — prune stale triggeredZones from prior ticks and trigger aftermath
-        state.triggeredZones = state.triggeredZones.filter((entry) => {
+        const writable = getRecoveryState(world, true);
+        writable.triggeredZones = writable.triggeredZones.filter((entry) => {
           const colonIdx = entry.lastIndexOf(':');
           if (colonIdx === -1) return false;
           const entryTick = Number(entry.slice(colonIdx + 1));
           return Number.isFinite(entryTick) && entryTick >= event.tick;
         });
-        state.triggeredZones.push(key);
+        writable.triggeredZones.push(key);
         processAftermath(event.tick, zoneId, world);
       }
 
@@ -360,7 +367,7 @@ export function createCombatRecovery(config: CombatRecoveryConfig = {}): EngineM
           // Register for recovery tracking
           if (entity.resources.hp < (entity.resources.maxHp ?? entity.resources.hp) ||
               entity.resources.stamina < (entity.resources.maxStamina ?? entity.resources.stamina ?? 5)) {
-            const recovery = getRecoveryState(world);
+            const recovery = getRecoveryState(world, true);
             recovery.recoveryEntries.push({ entityId: entity.id, zoneId, startTick: tick });
             // Cap recovery entries
             while (recovery.recoveryEntries.length > maxAftermathLog) {

@@ -466,6 +466,46 @@ function buildWorkflow(
   return workflow;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function describeHistoryError(status: Record<string, unknown>): string {
+  const messages = status.messages;
+  if (!Array.isArray(messages)) return '';
+  for (const item of messages) {
+    if (Array.isArray(item) && item.length >= 2 && item[0] === 'execution_error' && isPlainObject(item[1])) {
+      const payload = item[1];
+      const parts: string[] = [];
+      if (typeof payload.node_type === 'string' && payload.node_type.length > 0) {
+        parts.push(payload.node_type);
+      }
+      if (typeof payload.exception_type === 'string' && payload.exception_type.length > 0) {
+        parts.push(payload.exception_type);
+      }
+      if (typeof payload.exception_message === 'string' && payload.exception_message.length > 0) {
+        parts.push(payload.exception_message);
+      }
+      if (parts.length > 0) {
+        return excerpt(parts.join(': '));
+      }
+    }
+  }
+  const fallbackParts: string[] = [];
+  for (const item of messages) {
+    if (typeof item === 'string' && item.trim().length > 0) {
+      fallbackParts.push(item.trim());
+    } else if (Array.isArray(item) && typeof item[0] === 'string' && item[0].includes('error')) {
+      try {
+        fallbackParts.push(JSON.stringify(item));
+      } catch {
+        fallbackParts.push(item[0]);
+      }
+    }
+  }
+  return fallbackParts.length > 0 ? excerpt(fallbackParts.join('; ')) : '';
+}
+
 function fail(
   code: GenerationFailure['code'],
   error: string,
@@ -823,15 +863,19 @@ export class ComfyUIProvider implements ImageProvider {
     if (body === 'too-large') {
       return fail('invalid_response', `ComfyUI upload response exceeded the ${ERROR_BODY_CAP}-byte cap`);
     }
-    let json: { name?: unknown; subfolder?: unknown };
+    let rawJson: unknown;
     try {
-      json = JSON.parse(new TextDecoder().decode(body)) as { name?: unknown; subfolder?: unknown };
+      rawJson = JSON.parse(new TextDecoder().decode(body));
     } catch {
       return fail(
         'invalid_response',
         'ComfyUI returned a non-JSON response from POST /upload/image (HTTP 200)',
       );
     }
+    if (!isPlainObject(rawJson)) {
+      return fail('invalid_response', 'ComfyUI upload response was not a JSON object');
+    }
+    const json = rawJson as { name?: unknown; subfolder?: unknown };
     if (typeof json.name !== 'string' || json.name.length === 0) {
       return fail('invalid_response', 'ComfyUI upload response did not include an image name');
     }
@@ -987,9 +1031,9 @@ export class ComfyUIProvider implements ImageProvider {
         `ComfyUI queue response exceeded the ${ERROR_BODY_CAP}-byte cap`,
       );
     }
-    let queueJson: { prompt_id?: unknown };
+    let rawQueueJson: unknown;
     try {
-      queueJson = JSON.parse(new TextDecoder().decode(queueBytes)) as { prompt_id?: unknown };
+      rawQueueJson = JSON.parse(new TextDecoder().decode(queueBytes));
     } catch {
       return fail(
         'invalid_response',
@@ -997,6 +1041,10 @@ export class ComfyUIProvider implements ImageProvider {
         `Something other than ComfyUI may be answering at ${this.safeBaseUrl} (proxy, captive portal, wrong port).`,
       );
     }
+    if (!isPlainObject(rawQueueJson)) {
+      return fail('invalid_response', 'ComfyUI queue response was not a JSON object');
+    }
+    const queueJson = rawQueueJson as { prompt_id?: unknown };
     const promptId = queueJson.prompt_id;
     if (
       typeof promptId !== 'string' ||
@@ -1016,7 +1064,9 @@ export class ComfyUIProvider implements ImageProvider {
     let pollAttempt = 0;
 
     while (Date.now() < deadline) {
-      await sleep(pollInterval);
+      const waitMs = Math.min(pollInterval, deadline - Date.now());
+      if (waitMs <= 0) break;
+      await sleep(waitMs);
 
       const remaining = deadline - Date.now();
       if (remaining <= 0) break;
@@ -1048,9 +1098,9 @@ export class ComfyUIProvider implements ImageProvider {
           `ComfyUI history response exceeded the ${ERROR_BODY_CAP}-byte cap`,
         );
       }
-      let history: Record<string, HistoryEntry>;
+      let rawHistory: unknown;
       try {
-        history = JSON.parse(new TextDecoder().decode(historyBytes)) as Record<string, HistoryEntry>;
+        rawHistory = JSON.parse(new TextDecoder().decode(historyBytes));
       } catch {
         return fail(
           'invalid_response',
@@ -1058,13 +1108,31 @@ export class ComfyUIProvider implements ImageProvider {
           `Something other than ComfyUI may be answering at ${this.safeBaseUrl} (proxy, captive portal, wrong port).`,
         );
       }
-      const entry = history[promptId];
-      if (!entry?.outputs) continue;
+      if (!isPlainObject(rawHistory)) {
+        return fail('invalid_response', 'ComfyUI history response was not a JSON object');
+      }
+      const entry = Object.prototype.hasOwnProperty.call(rawHistory, promptId)
+        ? rawHistory[promptId]
+        : undefined;
+      if (!isPlainObject(entry)) continue;
+
+      if (isPlainObject(entry.status) && entry.status.status_str === 'error') {
+        const detail = describeHistoryError(entry.status);
+        return fail(
+          'http_error',
+          detail
+            ? `ComfyUI workflow execution failed: ${detail}`
+            : 'ComfyUI workflow execution failed (status: error)',
+          `Check ComfyUI logs/VRAM and verify checkpoint "${mergedOpts.checkpoint ?? this.model}" and requested LoRAs/ControlNets at ${this.safeBaseUrl}.`,
+        );
+      }
+
+      if (!isPlainObject(entry.outputs)) continue;
 
       // Find the SaveImage output node
       for (const nodeOutput of Object.values(entry.outputs)) {
-        if (nodeOutput.images && nodeOutput.images.length > 0) {
-          outputImages = nodeOutput.images;
+        if (isPlainObject(nodeOutput) && Array.isArray(nodeOutput.images) && nodeOutput.images.length > 0) {
+          outputImages = nodeOutput.images as { filename: string; subfolder: string; type: string }[];
           break;
         }
       }
@@ -1203,10 +1271,6 @@ export class ComfyUIProvider implements ImageProvider {
     };
   }
 }
-
-type HistoryEntry = {
-  outputs: Record<string, { images?: { filename: string; subfolder: string; type: string }[] }>;
-};
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));

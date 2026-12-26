@@ -158,6 +158,18 @@ describe('haggle', () => {
     expect(eventsOfType(engine, 'merchant.price.haggled')).toHaveLength(0);
     expect(String(eventsOfType(engine, 'action.rejected')[1].payload.reason)).toContain('not here');
   });
+
+  it('rejects a defeated counterparty without spending liquidity (F-53134e1d)', () => {
+    const engine = harness();
+    engine.world.entities['broker-inaya'].resources.hp = 0;
+    const before = engine.world.entities.factor.resources.liquidity;
+
+    engine.submitAction('haggle', { targetIds: ['broker-inaya'] });
+
+    expect(eventsOfType(engine, 'merchant.price.haggled')).toHaveLength(0);
+    expect(engine.world.entities.factor.resources.liquidity).toBe(before);
+    expect(String(eventsOfType(engine, 'action.rejected')[0].payload.reason)).toContain('defeated');
+  });
 });
 
 describe('consign — the obligation lifecycle', () => {
@@ -225,6 +237,17 @@ describe('consign — the obligation lifecycle', () => {
     engine.submitAction('consign', { parameters: { itemId: 'bale-of-flax' }, targetIds: ['broker-inaya'] });
     expect(getOpenObligations(engine.world)).toHaveLength(0);
     expect(String(eventsOfType(engine, 'action.rejected')[1].payload.reason)).toContain('not here');
+  });
+
+  it('rejects a defeated counterparty without taking the goods (F-53134e1d)', () => {
+    const engine = harness();
+    engine.world.entities['broker-inaya'].resources.hp = 0;
+
+    engine.submitAction('consign', { parameters: { itemId: 'bale-of-flax' }, targetIds: ['broker-inaya'] });
+
+    expect(getOpenObligations(engine.world)).toHaveLength(0);
+    expect(engine.world.entities.factor.inventory).toContain('bale-of-flax');
+    expect(String(eventsOfType(engine, 'action.rejected')[0].payload.reason)).toContain('defeated');
   });
 });
 
@@ -460,6 +483,19 @@ describe('underwrite', () => {
     engine.submitAction('underwrite', { targetIds: ['broker-inaya'] });
     expect(eventsOfType(engine, 'merchant.risk.underwritten')).toHaveLength(0);
     expect(String(eventsOfType(engine, 'action.rejected')[1].payload.reason)).toContain('not here');
+  });
+
+  it('rejects a defeated counterparty without granting liquidity or recording a policy (F-53134e1d)', () => {
+    const engine = harness();
+    engine.world.entities['broker-inaya'].resources.hp = 0;
+    const before = engine.world.entities.factor.resources.liquidity;
+
+    engine.submitAction('underwrite', { targetIds: ['broker-inaya'] });
+
+    expect(eventsOfType(engine, 'merchant.risk.underwritten')).toHaveLength(0);
+    expect(engine.world.entities.factor.resources.liquidity).toBe(before);
+    expect(getContractState(engine.world).underwritten).toHaveLength(0);
+    expect(String(eventsOfType(engine, 'action.rejected')[0].payload.reason)).toContain('defeated');
   });
 
   it('rejects underwrite after the guild seal is revoked (F-d4696d2b)', () => {

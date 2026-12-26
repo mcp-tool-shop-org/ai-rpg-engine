@@ -272,7 +272,7 @@ export function validateBuild(
   }
 
   // --- Name check ---
-  if (!build.name || build.name.trim().length === 0) {
+  if (typeof build.name !== 'string' || build.name.trim().length === 0) {
     errors.push('Character name is required');
   }
 
@@ -288,10 +288,17 @@ export function validateBuild(
   };
 }
 
+function isSafeRecordKey(key: string): boolean {
+  return key !== '__proto__' && key !== 'constructor' && key !== 'prototype';
+}
+
 function applyStatEffects(effects: TraitEffect[], stats: Record<string, number>): void {
   for (const eff of effects) {
     if (eff.type === 'stat-modifier') {
-      stats[eff.stat] = (stats[eff.stat] ?? 0) + eff.amount;
+      if (!isSafeRecordKey(eff.stat)) continue;
+      if (typeof eff.amount !== 'number' || !Number.isFinite(eff.amount)) continue;
+      const current = Object.hasOwn(stats, eff.stat) && Number.isFinite(stats[eff.stat]) ? stats[eff.stat] : 0;
+      stats[eff.stat] = current + eff.amount;
     }
   }
 }
@@ -299,7 +306,13 @@ function applyStatEffects(effects: TraitEffect[], stats: Record<string, number>)
 function applyResourceEffects(effects: TraitEffect[], resources: Record<string, number>): void {
   for (const eff of effects) {
     if (eff.type === 'resource-modifier') {
-      resources[eff.resource] = (resources[eff.resource] ?? 0) + eff.amount;
+      if (!isSafeRecordKey(eff.resource)) continue;
+      if (typeof eff.amount !== 'number' || !Number.isFinite(eff.amount)) continue;
+      const current =
+        Object.hasOwn(resources, eff.resource) && Number.isFinite(resources[eff.resource])
+          ? resources[eff.resource]
+          : 0;
+      resources[eff.resource] = current + eff.amount;
     }
   }
 }
@@ -307,7 +320,13 @@ function applyResourceEffects(effects: TraitEffect[], resources: Record<string, 
 function applyFactionEffects(effects: TraitEffect[], relations: Record<string, number>): void {
   for (const eff of effects) {
     if (eff.type === 'faction-modifier') {
-      relations[eff.faction] = (relations[eff.faction] ?? 0) + eff.amount;
+      if (!isSafeRecordKey(eff.faction)) continue;
+      if (typeof eff.amount !== 'number' || !Number.isFinite(eff.amount)) continue;
+      const current =
+        Object.hasOwn(relations, eff.faction) && Number.isFinite(relations[eff.faction])
+          ? relations[eff.faction]
+          : 0;
+      relations[eff.faction] = current + eff.amount;
     }
   }
 }

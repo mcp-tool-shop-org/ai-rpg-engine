@@ -2,7 +2,15 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { ComfyUIProvider } from './comfyui-provider.js';
 import { PlaceholderProvider } from './placeholder-provider.js';
-import { resolveProvider } from './pipeline.js';
+import {
+  resolveProvider,
+  portraitVariantIdentityTag,
+  sceneIdentityVariantTag,
+  iconIdentityVariantTag,
+  ensurePortraitVariant,
+} from './pipeline.js';
+import { MemoryAssetStore } from '@ai-rpg-engine/asset-registry';
+import type { ImageProvider } from './types.js';
 
 type MockServer = { url: string; close: () => Promise<void> };
 const servers: MockServer[] = [];
@@ -528,5 +536,188 @@ describe('external-io wave-9 regressions (image-gen)', () => {
     const pDown = new ComfyUIProvider({ baseUrl: downUrl });
     expect(await pDown.isAvailable()).toBe(false);
     expect(pDown.getLastAvailabilityCheck()).toMatchObject({ available: false, code: 'network' });
+  });
+});
+
+describe('external-io wave-11 regressions (image-gen)', () => {
+  it('F-56d9f6a7: aborts immediately on history status_str === error and classifies non-object JSON as invalid_response', async () => {
+    // 1) Workflow execution error aborts on first poll instead of waiting for timeoutMs
+    let historyPolls = 0;
+    const errMock = await startMock((req, res) => {
+      if (req.method === 'POST' && req.url === '/prompt') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ prompt_id: 'err1' }));
+        return;
+      }
+      if (req.url?.startsWith('/history/err1')) {
+        historyPolls++;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            err1: {
+              status: {
+                status_str: 'error',
+                completed: false,
+                messages: [
+                  [
+                    'execution_error',
+                    {
+                      node_type: 'KSampler',
+                      exception_type: 'RuntimeError',
+                      exception_message: '\x1b[31mCUDA OOM at http://u:pw@host/?key=secret\x1b[0m',
+                    },
+                  ],
+                ],
+              },
+              outputs: {},
+            },
+          }),
+        );
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    const pErr = new ComfyUIProvider({ baseUrl: errMock.url, pollIntervalMs: 5, timeoutMs: 5000 });
+    const start = Date.now();
+    const rErr = await pErr.generate('test');
+    const elapsed = Date.now() - start;
+    expect(rErr.ok).toBe(false);
+    expect(historyPolls).toBe(1);
+    expect(elapsed).toBeLessThan(1500);
+    if (!rErr.ok) {
+      expect(rErr.code).toBe('http_error');
+      expect(rErr.error).toContain('KSampler');
+      expect(rErr.error).toContain('CUDA OOM');
+      expect(rErr.error).not.toContain('\x1b[');
+      expect(rErr.error).not.toContain('pw');
+      expect(rErr.error).not.toContain('secret');
+    }
+
+    // 2) JSON null / array responses on /upload/image, /prompt, and /history return invalid_response (not network)
+    const nullUploadMock = await startMock((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end('null');
+    });
+    const rUploadNull = await new ComfyUIProvider({ baseUrl: nullUploadMock.url, pollIntervalMs: 5, timeoutMs: 500 })
+      .generate('test', { initImage: tinyPng() });
+    expect(rUploadNull.ok).toBe(false);
+    if (!rUploadNull.ok) expect(rUploadNull.code).toBe('invalid_response');
+
+    const nullPromptMock = await startMock((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end('null');
+    });
+    const rPromptNull = await new ComfyUIProvider({ baseUrl: nullPromptMock.url, pollIntervalMs: 5, timeoutMs: 500 })
+      .generate('test');
+    expect(rPromptNull.ok).toBe(false);
+    if (!rPromptNull.ok) expect(rPromptNull.code).toBe('invalid_response');
+
+    const nullHistoryMock = await startMock((req, res) => {
+      if (req.method === 'POST' && req.url === '/prompt') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ prompt_id: 'p1' }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end('[]');
+    });
+    const rHistoryArr = await new ComfyUIProvider({ baseUrl: nullHistoryMock.url, pollIntervalMs: 5, timeoutMs: 500 })
+      .generate('test');
+    expect(rHistoryArr.ok).toBe(false);
+    if (!rHistoryArr.ok) expect(rHistoryArr.code).toBe('invalid_response');
+
+    // 3) Null nodeOutput / non-array images inside outputs does not throw TypeError (classified as timeout, not network)
+    const badOutputsMock = await startMock((req, res) => {
+      if (req.method === 'POST' && req.url === '/prompt') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ prompt_id: 'p1' }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ p1: { outputs: { '7': null, '8': { images: 'not-an-array' } } } }));
+    });
+    const rBadOutputs = await new ComfyUIProvider({ baseUrl: badOutputsMock.url, pollIntervalMs: 5, timeoutMs: 40 })
+      .generate('test');
+    expect(rBadOutputs.ok).toBe(false);
+    if (!rBadOutputs.ok) expect(rBadOutputs.code).toBe('timeout');
+  });
+
+  it('F-c49ac7b2: history poll sleep clamps to remaining deadline budget when pollIntervalMs > timeoutMs', async () => {
+    const pendingMock = await startMock((req, res) => {
+      if (req.method === 'POST' && req.url === '/prompt') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ prompt_id: 'slow1' }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end('{}');
+    });
+    const p = new ComfyUIProvider({ baseUrl: pendingMock.url, pollIntervalMs: 5000, timeoutMs: 50 });
+    const start = Date.now();
+    const res = await p.generate('test');
+    const elapsed = Date.now() - start;
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.code).toBe('timeout');
+    expect(elapsed).toBeLessThan(1000);
+  });
+
+  it('F-864d8cdd: variant identity tags normalize omitted/non-finite denoise to 0.55 and prevent cache misses', async () => {
+    const portraitReq = {
+      characterName: 'Kael',
+      archetypeName: 'Scout',
+      backgroundName: 'Drifter',
+      traits: ['Sharp'],
+      tags: [],
+      genre: 'fantasy',
+    };
+    const sceneReq = { zoneId: 'dock', description: 'Misty pier', genre: 'fantasy' };
+    const iconReq = { itemId: 'dagger', name: 'Rusty Dagger', genre: 'fantasy' };
+
+    expect(portraitVariantIdentityTag('base1', 'scarred', portraitReq))
+      .toBe(portraitVariantIdentityTag('base1', 'scarred', portraitReq, { denoise: 0.55 }));
+    expect(portraitVariantIdentityTag('base1', 'scarred', portraitReq, { denoise: Number.NaN }))
+      .toBe(portraitVariantIdentityTag('base1', 'scarred', portraitReq, { denoise: 0.55 }));
+    expect(sceneIdentityVariantTag('base1', 'night', sceneReq))
+      .toBe(sceneIdentityVariantTag('base1', 'night', sceneReq, { denoise: 0.55 }));
+    expect(iconIdentityVariantTag('base1', 'cracked', iconReq))
+      .toBe(iconIdentityVariantTag('base1', 'cracked', iconReq, { denoise: 0.55 }));
+
+    const store = new MemoryAssetStore();
+    const baseMeta = await store.put(tinyPng(), {
+      kind: 'portrait',
+      mimeType: 'image/png',
+      width: 8,
+      height: 8,
+      tags: ['portrait'],
+    });
+    let calls = 0;
+    const provider: ImageProvider = {
+      name: 'custom-test',
+      model: 'ckpt.safetensors',
+      isAvailable: async () => true,
+      generate: async (prompt) => {
+        calls++;
+        return {
+          ok: true,
+          image: tinyPng(),
+          mimeType: 'image/png',
+          width: 8,
+          height: 8,
+          prompt,
+          durationMs: 1,
+        };
+      },
+    };
+    const first = await ensurePortraitVariant(baseMeta.hash, portraitReq, provider, store, {
+      variant: 'scarred',
+    });
+    const second = await ensurePortraitVariant(baseMeta.hash, portraitReq, provider, store, {
+      variant: 'scarred',
+      generation: { denoise: 0.55 },
+    });
+    expect(first.hash).toBe(second.hash);
+    expect(calls).toBe(1);
   });
 });

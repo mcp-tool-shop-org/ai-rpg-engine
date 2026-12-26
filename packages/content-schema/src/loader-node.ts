@@ -34,6 +34,21 @@ export function loadContentFromFile(
   filePath: string,
   options: LoadFromFileOptions = {},
 ): LoadFromFileResult {
+  if (!options || typeof options !== 'object' || Array.isArray(options)) {
+    const got = options === null ? 'null' : Array.isArray(options) ? 'array' : typeof options;
+    return {
+      ok: false,
+      errors: [
+        {
+          path: 'options',
+          message: `options must be an object if provided (got ${got}) — pass { maxBytes?, allowSymlinks? } or omit options`,
+        },
+      ],
+      pack: {},
+      summary: `Content invalid (1 error): options must be an object if provided (got ${got}).`,
+      advisories: [],
+    };
+  }
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_CONTENT_FILE_BYTES;
   if (typeof maxBytes !== 'number' || !Number.isFinite(maxBytes) || maxBytes <= 0) {
     return {

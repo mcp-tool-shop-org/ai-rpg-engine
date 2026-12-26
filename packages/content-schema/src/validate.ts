@@ -470,7 +470,7 @@ export function validateStatusDefinitionPack(
       if (seenIds.has(id)) {
         errors.push({
           path: `${defPath}.id`,
-          message: `duplicate status id "${id}" — status ids must be unique; rename one of the copies`,
+          message: `duplicate status id "${sanitizeDiagnosticText(id)}" — status ids must be unique; rename one of the copies`,
         });
       }
       seenIds.add(id);
@@ -484,7 +484,7 @@ export function validateStatusDefinitionPack(
         if (typeof tag === 'string' && !tagSet.has(tag)) {
           errors.push({
             path: `${defPath}.tags[${j}]`,
-            message: `tag "${tag}" is not in the declared statusTags vocabulary`,
+            message: `tag "${sanitizeDiagnosticText(tag)}" is not in the declared statusTags vocabulary`,
           });
         }
       }
@@ -821,7 +821,7 @@ export function validateQuestDefinition(v: unknown, path = 'QuestDefinition'): V
           if (seenStageIds.has(s.id)) {
             sc.errors.push({
               path: `${sp}.id`,
-              message: `duplicate stage id "${s.id}" — stage ids within a quest must be unique`,
+              message: `duplicate stage id "${sanitizeDiagnosticText(s.id)}" — stage ids within a quest must be unique`,
             });
           }
           seenStageIds.add(s.id);
@@ -852,13 +852,13 @@ export function validateQuestDefinition(v: unknown, path = 'QuestDefinition'): V
         if (typeof s.nextStage === 'string' && s.nextStage.length > 0 && !stageIds.has(s.nextStage)) {
           sc.errors.push({
             path: `${sp}.nextStage`,
-            message: `references unknown stage "${s.nextStage}"`,
+            message: `references unknown stage "${sanitizeDiagnosticText(s.nextStage)}"`,
           });
         }
         if (typeof s.failStage === 'string' && s.failStage.length > 0 && !stageIds.has(s.failStage)) {
           sc.errors.push({
             path: `${sp}.failStage`,
-            message: `references unknown stage "${s.failStage}"`,
+            message: `references unknown stage "${sanitizeDiagnosticText(s.failStage)}"`,
           });
         }
         c.errors.push(...sc.errors);
@@ -899,11 +899,12 @@ export function validateDialogueDefinition(
 
     // Verify entryNodeId exists
     if (typeof v.entryNodeId === 'string' && !nodeIds.has(v.entryNodeId)) {
-      c.errors.push({ path: `${path}.entryNodeId`, message: `references missing node "${v.entryNodeId}"` });
+      c.errors.push({ path: `${path}.entryNodeId`, message: `references missing node "${sanitizeDiagnosticText(v.entryNodeId)}"` });
     }
 
     for (const [nodeId, node] of Object.entries(nodes)) {
-      const np = `${path}.nodes.${nodeId}`;
+      const safeNodeId = sanitizeDiagnosticText(nodeId);
+      const np = `${path}.nodes.${safeNodeId}`;
       if (!isObj(node)) {
         c.errors.push({ path: np, message: 'must be an object' });
         continue;
@@ -921,7 +922,7 @@ export function validateDialogueDefinition(
         if (declaredSpeakers.size === 0) {
           advisories.push({
             path: `${np}.speaker`,
-            message: `speaker "${sanitizeDiagnosticText(node.speaker)}" is set on node "${sanitizeDiagnosticText(nodeId)}" while dialogue.speakers is empty — declare participating speaker ids in dialogue.speakers`,
+            message: `speaker "${sanitizeDiagnosticText(node.speaker)}" is set on node "${safeNodeId}" while dialogue.speakers is empty — declare participating speaker ids in dialogue.speakers`,
           });
         } else if (
           !declaredSpeakers.has(node.speaker) &&
@@ -944,7 +945,7 @@ export function validateDialogueDefinition(
 
       // Validate id matches key
       if (typeof node.id === 'string' && node.id !== nodeId) {
-        nc.errors.push({ path: `${np}.id`, message: `node id "${node.id}" does not match key "${nodeId}"` });
+        nc.errors.push({ path: `${np}.id`, message: `node id "${sanitizeDiagnosticText(node.id)}" does not match key "${safeNodeId}"` });
       }
 
       // choices
@@ -966,7 +967,7 @@ export function validateDialogueDefinition(
                   const safeChoiceId = sanitizeDiagnosticText(ch.id);
                   cc.errors.push({
                     path: `${cp}.id`,
-                    message: `duplicate choice id "${safeChoiceId}" within node "${sanitizeDiagnosticText(nodeId)}" — choice ids within a node must be unique; rename one of the copies`,
+                    message: `duplicate choice id "${safeChoiceId}" within node "${safeNodeId}" — choice ids within a node must be unique; rename one of the copies`,
                   });
                 }
                 seenChoiceIds.add(ch.id);
@@ -974,7 +975,7 @@ export function validateDialogueDefinition(
               reqStr(cc, ch, 'text');
               reqStr(cc, ch, 'nextNodeId');
               if (typeof ch.nextNodeId === 'string' && !nodeIds.has(ch.nextNodeId)) {
-                cc.errors.push({ path: `${cp}.nextNodeId`, message: `references missing node "${ch.nextNodeId}"` });
+                cc.errors.push({ path: `${cp}.nextNodeId`, message: `references missing node "${sanitizeDiagnosticText(ch.nextNodeId)}"` });
               }
               if (ch.condition !== undefined) {
                 cc.errors.push(...vConditionSpec(`${cp}.condition`, ch.condition));
@@ -993,7 +994,7 @@ export function validateDialogueDefinition(
         if (typeof node.nextNodeId !== 'string') {
           nc.errors.push({ path: `${np}.nextNodeId`, message: 'must be a string' });
         } else if (!nodeIds.has(node.nextNodeId)) {
-          nc.errors.push({ path: `${np}.nextNodeId`, message: `references missing node "${node.nextNodeId}"` });
+          nc.errors.push({ path: `${np}.nextNodeId`, message: `references missing node "${sanitizeDiagnosticText(node.nextNodeId)}"` });
         }
       }
 
@@ -1023,11 +1024,13 @@ export function validateDialogueDefinition(
           stack.push(node.nextNodeId);
         }
       }
+      const safeEntryId = sanitizeDiagnosticText(v.entryNodeId);
       for (const nodeId of nodeIds) {
         if (!reachable.has(nodeId)) {
+          const safeUnreachableId = sanitizeDiagnosticText(nodeId);
           advisories.push({
-            path: `${path}.nodes.${nodeId}`,
-            message: `node "${nodeId}" is unreachable from entry node "${v.entryNodeId}" — link a choice/nextNodeId to it or remove it`,
+            path: `${path}.nodes.${safeUnreachableId}`,
+            message: `node "${safeUnreachableId}" is unreachable from entry node "${safeEntryId}" — link a choice/nextNodeId to it or remove it`,
           });
         }
       }
@@ -1061,7 +1064,7 @@ export function validateProgressionTreeDefinition(v: unknown, path = 'Progressio
           if (seenNodeIds.has(n.id)) {
             nc.errors.push({
               path: `${np}.id`,
-              message: `duplicate node id "${n.id}" — progression node ids must be unique`,
+              message: `duplicate node id "${sanitizeDiagnosticText(n.id)}" — progression node ids must be unique`,
             });
           }
           seenNodeIds.add(n.id);
@@ -1082,7 +1085,7 @@ export function validateProgressionTreeDefinition(v: unknown, path = 'Progressio
               if (typeof req !== 'string') {
                 nc.errors.push({ path: `${np}.requires[${j}]`, message: 'must be a string' });
               } else if (!nodeIds.has(req)) {
-                nc.errors.push({ path: `${np}.requires[${j}]`, message: `references missing node "${req}"` });
+                nc.errors.push({ path: `${np}.requires[${j}]`, message: `references missing node "${sanitizeDiagnosticText(req)}"` });
               } else {
                 validReqs.push(req);
               }
@@ -1111,7 +1114,7 @@ export function validateProgressionTreeDefinition(v: unknown, path = 'Progressio
         const s = state.get(req) ?? 0;
         if (s === 1) {
           const cycleStart = stack.indexOf(req);
-          const cycle = [...stack.slice(cycleStart), req].join(' -> ');
+          const cycle = [...stack.slice(cycleStart), req].map((nodeId) => sanitizeDiagnosticText(nodeId)).join(' -> ');
           if (!reportedCycles.has(cycle)) {
             reportedCycles.add(cycle);
             c.errors.push({
@@ -1390,7 +1393,7 @@ export function validateAbilityPack(
       if (seenIds.has(id)) {
         errors.push({
           path: `${abPath}.id`,
-          message: `duplicate ability id "${id}" — ability ids must be unique; rename one of the copies`,
+          message: `duplicate ability id "${sanitizeDiagnosticText(id)}" — ability ids must be unique; rename one of the copies`,
         });
       }
       seenIds.add(id);
@@ -1405,7 +1408,7 @@ export function validateAbilityPack(
           if (!resourceIds.has(cost.resourceId)) {
             errors.push({
               path: `${abPath}.costs[${j}].resourceId`,
-              message: `references unknown resource "${cost.resourceId}" (not in ruleset or implicit)`,
+              message: `references unknown resource "${sanitizeDiagnosticText(cost.resourceId)}" (not in ruleset or implicit)`,
             });
           }
           if (typeof cost.amount === 'number' && Number.isFinite(cost.amount)) abCost += cost.amount;
@@ -1422,7 +1425,7 @@ export function validateAbilityPack(
           if (!statIds.has(check.stat)) {
             errors.push({
               path: `${abPath}.checks[${j}].stat`,
-              message: `references unknown stat "${check.stat}" (not in ruleset)`,
+              message: `references unknown stat "${sanitizeDiagnosticText(check.stat)}" (not in ruleset)`,
             });
           }
         }
@@ -1442,7 +1445,7 @@ export function validateAbilityPack(
           if (typeof params.stat === 'string' && !statIds.has(params.stat)) {
             errors.push({
               path: `${effectPath}.params.stat`,
-              message: `stat-modify references unknown stat "${params.stat}" (not in ruleset)`,
+              message: `stat-modify references unknown stat "${sanitizeDiagnosticText(params.stat)}" (not in ruleset)`,
             });
           }
         }
@@ -1451,7 +1454,7 @@ export function validateAbilityPack(
           if (typeof params.resource === 'string' && !resourceIds.has(params.resource)) {
             errors.push({
               path: `${effectPath}.params.resource`,
-              message: `resource-modify references unknown resource "${params.resource}" (not in ruleset or implicit)`,
+              message: `resource-modify references unknown resource "${sanitizeDiagnosticText(params.resource)}" (not in ruleset or implicit)`,
             });
           }
         }
@@ -1470,11 +1473,12 @@ export function validateAbilityPack(
     }
 
     // Per-ability advisory: zero-cost-zero-cooldown
+    const safeAbilityLabel = sanitizeDiagnosticText(typeof ab.name === 'string' ? ab.name : ab.id);
     const cooldown = typeof ab.cooldown === 'number' && Number.isFinite(ab.cooldown) ? ab.cooldown : 0;
     if (abCost === 0 && cooldown === 0) {
       advisories.push({
         path: abPath,
-        message: `"${typeof ab.name === 'string' ? ab.name : ab.id}" has zero cost and zero cooldown — suspicious free+instant ability`,
+        message: `"${safeAbilityLabel}" has zero cost and zero cooldown — suspicious free+instant ability`,
       });
     }
 
@@ -1487,7 +1491,7 @@ export function validateAbilityPack(
           if (tagList.length > 3) {
             advisories.push({
               path: `${abPath}`,
-              message: `"${typeof ab.name === 'string' ? ab.name : ab.id}" cleanse covers ${tagList.length} tags (>3) — may be overbroad`,
+              message: `"${safeAbilityLabel}" cleanse covers ${tagList.length} tags (>3) — may be overbroad`,
             });
           }
         }
@@ -1501,7 +1505,7 @@ export function validateAbilityPack(
       if (count / abilities.length > 0.5) {
         advisories.push({
           path,
-          message: `>50% of pack abilities apply "${statusId}" — excessive duplicate semantics`,
+          message: `>50% of pack abilities apply "${sanitizeDiagnosticText(statusId)}" — excessive duplicate semantics`,
         });
       }
     }
@@ -1536,7 +1540,7 @@ export function validateAbilityPack(
         if (abDamages.length > 0 && Math.max(...abDamages) === minDamage && abCost > avgCost * 1.5) {
           advisories.push({
             path: `${path}[${i}]`,
-            message: `"${typeof ab.name === 'string' ? ab.name : ab.id}" has high cost (${abCost}) but lowest damage in pack (${minDamage})`,
+            message: `"${sanitizeDiagnosticText(typeof ab.name === 'string' ? ab.name : ab.id)}" has high cost (${abCost}) but lowest damage in pack (${minDamage})`,
           });
         }
       }

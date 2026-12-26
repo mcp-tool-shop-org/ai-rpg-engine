@@ -293,4 +293,27 @@ describe('C1/P3 — Content-Length framing', () => {
     expect(errors[0].oversizeBody).toBe(true);
     expect(messages).toEqual([{ jsonrpc: '2.0', id: 9 }]);
   });
+
+  it('flags 16+ digit Content-Length headers with oversizeBody: true and discards trailing body bytes (F-efbbeb4c)', () => {
+    // 1. Direct resync still works when a new Content-Length header follows immediately
+    {
+      const { reader, errors, messages } = collect();
+      reader.push('Content-Length: 9999999999999999\r\n\r\n');
+      reader.push(encodeMessage({ jsonrpc: '2.0', id: 16 }));
+      expect(errors).toHaveLength(1);
+      expect(errors[0].kind).toBe('bad-length');
+      expect(errors[0].oversizeBody).toBe(true);
+      expect(messages).toEqual([{ jsonrpc: '2.0', id: 16 }]);
+    }
+
+    // 2. Trailing body bytes after a 16+ digit header are discarded rather than misparsed as headers
+    {
+      const { reader, errors, messages } = collect();
+      reader.push('Content-Length: 10000000000000000000\r\n\r\n{"fake":"body"}\r\n\r\n');
+      expect(errors).toHaveLength(1);
+      expect(errors[0].kind).toBe('bad-length');
+      expect(errors[0].oversizeBody).toBe(true);
+      expect(messages).toEqual([]);
+    }
+  });
 });

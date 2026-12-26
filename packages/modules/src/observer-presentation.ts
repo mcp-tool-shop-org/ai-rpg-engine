@@ -181,10 +181,14 @@ export function createObserverPresentation(config?: ObserverPresentationConfig):
 
 // --- State Access ---
 
-function getModuleState(world: WorldState): ModuleState {
-  return (world.modules['observer-presentation'] ?? {
-    divergences: [],
-  }) as ModuleState;
+function getModuleState(world: WorldState, attach = false): ModuleState {
+  const existing = world.modules['observer-presentation'] as ModuleState | undefined;
+  if (existing) return existing;
+  const fresh: ModuleState = { divergences: [] };
+  if (attach) {
+    world.modules['observer-presentation'] = fresh;
+  }
+  return fresh;
 }
 
 // --- Presentation API ---
@@ -221,7 +225,7 @@ export function presentForObserver(
 
   // Record divergence if any rules were applied
   if (appliedRules.length > 0) {
-    const state = getModuleState(world);
+    const state = getModuleState(world, true);
     const description = (transformed.payload._subjectiveDescription as string)
       ?? transformed.type;
     state.divergences.push({

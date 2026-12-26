@@ -880,7 +880,7 @@
       "confidence": "low",
       "highWater": 1,
       "name": "terminal-ui",
-      "qualifyingSourceCommits": 28,
+      "qualifyingSourceCommits": 29,
       "rebaseline": null
     }
   ],
@@ -1008,8 +1008,8 @@
         "path": "SHIP_GATE.md"
       },
       {
-        "commits": 22,
-        "lines": 875,
+        "commits": 23,
+        "lines": 881,
         "path": "atlas/README.md"
       },
       {
@@ -1018,18 +1018,18 @@
         "path": "atlas/boundaries.yaml"
       },
       {
-        "commits": 22,
-        "lines": 6426,
+        "commits": 23,
+        "lines": 6440,
         "path": "atlas/page.json"
       },
       {
-        "commits": 22,
-        "lines": 54482,
+        "commits": 23,
+        "lines": 54550,
         "path": "atlas/statistics.json"
       },
       {
-        "commits": 22,
-        "lines": 155654,
+        "commits": 23,
+        "lines": 155658,
         "path": "atlas/structure.json"
       },
       {
@@ -6173,8 +6173,8 @@
         "path": "packages/terminal-ui/src/renderer.test.ts"
       },
       {
-        "commits": 39,
-        "lines": 3982,
+        "commits": 40,
+        "lines": 3986,
         "path": "packages/terminal-ui/src/renderer.ts"
       },
       {
@@ -6488,9 +6488,9 @@
     "level": "full",
     "reason": "at least 30 qualifying commits, and at least 20 source files reach 10 revisions"
   },
-  "generatedAt": "2026-12-26T02:32:13.128Z",
+  "generatedAt": "2026-12-26T02:53:55.294Z",
   "generatedFrom": {
-    "commit": "177cf5c0115ad99b0452bbf22d53a70fea29fb2e"
+    "commit": "fb94173f1a93b8ffe18c89ab50a8a6b77e6883ab"
   },
   "packageImports": {
     "filesWithLeftOutImports": 0,
@@ -6861,43 +6861,43 @@
     {
       "a": "atlas/README.md",
       "b": "atlas/page.json",
-      "either": 12,
-      "shared": 12,
+      "either": 13,
+      "shared": 13,
       "strength": 1
     },
     {
       "a": "atlas/README.md",
       "b": "atlas/statistics.json",
-      "either": 12,
-      "shared": 12,
+      "either": 13,
+      "shared": 13,
       "strength": 1
     },
     {
       "a": "atlas/README.md",
       "b": "atlas/structure.json",
-      "either": 12,
-      "shared": 12,
+      "either": 13,
+      "shared": 13,
       "strength": 1
     },
     {
       "a": "atlas/page.json",
       "b": "atlas/statistics.json",
-      "either": 12,
-      "shared": 12,
+      "either": 13,
+      "shared": 13,
       "strength": 1
     },
     {
       "a": "atlas/page.json",
       "b": "atlas/structure.json",
-      "either": 12,
-      "shared": 12,
+      "either": 13,
+      "shared": 13,
       "strength": 1
     },
     {
       "a": "atlas/statistics.json",
       "b": "atlas/structure.json",
-      "either": 12,
-      "shared": 12,
+      "either": 13,
+      "shared": 13,
       "strength": 1
     },
     {
@@ -9899,9 +9899,9 @@
     {
       "a": "packages/terminal-ui/src/renderer.test.ts",
       "b": "packages/terminal-ui/src/renderer.ts",
-      "either": 24,
+      "either": 25,
       "shared": 19,
-      "strength": 0.791667
+      "strength": 0.76
     }
   ],
   "parameters": {
@@ -9914,16 +9914,16 @@
     "floor": "strong",
     "floorHeld": false,
     "floorTrigger": null,
-    "headDate": "2026-12-25T21:29:02-05:00",
-    "inScopeFiles": 1454,
+    "headDate": "2026-12-25T21:32:22-05:00",
+    "inScopeFiles": 1460,
     "pinnedStart": null,
     "priorFloor": "strong",
-    "qualifyingCommits": 450,
+    "qualifyingCommits": 451,
     "qualifyingMinimum": 30,
     "revisions": 5,
     "shared": 10,
     "sharedFloorUsed": 10,
-    "since": "2026-06-29T02:29:02.000Z",
+    "since": "2026-06-29T02:32:22.000Z",
     "sourceExtensions": [
       ".js",
       ".mjs",

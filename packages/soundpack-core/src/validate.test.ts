@@ -151,6 +151,16 @@ describe('validateManifest', () => {
     expect(hashErrs.some((e) => e.field === 'entries[0].hashes.ws.wav')).toBe(true);
   });
 
+  it('rejects FORBIDDEN_OBJECT_KEYS (__proto__, constructor, prototype) as variant filenames (F-d549d960)', () => {
+    const errs = validateManifest(
+      wrap([{ ...validEntry(), variants: ['__proto__', 'constructor', 'prototype', 'safe.wav'] }]),
+    );
+    expect(errs.some((e) => e.field === 'entries[0].variants[0]')).toBe(true);
+    expect(errs.some((e) => e.field === 'entries[0].variants[1]')).toBe(true);
+    expect(errs.some((e) => e.field === 'entries[0].variants[2]')).toBe(true);
+    expect(errs.some((e) => e.field === 'entries[0].variants[3]')).toBe(false);
+  });
+
   it('keeps browser entrypoint free of node:* builtins while exposing Node helpers on ./node (F-4e456841)', async () => {
     const { readFileSync } = await import('node:fs');
     const { dirname, join } = await import('node:path');

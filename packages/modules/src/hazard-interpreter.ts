@@ -50,7 +50,7 @@
 // hatch for meaning the closed vocabulary cannot express.
 
 import type { Engine, EntityState, ResolvedEvent, WorldState } from '@ai-rpg-engine/core';
-import { applyStatus } from './status-core.js';
+import { applyStatus, hasStatus } from './status-core.js';
 import { makeProcContext, PERIODIC_KEYS, processStatusTriggers } from './status-effects.js';
 import {
   applyCompactionToCursor,
@@ -619,6 +619,13 @@ export function applyTypedHazards(
               });
               break;
             }
+            if (effect.stacking === 'ignore' && hasStatus(live, effect.statusId)) {
+              skipped.push({
+                kind: 'status',
+                reason: `statusId "${effect.statusId}" already active on entity (stacking: ignore)`,
+              });
+              break;
+            }
             // Deterministic, not random: the chance is compared against a pure hash
             // of (tick, entity, hazard), so the same seeded session always makes the
             // same call. `Math.random` here would break byte-identical replay, which
@@ -655,7 +662,10 @@ export function applyTypedHazards(
             // engine-owned constant would be inventing vocabulary (§1.1); the
             // convention is a `burn:<id>` tag on the hazard, and absent that the
             // effect is REFUSED with what to declare — never a silent no-op.
-            const burnTag = spec.tags.find((t) => t.startsWith('burn:'));
+            const tags = Array.isArray(spec.tags) ? spec.tags : [];
+            const burnTag = tags.find(
+              (t): t is string => typeof t === 'string' && t.startsWith('burn:'),
+            );
             if (!burnTag) {
               skipped.push({
                 kind: 'ignite',
@@ -663,7 +673,7 @@ export function applyTypedHazards(
               });
               break;
             }
-            const burnStatusId = burnTag.slice('burn:'.length);
+            const burnStatusId = burnTag.slice('burn:'.length).trim();
             if (!burnStatusId) {
               skipped.push({
                 kind: 'ignite',

@@ -610,4 +610,94 @@ describe('discoverInstalledPacks', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('F-3603ce56: rejects empty/whitespace name & title during lifting/metadata parsing and guards null options', async () => {
+    // packEntryFromModule rejects empty and whitespace-only meta.name
+    const baseMeta = {
+      id: 'empty-name-pack',
+      name: '',
+      tagline: '',
+      genres: [],
+      difficulty: 'beginner' as const,
+      tones: [],
+      tags: [],
+      engineVersion: '*',
+      version: '1.0.0',
+      description: '',
+      narratorTone: '',
+    };
+    expect(packEntryFromModule({ packMeta: baseMeta, pack: { zones: [] } })).toBeNull();
+    expect(packEntryFromModule({ packMeta: { ...baseMeta, name: '   ' }, pack: { zones: [] } })).toBeNull();
+
+    // Playable module with empty manifest.title is rejected by isManifest()
+    expect(
+      packEntryFromModule({
+        packMeta: { ...baseMeta, name: 'Valid Name' },
+        manifest: { id: 'empty-name-pack', title: '', version: '1.0.0', engineVersion: '*', ruleset: 'r', modules: [] },
+        ruleset: { id: 'r', name: 'R', version: '1.0.0', stats: [], resources: [], verbs: [], formulas: [], defaultModules: [], progressionModels: [] },
+        createGame: () => ({}),
+      }),
+    ).toBeNull();
+
+    // JSON pack with empty meta.name falls back to filename stub instead of failing later in registerPack()
+    const dir = mkdtempSync(join(tmpdir(), 'w11-empty-name-'));
+    const file = join(dir, 'fallback-stem.json');
+    writeFileSync(file, JSON.stringify({
+      meta: { id: 'bad-empty-name', name: '   ' },
+      zones: [{ id: 'z', name: 'Z' }],
+    }));
+    try {
+      const [entry] = await discoverInstalledPacks({ from: { moduleUrls: [file] } });
+      expect(entry.meta.id).toBe('fallback-stem');
+      expect(entry.meta.name).toBe('fallback-stem');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+
+    // discoverInstalledPacks(null) throws a clean Error (never raw TypeError reading .from)
+    await expect(
+      discoverInstalledPacks(null as unknown as Parameters<typeof discoverInstalledPacks>[0]),
+    ).rejects.toThrow(/discoverInstalledPacks: pass \{ from:/);
+  });
+
+  it('F-4e31563a: discoverInstalledPacks forwards entry.contentLoadError to options.onWarning when toContentPack() throws and falls back to mod.pack', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'w11-content-load-err-'));
+    const modPath = join(dir, 'fallback-pack.mjs');
+    writeFileSync(
+      modPath,
+      `
+      export const packMeta = {
+        id: 'fallback-warn-pack',
+        name: 'Fallback Warn Pack',
+        tagline: '',
+        genres: ['fantasy'],
+        difficulty: 'beginner',
+        tones: ['dark'],
+        tags: [],
+        engineVersion: '>=4.0.0 <5.0.0',
+        version: '1.0.0',
+        description: '',
+        narratorTone: '',
+      };
+      export function toContentPack() {
+        throw new Error('broken-builder-fn');
+      }
+      export const pack = { zones: [{ id: 'z', name: 'Z' }] };
+      `,
+    );
+    const { pathToFileURL } = await import('node:url');
+    const modUrl = pathToFileURL(modPath).href;
+    const warnings: string[] = [];
+    try {
+      const [entry] = await discoverInstalledPacks({
+        from: { moduleUrls: [modUrl] },
+        allowedRoots: [dir],
+        onWarning: (w) => warnings.push(w),
+      });
+      expect(entry.contentLoadError).toContain('broken-builder-fn');
+      expect(warnings).toContain(entry.contentLoadError);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

@@ -192,8 +192,14 @@ function deductResources(
 // Cooldown helpers
 // ---------------------------------------------------------------------------
 
-function getModuleState(world: WorldState): AbilityModuleState {
-  return (world.modules['ability-core'] ?? { cooldowns: {}, useCounts: {} }) as AbilityModuleState;
+function getModuleState(world: WorldState, attach = false): AbilityModuleState {
+  const existing = world.modules['ability-core'] as AbilityModuleState | undefined;
+  if (existing) return existing;
+  const fresh: AbilityModuleState = { cooldowns: {}, useCounts: {} };
+  if (attach) {
+    world.modules['ability-core'] = fresh;
+  }
+  return fresh;
 }
 
 /** Check if an ability is on cooldown */
@@ -260,7 +266,7 @@ function setCooldown(
   abilityId: string,
   cooldownTicks: number,
 ): void {
-  const state = getModuleState(world);
+  const state = getModuleState(world, true);
   if (!state.cooldowns[entityId]) {
     state.cooldowns[entityId] = {};
   }
@@ -272,7 +278,7 @@ function incrementUseCount(
   entityId: string,
   abilityId: string,
 ): void {
-  const state = getModuleState(world);
+  const state = getModuleState(world, true);
   if (!state.useCounts[entityId]) {
     state.useCounts[entityId] = {};
   }
@@ -309,16 +315,12 @@ export function registerProfileAbilities(
   abilities: AbilityDefinition[],
 ): void {
   if (abilities.length === 0) return;
-  const state = getModuleState(world);
+  const state = getModuleState(world, true);
   const registered = state.registered ?? {};
   for (const ability of abilities) {
     registered[ability.id] = ability;
   }
   state.registered = registered;
-  // getModuleState() synthesizes a fresh default when the ability-core namespace
-  // was never initialized (e.g. a pure-WorldState harness with no engine); write
-  // it back so the registry actually lands on the world instead of the throwaway.
-  world.modules['ability-core'] = state;
 }
 
 // ---------------------------------------------------------------------------

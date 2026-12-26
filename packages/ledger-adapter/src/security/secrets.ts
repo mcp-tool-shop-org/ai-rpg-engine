@@ -182,8 +182,20 @@ export function assertNoSeedsInState(state: LedgerAdapterState): void {
 
 // ── Optional file IO (thin wrappers over the pure functions above) ──────────
 
-/** Read + parse a sidecar from `path`. Throws if missing or malformed. */
+/** Maximum accepted secrets sidecar file size (1 MiB) before reading into memory. */
+export const MAX_SIDECAR_BYTES = 1024 * 1024;
+
+/** Read + parse a sidecar from `path`. Throws if missing, unsafe, oversized, or malformed. */
 export function loadSidecar(path: string): SecretsSidecar {
+  const st = lstatSync(path);
+  if (st.isSymbolicLink() || !st.isFile()) {
+    throw new Error('refusing to read secrets sidecar through symbolic link or non-regular file');
+  }
+  if (st.size > MAX_SIDECAR_BYTES) {
+    throw new Error(
+      `refusing to read secrets sidecar exceeding size cap (${st.size} bytes > ${MAX_SIDECAR_BYTES})`,
+    );
+  }
   return deserializeSidecar(readFileSync(path, 'utf-8'));
 }
 
@@ -275,7 +287,17 @@ export type SidecarBindings = {
  */
 export function bindSidecar(gameDir: string, opts?: BindSidecarOpts): SidecarBindings {
   const path = sidecarPath(gameDir);
-  const sidecar: SecretsSidecar = existsSync(path) ? loadSidecar(path) : createSidecar();
+  let sidecar: SecretsSidecar;
+  try {
+    lstatSync(path);
+    sidecar = loadSidecar(path);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') {
+      sidecar = createSidecar();
+    } else {
+      throw err;
+    }
+  }
   const persistIssuer = opts?.issuerMode === 'persistent';
 
   function readIssuerSeed(): string | undefined {

@@ -501,4 +501,33 @@ describe('deserializeProfile — deep subfield & element validation (F-1c5a381c)
     expect(res.profile).toBeNull();
     expect(res.errors.some((e) => e.includes('progression.traitEvolutions[0]'))).toBe(true);
   });
+
+  it('F-bbd56e56: rejects non-finite numbers, invalid value types, and forbidden prototype keys in custom', () => {
+    const baseJson = serializeProfile(makeProfile());
+
+    const nonFiniteCustom = baseJson.replace('"custom": {}', '"custom": { "score": 1e400 }');
+    const r1 = deserializeProfile(nonFiniteCustom);
+    expect(r1.profile).toBeNull();
+    expect(r1.errors.some((e) => e.includes('custom.score') && /non-finite/i.test(e))).toBe(true);
+
+    const badTypeCustom = baseJson.replace('"custom": {}', '"custom": { "nested": { "a": 1 } }');
+    const r2 = deserializeProfile(badTypeCustom);
+    expect(r2.profile).toBeNull();
+    expect(r2.errors.some((e) => e.includes('custom.nested'))).toBe(true);
+
+    for (const key of ['__proto__', 'constructor', 'prototype']) {
+      const protoCustom = baseJson.replace('"custom": {}', `"custom": { "${key}": "bad" }`);
+      const r = deserializeProfile(protoCustom);
+      expect(r.profile).toBeNull();
+      expect(r.errors.some((e) => e.includes(`Forbidden key in custom: ${key}`))).toBe(true);
+    }
+
+    const validCustom = baseJson.replace(
+      '"custom": {}',
+      '"custom": { "title": "Vanguard", "rank": 3, "ironman": true }',
+    );
+    const rOk = deserializeProfile(validCustom);
+    expect(rOk.errors).toEqual([]);
+    expect(rOk.profile?.custom).toEqual({ title: 'Vanguard', rank: 3, ironman: true });
+  });
 });

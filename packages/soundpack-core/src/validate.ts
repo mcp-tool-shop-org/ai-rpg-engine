@@ -23,6 +23,9 @@ export function validateVariantFilename(variant: string): string | null {
   if (variant.length === 0 || variant.trim().length === 0) {
     return 'variant must be a non-empty relative filename';
   }
+  if (FORBIDDEN_OBJECT_KEYS.has(variant)) {
+    return `variant must not be a forbidden object key ("${variant}")`;
+  }
   if (variant.includes('\0')) {
     return 'variant must not contain NUL bytes';
   }

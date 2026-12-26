@@ -129,8 +129,14 @@ type ModuleState = {
   roundFlags: Record<string, RoundFlagTicks>;
 };
 
-function getModuleState(world: WorldState): ModuleState {
-  return (world.modules['combat-tactics'] ?? { version: '1.0.0', roundFlags: {} }) as ModuleState;
+function getModuleState(world: WorldState, attach = false): ModuleState {
+  const existing = world.modules['combat-tactics'] as ModuleState | undefined;
+  if (existing) return existing;
+  const fresh: ModuleState = { version: '1.0.0', roundFlags: {} };
+  if (attach) {
+    world.modules['combat-tactics'] = fresh;
+  }
+  return fresh;
 }
 
 /** A round flag is active on the tick it was set or the immediately next tick. */
@@ -162,7 +168,7 @@ export function getRoundFlags(world: WorldState, entityId: string): RoundFlags {
  * omitting it stamps tick 0, which all internal callers avoid.)
  */
 export function setRoundFlag(world: WorldState, entityId: string, flag: keyof RoundFlags, value: boolean, tick = 0): void {
-  const state = getModuleState(world);
+  const state = getModuleState(world, true);
   const ticks = state.roundFlags[entityId] ?? {};
   if (value) {
     ticks[flag] = tick;
@@ -174,11 +180,11 @@ export function setRoundFlag(world: WorldState, entityId: string, flag: keyof Ro
 
 /** Clear all round flags in `world` (per-world — no longer a global reset). */
 export function clearRoundFlags(world: WorldState): void {
-  getModuleState(world).roundFlags = {};
+  getModuleState(world, true).roundFlags = {};
 }
 
 export function clearEntityRoundFlags(world: WorldState, entityId: string): void {
-  delete getModuleState(world).roundFlags[entityId];
+  delete getModuleState(world, true).roundFlags[entityId];
 }
 
 // ---------------------------------------------------------------------------

@@ -42,6 +42,7 @@ export function isManifest(v: unknown): v is GameManifest {
     typeof v.id === 'string' &&
     v.id.length > 0 &&
     typeof v.title === 'string' &&
+    v.title.trim().length > 0 &&
     typeof v.version === 'string' &&
     typeof v.engineVersion === 'string' &&
     typeof v.ruleset === 'string' &&
@@ -55,6 +56,7 @@ export function isPackMeta(v: unknown): v is PackMetadata {
     typeof v.id === 'string' &&
     v.id.length > 0 &&
     typeof v.name === 'string' &&
+    v.name.trim().length > 0 &&
     Array.isArray(v.genres) &&
     Array.isArray(v.tones) &&
     Array.isArray(v.tags)

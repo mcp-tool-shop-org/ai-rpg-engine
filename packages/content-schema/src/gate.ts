@@ -536,11 +536,12 @@ function checkContentHash(pack: ContentPack, ctx: GateContext): GateCheckResult 
       hint: 'Let the exporter compute it; do not hand-write this field.',
     };
   }
+  const safeClaimed = sanitizeDiagnosticText(claimed, 128);
   if (!isPlainObject(pack)) {
     return {
       check: 'content-hash',
       ok: false,
-      expected: claimed,
+      expected: safeClaimed,
       actual: pack === null ? 'null' : Array.isArray(pack) ? 'array' : typeof pack,
       message: 'Content hash cannot be computed — content pack is not a plain object.',
       hint: 'Pass a plain ContentPack object.',
@@ -555,7 +556,7 @@ function checkContentHash(pack: ContentPack, ctx: GateContext): GateCheckResult 
     return {
       check: 'content-hash',
       ok: false,
-      expected: claimed,
+      expected: safeClaimed,
       actual: `hash error: ${sanitizeDiagnosticText(reason)}`,
       message: 'Content hash could not be computed.',
       hint: 'Ensure the content pack is a finite, acyclic JSON-compatible object.',
@@ -566,7 +567,7 @@ function checkContentHash(pack: ContentPack, ctx: GateContext): GateCheckResult 
   return {
     check: 'content-hash',
     ok: false,
-    expected: claimed,
+    expected: safeClaimed,
     actual,
     message: 'Content hash mismatch — the pack does not match the hash its manifest records.',
     hint:
@@ -609,7 +610,7 @@ export function runLoadGate(pack: ContentPack, ctx: GateContext): GateResult {
     advisories.push({
       path: 'gate.engine-version',
       message:
-        `engineVersion "${claimedVersion}" is a bare version, treated as an exact match. ` +
+        `engineVersion "${sanitizeDiagnosticText(claimedVersion)}" is a bare version, treated as an exact match. ` +
         'Prefer an explicit range (">=4.0.0 <5.0.0") so compatibility is a claim the gate can check.',
     });
   }

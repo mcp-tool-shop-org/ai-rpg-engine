@@ -677,7 +677,14 @@ export function createLedgerAdapter(
         const recordLabel = `checkpoint ${record.checkpoint} at ${record.location}`;
         const txids = config.mode === 'diary'
           ? await anchorDeltas(state, memo)
-          : await executeDeltas(state, record.deltas, memo, config.settlement, record.receipts, recordLabel);
+          : await executeDeltas(
+              state,
+              record.deltas,
+              memo,
+              record.primitive ?? config.settlement,
+              record.receipts,
+              recordLabel,
+            );
 
         record.txids = txids;
         record.status = 'settled';
@@ -996,6 +1003,7 @@ export function createLedgerAdapter(
         memo,
         timestamp: now(),
         verb,
+        primitive,
         receipts,
         ...(stateHash ? { stateHash } : {}),
       };
@@ -1024,8 +1032,9 @@ export function createLedgerAdapter(
         memo,
         timestamp: now(),
         // Carried onto the pending record so retryPending can replay the
-        // ORIGINAL verb instead of flattening it to 'settle'.
+        // ORIGINAL verb and settlement primitive instead of flattening them.
         verb,
+        primitive,
         // Per-key receipts so retryPending skips writes that already landed.
         receipts,
         lastError: errorMessage(err),

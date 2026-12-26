@@ -20,6 +20,8 @@ var _discard_remaining: int = 0
 var _discard_just_started: bool = false
 var _scan_offset: int = 0
 var _header_buf: PackedByteArray = PackedByteArray()
+## True when the most recently emitted framing_error declared a body length > MAX_MESSAGE_BYTES.
+var last_error_oversize_body: bool = false
 
 
 func push(chunk: PackedByteArray) -> void:
@@ -38,6 +40,7 @@ func reset() -> void:
 	_clear_buffer()
 	_discard_remaining = 0
 	_discard_just_started = false
+	last_error_oversize_body = false
 
 
 func encode_message(message: Dictionary) -> PackedByteArray:
@@ -148,6 +151,7 @@ func _drain() -> void:
 			var header_end := _find_crlfcrlf(_header_buf, _scan_offset)
 			if header_end < 0:
 				if _header_buf.size() >= MAX_HEADER_BYTES + 4:
+					last_error_oversize_body = false
 					framing_error.emit("oversize", "header exceeded %d bytes without a terminator" % MAX_HEADER_BYTES)
 					_clear_buffer()
 					return
@@ -155,6 +159,7 @@ func _drain() -> void:
 				return
 
 			if header_end > MAX_HEADER_BYTES:
+				last_error_oversize_body = false
 				framing_error.emit("oversize", "header exceeded %d bytes without a terminator" % MAX_HEADER_BYTES)
 				_clear_buffer()
 				return
@@ -169,11 +174,13 @@ func _drain() -> void:
 
 			var parsed_header := _parse_content_length(header)
 			if not bool(parsed_header.get("ok", false)):
-				framing_error.emit(str(parsed_header.get("kind", "malformed-header")), str(parsed_header.get("detail", "")))
 				var oversize_len := int(parsed_header.get("oversize_length", -1))
-				if oversize_len > MAX_MESSAGE_BYTES:
-					_discard_remaining = oversize_len
+				var is_oversize_body := bool(parsed_header.get("oversize_body", false)) or oversize_len > MAX_MESSAGE_BYTES
+				last_error_oversize_body = is_oversize_body
+				if is_oversize_body:
+					_discard_remaining = oversize_len if oversize_len > MAX_MESSAGE_BYTES else 9007199254740991
 					_discard_just_started = true
+				framing_error.emit(str(parsed_header.get("kind", "malformed-header")), str(parsed_header.get("detail", "")))
 				continue
 
 			_expected_body_length = int(parsed_header["length"])
@@ -187,6 +194,7 @@ func _drain() -> void:
 
 		var parsed: Variant = JSON.parse_string(body)
 		if typeof(parsed) != TYPE_DICTIONARY:
+			last_error_oversize_body = false
 			framing_error.emit("parse-error", "message body must be a JSON object")
 			continue
 		message_received.emit(parsed as Dictionary)
@@ -224,14 +232,18 @@ func _parse_content_length(header: String) -> Dictionary:
 				"ok": false,
 				"kind": "bad-length",
 				"detail": "Content-Length %s is out of range" % raw_digits,
+				"oversize_length": 9007199254740991,
+				"oversize_body": true,
 			}
 		var n := int(normalized)
 		if n < 0 or n > MAX_MESSAGE_BYTES:
+			var is_oversize := n > MAX_MESSAGE_BYTES
 			return {
 				"ok": false,
 				"kind": "bad-length",
 				"detail": "Content-Length %s is out of range" % raw_digits,
-				"oversize_length": n if n > MAX_MESSAGE_BYTES else -1,
+				"oversize_length": n if is_oversize else -1,
+				"oversize_body": is_oversize,
 			}
 		found = n
 	if found < 0:

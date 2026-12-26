@@ -12,6 +12,8 @@ import { readBodyWithByteCap } from './chat-webfetch.js';
 
 /** Finite generate() body budget (F-b67b6830). Multi-GB 200s are refused before any concatenate. */
 export const MAX_GENERATE_BODY_BYTES = 8 * 1024 * 1024;
+/** Maximum buffered characters in a single NDJSON line before aborting (F-40afcced). */
+export const MAX_NDJSON_LINE_CHARS = 65_536;
 
 export type PromptInput = {
   system: string;
@@ -345,12 +347,15 @@ async function* streamNdjsonBody(
         return { ok: false, error: `Response body exceeded byte cap (${MAX_GENERATE_BODY_BYTES})` };
       }
       buf += decoder.decode(value, { stream: true });
-      if (buf.length > 65_536 && !buf.includes('\n')) {
-        await cancelReaderOnce();
-        return { ok: false, error: `Response body exceeded byte cap (${MAX_GENERATE_BODY_BYTES})` };
-      }
       let nl = buf.indexOf('\n');
       while (nl >= 0) {
+        if (nl > MAX_NDJSON_LINE_CHARS) {
+          await cancelReaderOnce();
+          return {
+            ok: false,
+            error: `Response NDJSON line too large (exceeded ${MAX_NDJSON_LINE_CHARS}-char line cap)`,
+          };
+        }
         const line = buf.slice(0, nl);
         buf = buf.slice(nl + 1);
         const consumed = consumeLine(line);
@@ -361,8 +366,21 @@ async function* streamNdjsonBody(
         }
         nl = buf.indexOf('\n');
       }
+      if (buf.length > MAX_NDJSON_LINE_CHARS) {
+        await cancelReaderOnce();
+        return {
+          ok: false,
+          error: `Response NDJSON line too large (exceeded ${MAX_NDJSON_LINE_CHARS}-char line cap)`,
+        };
+      }
     }
     buf += decoder.decode();
+    if (buf.length > MAX_NDJSON_LINE_CHARS) {
+      return {
+        ok: false,
+        error: `Response NDJSON line too large (exceeded ${MAX_NDJSON_LINE_CHARS}-char line cap)`,
+      };
+    }
     if (buf.trim()) {
       const consumed = consumeLine(buf);
       if (consumed && 'ok' in consumed) return consumed;

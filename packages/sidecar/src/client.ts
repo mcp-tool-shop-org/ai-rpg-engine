@@ -68,6 +68,9 @@ export type StalenessReport = {
   tick: number;
   expected: string;
   actual: string;
+  kind?: 'canonical_error' | 'hash_error';
+  code?: string;
+  message?: string;
 };
 
 export type SidecarClientOptions = {
@@ -244,8 +247,14 @@ export class SidecarClient {
     // that has not snapshotted stays {} until SNAPSHOT rebuilds from empty.
     if (!this.hasBaseline) return;
     if (tick.snapshotSeq !== undefined && tick.snapshotSeq < this.appliedSnapshotSeq) return;
-    this.state = applyPatches(this.state, tick.delta ?? []);
-    this.noteHash(tick.tick, tick.hash, tick.canonicalHash);
+    try {
+      const delta = Array.isArray(tick.delta) ? tick.delta : [];
+      this.state = applyPatches(this.state, delta);
+      this.noteHash(tick.tick, tick.hash, tick.canonicalHash);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.emitWarning(`failed to apply tick ${String(tick.tick)}: ${message}`);
+    }
   }
 
   /**
@@ -293,7 +302,12 @@ export class SidecarClient {
       this.pending.set(id, {
         resolve: (value: unknown) => {
           if (timer) clearTimeout(timer);
-          this.ingestResult(method, value);
+          try {
+            this.ingestResult(method, value);
+          } catch (err) {
+            reject(err instanceof Error ? err : new Error(String(err)));
+            return;
+          }
           resolve(value as T);
         },
         reject: (reason: Error) => {
@@ -355,7 +369,8 @@ export class SidecarClient {
       const result = await this.request<SnapshotResult>(METHODS.SNAPSHOT, params as Record<string, unknown>);
       const seq = result.snapshotSeq ?? this.appliedSnapshotSeq + 1;
       if (!this.hasBaseline || seq >= this.appliedSnapshotSeq) {
-        this.state = applyPatches({}, result.delta);
+        const delta = Array.isArray(result.delta) ? result.delta : [];
+        this.state = applyPatches({}, delta);
         this.hasBaseline = true;
         this.appliedSnapshotSeq = seq;
         this.noteHash(result.tick, result.hash, result.canonicalHash);
@@ -384,12 +399,34 @@ export class SidecarClient {
 
   private noteHash(tick: number, expected: string, canonical?: string): void {
     if (this.canonicalHashesEnabled && canonical !== undefined && this.hashCanonical) {
-      const actual = this.hashCanonical(this.state);
-      if (actual !== canonical) this.reportStale(tick, canonical, actual);
+      let actual: string | undefined;
+      try {
+        actual = this.hashCanonical(this.state);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        const code =
+          err && typeof err === 'object' && 'code' in err && typeof (err as { code?: unknown }).code === 'string'
+            ? (err as { code: string }).code
+            : 'CANONICAL_ERROR';
+        this.emitWarning(`canonical hash failed at tick ${tick} (${code}): ${message}`);
+        this.reportStale(tick, canonical, '', { kind: 'canonical_error', code, message });
+      }
+      if (actual !== undefined && actual !== canonical) {
+        this.reportStale(tick, canonical, actual);
+      }
     }
     if (!this.hashesEnabled || !this.hashState) return;
-    const actual = this.hashState(this.state);
-    if (actual !== expected) this.reportStale(tick, expected, actual);
+    let actual: string | undefined;
+    try {
+      actual = this.hashState(this.state);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.emitWarning(`state hash failed at tick ${tick}: ${message}`);
+      this.reportStale(tick, expected, '', { kind: 'hash_error', message });
+    }
+    if (actual !== undefined && actual !== expected) {
+      this.reportStale(tick, expected, actual);
+    }
   }
 
   private pushBounded<T>(arr: T[], item: T): void {
@@ -422,8 +459,13 @@ export class SidecarClient {
     }
   }
 
-  private reportStale(tick: number, expected: string, actual: string): void {
-    const report: StalenessReport = { tick, expected, actual };
+  private reportStale(
+    tick: number,
+    expected: string,
+    actual: string,
+    extra?: Pick<StalenessReport, 'kind' | 'code' | 'message'>,
+  ): void {
+    const report: StalenessReport = extra ? { tick, expected, actual, ...extra } : { tick, expected, actual };
     this.pushBounded(this.staleness, report);
     if (this.onStale) {
       this.onStale(report);

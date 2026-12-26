@@ -2,6 +2,7 @@
 // driver (turns.ts) can reuse it without a bin ⇄ turns import cycle.
 // bin.ts re-exports runGuardedAction, so existing imports/tests are unchanged.
 
+import { sanitizeDiagnosticText } from '@ai-rpg-engine/content-schema';
 import { glyphsFor } from '@ai-rpg-engine/terminal-ui';
 
 /**
@@ -48,13 +49,17 @@ export function describeActionError(err: unknown): string {
     message = String(err);
   }
 
-  // Collapse any interior whitespace/newlines (e.g. a raw stack) to single spaces.
-  let line = message.replace(/\s+/g, ' ').trim();
+  // Collapse any interior whitespace/newlines (e.g. a raw stack) to single spaces,
+  // then escape ANSI escape sequences and C0/C1/bidi control characters (F-46056027).
+  const MAX = 240;
+  let line = sanitizeDiagnosticText(message.replace(/\s+/g, ' ').trim(), MAX * 4);
   if (!line) line = 'unknown error';
-  if (code) line = `[${code}] ${line}`;
+  if (code) {
+    const safeCode = sanitizeDiagnosticText(code.replace(/\s+/g, ' ').trim(), 64);
+    if (safeCode) line = `[${safeCode}] ${line}`;
+  }
 
   // Bound the total length so a huge error cannot flood the terminal.
-  const MAX = 240;
   const ellipsis = glyphsFor().ellipsis;
   if (line.length > MAX) line = line.slice(0, MAX - ellipsis.length) + ellipsis;
   return line;

@@ -53,7 +53,7 @@ function readFlag(args: string[], flag: string): FlagRead {
 function isMissingValue(read: FlagRead): boolean {
   return (
     read.present
-    && (read.raw === undefined || read.raw === '' || (read.valueSlot >= 0 && read.raw.startsWith('-')))
+    && (read.raw === undefined || read.raw.trim() === '' || (read.valueSlot >= 0 && read.raw.startsWith('-')))
   );
 }
 
@@ -284,7 +284,7 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
   const listenRaw = listen.raw;
   const trimmedHost = host.present && host.raw !== undefined ? host.raw.trim() : '';
   const hostRaw = host.present && trimmedHost !== '' ? trimmedHost : undefined;
-  const contentRaw = content.present && content.raw !== '' ? content.raw : undefined;
+  const contentRaw = content.present && content.raw !== undefined && content.raw.trim() !== '' ? content.raw : undefined;
   const positionals = args.filter((a, i) => !a.startsWith('-') && !valueIndices.has(i));
   const packId = positionals[0];
 
@@ -375,9 +375,15 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
     return 1;
   }
 
-  if (content.present && manifest.present && (isMissingValue(manifest) || (manifest.raw?.startsWith('-') ?? false))) {
+  if (manifest.present && (isMissingValue(manifest) || (manifest.raw?.startsWith('-') ?? false))) {
     error(`${g.errorMark} [SIDECAR_MANIFEST_MISSING_PATH] --manifest needs a path.`);
     error('  Hint: ai-rpg-engine sidecar <pack-id> --content ./content-pack.json --manifest ./manifest.json --start <zone-id>');
+    return 1;
+  }
+
+  if (manifest.present && !content.present) {
+    error(`${g.errorMark} [SIDECAR_MANIFEST_WITHOUT_CONTENT] --manifest requires --content <pack.json>.`);
+    error('  Hint: pass --content <pack.json> --manifest <manifest.json>, or omit --manifest.');
     return 1;
   }
 

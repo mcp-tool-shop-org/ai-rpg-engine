@@ -281,4 +281,37 @@ describe('validateNarrationPlan', () => {
       expect(errs.some((e) => e.field === 'voiceProfile')).toBe(true);
     });
   });
+
+  describe('positive finite speed validation (F-d0fa9732)', () => {
+    it('rejects 0, negative, and non-finite speaker.speed and voiceProfile.speed', () => {
+      for (const badSpeed of [0, -0.5, -1, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+        const speakerErrs = validateNarrationPlan({
+          ...validPlan,
+          speaker: { entityId: 'npc', voiceId: 'v1', emotion: 'calm', speed: badSpeed, text: 'Hi.' },
+        });
+        expect(speakerErrs).toContainEqual({
+          field: 'speaker.speed',
+          message: 'speed must be a positive finite number',
+        });
+
+        const profileErrs = validateNarrationPlan({
+          ...validPlan,
+          voiceProfile: { voiceId: 'v1', preset: 'narrator', emotion: 'calm', speed: badSpeed },
+        });
+        expect(profileErrs).toContainEqual({
+          field: 'voiceProfile.speed',
+          message: 'speed must be a positive finite number',
+        });
+      }
+
+      // Positive finite speeds remain valid
+      expect(
+        validateNarrationPlan({
+          ...validPlan,
+          speaker: { entityId: 'npc', voiceId: 'v1', emotion: 'calm', speed: 0.25, text: 'Slow.' },
+          voiceProfile: { voiceId: 'v1', preset: 'narrator', emotion: 'calm', speed: 1.5 },
+        }),
+      ).toEqual([]);
+    });
+  });
 });

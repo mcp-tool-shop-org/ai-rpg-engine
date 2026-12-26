@@ -17,6 +17,7 @@ import type {
   LedgerMode,
   IssuerMode,
   NFTokenRef,
+  SettlementPrimitive,
   SettlementStatus,
   SettlementRecord,
   SettlementVerb,
@@ -99,8 +100,17 @@ const REQUIRED_STATE_KEYS = [
 
 const VALID_MODES: readonly LedgerMode[] = ['offline', 'ledger', 'diary'];
 const VALID_ISSUER_MODES: readonly IssuerMode[] = ['per-run', 'persistent'];
+const VALID_PRIMITIVES: readonly SettlementPrimitive[] = ['token-escrow', 'payment'];
 const VALID_STATUSES: readonly SettlementStatus[] = ['settled', 'pending'];
 const VALID_VERBS: readonly SettlementVerb[] = ['buy', 'sell', 'settle', 'consign', 'default'];
+
+const FORBIDDEN_STATE_KEYS: ReadonlySet<string> = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+]);
+
+const RESERVED_CURRENCY_CODES: ReadonlySet<string> = new Set(['XRP']);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -145,6 +155,9 @@ function assertSettlementRecord(value: unknown, path: string): asserts value is 
   }
   if (value.verb !== undefined && !VALID_VERBS.includes(value.verb as SettlementVerb)) {
     throw new Error(`deserializeState: "${path}.verb" must be one of ${VALID_VERBS.join('|')}`);
+  }
+  if (value.primitive !== undefined && !VALID_PRIMITIVES.includes(value.primitive as SettlementPrimitive)) {
+    throw new Error(`deserializeState: "${path}.primitive" must be one of ${VALID_PRIMITIVES.join('|')}`);
   }
   if (value.lastError !== undefined && typeof value.lastError !== 'string') {
     throw new Error(`deserializeState: "${path}.lastError" must be a string`);
@@ -249,7 +262,7 @@ function assertLedgerAdapterState(value: unknown): asserts value is LedgerAdapte
     throw new Error('deserializeState: root value must be a JSON object');
   }
   for (const key of REQUIRED_STATE_KEYS) {
-    if (!(key in value)) {
+    if (!Object.prototype.hasOwnProperty.call(value, key)) {
       throw new Error(`deserializeState: missing required key "${key}"`);
     }
   }
@@ -380,12 +393,14 @@ function codeFromIndex(index: number): string {
  * Two different keys can therefore never collide within one state.
  */
 export function assignTokenCode(state: LedgerAdapterState, resourceKey: string): string {
-  const existing = state.tokenMap[resourceKey];
-  if (existing !== undefined) {
-    return existing;
+  if (FORBIDDEN_STATE_KEYS.has(resourceKey)) {
+    throw new Error(`assignTokenCode: refusing forbidden resource key ${JSON.stringify(resourceKey)}`);
+  }
+  if (Object.prototype.hasOwnProperty.call(state.tokenMap, resourceKey)) {
+    return state.tokenMap[resourceKey];
   }
 
-  const used = new Set(Object.values(state.tokenMap));
+  const used = new Set<string>([...Object.values(state.tokenMap), ...RESERVED_CURRENCY_CODES]);
   let code = naiveCode(resourceKey);
 
   if (used.has(code)) {
@@ -399,7 +414,7 @@ export function assignTokenCode(state: LedgerAdapterState, resourceKey: string):
     } while (used.has(code) && attempts < CODE_SPACE);
 
     if (used.has(code)) {
-      // Only reachable if all 17,576 codes are already assigned.
+      // Only reachable if all non-reserved 3-letter codes are already assigned.
       throw new Error(`assignTokenCode: exhausted the 3-letter code space for "${resourceKey}"`);
     }
   }
@@ -410,7 +425,10 @@ export function assignTokenCode(state: LedgerAdapterState, resourceKey: string):
 
 /** Look up an already-assigned token code, if any. Does not assign. */
 export function getTokenCode(state: LedgerAdapterState, resourceKey: string): string | undefined {
-  return state.tokenMap[resourceKey];
+  if (FORBIDDEN_STATE_KEYS.has(resourceKey)) return undefined;
+  return Object.prototype.hasOwnProperty.call(state.tokenMap, resourceKey)
+    ? state.tokenMap[resourceKey]
+    : undefined;
 }
 
 // ── Delta helpers (the settlement-baseline math) ────────────────────────────

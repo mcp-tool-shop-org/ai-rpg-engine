@@ -274,6 +274,14 @@ export type SettlementRecord = {
    */
   lastError?: string;
   /**
+   * The settlement primitive this record was made under ('token-escrow' | 'payment').
+   * PERSISTED so retryPending() replays a pending settlement with its original
+   * primitive override instead of silently reverting to config.settlement.
+   * OPTIONAL for back-compat: older saves omit it and retryPending falls back
+   * to config.settlement.
+   */
+  primitive?: SettlementPrimitive;
+  /**
    * Optional hex digest of the run's witness payload, written into the memo's
    * `HASH:` field. OPTIONAL for back-compat: records written before this field
    * have none, and `expectedSettlementMemo` omits `HASH` when absent. Diary

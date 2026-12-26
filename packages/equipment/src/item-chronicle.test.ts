@@ -191,3 +191,26 @@ describe('hasItemEvent', () => {
     expect(hasItemEvent(chronicle, 'sword-1', 'used-in-kill')).toBe(false);
   });
 });
+
+describe('F-963704aa — Object.hasOwn guards and finite tick checks', () => {
+  it('treats prototype property names as absent chronicle entries instead of throwing', () => {
+    const chronicle: Record<string, { event: 'acquired'; tick: number; detail: string }[]> = {};
+    for (const protoKey of ['toString', 'constructor', '__proto__']) {
+      expect(getItemHistory(chronicle, protoKey)).toEqual([]);
+      expect(getItemKillCount(chronicle, protoKey)).toBe(0);
+      expect(getItemAge(chronicle, protoKey, 50)).toBe(0);
+      expect(hasItemEvent(chronicle, protoKey, 'acquired')).toBe(false);
+      const updated = recordItemEvent(chronicle, protoKey, { event: 'acquired', detail: 'Found' }, 5);
+      expect(getItemHistory(updated, protoKey)).toHaveLength(1);
+    }
+  });
+
+  it('returns 0 from getItemAge when currentTick or acquired.tick is non-finite', () => {
+    const normal = { 'sword-1': [{ event: 'acquired' as const, tick: 10, detail: 'Found' }] };
+    expect(getItemAge(normal, 'sword-1', Number.NaN)).toBe(0);
+    expect(getItemAge(normal, 'sword-1', Number.POSITIVE_INFINITY)).toBe(0);
+
+    const corrupt = { 'sword-1': [{ event: 'acquired' as const, tick: Number.NaN, detail: 'Found' }] };
+    expect(getItemAge(corrupt, 'sword-1', 100)).toBe(0);
+  });
+});

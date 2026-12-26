@@ -7,7 +7,7 @@ export type ValidationError = { field: string; message: string };
 
 export function validateRumor(rumor: unknown): ValidationError[] {
   const errors: ValidationError[] = [];
-  if (!rumor || typeof rumor !== 'object') {
+  if (!rumor || typeof rumor !== 'object' || Array.isArray(rumor)) {
     return [{ field: 'root', message: 'must be an object' }];
   }
   const r = rumor as Record<string, unknown>;

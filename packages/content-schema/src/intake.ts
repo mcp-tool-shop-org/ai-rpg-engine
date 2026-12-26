@@ -1352,8 +1352,8 @@ export function applyContentPack(
   let channelThrew = false;
   const appliedChannels: IntakeChannel[] = [];
 
-  // Optional dry-run channel validation before mutating external module registries (F-72ad1409).
-  let channelPrevalidationFailed = false;
+  // Optional dry-run channel validation before mutating external module registries (F-72ad1409, F-98e0793d).
+  const failedChannelKeys = new Set<string>();
   for (const key of MODULE_INTAKE_KEYS) {
     if (!Object.hasOwn(raw, key) || raw[key] === undefined) continue;
     const channel = byKey.get(key);
@@ -1362,7 +1362,7 @@ export function applyContentPack(
       const validationErrors = channel.validate(engine, raw[key]);
       if (validationErrors.length > 0) {
         errors.push(...validationErrors);
-        channelPrevalidationFailed = true;
+        failedChannelKeys.add(key);
       }
     } catch (err) {
       channelThrew = true;
@@ -1377,11 +1377,13 @@ export function applyContentPack(
     }
   }
 
-  // Skip running mutating module channels if atomic mode already recorded errors.
-  const skipChannelsForAtomicRollback = atomic && (errors.length > 0 || channelPrevalidationFailed);
+  // Skip running mutating module channels if atomic mode already recorded errors,
+  // and always skip any channel whose own validate() returned blocking errors (F-98e0793d).
+  const skipChannelsForAtomicRollback = atomic && (errors.length > 0 || failedChannelKeys.size > 0);
   if (!channelThrew && !skipChannelsForAtomicRollback) {
     for (const key of MODULE_INTAKE_KEYS) {
       if (!Object.hasOwn(raw, key) || raw[key] === undefined) continue;
+      if (failedChannelKeys.has(key)) continue;
       const channel = byKey.get(key);
       if (!channel) {
         advisories.push({
@@ -1723,7 +1725,7 @@ function isManifestShape(v: unknown): boolean {
   return (
     isRecord(v) &&
     typeof v.id === 'string' && v.id.length > 0 &&
-    typeof v.title === 'string' &&
+    typeof v.title === 'string' && v.title.trim().length > 0 &&
     typeof v.version === 'string' &&
     typeof v.engineVersion === 'string' &&
     typeof v.ruleset === 'string' &&

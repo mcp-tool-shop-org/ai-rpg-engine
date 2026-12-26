@@ -2329,4 +2329,77 @@ describe('F-03fb5549: RenderOptions.width and narrow-TTY width clamping', () => 
       expect(stripAnsi(line).length).toBeLessThanOrEqual(width);
     }
   });
+
+  it('F-3f4adee2: wraps renderActions and ended-dialogue echo to narrow RenderOptions.width', () => {
+    const world = makeWorld();
+    world.zones['back-alley'].name = 'The Narrow Cobblestone Smugglers Alleyway Behind the Old Wharf';
+    world.meta.tick = 5;
+    world.modules['dialogue-core'] = { activeDialogue: null };
+    (world as { eventLog: ResolvedEvent[] }).eventLog = [
+      {
+        id: 'd-node',
+        tick: 4,
+        type: 'dialogue.node.entered',
+        payload: {
+          speaker: 'Quartermaster Veren',
+          text: 'Keep your lantern hooded past the cistern, or the watch will take your papers and your boots.',
+        },
+      },
+      {
+        id: 'd-end',
+        tick: 4,
+        type: 'dialogue.ended',
+        payload: {},
+      },
+    ];
+    const width = 36;
+
+    const actions = renderActions(world, {
+      color: false,
+      ascii: true,
+      width,
+      extras: [{ label: "Director's Ledger - inspect every faction, district, and active pressure", group: 'director' }],
+    });
+    expect(actions).toContain('Smugglers');
+    for (const line of actions.split('\n')) {
+      expect(stripAnsi(line).length).toBeLessThanOrEqual(width);
+    }
+
+    const endedDialogue = renderDialogue(world, { color: false, ascii: true, width });
+    expect(endedDialogue).not.toBeNull();
+    expect(endedDialogue!).toContain('Quartermaster Veren:');
+    for (const line of endedDialogue!.split('\n')) {
+      expect(stripAnsi(line).length).toBeLessThanOrEqual(width);
+    }
+
+    // Color mode preserves bold speaker prefix on line 0 while still wrapping.
+    const endedDialogueColored = renderDialogue(world, { color: true, ascii: true, width });
+    expect(endedDialogueColored).not.toBeNull();
+    expect(endedDialogueColored!).toContain('\x1b[1m');
+    for (const line of endedDialogueColored!.split('\n')) {
+      expect(stripAnsi(line).length).toBeLessThanOrEqual(width);
+    }
+
+    const full = renderFullScreen(world, [], { color: false, ascii: true, width });
+    for (const line of full.split('\n')) {
+      expect(stripAnsi(line).length).toBeLessThanOrEqual(width);
+    }
+  });
+});
+
+describe('F-a9a497b3: progression.effect.unknown renders as a yellow REJECT_EVENTS warning', () => {
+  it('styles progression.effect.unknown with ANSI yellow when color is enabled', () => {
+    const events: ResolvedEvent[] = [
+      {
+        id: 'p1',
+        tick: 1,
+        type: 'progression.effect.unknown',
+        payload: { treeId: 'combat', nodeId: 'n1', effectType: 'mystery-effect' },
+      },
+    ];
+    const colored = renderEventLog(events, 8, { color: true, ascii: true });
+    const plain = renderEventLog(events, 8, { color: false, ascii: true });
+    expect(colored).toContain('\x1b[33m');
+    expect(stripAnsi(colored)).toBe(plain);
+  });
 });

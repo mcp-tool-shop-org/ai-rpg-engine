@@ -378,27 +378,46 @@ export function pinnedHttpFetch(
         },
       },
       (res) => {
-        const headers = new Headers();
-        for (const [k, v] of Object.entries(res.headers)) {
-          if (v === undefined) continue;
-          if (Array.isArray(v)) {
-            for (const item of v) headers.append(k, item);
-          } else {
-            headers.set(k, v);
+        try {
+          const status = res.statusCode ?? 0;
+          const nullBody =
+            (status >= 100 && status < 200) ||
+            status === 204 ||
+            status === 205 ||
+            status === 304;
+          if (status < 200 || status > 599) {
+            res.resume();
+            res.destroy();
+            rejectResponse(new Error(`Invalid HTTP response status: ${status}`));
+            return;
           }
+          const headers = new Headers();
+          for (const [k, v] of Object.entries(res.headers)) {
+            if (v === undefined) continue;
+            if (Array.isArray(v)) {
+              for (const item of v) headers.append(k, item);
+            } else {
+              headers.set(k, v);
+            }
+          }
+          let body: ReadableStream<Uint8Array> | null;
+          if (nullBody) {
+            res.resume();
+            body = null;
+          } else {
+            body = Readable.toWeb(res) as ReadableStream<Uint8Array>;
+          }
+          resolveResponse(
+            new Response(body, {
+              status,
+              statusText: res.statusMessage ?? '',
+              headers,
+            }),
+          );
+        } catch (err) {
+          res.destroy();
+          rejectResponse(err);
         }
-        const status = res.statusCode ?? 0;
-        const nullBody = status === 204 || status === 205 || status === 304;
-        const body = nullBody
-          ? null
-          : (Readable.toWeb(res) as ReadableStream<Uint8Array>);
-        resolveResponse(
-          new Response(body, {
-            status,
-            statusText: res.statusMessage ?? '',
-            headers,
-          }),
-        );
       },
     );
     req.on('error', rejectResponse);
@@ -542,6 +561,43 @@ export async function readBodyWithByteCap(
   return new TextDecoder('utf-8').decode(merged);
 }
 
+// --- Content-type & diagnostic sanitization (F-99c09a8e) ---
+
+const CONTROL_CHAR_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]|[\x00-\x1f\x7f-\x9f]/g;
+const ALLOWED_NON_TEXT_MIMES: ReadonlySet<string> = new Set([
+  'application/json',
+  'application/xml',
+  'application/xhtml+xml',
+  'application/yaml',
+  'application/x-yaml',
+  'application/toml',
+]);
+
+function normalizeMimeType(rawContentType: string): string {
+  return rawContentType.split(';')[0].trim().toLowerCase();
+}
+
+function isAllowedTextMime(mimeType: string): boolean {
+  if (!mimeType) return false;
+  if (mimeType.startsWith('text/')) return true;
+  if (ALLOWED_NON_TEXT_MIMES.has(mimeType)) return true;
+  if (mimeType.endsWith('+json') || mimeType.endsWith('+xml')) return true;
+  return false;
+}
+
+function sanitizeDiagnosticText(text: string, max = 200): string {
+  const cleaned = text.replace(CONTROL_CHAR_RE, '');
+  return cleaned.length > max ? `${cleaned.slice(0, max)}…` : cleaned;
+}
+
+function sanitizeLocationForError(raw: string): string {
+  const cleaned = raw
+    .replace(CONTROL_CHAR_RE, '')
+    .replace(/(https?:\/\/)[^@\s/]+@/gi, '$1***@')
+    .replace(/\?[^#]*/, '?[redacted]');
+  return cleaned.length > 200 ? `${cleaned.slice(0, 200)}…` : cleaned;
+}
+
 // --- Fetch ---
 
 /** Max redirect hops webfetch() will follow before giving up (fail closed). */
@@ -636,7 +692,7 @@ export async function webfetch(url: string, options?: WebfetchOptions): Promise<
         try {
           next = new URL(location, currentUrl).toString();
         } catch {
-          return failClosed(`Invalid redirect Location: ${location}`);
+          return failClosed(`Invalid redirect Location: ${sanitizeLocationForError(location)}`);
         }
         currentUrl = next;
         continue;
@@ -648,6 +704,11 @@ export async function webfetch(url: string, options?: WebfetchOptions): Promise<
       }
 
       const contentType = response.headers.get('content-type') ?? '';
+      const mimeType = normalizeMimeType(contentType);
+      if (!isAllowedTextMime(mimeType)) {
+        await cancelBody(response);
+        return failClosed(`Unsupported Content-Type: ${sanitizeDiagnosticText(mimeType || '(missing)')}`);
+      }
       // F-04d727a9 / F-aa58bf30 — never buffer via response.text(). Stream
       // with a hard finite byte cap (2× clamped maxChars, itself bounded by
       // MAX_WEBFETCH_CHARS); refuse missing/oversized/lying Content-Length.
@@ -663,14 +724,14 @@ export async function webfetch(url: string, options?: WebfetchOptions): Promise<
       let title: string;
       let content: string;
 
-      if (contentType.includes('text/html')) {
+      if (mimeType === 'text/html' || mimeType === 'application/xhtml+xml') {
         title = extractTitle(raw);
         content = stripTags(raw);
-      } else if (contentType.includes('application/json')) {
+      } else if (mimeType === 'application/json' || mimeType.endsWith('+json')) {
         title = currentUrl;
         content = raw;
       } else {
-        // Plain text or other
+        // Plain text or other allowed text-like MIME
         title = currentUrl;
         content = raw;
       }

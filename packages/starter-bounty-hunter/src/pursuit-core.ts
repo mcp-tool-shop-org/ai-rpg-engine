@@ -396,6 +396,14 @@ function informantHandler(action: ActionIntent, world: WorldState, wantedSet?: R
   if (!targetId) {
     return reject(action, 'no mark named', 'informant <mark> — name who you are asking after.');
   }
+  if (targetId === actor.id) {
+    return reject(
+      action,
+      'cannot buy a word on yourself',
+      'Ask after a mark other than yourself.',
+      { targetId },
+    );
+  }
 
   const mark = world.entities[targetId];
   if (!mark && (!wantedSet || !wantedSet.has(targetId))) {
@@ -476,8 +484,12 @@ function postBountyHandler(action: ActionIntent, world: WorldState, wantedSet?: 
       { targetId },
     );
   }
-  if (!world.entities[targetId] && (!wantedSet || !wantedSet.has(targetId))) {
+  const mark = world.entities[targetId];
+  if (!mark && (!wantedSet || !wantedSet.has(targetId))) {
     return reject(action, `nobody knows ${targetId}`, 'Post a price on an existing mark or a wanted name.', { targetId });
+  }
+  if (mark && typeof mark.resources?.hp === 'number' && mark.resources.hp <= 0) {
+    return reject(action, `${mark.name} is already dead`, 'No need to post a price on a body.', { targetId });
   }
 
   const warrant = resource(actor, 'warrant');
@@ -525,8 +537,10 @@ function fenceHandler(action: ActionIntent, world: WorldState): ResolvedEvent[] 
     return reject(action, `you are not carrying ${itemId}`, 'You can only fence what is in your hands.', { itemId });
   }
 
-  // A fence needs a fence. Someone unbonded has to be standing here.
-  const buyer = coLocated(world, actor).find((e) => e.tags.includes('fence'));
+  // A fence needs a fence. Someone unbonded and still standing has to be here.
+  const buyer = coLocated(world, actor).find(
+    (e) => e.tags.includes('fence') && (typeof e.resources?.hp !== 'number' || e.resources.hp > 0),
+  );
   if (!buyer) {
     return reject(
       action,

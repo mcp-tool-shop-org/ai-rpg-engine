@@ -25,6 +25,7 @@ import {
 import { BUILTIN_INTENT_PROFILES } from '@ai-rpg-engine/modules';
 import { applyGlyphPunctuation, glyphsFor } from '@ai-rpg-engine/terminal-ui';
 import { MANIFEST_MAX_BYTES, readBoundedRegularFileSync } from './bounded-read.js';
+import { parseJsonFlag } from './cli-flags.js';
 import { ENGINE_VERSION } from './engine-version.js';
 
 /** Injectable output sink (defaults to console) so tests can capture lines. */
@@ -119,9 +120,8 @@ export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): n
 
   const hasBooleanFlag = (flag: string): boolean =>
     args.some((arg, i) => !valueSlots.has(i) && arg === flag);
-  const json = args.some(
-    (arg, i) => !valueSlots.has(i) && (arg === '--json' || arg.startsWith('--json=')),
-  );
+  const jsonFlag = parseJsonFlag(args, valueSlots);
+  const json = jsonFlag.ok && jsonFlag.json;
   const forceAscii = hasBooleanFlag('--ascii') || hasBooleanFlag('--plain');
   const glyphOpts = forceAscii ? { ascii: true } : undefined;
   const g = glyphsFor(glyphOpts);
@@ -133,6 +133,13 @@ export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): n
   if (hasBooleanFlag('--help') || hasBooleanFlag('-h')) {
     printValidateHelp(log);
     return 0;
+  }
+
+  if (!jsonFlag.ok) {
+    error(`${g.errorMark} [VALIDATE_UNKNOWN_FLAG] Unknown flag "${jsonFlag.token}".`);
+    error('  Hint: --json is a boolean flag and does not take a value.');
+    printValidateHelp(error);
+    return 1;
   }
 
   if (duplicateFlag !== undefined) {
@@ -208,7 +215,6 @@ export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): n
       arg.startsWith('--unresolved-ai-profile=') ||
       arg === '--no-gate' ||
       arg === '--json' ||
-      arg.startsWith('--json=') ||
       arg === '--ascii' ||
       arg === '--plain' ||
       arg === '--help' ||

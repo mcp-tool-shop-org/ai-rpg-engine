@@ -190,4 +190,16 @@ describe('validateSerializedBuild', () => {
       expect((err as BuildLoadError).code).toBe('BUILD_MALFORMED');
     }
   });
+
+  it('F-7f3ecf4d: reports missing own required fields via Object.hasOwn even if inherited on Object.prototype', () => {
+    const proto = Object.prototype as Record<string, unknown>;
+    proto.archetypeId = 'inherited-hack';
+    try {
+      const r = validateSerializedBuild('{"name":"X","backgroundId":"b","traitIds":[]}');
+      expect(r.ok).toBe(false);
+      expect(r.errors).toContain('Missing required field: archetypeId');
+    } finally {
+      delete proto.archetypeId;
+    }
+  });
 });

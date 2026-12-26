@@ -225,6 +225,16 @@ describe('anti-inert: informant', () => {
     expect(res(engine, 'infamy')).toBe(infamy);
     expect(getPursuitState(engine.world).words['nightman']).toBeUndefined();
   });
+
+  it('refuses self-targeting without charging coin, adding infamy, or mutating words (F-bc90b8fe)', () => {
+    const engine = boot();
+    const coin = res(engine, 'coin');
+    const infamy = res(engine, 'infamy');
+    expect(rejection(submit(engine, 'informant', {}, [PLAYER]))).toContain('yourself');
+    expect(res(engine, 'coin')).toBe(coin);
+    expect(res(engine, 'infamy')).toBe(infamy);
+    expect(getPursuitState(engine.world).words[PLAYER]).toBeUndefined();
+  });
 });
 
 describe('anti-inert: fence', () => {
@@ -248,6 +258,21 @@ describe('anti-inert: fence', () => {
     const me = engine.world.entities[PLAYER];
     me.inventory = [...(me.inventory ?? []), 'stolen-plate'];
     expect(rejection(submit(engine, 'fence', { toolId: 'stolen-plate' }))).toContain('nobody here buys quietly');
+  });
+
+  it('excludes a defeated fence without consuming goods or awarding coin/infamy (F-a96bb81b)', () => {
+    const engine = boot();
+    standWith(engine, 'mother-slack');
+    engine.world.entities['mother-slack'].resources.hp = 0;
+    const me = engine.world.entities[PLAYER];
+    me.inventory = [...(me.inventory ?? []), 'stolen-plate'];
+
+    const coin = res(engine, 'coin');
+    const infamy = res(engine, 'infamy');
+    expect(rejection(submit(engine, 'fence', { toolId: 'stolen-plate' }))).toContain('nobody here buys quietly');
+    expect(res(engine, 'coin')).toBe(coin);
+    expect(res(engine, 'infamy')).toBe(infamy);
+    expect(me.inventory).toContain('stolen-plate');
   });
 });
 
@@ -281,6 +306,15 @@ describe('anti-inert: post-bounty', () => {
     expect(rejection(events)).toContain('yourself');
     const rejected = events.find((e) => e.type === 'action.rejected');
     expect(String(rejected?.payload.hint)).toContain('your own name');
+    expect(res(engine, 'warrant')).toBe(warrant);
+    expect(getPursuitState(engine.world).posted).toEqual([]);
+  });
+
+  it('refuses an already-defeated mark without deducting warrant or adding to posted (F-96d69541)', () => {
+    const engine = boot();
+    engine.world.entities['nightman'].resources.hp = 0;
+    const warrant = res(engine, 'warrant');
+    expect(rejection(submit(engine, 'post-bounty', {}, ['nightman']))).toContain('already dead');
     expect(res(engine, 'warrant')).toBe(warrant);
     expect(getPursuitState(engine.world).posted).toEqual([]);
   });

@@ -54,8 +54,12 @@ export class AudioDirector {
       }
     }
     this.cooldownOverrides = normalizedOverrides;
-    this.duckingRules = config?.duckingRules ?? [...DEFAULT_DUCKING_RULES];
-    this.domainPriorities = config?.domainPriorities ?? { ...DEFAULT_DOMAIN_PRIORITIES };
+    this.duckingRules = config?.duckingRules
+      ? config.duckingRules.map((rule) => ({ ...rule }))
+      : DEFAULT_DUCKING_RULES.map((rule) => ({ ...rule }));
+    this.domainPriorities = config?.domainPriorities
+      ? { ...config.domainPriorities }
+      : { ...DEFAULT_DOMAIN_PRIORITIES };
     this.onWarn = config?.onWarn;
     this.soundRegistry = config?.soundRegistry;
     const roll = config?.variantRoll;
@@ -186,13 +190,18 @@ export class AudioDirector {
     // play/crossfade with omitted/empty trackId warns and is skipped.
     const crossfadeStops: AudioCommand[] = [];
     const droppedMusic = new Set<AudioCommand>();
+    const rewrittenMusic = new Map<AudioCommand, AudioCommand>();
     for (const cmd of filtered) {
       if (cmd.domain !== 'music') continue;
       if (cmd.action === 'stop') {
         if (cmd.resourceId === '') {
           if (this.activeMusicId !== null) {
-            this.activeLayers.delete(this.activeMusicId);
+            const prevActiveMusicId = this.activeMusicId;
+            rewrittenMusic.set(cmd, { ...cmd, resourceId: prevActiveMusicId });
+            this.activeLayers.delete(prevActiveMusicId);
             this.activeMusicId = null;
+          } else {
+            droppedMusic.add(cmd);
           }
         } else {
           this.activeLayers.delete(cmd.resourceId);
@@ -231,9 +240,12 @@ export class AudioDirector {
       }
     }
 
-    const effective = droppedMusic.size > 0
-      ? filtered.filter((cmd) => !droppedMusic.has(cmd))
-      : filtered;
+    const effective =
+      droppedMusic.size > 0 || rewrittenMusic.size > 0
+        ? filtered
+            .filter((cmd) => !droppedMusic.has(cmd))
+            .map((cmd) => rewrittenMusic.get(cmd) ?? cmd)
+        : filtered;
 
     // Add ducking commands for active triggers
     const ducking = this.buildDuckingCommands(effective);
@@ -260,7 +272,7 @@ export class AudioDirector {
 
   /** Register a ducking rule. */
   addDuckingRule(rule: DuckingRule): void {
-    this.duckingRules.push(rule);
+    this.duckingRules.push({ ...rule });
   }
 
   /** Get currently active audio layers. */
@@ -316,12 +328,19 @@ export class AudioDirector {
       return undefined;
     }
     const now = opts?.now;
-    if (
-      typeof now === 'number' &&
-      Number.isFinite(now) &&
-      this.isEntryOnCooldown(this.stingCooldowns.get(resourceId), now)
-    ) {
-      return undefined;
+    if (now !== undefined) {
+      if (typeof now !== 'number' || !Number.isFinite(now)) {
+        const warning: ScheduleWarning = {
+          field: 'sting.now',
+          message: 'scheduleSting() requires a finite number for opts.now when provided (skipped)',
+        };
+        this.lastWarnings.push(warning);
+        this.onWarn?.(warning);
+        return undefined;
+      }
+      if (this.isEntryOnCooldown(this.stingCooldowns.get(resourceId), now)) {
+        return undefined;
+      }
     }
     const raw: AudioCommand = {
       domain: 'music',
@@ -439,7 +458,10 @@ export class AudioDirector {
     const entry = registry.get(cmd.resourceId);
     if (!entry || entry.source !== 'file') return cmd;
     const variant = registry.pickVariant(cmd.resourceId, this.variantRoll);
-    const hash = variant && entry.hashes ? entry.hashes[variant] : undefined;
+    const hash =
+      variant && entry.hashes && Object.hasOwn(entry.hashes, variant)
+        ? entry.hashes[variant]
+        : undefined;
     const resourceId = hash ?? variant ?? cmd.resourceId;
     if (resourceId === cmd.resourceId) return cmd;
     return {

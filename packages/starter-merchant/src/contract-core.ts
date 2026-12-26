@@ -362,6 +362,9 @@ function checkCounterparty(
   if (target.zoneId !== actor.zoneId) {
     return reject(action, `${target.name} is not here`, 'You have to be in the same zone to deal with them.', { targetId: target.id });
   }
+  if (typeof target.resources?.hp === 'number' && target.resources.hp <= 0) {
+    return reject(action, `${target.name} is defeated`, 'You cannot deal with someone who is down.', { targetId: target.id });
+  }
   return null;
 }
 

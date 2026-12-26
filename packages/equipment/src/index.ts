@@ -79,6 +79,8 @@ export type {
   EquipmentModuleState,
   EquipmentStatusOps,
   EquipmentStatusDefinition,
+  EquipmentHookError,
+  EquipmentErrorHook,
 } from './equipment-core.js';
 
 // Chronicle write side: the opt-in EngineModule that populates an item's
@@ -97,5 +99,6 @@ export type {
   ItemChronicleCoreConfig,
   ItemChronicleModuleState,
   ItemRecognitionOps,
+  ItemRecognitionErrorHook,
   ItemRelicSummary,
 } from './chronicle-core.js';

@@ -1067,3 +1067,48 @@ describe('Stage A regressions — deterministic ordering, finite guards, clone-o
     expect(validateRumor(badFaction).some((e) => e.field === 'factionUptake')).toBe(true);
   });
 });
+
+describe('Wave 11 regressions — F-e54ac432 & F-bbd56e56', () => {
+  test('F-e54ac432: emits DeserializeWarning for malformed stances container and dangling rumorId stances', () => {
+    const engine = new RumorEngine();
+    const rumor = createRumor(engine);
+
+    const malformedStances = RumorEngine.deserializeSafe({
+      rumors: [rumor],
+      stances: 'not-an-array' as unknown as [],
+    });
+    expect(malformedStances.restored).toBe(1);
+    expect(malformedStances.warnings.some((w) => w.field === 'stances')).toBe(true);
+
+    const danglingStance = RumorEngine.deserializeSafe({
+      rumors: [rumor],
+      stances: [
+        { entityId: 'npc_1', rumorId: 'rum_missing', stance: 'believe', tick: 2 },
+        { entityId: 'npc_1', rumorId: rumor.id, stance: 'doubt', tick: 3 },
+      ],
+    });
+    expect(danglingStance.warnings.some((w) => w.field === 'stances[0].rumorId')).toBe(true);
+    expect(danglingStance.engine.stanceOf('npc_1', rumor.id)).toBe('doubt');
+  });
+
+  test('F-e54ac432: non-finite constructor numeric config falls back to defaults so capDead stays active', () => {
+    const engine = new RumorEngine({
+      maxDeadRumors: Number.NaN,
+      deathThreshold: 5,
+      fadingThreshold: Number.NaN,
+      maxHops: Number.POSITIVE_INFINITY,
+      confidenceDecayPerHop: Number.NaN,
+      stanceFadeTicks: Number.NaN,
+    });
+    for (let i = 0; i < 70; i++) {
+      createRumor(engine, { originTick: 0, claim: `claim-${i}` });
+    }
+    engine.tick(10);
+    // Default maxDeadRumors is 64, so capDead trimmed the 70 dead rumors down to 64.
+    expect(engine.query({})).toHaveLength(64);
+  });
+
+  test('F-bbd56e56: validateRumor rejects an array with a single root-object error', () => {
+    expect(validateRumor([])).toEqual([{ field: 'root', message: 'must be an object' }]);
+  });
+});

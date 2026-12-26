@@ -12,7 +12,14 @@ import type {
   ChannelFilter,
   EventChannel,
 } from './types.js';
-import { WorldStore, SaveLoadError, migrateModuleStates, type EventQuery, type EventLogRetention } from './world.js';
+import {
+  WorldStore,
+  SaveLoadError,
+  migrateModuleStates,
+  compactEventLogState,
+  type EventQuery,
+  type EventLogRetention,
+} from './world.js';
 import { ActionDispatcher, type ActionExpanderErrorHook } from './actions.js';
 import { ModuleManager, type ModuleLifecycleErrorHook } from './modules.js';
 import type { FormulaRegistry } from './formulas.js';
@@ -626,19 +633,19 @@ export class Engine {
    * Serialize full engine state. Side-effect-free on live state (F-545fea94):
    * when `eventLogRetention` is active, compaction runs on a detached snapshot
    * clone so `this.store.state`, `meta.idCounter`, `this.hash()`, and live
-   * EventBus subscribers are never mutated by saving.
+   * EventBus subscribers are never mutated by saving. Compacts the parsed
+   * snapshot directly rather than re-running `WorldStore.deserialize` so
+   * saving succeeds consistently even if `state.playerId` references a removed
+   * entity (F-9acb4693).
    */
   serialize(): string {
     const retention = this.store.getEventLogRetention();
-    let worldJson = this.store.serialize();
+    const worldData = JSON.parse(this.store.serialize()) as { state: WorldState; rngState: number };
     if (retention && retention.mode !== 'keep-all') {
-      const snapshot = WorldStore.deserialize(worldJson, undefined, this.ruleset);
-      snapshot.setEventLogRetention(retention);
-      snapshot.compactEventLog();
-      worldJson = snapshot.serialize();
+      compactEventLogState(worldData.state, retention);
     }
     return JSON.stringify({
-      world: JSON.parse(worldJson),
+      world: worldData,
       actionLog: this.actionLog,
     });
   }

@@ -540,4 +540,26 @@ describe('loadContent', () => {
     expect(r.errors.some((e) => e.path.includes('entityAi.ai\\x1b[32m\\nkey'))).toBe(true);
     expect(r.errors.some((e) => e.path.includes('ruleProfiles.rp\\x1b[33m\\nkey'))).toBe(true);
   });
+
+  it('F-2307294c: forwards validateRefs() advisories (one-way zone neighbors and entryGate) from loadContent()', () => {
+    const r = loadContent({
+      zones: [
+        { id: 'ledge', name: 'Ledge', neighbors: ['pit'] },
+        {
+          id: 'pit',
+          name: 'Pit',
+          neighbors: [],
+          entryGate: {
+            mode: 'hard',
+            conditions: [{ type: 'has-item', params: { id: 'missing-rope' } }],
+          },
+        },
+      ],
+      items: [{ id: 'real-rope', name: 'Real Rope' }],
+    });
+    expect(r.ok).toBe(true);
+    expect(r.errors).toHaveLength(0);
+    expect(r.advisories.some((a) => a.message.includes('one-way passage') && a.path.includes('zone(ledge).neighbors'))).toBe(true);
+    expect(r.advisories.some((a) => a.message.includes('missing-rope') && a.path.includes('zone(pit).entryGate'))).toBe(true);
+  });
 });

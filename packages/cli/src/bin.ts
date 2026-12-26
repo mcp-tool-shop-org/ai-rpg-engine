@@ -19,7 +19,9 @@ import {
   frameRule,
   clipToWidth,
   glyphsFor,
+  applyGlyphPunctuation,
 } from '@ai-rpg-engine/terminal-ui';
+import { sanitizeDiagnosticText } from '@ai-rpg-engine/content-schema';
 import { resolveEntity, suggestBuild } from '@ai-rpg-engine/character-creation';
 import { ensureStartingLoadouts } from '@ai-rpg-engine/equipment';
 import { SaveLoadError, SeededRNG, type Engine, type EntityState, type RulesetDefinition } from '@ai-rpg-engine/core';
@@ -43,6 +45,7 @@ import { loadExternalPack, PackLoadError, type LoadedPack } from './external-pac
 import { runInspectSave } from './inspect.js';
 import { restoreSessionFromSave, type Session } from './restore-session.js';
 import { SAVE_FILE_MAX_BYTES } from './bounded-read.js';
+import { parseJsonFlag } from './cli-flags.js';
 
 export { restoreSessionFromSave, type Session };
 
@@ -269,8 +272,48 @@ export function parseRunArgs(runArgs: string[]): ParsedRunArgs {
   return { ok: true, path: pathArg, seed, packId, defaultHero, randomHero, listPacks };
 }
 
-function applyAsciiFlag(args: string[]): void {
-  if (args.includes('--ascii') || args.includes('--plain')) {
+const CLI_VALUE_FLAGS = new Set([
+  '--seed',
+  '--pack',
+  '--checkpoint',
+  '--manifest',
+  '--unresolved-ai-profile',
+  '--listen',
+  '--host',
+  '--content',
+  '--start',
+  '--shock',
+  '--out',
+]);
+
+/**
+ * Detect a standalone `--ascii` / `--plain` flag while skipping value slots of
+ * value-taking flags (e.g. `--pack --ascii`, `--start --ascii`) so malformed
+ * values never mutate global `process.env.ASCII_ONLY` (F-8f204a3f).
+ */
+export function hasStandaloneAsciiFlag(args: readonly string[]): boolean {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (CLI_VALUE_FLAGS.has(arg)) {
+      if (i + 1 < args.length) {
+        const next = args[i + 1];
+        const nextEqIdx = next.indexOf('=');
+        const nextFlag = nextEqIdx >= 0 ? next.slice(0, nextEqIdx) : next;
+        if (!CLI_VALUE_FLAGS.has(nextFlag)) {
+          i++;
+        }
+      }
+      continue;
+    }
+    if (arg === '--ascii' || arg === '--plain') {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function applyAsciiFlag(args: readonly string[]): void {
+  if (hasStandaloneAsciiFlag(args)) {
     process.env.ASCII_ONLY = '1';
   }
 }
@@ -369,10 +412,18 @@ async function main() {
       // returns the exit code (0 valid / 1 structured failure) rather than
       // exiting itself — the runValidate/runProfile contract.
       const rest = args.slice(1);
-      const json = rest.includes('--json') || rest.some((a) => a.startsWith('--json='));
+      const jsonFlag = parseJsonFlag(rest);
+      const json = jsonFlag.ok && jsonFlag.json;
+      if (!jsonFlag.ok) {
+        console.error(`  ${glyphsFor().errorMark} [INVALID_FLAG] Unknown flag "${sanitizeDiagnosticText(jsonFlag.token)}".`);
+        console.error('  Hint: inspect-save accepts an optional <path> and --json.');
+        closeReadline();
+        process.exit(1);
+        return;
+      }
       for (const arg of rest) {
         if (!arg.startsWith('-')) continue;
-        if (arg === '--json' || arg.startsWith('--json=') || arg === '--ascii' || arg === '--plain') continue;
+        if (arg === '--json' || arg === '--ascii' || arg === '--plain') continue;
         if (json) {
           console.log(JSON.stringify({
             ok: false,
@@ -381,7 +432,7 @@ async function main() {
             hint: 'inspect-save accepts an optional <path> and --json.',
           }));
         } else {
-          console.error(`  ${glyphsFor().errorMark} [INVALID_FLAG] Unknown flag "${arg}".`);
+          console.error(`  ${glyphsFor().errorMark} [INVALID_FLAG] Unknown flag "${sanitizeDiagnosticText(arg)}".`);
           console.error('  Hint: inspect-save accepts an optional <path> and --json.');
         }
         closeReadline();
@@ -398,7 +449,7 @@ async function main() {
             hint: 'inspect-save accepts at most one <path>.',
           }));
         } else {
-          console.error(`  ${glyphsFor().errorMark} [INVALID_FLAG] Unexpected extra argument "${positionals[1]}".`);
+          console.error(`  ${glyphsFor().errorMark} [INVALID_FLAG] Unexpected extra argument "${sanitizeDiagnosticText(positionals[1])}".`);
           console.error('  Hint: inspect-save accepts at most one <path>.');
         }
         closeReadline();
@@ -426,7 +477,7 @@ async function main() {
       return;
     }
     default:
-      console.error(`Unknown command: ${command}`);
+      console.error(`Unknown command: ${sanitizeDiagnosticText(command)}`);
       printHelp(console.error);
       closeReadline();
       process.exit(1);
@@ -1019,8 +1070,8 @@ async function runGame(runArgs: string[] = []) {
     } catch (err) {
       if (err instanceof PackLoadError) {
         const mark = glyphsFor().errorMark;
-        console.error(`  ${mark} [${err.code}] ${err.message}`);
-        console.error(`  Hint: ${err.hint}`);
+        console.error(`  ${mark} [${err.code}] ${applyGlyphPunctuation(err.message)}`);
+        console.error(`  Hint: ${applyGlyphPunctuation(err.hint)}`);
         closeReadline();
         process.exit(1);
       }
@@ -2117,6 +2168,15 @@ export async function replayGame(args: string[] = []): Promise<Session | number>
     return 1;
   }
 
+  // F-8f204a3f: validate basic save envelope presence before calling
+  // loadExternalPack so an invalid/empty save never executes external module code.
+  const worldEnvelope = (data as { world?: unknown }).world;
+  if (typeof worldEnvelope !== 'object' || worldEnvelope === null || Array.isArray(worldEnvelope)) {
+    console.error('  Save file is corrupted: missing "world" object.');
+    console.error('  Hint: pass a valid save file produced by the engine.');
+    return 1;
+  }
+
   // CLI-002: select the pack whose manifest id matches the SAVED gameId rather
   // than blindly using allPacks[0] (fantasy). Loading a cyberpunk save through
   // the fantasy pack produced nonsense.
@@ -2139,8 +2199,8 @@ export async function replayGame(args: string[] = []): Promise<Session | number>
       } catch (err) {
         if (err instanceof PackLoadError) {
           const mark = glyphsFor().errorMark;
-          console.error(`  ${mark} [${err.code}] ${err.message}`);
-          console.error(`  Hint: ${err.hint}`);
+          console.error(`  ${mark} [${err.code}] ${applyGlyphPunctuation(err.message)}`);
+          console.error(`  Hint: ${applyGlyphPunctuation(err.hint)}`);
           return 1;
         }
         throw err;

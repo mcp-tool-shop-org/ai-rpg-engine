@@ -4,7 +4,7 @@
 // NPC in witnesses and a non-default relationship on their bank.
 // Does not call consolidate (F-c1949ae0 left open).
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { Engine } from '@ai-rpg-engine/core';
 import type { EntityState, GameManifest, ZoneState } from '@ai-rpg-engine/core';
 import { createDefaultRelationship } from './types.js';
@@ -12,9 +12,16 @@ import {
   createCampaignMemoryCore,
   getCampaignJournal,
   getNpcMemory,
+  getQuarantinedMemory,
   formatNpcAttitudes,
   CAMPAIGN_MEMORY_STATE_KEY,
+  type CampaignMemoryCorruptionEntry,
 } from './memory-core.js';
+import {
+  validateCampaignRecord,
+  validateMemoryFragment,
+  validateRelationshipAxes,
+} from './validate.js';
 
 const manifest: GameManifest = {
   id: 'memory-proof',
@@ -942,5 +949,122 @@ describe('F-860c77bb: combat.encounter.cleared retreat skip and outcome stamp', 
     expect(row!.data).not.toHaveProperty('outcome');
     expect(row!.description).toContain('cleared the encounter');
     expect(getNpcMemory(engine.world, 'guard')).toBeDefined();
+  });
+});
+
+describe('Wave 11 regressions — F-33ae9122, F-27c8f567, F-bbd56e56', () => {
+  it('F-33ae9122: quarantines corrupt persisted journal and bank instead of silently wiping them on write', () => {
+    const reported: CampaignMemoryCorruptionEntry[] = [];
+    const engine = new Engine({
+      manifest,
+      seed: 3,
+      modules: [
+        createCampaignMemoryCore({
+          onCorruption: (entry) => reported.push(entry),
+        }),
+      ],
+    });
+    engine.store.addZone({ id: 'market', roomId: 'market', name: 'Market', tags: [], neighbors: [] });
+    engine.store.addEntity({
+      id: 'player',
+      blueprintId: 'player',
+      type: 'player',
+      name: 'Aldric',
+      tags: ['player'],
+      stats: {},
+      resources: { hp: 20, maxHp: 20 },
+      statuses: [],
+      zoneId: 'market',
+    });
+    engine.store.addEntity(npc('guard', 'Guard'));
+    engine.store.addEntity(npc('merchant', 'Merchant'));
+    engine.store.state.playerId = 'player';
+    engine.store.state.locationId = 'market';
+
+    // Plant corrupt persisted journal and corrupt persisted guard bank.
+    const corruptJournal = {
+      version: 999,
+      records: [{ id: 'legacy-1', tick: 1, category: 'kill', actorId: 'player', description: 'Old history', significance: 0.9, witnesses: [], data: {} }],
+    };
+    const corruptBank = {
+      version: 999,
+      entityId: 'guard',
+      subjects: { player: { corrupt: true } },
+    };
+    engine.world.modules[CAMPAIGN_MEMORY_STATE_KEY] = {
+      journal: corruptJournal,
+      banks: { guard: corruptBank },
+    };
+
+    engine.store.recordEvent({
+      id: '',
+      tick: 5,
+      type: 'social.gift',
+      actorId: 'player',
+      payload: { targetId: 'guard', zoneId: 'market' },
+    });
+
+    // Both corrupt slices were reported with structured diagnostics and preserved in quarantined.
+    expect(reported).toHaveLength(2);
+    expect(reported[0]).toMatchObject({ module: CAMPAIGN_MEMORY_STATE_KEY, slice: 'journal', tick: 5 });
+    expect(reported[0]!.quarantined).toEqual(corruptJournal);
+    expect(reported[1]).toMatchObject({
+      module: CAMPAIGN_MEMORY_STATE_KEY,
+      slice: 'bank',
+      entityId: 'guard',
+      tick: 5,
+    });
+    expect(reported[1]!.quarantined).toEqual(corruptBank);
+
+    // Subsequent writes keep the quarantined history intact.
+    engine.store.recordEvent({
+      id: '',
+      tick: 6,
+      type: 'social.gift',
+      actorId: 'player',
+      payload: { targetId: 'merchant', zoneId: 'market' },
+    });
+
+    const quarantined = getQuarantinedMemory(engine.world);
+    expect(quarantined).toHaveLength(2);
+    expect(quarantined[0]!.quarantined).toEqual(corruptJournal);
+    expect(quarantined[1]!.quarantined).toEqual(corruptBank);
+    expect(getCampaignJournal(engine.world).size()).toBe(2);
+  });
+
+  it('F-33ae9122: logs a console.warn when no onCorruption hook is configured', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const engine = makeEngine();
+      engine.world.modules[CAMPAIGN_MEMORY_STATE_KEY] = {
+        journal: { version: 999, records: [] },
+        banks: {},
+      };
+      engine.store.recordEvent({
+        id: '',
+        tick: 2,
+        type: 'social.gift',
+        actorId: 'player',
+        payload: { targetId: 'guard', zoneId: 'market' },
+      });
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0])).toContain(CAMPAIGN_MEMORY_STATE_KEY);
+      expect(getQuarantinedMemory(engine.world)).toHaveLength(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('F-27c8f567: getNpcMemory returns undefined for Object.prototype property names', () => {
+    const engine = makeEngine();
+    expect(getNpcMemory(engine.world, 'toString')).toBeUndefined();
+    expect(getNpcMemory(engine.world, 'constructor')).toBeUndefined();
+    expect(getNpcMemory(engine.world, '__proto__')).toBeUndefined();
+  });
+
+  it('F-bbd56e56: root validators reject arrays with a single root-object error', () => {
+    expect(validateCampaignRecord([])).toEqual([{ field: 'root', message: 'must be an object' }]);
+    expect(validateRelationshipAxes([])).toEqual([{ field: 'root', message: 'must be an object' }]);
+    expect(validateMemoryFragment([])).toEqual([{ field: 'root', message: 'must be an object' }]);
   });
 });

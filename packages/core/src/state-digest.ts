@@ -14,7 +14,8 @@ export type StateDigestErrorCode =
   | 'NON_ASCII_KEY'
   | 'LONE_SURROGATE'
   | 'NUL_CHARACTER'
-  | 'UNSUPPORTED_VALUE_TYPE';
+  | 'UNSUPPORTED_VALUE_TYPE'
+  | 'CIRCULAR_REFERENCE';
 
 export type DigestValidationOptions = {
   /**
@@ -280,26 +281,18 @@ export function scaleDigestNumber(value: number, path: string): number {
     throw new StateDigestError(
       'UNSAFE_SCALED_INTEGER',
       path,
-      `integer-range rule (UNSAFE_SCALED_INTEGER): scaled number ${value} * 1e6 = ${scaled} at ${safePath} exceeds safe integer bound (±9,007,199,254 / 2^53 - 1)`,
+      `integer-range rule (UNSAFE_SCALED_INTEGER): scaled number ${value} * 1e6 = ${scaled} at ${safePath} exceeds safe integer bound (±9,007,199,254,740,991 (2^53 - 1))`,
       { value, scaled, rounded },
     );
   }
   return rounded;
 }
 
-/**
- * Validate a state tree for JSON representability and, when `options.canonical !== false`,
- * cross-language canonical digest compatibility:
- * - always rejects non-finite numbers (`NON_FINITE_NUMBER`) and non-JSON runtime values
- *   (`function`, `symbol`, `bigint` -> `UNSUPPORTED_VALUE_TYPE`);
- * - when `canonical !== false` (default), also enforces the scaled integer-range rule
- *   (`|v * 1e6| <= 2^53 - 1`), ASCII-key rule (`> 0x7f` / `U+0000`), and NUL/lone-surrogate rule;
- * - walks arrays by index so sparse holes map cleanly to `null` on wire.
- */
-export function validateDigestState(
+function validateDigestStateNode(
   value: unknown,
-  path = '$',
-  options?: DigestValidationOptions,
+  path: string,
+  options: DigestValidationOptions | undefined,
+  ancestors: Set<object>,
 ): void {
   if (value === null || value === undefined || typeof value === 'boolean') {
     return;
@@ -320,23 +313,55 @@ export function validateDigestState(
     }
     return;
   }
-  if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i++) {
-      validateDigestState(value[i], `${path}[${i}]`, options);
-    }
-    return;
-  }
   if (typeof value === 'object') {
-    const obj = value as Record<string, unknown>;
-    for (const k of Object.keys(obj)) {
-      if (canonical) {
-        assertAsciiKey(k, path);
+    if (ancestors.has(value)) {
+      const safePath = escapeDiagnosticText(path, 96);
+      throw new StateDigestError(
+        'CIRCULAR_REFERENCE',
+        path,
+        `JSON-structure rule (CIRCULAR_REFERENCE): circular reference at ${safePath} cannot be represented in JSON state`,
+      );
+    }
+    ancestors.add(value);
+    try {
+      if (Array.isArray(value)) {
+        for (let i = 0; i < value.length; i++) {
+          validateDigestStateNode(value[i], `${path}[${i}]`, options, ancestors);
+        }
+        return;
       }
-      const v = obj[k];
-      if (v === undefined) continue;
-      validateDigestState(v, `${path}.${k}`, options);
+      const obj = value as Record<string, unknown>;
+      for (const k of Object.keys(obj)) {
+        if (canonical) {
+          assertAsciiKey(k, path);
+        }
+        const v = obj[k];
+        if (v === undefined) continue;
+        validateDigestStateNode(v, `${path}.${k}`, options, ancestors);
+      }
+    } finally {
+      ancestors.delete(value);
     }
   }
+}
+
+/**
+ * Validate a state tree for JSON representability and, when `options.canonical !== false`,
+ * cross-language canonical digest compatibility:
+ * - always rejects non-finite numbers (`NON_FINITE_NUMBER`), circular references
+ *   (`CIRCULAR_REFERENCE`), and non-JSON runtime values
+ *   (`function`, `symbol`, `bigint` -> `UNSUPPORTED_VALUE_TYPE`);
+ * - when `canonical !== false` (default), also enforces the scaled integer-range rule
+ *   (`|v * 1e6| <= 2^53 - 1`), ASCII-key rule (`> 0x7f` / `U+0000`), and NUL/lone-surrogate rule;
+ * - walks arrays by index so sparse holes map cleanly to `null` on wire;
+ * - tracks active ancestors so cycles fail clearly while shared DAG references remain valid (F-71d1e983).
+ */
+export function validateDigestState(
+  value: unknown,
+  path = '$',
+  options?: DigestValidationOptions,
+): void {
+  validateDigestStateNode(value, path, options, new Set<object>());
 }
 
 /** Always-on validation helper: refuses only non-finite numbers and non-JSON runtime types (`function`, `symbol`, `bigint`). */

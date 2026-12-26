@@ -58,8 +58,14 @@ type ModuleState = {
   defeatLog: Record<string, DefeatEntry>;
 };
 
-function getModuleState(world: WorldState): ModuleState {
-  return (world.modules['combat-intent'] ?? { recentDecisions: [], defeatLog: {} }) as ModuleState;
+function getModuleState(world: WorldState, attach = false): ModuleState {
+  const existing = world.modules['combat-intent'] as ModuleState | undefined;
+  if (existing) return existing;
+  const fresh: ModuleState = { recentDecisions: [], defeatLog: {} };
+  if (attach) {
+    world.modules['combat-intent'] = fresh;
+  }
+  return fresh;
 }
 
 /** A defeat counts as "recent" only on its own tick or the immediately prior tick. */
@@ -1050,7 +1056,7 @@ export function createCombatIntent(config?: CombatIntentConfig): EngineModule {
         if (config && !intentConfigByWorld.has(world)) intentConfigByWorld.setWorld(world, config);
         const defeatedId = event.payload.entityId as string;
         const defeated = world.entities[defeatedId];
-        const state = getModuleState(world);
+        const state = getModuleState(world, true);
         // Faction recorded alongside type so recency checks can use the same
         // faction-first predicate as affiliationOf (M3) after the entity is gone.
         if (defeated) state.defeatLog[defeatedId] = { type: defeated.type, faction: defeated.faction, tick: event.tick };
@@ -1070,7 +1076,7 @@ export function createCombatIntent(config?: CombatIntentConfig): EngineModule {
       // objectiveLog. Re-fetch fresh from world.modules on every access.
       ctx.events.on('combat.ai.decision', (event, world) => {
         const decision = event.payload.decision as CombatDecision;
-        const state = getModuleState(world);
+        const state = getModuleState(world, true);
         state.recentDecisions.push(decision);
         if (state.recentDecisions.length > maxDecisions) {
           state.recentDecisions.splice(0, state.recentDecisions.length - maxDecisions);

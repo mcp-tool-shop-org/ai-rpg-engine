@@ -444,7 +444,7 @@ export type WorldTickState = {
 export type WorldTickOptions = {
   /** PackMetadata.genres[0] — selects the genre spawn/fallout tables. */
   genre?: string;
-  /** Sink for the one bounded line a failed tick logs. Default console.log. */
+  /** Sink for the one bounded line a failed tick logs. Default console.error. */
   log?: (msg: string) => void;
 };
 

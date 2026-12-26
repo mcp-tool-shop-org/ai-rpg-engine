@@ -233,6 +233,12 @@ function validateModuleUrlSpec(
 }
 
 function collectSpecs(options: DiscoverInstalledPacksOptions): TaggedSpec[] {
+  if (!options || typeof options !== 'object' || Array.isArray(options)) {
+    throw new Error(
+      'discoverInstalledPacks: pass { from: { moduleUrls?: string[], nodeResolution?: string[] } } ' +
+        'with at least one specifier — hosts must name the packages that advertise packMeta+createGame',
+    );
+  }
   const from = options.from;
   if (!from || typeof from !== 'object' || Array.isArray(from)) {
     throw new Error(
@@ -313,7 +319,8 @@ function metaFromJsonPack(
     isObj(authored) &&
     typeof authored.id === 'string' &&
     authored.id.length > 0 &&
-    typeof authored.name === 'string'
+    typeof authored.name === 'string' &&
+    authored.name.trim().length > 0
   ) {
     let difficulty: PackDifficulty = stub.difficulty;
     if (authored.difficulty !== undefined) {
@@ -566,6 +573,9 @@ export async function discoverInstalledPacks(
         for (const w of entry.metadataWarnings) {
           options.onWarning(w);
         }
+      }
+      if (entry.contentLoadError) {
+        options.onWarning(entry.contentLoadError);
       }
     }
   }

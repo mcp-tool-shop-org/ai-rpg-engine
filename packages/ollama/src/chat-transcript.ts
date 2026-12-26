@@ -81,6 +81,10 @@ export async function saveTranscript(
   return { ok: true, path: resolved };
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 /**
  * Load a transcript from a JSONL file.
  *
@@ -105,23 +109,32 @@ export async function loadTranscript(path: string, projectRoot?: string): Promis
 
   // A malformed header means we can't trust the file's metadata — honor the
   // documented `ChatTranscript | null` contract and bail rather than throw.
-  let header: { sessionName?: string; startedAt?: string };
+  let rawHeader: unknown;
   try {
-    header = JSON.parse(lines[0]) as { sessionName?: string; startedAt?: string };
+    rawHeader = JSON.parse(lines[0]);
   } catch {
     return null;
   }
+  if (!isPlainObject(rawHeader)) return null;
+  const header = rawHeader as { sessionName?: unknown; startedAt?: unknown };
   const messages: ChatMessage[] = [];
 
   for (let i = 1; i < lines.length; i++) {
     // Skip a corrupt line instead of throwing — one bad line shouldn't sink
     // the whole transcript (contract: never throw, return null on total failure).
-    let parsed: { role?: ChatMessage['role']; content?: string; timestamp?: string; actions?: ChatMessage['actions'] };
+    let rawParsed: unknown;
     try {
-      parsed = JSON.parse(lines[i]);
+      rawParsed = JSON.parse(lines[i]);
     } catch {
       continue;
     }
+    if (!isPlainObject(rawParsed)) continue;
+    const parsed = rawParsed as {
+      role?: ChatMessage['role'];
+      content?: string;
+      timestamp?: string;
+      actions?: ChatMessage['actions'];
+    };
     messages.push({
       role: parsed.role as ChatMessage['role'],
       content: parsed.content as string,
@@ -131,8 +144,8 @@ export async function loadTranscript(path: string, projectRoot?: string): Promis
   }
 
   return {
-    sessionName: header.sessionName ?? 'unnamed',
-    startedAt: header.startedAt ?? '',
+    sessionName: typeof header.sessionName === 'string' ? header.sessionName : 'unnamed',
+    startedAt: typeof header.startedAt === 'string' ? header.startedAt : '',
     messages,
   };
 }

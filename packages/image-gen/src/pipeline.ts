@@ -471,6 +471,8 @@ export function iconIdentityTag(
   ])}`;
 }
 
+const DEFAULT_VARIANT_DENOISE = 0.55;
+
 export function portraitVariantIdentityTag(
   baseHash: string,
   variant: string,
@@ -482,7 +484,7 @@ export function portraitVariantIdentityTag(
     baseHash,
     sanitize(variant),
     portraitIdentityTag(request, generation),
-    g.denoise ?? null,
+    g.denoise ?? DEFAULT_VARIANT_DENOISE,
     maskSignature(g.mask),
     controlSignature(g),
     loraSignature(g),
@@ -504,7 +506,7 @@ export function sceneIdentityVariantTag(
     baseHash,
     sanitize(variant),
     sceneIdentityTag(request, generation),
-    g.denoise ?? null,
+    g.denoise ?? DEFAULT_VARIANT_DENOISE,
     maskSignature(g.mask),
     controlSignature(g),
     loraSignature(g),
@@ -526,7 +528,7 @@ export function iconIdentityVariantTag(
     baseHash,
     sanitize(variant),
     iconIdentityTag(request, generation),
-    g.denoise ?? null,
+    g.denoise ?? DEFAULT_VARIANT_DENOISE,
     maskSignature(g.mask),
     controlSignature(g),
     loraSignature(g),
@@ -718,7 +720,9 @@ export async function ensurePortraitVariant(
         // the ControlNet/IPAdapter graph isn't silently skipped.
         if (needsControlImage) generation.controlImage = base;
       }
-      if (generation.denoise === undefined) generation.denoise = 0.55;
+      if (typeof generation.denoise !== 'number' || !Number.isFinite(generation.denoise)) {
+        generation.denoise = DEFAULT_VARIANT_DENOISE;
+      }
       const genOpts = resolveGeneration(request, generation);
       const { prompt } = buildPromptPair(request);
       const meta = await putGenerated(
@@ -768,7 +772,9 @@ export async function ensureBackgroundVariant(
         // F-848ff475: caller-supplied controlImage always wins.
         if (needsControlImage) generation.controlImage = base;
       }
-      if (generation.denoise === undefined) generation.denoise = 0.55;
+      if (typeof generation.denoise !== 'number' || !Number.isFinite(generation.denoise)) {
+        generation.denoise = DEFAULT_VARIANT_DENOISE;
+      }
       const genOpts = resolveGenerationBase(generation, {
         width: 768,
         height: 512,
@@ -819,7 +825,9 @@ export async function ensureIconVariant(
         // F-848ff475: caller-supplied controlImage always wins.
         if (needsControlImage) generation.controlImage = base;
       }
-      if (generation.denoise === undefined) generation.denoise = 0.55;
+      if (typeof generation.denoise !== 'number' || !Number.isFinite(generation.denoise)) {
+        generation.denoise = DEFAULT_VARIANT_DENOISE;
+      }
       const genOpts = resolveGenerationBase(generation, {
         width: 256,
         height: 256,

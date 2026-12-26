@@ -300,4 +300,21 @@ describe('computeRelicBonuses', () => {
     const bonuses = computeRelicBonuses(state, milestones, baseWeapon.name);
     expect(bonuses.attack).toBe(6); // 1 + 5, both genuinely earned
   });
+
+  it('F-09955e8c: preserves literal $ replacement patterns in item names for epithets and bonus matching', () => {
+    const dollarWeapon: ItemDefinition = {
+      id: 'dollar-blade',
+      name: "Mercenary's $$ $& $` $' Blade",
+      description: 'Paid in full.',
+      slot: 'weapon',
+      rarity: 'rare',
+    };
+    const milestones: GrowthMilestone[] = [
+      { trigger: 'kill-count', threshold: 1, epithet: 'Bloodied {name}', statBonus: { attack: 4 } },
+    ];
+    const state = evaluateRelicGrowth(dollarWeapon, makeKills(1), 10, milestones);
+    expect(state.currentEpithet).toBe("Bloodied Mercenary's $$ $& $` $' Blade");
+    expect(state.milestonesReached).toEqual(["Bloodied Mercenary's $$ $& $` $' Blade"]);
+    expect(computeRelicBonuses(state, milestones, dollarWeapon.name)).toEqual({ attack: 4 });
+  });
 });

@@ -135,6 +135,15 @@ export type ItemRecognitionOps = {
     ): ReadonlyArray<{ itemId: string; itemName: string; narratorHint: string }>;
 };
 
+export type ItemRecognitionErrorHook = (
+    err: unknown,
+    context: {
+        holderId: string;
+        npcId: string;
+        tick: number;
+    },
+) => void;
+
 export type ItemChronicleCoreConfig = {
     /** The pack's item catalog — the same one equipment-core is built with. */
     catalog: ItemCatalog;
@@ -151,6 +160,12 @@ export type ItemChronicleCoreConfig = {
      * armor then grows on age alone.
      */
     recognition?: ItemRecognitionOps;
+    /**
+     * Optional hook invoked when `recognition.evaluate(...)` throws during
+     * `item.equipped` (F-2b448882). Throwing evaluators are always isolated so
+     * the item's `acquired` entry and other onlookers' recognitions still commit.
+     */
+    onRecognitionError?: ItemRecognitionErrorHook;
 };
 
 // ---------------------------------------------------------------------------
@@ -189,7 +204,8 @@ export function getRelicSummaries(world: WorldState): Record<string, ItemRelicSu
 
 /** One item's summary, or undefined when it has no recorded history. */
 export function getRelicSummary(world: WorldState, itemId: string): ItemRelicSummary | undefined {
-    return getRelicSummaries(world)[itemId];
+    const summaries = getRelicSummaries(world);
+    return Object.hasOwn(summaries, itemId) ? summaries[itemId] : undefined;
 }
 
 /**
@@ -219,6 +235,11 @@ function writeChronicleState(
 
 function findItem(catalog: ItemCatalog, itemId: string): ItemDefinition | undefined {
     return catalog.items.find((i) => i.id === itemId);
+}
+
+function getEntity(world: WorldState, entityId: string | undefined): EntityState | undefined {
+    if (!entityId) return undefined;
+    return Object.hasOwn(world.entities, entityId) ? world.entities[entityId] : undefined;
 }
 
 /**
@@ -300,7 +321,11 @@ function rebuildSummaries(
     for (const itemId of Object.keys(entries).sort()) {
         const item = findItem(config.catalog, itemId);
         if (!item) continue;
-        summaries[itemId] = summarize(item, entries[itemId] ?? [], tick, config.milestones?.[itemId]);
+        const itemMilestones =
+            config.milestones && Object.hasOwn(config.milestones, itemId)
+                ? config.milestones[itemId]
+                : undefined;
+        summaries[itemId] = summarize(item, entries[itemId] ?? [], tick, itemMilestones);
     }
     return summaries;
 }
@@ -350,7 +375,9 @@ function applyEntries(
 
 /** Has this item already been chronicled as acquired? */
 function alreadyAcquired(world: WorldState, itemId: string): boolean {
-    return (getItemChronicle(world)[itemId] ?? []).some((e) => e.event === 'acquired');
+    const chronicle = getItemChronicle(world);
+    const entries = Object.hasOwn(chronicle, itemId) ? chronicle[itemId] : undefined;
+    return (entries ?? []).some((e) => e.event === 'acquired');
 }
 
 /**
@@ -371,7 +398,7 @@ function recordTransformed(world: WorldState, config: ItemChronicleCoreConfig, e
     const itemId = event.payload.itemId as string | undefined;
     if (!itemId) return;
 
-    const crafter = event.actorId ? world.entities[event.actorId] : undefined;
+    const crafter = getEntity(world, event.actorId);
     const rawDetail = event.payload.chronicleDetail;
     const detail =
         typeof rawDetail === 'string' && rawDetail.length > 0
@@ -449,7 +476,7 @@ export function createItemChronicleCore(config: ItemChronicleCoreConfig): Engine
                 const itemId = event.payload.itemId as string | undefined;
                 if (!itemId || alreadyAcquired(world, itemId)) return;
 
-                const holder = event.actorId ? world.entities[event.actorId] : undefined;
+                const holder = getEntity(world, event.actorId);
                 applyEntries(
                     world,
                     config,
@@ -484,8 +511,8 @@ export function createItemChronicleCore(config: ItemChronicleCoreConfig): Engine
                 const itemId = event.payload.itemId as string | undefined;
                 if (!itemId) return;
 
-                const formerHolder = world.entities[event.payload.entityId as string];
-                const recipient = world.entities[event.payload.toEntityId as string];
+                const formerHolder = getEntity(world, event.payload.entityId as string | undefined);
+                const recipient = getEntity(world, event.payload.toEntityId as string | undefined);
                 const detail = recipient
                     ? `Handed to ${recipient.name} by ${formerHolder?.name ?? 'someone'}`
                     : `Lost by ${formerHolder?.name ?? 'someone'}`;
@@ -515,7 +542,7 @@ export function createItemChronicleCore(config: ItemChronicleCoreConfig): Engine
                 // F-ff179b5b: already-equipped no-op is not a new look.
                 if (event.payload.alreadyEquipped === true) return;
 
-                const holder = world.entities[event.payload.entityId as string];
+                const holder = getEntity(world, event.payload.entityId as string | undefined);
                 const pending: PendingEntry[] = [];
 
                 // Recorded once: a re-equip is not a second acquisition, and letting
@@ -546,7 +573,7 @@ export function createItemChronicleCore(config: ItemChronicleCoreConfig): Engine
                 if (!weaponId) return; // barehanded, or a killer with no loadout — nothing grows
 
                 const defeatedId = event.payload.entityId as string | undefined;
-                const defeated = defeatedId ? world.entities[defeatedId] : undefined;
+                const defeated = getEntity(world, defeatedId);
                 const defeatedName = (event.payload.entityName as string) ?? defeated?.name ?? 'a foe';
                 const zoneId = event.payload.defeatZoneId as string | undefined;
 
@@ -640,7 +667,25 @@ function collectRecognitions(
     for (const npc of Object.values(world.entities)) {
         if (npc.id === holder.id || npc.zoneId !== holder.zoneId) continue;
 
-        for (const result of ops.evaluate(equippedItems, npc.faction, chronicle, tick, world.meta.seed)) {
+        let results: ReadonlyArray<{ itemId: string; itemName: string; narratorHint: string }>;
+        try {
+            results = ops.evaluate(equippedItems, npc.faction, chronicle, tick, world.meta.seed);
+        } catch (err) {
+            if (config.onRecognitionError) {
+                try {
+                    config.onRecognitionError(err, {
+                        holderId: holder.id,
+                        npcId: npc.id,
+                        tick,
+                    });
+                } catch {
+                    // A faulty error hook must not abort chronicle commits (F-2b448882).
+                }
+            }
+            continue;
+        }
+
+        for (const result of results) {
             if (seen.has(result.itemId)) continue;
             seen.add(result.itemId);
             pending.push({

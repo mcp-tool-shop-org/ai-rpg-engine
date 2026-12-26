@@ -736,4 +736,31 @@ describe('FileAssetStore Wave 4 quota & actual size consistency', () => {
     expect(() => new FileAssetStore(tmpDir, undefined, { maxSidecarBytes: 0 })).toThrow(RangeError);
     expect(() => new FileAssetStore(tmpDir, undefined, { maxSidecarBytes: Number.NaN })).toThrow(RangeError);
   });
+
+  it('F-0b8918bb: put() overlays actual data.length onto returned metadata and stale sidecar on hash-hit and corrupt-blob repair', async () => {
+    const payload = new Uint8Array([1, 2, 3, 4, 5]);
+    const orig = await store.put(payload, testInput);
+    const shardDir = path.join(tmpDir, orig.hash.slice(0, 2));
+    const sidecarPath = path.join(shardDir, `${orig.hash}.json`);
+    const binPath = path.join(shardDir, `${orig.hash}.bin`);
+
+    // 1. Intact hash-hit with tampered sidecar sizeBytes = 1 (no new tags)
+    await fs.writeFile(sidecarPath, JSON.stringify({ ...orig, sizeBytes: 1 }));
+    const hit = await store.put(payload, testInput);
+    expect(hit.sizeBytes).toBe(5);
+    expect((await store.getMeta(orig.hash))?.sizeBytes).toBe(5);
+    expect((await store.list())[0].sizeBytes).toBe(5);
+    const repairedSidecar = JSON.parse(await fs.readFile(sidecarPath, 'utf-8')) as { sizeBytes: number };
+    expect(repairedSidecar.sizeBytes).toBe(5);
+
+    // 2. Corrupt-blob repair with stale sidecar sizeBytes = 1 and tag union
+    await fs.writeFile(binPath, new Uint8Array([99, 98]));
+    await fs.writeFile(sidecarPath, JSON.stringify({ ...orig, sizeBytes: 1 }));
+    const repaired = await store.put(payload, { ...testInput, tags: ['repaired'] });
+    expect(repaired.sizeBytes).toBe(5);
+    expect(repaired.tags).toContain('repaired');
+    const afterRepairSidecar = JSON.parse(await fs.readFile(sidecarPath, 'utf-8')) as { sizeBytes: number };
+    expect(afterRepairSidecar.sizeBytes).toBe(5);
+    expect(await store.get(orig.hash, { verify: true })).toEqual(payload);
+  });
 });

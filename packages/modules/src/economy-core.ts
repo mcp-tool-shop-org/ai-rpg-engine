@@ -219,9 +219,35 @@ export function createDistrictEconomy(
 
 // --- Queries ---
 
+function readSupplyLevel(economy: DistrictEconomy, category: SupplyCategory): number {
+  const raw = economy?.supplies?.[category]?.level;
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  const base = economy?.baseline?.[category];
+  if (typeof base === 'number' && Number.isFinite(base)) return base;
+  return BASELINE;
+}
+
+function readSupplyEntry(economy: DistrictEconomy, category: SupplyCategory): SupplyLevel {
+  const entry = economy?.supplies?.[category];
+  const level = readSupplyLevel(economy, category);
+  if (entry && typeof entry === 'object') {
+    const trend =
+      entry.trend === 'rising' || entry.trend === 'falling' || entry.trend === 'stable'
+        ? entry.trend
+        : 'stable';
+    return {
+      category,
+      level,
+      trend,
+      ...(typeof entry.cause === 'string' && entry.cause.length > 0 ? { cause: entry.cause } : {}),
+    };
+  }
+  return { category, level, trend: 'stable' };
+}
+
 /** Get supply level for a single category */
 export function getSupplyLevel(economy: DistrictEconomy, category: SupplyCategory): number {
-  return economy.supplies[category].level;
+  return readSupplyLevel(economy, category);
 }
 
 /** Find the most scarce supply (lowest level), or undefined if all >= 50 */
@@ -229,8 +255,9 @@ export function getScarcestSupply(economy: DistrictEconomy): SupplyCategory | un
   let lowest: SupplyCategory | undefined;
   let lowestLevel = BASELINE;
   for (const cat of ALL_CATEGORIES) {
-    if (economy.supplies[cat].level < lowestLevel) {
-      lowestLevel = economy.supplies[cat].level;
+    const level = readSupplyLevel(economy, cat);
+    if (level < lowestLevel) {
+      lowestLevel = level;
       lowest = cat;
     }
   }
@@ -242,8 +269,9 @@ export function getMostSurplusSupply(economy: DistrictEconomy): SupplyCategory |
   let highest: SupplyCategory | undefined;
   let highestLevel = BASELINE;
   for (const cat of ALL_CATEGORIES) {
-    if (economy.supplies[cat].level > highestLevel) {
-      highestLevel = economy.supplies[cat].level;
+    const level = readSupplyLevel(economy, cat);
+    if (level > highestLevel) {
+      highestLevel = level;
       highest = cat;
     }
   }
@@ -300,7 +328,7 @@ export function deriveEconomyDescriptor(economy: DistrictEconomy): EconomyDescri
   const surpluses: EconomyDescriptor['surpluses'] = [];
 
   for (const cat of ALL_CATEGORIES) {
-    const level = economy.supplies[cat].level;
+    const level = readSupplyLevel(economy, cat);
     if (level < 35) {
       scarcities.push({ category: cat, severity: deriveSeverity(level) });
     } else if (level > 70) {
@@ -443,7 +471,7 @@ export function formatEconomyForDirector(
   ];
 
   for (const cat of ALL_CATEGORIES) {
-    const s = economy.supplies[cat];
+    const s = readSupplyEntry(economy, cat);
     const bar = renderBar(s.level);
     const trendIcon = s.trend === 'rising' ? '+' : s.trend === 'falling' ? '-' : '=';
     const causeStr = s.cause ? ` (${s.cause})` : '';
@@ -489,7 +517,7 @@ export function formatAllDistrictEconomiesForDirector(
 
 function renderBar(value: number): string {
   const width = 20;
-  const filled = Math.round((value / 100) * width);
+  const filled = Math.round((clamp(value) / 100) * width);
   return '[' + '#'.repeat(filled) + '.'.repeat(width - filled) + ']';
 }
 

@@ -736,8 +736,14 @@ export class WorldStore {
    */
   queryEvents(query: EventQuery = {}): ResolvedEvent[] {
     const { type, typePrefix, actorId, fromTick, toTick, limit } = query;
+    if (limit !== undefined && (typeof limit !== 'number' || !Number.isFinite(limit) || limit <= 0)) {
+      return [];
+    }
+    const maxResults = limit !== undefined ? Math.floor(limit) : undefined;
+    if (maxResults !== undefined && maxResults <= 0) return [];
     const out: ResolvedEvent[] = [];
     for (const event of this.state.eventLog) {
+      if (maxResults !== undefined && out.length >= maxResults) break;
       if (!event || typeof event !== 'object') continue;
       if (type !== undefined && event.type !== type) continue;
       if (typePrefix !== undefined) {
@@ -747,7 +753,7 @@ export class WorldStore {
       if (fromTick !== undefined && event.tick < fromTick) continue;
       if (toTick !== undefined && event.tick > toTick) continue;
       out.push(event);
-      if (limit !== undefined && out.length >= limit) break;
+      if (maxResults !== undefined && out.length >= maxResults) break;
     }
     return out;
   }
@@ -767,50 +773,9 @@ export class WorldStore {
    * eventLog-cursor modules can rebase.
    */
   compactEventLog(): ResolvedEvent | undefined {
-    const policy = this.eventLogRetention;
-    if (!policy) return undefined;
-    assertValidEventLogRetention(policy);
-    if (policy.mode === 'keep-all') return undefined;
-
-    const log = this.state.eventLog;
-    const before = log.length;
-    let kept: ResolvedEvent[];
-    let minKeptTick: number | undefined;
-
-    if (policy.mode === 'keep-last-ticks') {
-      if (typeof policy.ticks !== 'number' || !Number.isFinite(policy.ticks) || policy.ticks < 0) {
-        return undefined;
-      }
-      const ticks = Math.floor(policy.ticks);
-      const minTick = this.state.meta.tick - ticks + (ticks > 0 ? 1 : 0);
-      kept = log.filter((e) => e && typeof e.tick === 'number' && e.tick >= minTick);
-      minKeptTick = minTick;
-    } else if (policy.mode === 'checkpoint-compact') {
-      const sealed = policy.sealedThroughTick;
-      if (typeof sealed !== 'number' || !Number.isFinite(sealed)) {
-        return undefined;
-      }
-      kept = log.filter((e) => e && typeof e.tick === 'number' && e.tick > sealed);
-      minKeptTick = sealed + 1;
-    } else {
-      assertValidEventLogRetention(policy);
-      return undefined;
-    }
-
-    const droppedCount = before - kept.length;
-    if (droppedCount <= 0) return undefined;
-
-    this.state.eventLog = kept;
-    const payload: Record<string, unknown> = {
-      mode: policy.mode,
-      droppedCount,
-      keptCount: kept.length,
-    };
-    if (minKeptTick !== undefined) payload.minKeptTick = minKeptTick;
-    if (policy.mode === 'checkpoint-compact') {
-      payload.sealedThroughTick = policy.sealedThroughTick;
-    }
-    return this.emitEvent('event.log.compacted', payload);
+    return applyEventLogCompaction(this.state, this.eventLogRetention, (payload) =>
+      this.emitEvent('event.log.compacted', payload),
+    );
   }
 
   /** Create and record an event */
@@ -1045,4 +1010,79 @@ function highestIdCounter(state: WorldState): number {
 
 function isPendingObject(value: unknown): value is PendingEffect {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function applyEventLogCompaction(
+  state: WorldState,
+  policy: EventLogRetention | undefined,
+  emit: (payload: Record<string, unknown>) => ResolvedEvent,
+): ResolvedEvent | undefined {
+  if (!policy) return undefined;
+  assertValidEventLogRetention(policy);
+  if (policy.mode === 'keep-all') return undefined;
+
+  const log = state.eventLog;
+  const before = log.length;
+  let kept: ResolvedEvent[];
+  let minKeptTick: number | undefined;
+
+  if (policy.mode === 'keep-last-ticks') {
+    if (typeof policy.ticks !== 'number' || !Number.isFinite(policy.ticks) || policy.ticks < 0) {
+      return undefined;
+    }
+    const ticks = Math.floor(policy.ticks);
+    const minTick = state.meta.tick - ticks + (ticks > 0 ? 1 : 0);
+    kept = log.filter((e) => e && typeof e.tick === 'number' && e.tick >= minTick);
+    minKeptTick = minTick;
+  } else if (policy.mode === 'checkpoint-compact') {
+    const sealed = policy.sealedThroughTick;
+    if (typeof sealed !== 'number' || !Number.isFinite(sealed)) {
+      return undefined;
+    }
+    kept = log.filter((e) => e && typeof e.tick === 'number' && e.tick > sealed);
+    minKeptTick = sealed + 1;
+  } else {
+    assertValidEventLogRetention(policy);
+    return undefined;
+  }
+
+  const droppedCount = before - kept.length;
+  if (droppedCount <= 0) return undefined;
+
+  state.eventLog = kept;
+  const payload: Record<string, unknown> = {
+    mode: policy.mode,
+    droppedCount,
+    keptCount: kept.length,
+  };
+  if (minKeptTick !== undefined) payload.minKeptTick = minKeptTick;
+  if (policy.mode === 'checkpoint-compact') {
+    payload.sealedThroughTick = policy.sealedThroughTick;
+  }
+  return emit(payload);
+}
+
+/**
+ * Compact a detached WorldState snapshot's eventLog in place without running
+ * EventBus listeners or full SaveLoadError validation (F-9acb4693). Used by
+ * Engine.serialize() so non-'keep-all' retention works consistently even when
+ * state.playerId references a removed entity.
+ */
+export function compactEventLogState(
+  state: WorldState,
+  policy: EventLogRetention,
+): ResolvedEvent | undefined {
+  return applyEventLogCompaction(state, policy, (payload) => {
+    if (typeof state.meta.idCounter !== 'number' || !Number.isFinite(state.meta.idCounter)) {
+      state.meta.idCounter = highestIdCounter(state);
+    }
+    const event: ResolvedEvent = {
+      id: `evt_${(++state.meta.idCounter).toString(36)}`,
+      tick: state.meta.tick,
+      type: 'event.log.compacted',
+      payload,
+    };
+    state.eventLog.push(event);
+    return event;
+  });
 }

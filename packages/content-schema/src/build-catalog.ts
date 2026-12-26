@@ -17,6 +17,7 @@
 // type would invert the layering.
 
 import type { ValidationError, ValidationResult } from './validate.js';
+import { sanitizeDiagnosticText } from './diagnostic.js';
 
 /** Minimal trait shape needed for catalog-level consistency checks. */
 export type BuildCatalogTraitShape = {
@@ -130,7 +131,7 @@ export function validateBuildCatalog(
         errors.push({ path: `${tp}.id`, message: 'required non-empty string' });
       } else {
         if (seenIds.has(t.id)) {
-          errors.push({ path: `${tp}.id`, message: `duplicate trait id "${t.id}"` });
+          errors.push({ path: `${tp}.id`, message: `duplicate trait id "${sanitizeDiagnosticText(t.id)}"` });
         }
         seenIds.add(t.id);
       }

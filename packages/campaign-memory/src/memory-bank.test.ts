@@ -410,3 +410,25 @@ describe('Stage A regressions — clone-on-read, finite guards, consolidate tick
     expect(gifts.map((m) => m.recordId)).toEqual(['r_gift']);
   });
 });
+
+describe('Wave 11 regressions — prototype-safe subject keys & array root validation', () => {
+  test('F-27c8f567: subjectIds matching Object.prototype keys do not walk prototype or throw', () => {
+    const bank = new NpcMemoryBank('guard_1');
+    for (const protoKey of ['toString', 'constructor', '__proto__']) {
+      expect(bank.getRelationship(protoKey)).toEqual({ trust: 0, fear: 0, admiration: 0, familiarity: 0 });
+      expect(bank.recall({ aboutEntity: protoKey })).toEqual([]);
+      expect(bank.strongestMemory(protoKey)).toBeUndefined();
+      expect(bank.getEntry(protoKey)).toBeUndefined();
+
+      bank.remember(makeRecord({ id: `rec_${protoKey}`, actorId: protoKey, targetId: 'guard_1' }), 0.7, 0.3);
+      bank.adjustRelationship(protoKey, { trust: 0.25 });
+      expect(bank.getRelationship(protoKey).trust).toBeCloseTo(0.25);
+      expect(bank.recall({ aboutEntity: protoKey })).toHaveLength(1);
+      expect(bank.strongestMemory(protoKey)?.recordId).toBe(`rec_${protoKey}`);
+      expect(bank.getEntry(protoKey)?.subjectId).toBe(protoKey);
+    }
+    const restored = NpcMemoryBank.deserialize(bank.serialize());
+    expect(restored.getRelationship('toString').trust).toBeCloseTo(0.25);
+    expect(restored.getRelationship('constructor').trust).toBeCloseTo(0.25);
+  });
+});

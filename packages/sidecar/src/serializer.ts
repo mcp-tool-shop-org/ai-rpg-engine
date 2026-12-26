@@ -181,6 +181,30 @@ export function projectState(state: unknown, view: SnapshotView = {}): unknown {
   return out;
 }
 
+/** Maximum array length accepted on wire patch writes (matches sidecar_client.gd). */
+export const MAX_PATCH_ARRAY_SIZE = 65536;
+
+const FORBIDDEN_PATCH_KEYS = new Set<string>(['__proto__', 'constructor', 'prototype']);
+
+function isForbiddenPatchKey(key: string | number): boolean {
+  return typeof key === 'string' && FORBIDDEN_PATCH_KEYS.has(key);
+}
+
+function toPatchArrayIndex(key: string | number): number {
+  let idx: number;
+  if (typeof key === 'number') {
+    if (!Number.isSafeInteger(key)) return -1;
+    idx = key;
+  } else if (typeof key === 'string') {
+    if (!/^\d+$/.test(key) || key.length > 9) return -1;
+    idx = Number(key);
+  } else {
+    return -1;
+  }
+  if (!Number.isSafeInteger(idx) || idx < 0 || idx >= MAX_PATCH_ARRAY_SIZE) return -1;
+  return idx;
+}
+
 /** Apply patches. The client's half — and what the conformance harness uses. */
 export function applyPatches(target: unknown, patches: readonly StatePatch[]): unknown {
   let root: unknown = target;
@@ -192,22 +216,27 @@ export function applyPatches(target: unknown, patches: readonly StatePatch[]): u
     const parent = resolveParent(root, patch.path);
     if (parent === null || typeof parent !== 'object') continue;
     const key = patch.path[patch.path.length - 1];
-    // `__proto__` is never a state key: writing it re-parents the object it is written on.
-    if (key === '__proto__') continue;
+    // Prototype-chain keys are never valid state keys on wire patches (F-cd1d0dc3).
+    if (isForbiddenPatchKey(key)) continue;
     if (patch.op === 'remove') {
       if (Array.isArray(parent)) {
         const idx =
           typeof key === 'number'
             ? key
-            : typeof key === 'string' && /^\d+$/.test(key)
+            : typeof key === 'string' && /^\d+$/.test(key) && key.length <= 15
               ? Number(key)
               : -1;
-        if (Number.isInteger(idx) && idx >= 0 && idx < parent.length) {
+        if (Number.isSafeInteger(idx) && idx >= 0 && idx < parent.length) {
           parent.splice(idx, 1);
         }
       } else {
         delete (parent as Record<string, unknown>)[String(key)];
       }
+    } else if (Array.isArray(parent)) {
+      const idx = toPatchArrayIndex(key);
+      if (idx < 0) continue;
+      while (parent.length < idx) parent.push(null);
+      parent[idx] = patch.value;
     } else {
       (parent as Record<string | number, unknown>)[key] = patch.value;
     }
@@ -220,10 +249,22 @@ function resolveParent(root: unknown, path: readonly (string | number)[]): unkno
   for (let i = 0; i < path.length - 1; i++) {
     if (node === null || typeof node !== 'object') return undefined;
     const key = path[i];
-    // Patches arrive over the wire, so the path is not trusted. Walk own properties only:
-    // `constructor` and `prototype` are inherited by a plain object, and following them
-    // would reach Object.prototype. `__proto__` is never a state key.
-    if (key === '__proto__') return undefined;
+    // Patches arrive over the wire, so the path is not trusted. Refuse all
+    // prototype-chain keys (`__proto__`, `constructor`, `prototype`) and bound
+    // array indices by MAX_PATCH_ARRAY_SIZE (F-cd1d0dc3).
+    if (isForbiddenPatchKey(key)) return undefined;
+    if (Array.isArray(node)) {
+      const idx = toPatchArrayIndex(key);
+      if (idx < 0) return undefined;
+      let next = idx < node.length ? node[idx] : undefined;
+      if (next === undefined || next === null) {
+        next = typeof path[i + 1] === 'number' ? [] : {};
+        while (node.length < idx) node.push(null);
+        node[idx] = next;
+      }
+      node = next;
+      continue;
+    }
     let next = Object.hasOwn(node, key) ? (node as Record<string | number, unknown>)[key] : undefined;
     if (next === undefined) {
       // Create the missing container. The NEXT segment's type decides which:

@@ -45,7 +45,7 @@ import {
   type FinaleFactionInput,
   type FinaleDistrictInput,
 } from '@ai-rpg-engine/campaign-memory';
-import { frameRule } from '@ai-rpg-engine/terminal-ui';
+import { frameRule, glyphsFor } from '@ai-rpg-engine/terminal-ui';
 import { derivePlayerLevel } from './menu.js';
 
 export type SessionEndKind = 'defeat' | 'victory';
@@ -513,7 +513,7 @@ export function journalFromEventLog(world: WorldState): CampaignJournal {
         category: 'kill',
         actorId: event.actorId ?? world.playerId,
         targetId: defeatedId,
-        description: `${nameOf(event.actorId)} defeated ${nameOf(defeatedId)}${boss ? ' — the boss falls' : ''}`,
+        description: `${nameOf(event.actorId)} defeated ${nameOf(defeatedId)}${boss ? ` ${glyphsFor().emDash} the boss falls` : ''}`,
         significance: boss ? 1.0 : 0.7,
         witnesses: [],
         data: {},

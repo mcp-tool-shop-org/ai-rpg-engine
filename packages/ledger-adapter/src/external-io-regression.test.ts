@@ -8,7 +8,10 @@ import {
   putSeed,
   getSeed,
   deserializeSidecar,
+  loadSidecar,
   saveSidecar,
+  bindSidecar,
+  MAX_SIDECAR_BYTES,
   redactSeedsInText,
   assertTestnetHost,
   assertTestnetLedgerIdentity,
@@ -18,7 +21,13 @@ import { TestnetTransport } from './transport/testnet.js';
 import { reconcileAgainstLedger } from './settle/reconcile-ledger.js';
 import { settleEquipmentNFTs } from './settle/nft.js';
 import { createLedgerAdapter } from './settle/adapter.js';
-import { createInitialState } from './state/index.js';
+import {
+  createInitialState,
+  serializeState,
+  deserializeState,
+  assignTokenCode,
+  getTokenCode,
+} from './state/index.js';
 import type { LedgerTransport, NFTTransport, TxEntry } from './contracts.js';
 
 const SAMPLE_SEED = 'sEd7TEST123456789ABCDEFGHJKLMNPQ';
@@ -444,5 +453,152 @@ describe('external-io wave-9 regressions (ledger-adapter)', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('external-io wave-11 regressions (ledger-adapter)', () => {
+  it('F-2871d969: pending SettlementRecord persists primitive override across save/load and retryPending replays it', async () => {
+    let failNextPayment = true;
+    const paymentSpy = vi.fn().mockImplementation(async () => {
+      if (failNextPayment) {
+        failNextPayment = false;
+        return { ok: false, hash: '', code: 'telNETWORK', error: 'transient' };
+      }
+      return { ok: true, hash: 'PAY_BURN_HASH', code: 'tesSUCCESS' };
+    });
+    const escrowCreateSpy = vi.fn().mockResolvedValue({ ok: true, hash: 'ESC_HASH', code: 'tesSUCCESS', sequence: 1 });
+    const transport: LedgerTransport = {
+      networkName: 'dry-run',
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      fundWallet: vi.fn(),
+      walletFromSeed: vi.fn((s: string) => ({
+        address: s === 'sI' ? 'rIssuer' : s === 'sP' ? 'rPlayer' : 'rMerchant',
+        seed: s,
+      })),
+      setAccountFlag: vi.fn(),
+      trustSet: vi.fn().mockResolvedValue({ ok: true, hash: 'TS', code: 'tesSUCCESS' }),
+      payment: paymentSpy,
+      escrowCreate: escrowCreateSpy,
+      escrowFinish: vi.fn(),
+      anchorMemo: vi.fn(),
+      accountLines: vi.fn().mockResolvedValue([{ account: 'rIssuer', currency: 'COI', balance: '50', limit: '1000' }]),
+      accountTx: vi.fn().mockResolvedValue([]),
+    };
+
+    const config = {
+      mode: 'ledger' as const,
+      issuerMode: 'per-run' as const,
+      settlement: 'token-escrow' as const,
+      network: 'testnet' as const,
+    };
+    const state = createInitialState(config);
+    state.enabled = true;
+    state.trustLinesReady = true;
+    state.issuerAddress = 'rIssuer';
+    state.playerAddress = 'rPlayer';
+    state.merchantAddress = 'rMerchant';
+    state.tokenMap = { coin: 'COI' };
+    state.lastSettled = { coin: 50 };
+    state.mintedInitial = { coin: 50 };
+
+    const seeds: Record<string, string> = { rIssuer: 'sI', rPlayer: 'sP', rMerchant: 'sM' };
+    const adapter = createLedgerAdapter(transport, config, {
+      gameId: 'g1',
+      runId: 'run1',
+      getSeed: (addr) => seeds[addr],
+      putSeed: (addr, seed) => { seeds[addr] = seed; },
+    });
+
+    // Initial spend with per-call primitive:'payment' override fails -> queued as pending
+    const first = await adapter.settle(state, { coin: 35, items: {} }, 1, 'warrens', {
+      verb: 'buy',
+      primitive: 'payment',
+    });
+    expect(first.success).toBe(false);
+    expect(state.pending).toHaveLength(1);
+    expect(state.pending[0].primitive).toBe('payment');
+
+    // Survives serializeState / deserializeState round-trip
+    const reloaded = deserializeState(serializeState(state));
+    expect(reloaded.pending[0].primitive).toBe('payment');
+
+    // Invalid primitive value is rejected by deserializeState
+    const badJson = serializeState(reloaded).replace('"primitive":"payment"', '"primitive":"bogus"');
+    expect(() => deserializeState(badJson)).toThrow(/primitive/);
+
+    // Next settle retries pending record with 'payment' (NOT config.settlement 'token-escrow')
+    const second = await adapter.settle(reloaded, { coin: 35, items: {} }, 2, 'warrens');
+    expect(second.success).toBe(true);
+    expect(reloaded.pending).toHaveLength(0);
+    expect(reloaded.settlements).toHaveLength(1);
+    expect(reloaded.settlements[0].primitive).toBe('payment');
+    expect(escrowCreateSpy).not.toHaveBeenCalled();
+    expect(paymentSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('F-de7f49f1: loadSidecar and bindSidecar reject directories, symlinks, and files exceeding MAX_SIDECAR_BYTES', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ledger-load-sec-'));
+    try {
+      // 1) Directory rejected
+      const dirTarget = join(dir, 'not-a-file');
+      mkdirSync(dirTarget);
+      expect(() => loadSidecar(dirTarget)).toThrow(/symbolic link|non-regular/i);
+
+      // 2) Oversized file rejected before reading
+      const hugeFile = join(dir, 'huge.json');
+      writeFileSync(hugeFile, ' '.repeat(MAX_SIDECAR_BYTES + 16), 'utf-8');
+      expect(() => loadSidecar(hugeFile)).toThrow(/size cap/i);
+
+      // 3) Symlink rejected by both loadSidecar and bindSidecar (when platform permits)
+      const realSidecar = join(dir, 'real.json');
+      writeFileSync(realSidecar, JSON.stringify({ seeds: { rA: SAMPLE_SEED } }), 'utf-8');
+      const secretsDir = join(dir, '.secrets');
+      mkdirSync(secretsDir, { recursive: true });
+      const linkedPath = join(secretsDir, 'ledger-secrets.json');
+      let linked = false;
+      try {
+        symlinkSync(realSidecar, linkedPath, 'file');
+        linked = true;
+      } catch {
+        // Symlink creation may require elevation on Windows
+      }
+      if (linked) {
+        expect(() => loadSidecar(linkedPath)).toThrow(/symbolic link|non-regular/i);
+        expect(() => bindSidecar(dir)).toThrow(/symbolic link|non-regular/i);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('F-a47387ce: assignTokenCode/getTokenCode guard prototype keys and never assign reserved XRP', () => {
+    const state = createInitialState({
+      mode: 'ledger',
+      issuerMode: 'per-run',
+      settlement: 'token-escrow',
+      network: 'testnet',
+    });
+
+    // Forbidden prototype keys rejected in assignTokenCode and return undefined in getTokenCode
+    for (const badKey of ['__proto__', 'constructor', 'prototype']) {
+      expect(() => assignTokenCode(state, badKey)).toThrow(/forbidden/i);
+      expect(getTokenCode(state, badKey)).toBeUndefined();
+    }
+
+    // Other Object.prototype properties are not treated as assigned entries
+    expect(getTokenCode(state, 'toString')).toBeUndefined();
+    const toStringCode = assignTokenCode(state, 'toString');
+    expect(typeof toStringCode).toBe('string');
+    expect(toStringCode).toMatch(/^[A-Z0-9]{3}$/);
+    expect(getTokenCode(state, 'toString')).toBe(toStringCode);
+
+    // Reserved native currency 'XRP' is never assigned for issued tokens
+    const xrpCode = assignTokenCode(state, 'xrp');
+    expect(xrpCode).not.toBe('XRP');
+    expect(xrpCode).toMatch(/^[A-Z]{3}$/);
+    const xrpUpperCode = assignTokenCode(state, 'XRP-bar');
+    expect(xrpUpperCode).not.toBe('XRP');
+    expect(xrpUpperCode).not.toBe(xrpCode);
   });
 });

@@ -2,6 +2,7 @@
 
 import type { GameManifest, RulesetDefinition } from '@ai-rpg-engine/core';
 import type { ValidationError, ValidationResult } from './validate.js';
+import { sanitizeDiagnosticText } from './diagnostic.js';
 import type {
   EntityBlueprint,
   ZoneDefinition,
@@ -342,7 +343,8 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 }
 
 function duplicateIdMessage(kind: string, id: string): string {
-  return `duplicate ${kind} id "${id}" — ${kind} ids must be unique; rename one of the copies (at load, the later definition silently replaces the earlier one)`;
+  const safeId = sanitizeDiagnosticText(id);
+  return `duplicate ${kind} id "${safeId}" — ${kind} ids must be unique; rename one of the copies (at load, the later definition silently replaces the earlier one)`;
 }
 
 function collectUniqueIds(
@@ -356,7 +358,7 @@ function collectUniqueIds(
     const id = records[i].id;
     if (typeof id !== 'string') continue;
     if (ids.has(id)) {
-      errors.push({ path: pathFor(id, i), message: duplicateIdMessage(kind, id) });
+      errors.push({ path: pathFor(sanitizeDiagnosticText(id), i), message: duplicateIdMessage(kind, id) });
     }
     ids.add(id);
   }
@@ -404,12 +406,13 @@ export function validateRefs(pack: ContentPack): RefsResult {
 
   // Zone neighbors must reference existing zones
   for (const zone of zones) {
+    const safeZoneId = sanitizeDiagnosticText(zone.id);
     for (const neighbor of Array.isArray(zone.neighbors) ? zone.neighbors : []) {
       if (typeof neighbor !== 'string') continue;
       if (!zoneIds.has(neighbor)) {
         errors.push({
-          path: `${path}.zone(${zone.id}).neighbors`,
-          message: `references unknown zone "${neighbor}"`,
+          path: `${path}.zone(${safeZoneId}).neighbors`,
+          message: `references unknown zone "${sanitizeDiagnosticText(neighbor)}"`,
         });
       }
     }
@@ -418,8 +421,8 @@ export function validateRefs(pack: ContentPack): RefsResult {
       if (!isRecord(exit) || typeof exit.targetZoneId !== 'string') continue;
       if (!zoneIds.has(exit.targetZoneId)) {
         errors.push({
-          path: `${path}.zone(${zone.id}).exits`,
-          message: `exit target references unknown zone "${exit.targetZoneId}"`,
+          path: `${path}.zone(${safeZoneId}).exits`,
+          message: `exit target references unknown zone "${sanitizeDiagnosticText(exit.targetZoneId)}"`,
         });
       }
     }
@@ -428,8 +431,8 @@ export function validateRefs(pack: ContentPack): RefsResult {
       if (typeof entityId !== 'string') continue;
       if (!entityIds.has(entityId)) {
         errors.push({
-          path: `${path}.zone(${zone.id}).entities`,
-          message: `references unknown entity "${entityId}"`,
+          path: `${path}.zone(${safeZoneId}).entities`,
+          message: `references unknown entity "${sanitizeDiagnosticText(entityId)}"`,
         });
       }
     }
@@ -446,20 +449,22 @@ export function validateRefs(pack: ContentPack): RefsResult {
   for (let i = 0; i < districts.length; i++) {
     const d = districts[i];
     const districtId = typeof d.id === 'string' && d.id.length > 0 ? d.id : `districts[${i}]`;
+    const safeDistrictId = sanitizeDiagnosticText(districtId);
     const zids = Array.isArray(d.zoneIds) ? d.zoneIds : [];
     for (const zid of zids) {
       if (typeof zid !== 'string') continue;
+      const safeZid = sanitizeDiagnosticText(zid);
       if (!zoneIds.has(zid)) {
         errors.push({
-          path: `${path}.district(${districtId}).zoneIds`,
-          message: `references unknown zone "${zid}" — district zoneIds bind to this pack's zones[].id`,
+          path: `${path}.district(${safeDistrictId}).zoneIds`,
+          message: `references unknown zone "${safeZid}" — district zoneIds bind to this pack's zones[].id`,
         });
       }
       const previous = claimedZones.get(zid);
       if (previous !== undefined) {
         errors.push({
-          path: `${path}.district(${districtId}).zoneIds`,
-          message: `zone "${zid}" is already claimed by district "${previous}" — a zone belongs to one district; later claims silently win at intake`,
+          path: `${path}.district(${safeDistrictId}).zoneIds`,
+          message: `zone "${safeZid}" is already claimed by district "${sanitizeDiagnosticText(previous)}" — a zone belongs to one district; later claims silently win at intake`,
         });
       } else {
         claimedZones.set(zid, districtId);
@@ -476,12 +481,13 @@ export function validateRefs(pack: ContentPack): RefsResult {
   for (const zone of zones) {
     const refs = (zone as { hazardRefs?: unknown }).hazardRefs;
     if (!Array.isArray(refs)) continue;
+    const safeZoneId = sanitizeDiagnosticText(zone.id);
     for (const ref of refs) {
       if (typeof ref !== 'string') continue;
       if (!hazardIds.has(ref)) {
         errors.push({
-          path: `${path}.zone(${zone.id}).hazardRefs`,
-          message: `references unknown hazard "${ref}" — hazardRefs bind to this pack's hazardDefinitions[].id`,
+          path: `${path}.zone(${safeZoneId}).hazardRefs`,
+          message: `references unknown hazard "${sanitizeDiagnosticText(ref)}" — hazardRefs bind to this pack's hazardDefinitions[].id`,
         });
       }
     }
@@ -501,13 +507,13 @@ export function validateRefs(pack: ContentPack): RefsResult {
     if (typeof p.entityId === 'string' && !entityIds.has(p.entityId)) {
       errors.push({
         path: `${path}.placements[${i}].entityId`,
-        message: `references unknown entity "${p.entityId}" — a placement names a blueprint in this pack's entities[]`,
+        message: `references unknown entity "${sanitizeDiagnosticText(p.entityId)}" — a placement names a blueprint in this pack's entities[]`,
       });
     }
     if (typeof p.zoneId === 'string' && !zoneIds.has(p.zoneId)) {
       errors.push({
-        path: `${path}.placements[${i}](${p.entityId}).zoneId`,
-        message: `references unknown zone "${p.zoneId}" — the entity would be placed nowhere, which is the exact gap placements exist to close`,
+        path: `${path}.placements[${i}](${sanitizeDiagnosticText(p.entityId)}).zoneId`,
+        message: `references unknown zone "${sanitizeDiagnosticText(p.zoneId)}" — the entity would be placed nowhere, which is the exact gap placements exist to close`,
       });
     }
   }
@@ -522,7 +528,7 @@ export function validateRefs(pack: ContentPack): RefsResult {
     if (placedEntityIds.has(id)) {
       errors.push({
         path: `${path}.placements[${i}].entityId`,
-        message: `entity "${id}" is placed more than once — a blueprint becomes one EntityState with one zoneId, so the later placement would silently win. Use one placement per entity (spawn SETS are encounterAnchors).`,
+        message: `entity "${sanitizeDiagnosticText(id)}" is placed more than once — a blueprint becomes one EntityState with one zoneId, so the later placement would silently win. Use one placement per entity (spawn SETS are encounterAnchors).`,
       });
     }
     placedEntityIds.add(id);
@@ -534,7 +540,7 @@ export function validateRefs(pack: ContentPack): RefsResult {
     if (typeof rec.entityId === 'string' && !entityIds.has(rec.entityId)) {
       errors.push({
         path: `${path}.itemPlacements[${i}].entityId`,
-        message: `references unknown entity "${rec.entityId}" — itemPlacements give an item to a blueprint in this pack's entities[]`,
+        message: `references unknown entity "${sanitizeDiagnosticText(rec.entityId)}" — itemPlacements give an item to a blueprint in this pack's entities[]`,
       });
     }
   }
@@ -543,17 +549,18 @@ export function validateRefs(pack: ContentPack): RefsResult {
   collectUniqueIds(anchors, 'encounter anchor', (id, i) => `${path}.encounterAnchors[${i}].id`, errors);
   for (let i = 0; i < anchors.length; i++) {
     const a = anchors[i];
+    const safeAnchorId = sanitizeDiagnosticText(a.id);
     if (typeof a.zoneId === 'string' && !zoneIds.has(a.zoneId)) {
       errors.push({
-        path: `${path}.encounterAnchors[${i}](${a.id}).zoneId`,
-        message: `references unknown zone "${a.zoneId}" — an anchor keys a per-zone spawn table, so an unknown zone makes it unreachable`,
+        path: `${path}.encounterAnchors[${i}](${safeAnchorId}).zoneId`,
+        message: `references unknown zone "${sanitizeDiagnosticText(a.zoneId)}" — an anchor keys a per-zone spawn table, so an unknown zone makes it unreachable`,
       });
     }
     for (const enemyId of Array.isArray(a.enemyIds) ? a.enemyIds : []) {
       if (typeof enemyId === 'string' && !entityIds.has(enemyId)) {
         errors.push({
-          path: `${path}.encounterAnchors[${i}](${a.id}).enemyIds`,
-          message: `references unknown entity "${enemyId}" — spawn participants are cloned from this pack's entity templates`,
+          path: `${path}.encounterAnchors[${i}](${safeAnchorId}).enemyIds`,
+          message: `references unknown entity "${sanitizeDiagnosticText(enemyId)}" — spawn participants are cloned from this pack's entity templates`,
         });
       }
     }
@@ -581,7 +588,7 @@ export function validateRefs(pack: ContentPack): RefsResult {
     if (typeof rec.itemId === 'string' && itemIds.size > 0 && !itemIds.has(rec.itemId)) {
       errors.push({
         path: `${path}.itemPlacements[${i}].itemId`,
-        message: `references unknown item "${rec.itemId}" — itemPlacements bind to this pack's items[].id`,
+        message: `references unknown item "${sanitizeDiagnosticText(rec.itemId)}" — itemPlacements bind to this pack's items[].id`,
       });
     }
   }
@@ -589,26 +596,28 @@ export function validateRefs(pack: ContentPack): RefsResult {
   for (const zone of zones) {
     const gate = (zone as { entryGate?: { conditions?: unknown[] } }).entryGate;
     if (!gate || !Array.isArray(gate.conditions)) continue;
+    const safeZoneId = sanitizeDiagnosticText(zone.id);
     for (const raw of gate.conditions) {
       if (!isRecord(raw)) continue;
       const c = raw as { type?: unknown; params?: Record<string, unknown> };
       const refId = typeof c.params?.id === 'string' ? c.params.id : undefined;
       if (refId === undefined) continue;
+      const safeRefId = sanitizeDiagnosticText(refId);
 
       if (c.type === 'has-item' && itemIds.size > 0 && !itemIds.has(refId)) {
         advisories.push({
-          path: `${path}.zone(${zone.id}).entryGate`,
+          path: `${path}.zone(${safeZoneId}).entryGate`,
           message:
-            `gate condition \`has-item\` names "${refId}", which matches no item in this pack ` +
-            `(${[...itemIds].sort().join(', ')}). If nothing else grants that id, this gate can never open. ` +
+            `gate condition \`has-item\` names "${safeRefId}", which matches no item in this pack ` +
+            `(${[...itemIds].sort().map((id) => sanitizeDiagnosticText(id)).join(', ')}). If nothing else grants that id, this gate can never open. ` +
             'Advisory rather than an error because an item may be granted by pack code or another pack.',
         });
       }
       if (c.type === 'party-member' && memberIds.size > 0 && !memberIds.has(refId)) {
         advisories.push({
-          path: `${path}.zone(${zone.id}).entryGate`,
+          path: `${path}.zone(${safeZoneId}).entryGate`,
           message:
-            `gate condition \`party-member\` names "${refId}", which is not an entity in this pack. ` +
+            `gate condition \`party-member\` names "${safeRefId}", which is not an entity in this pack. ` +
             'If no other pack supplies that companion, this gate can never open.',
         });
       }
@@ -617,12 +626,13 @@ export function validateRefs(pack: ContentPack): RefsResult {
 
   // Dialogue speakers should reference known entities
   for (const dialogue of dialogues) {
+    const safeDialogueId = sanitizeDiagnosticText(dialogue.id);
     for (const speaker of Array.isArray(dialogue.speakers) ? dialogue.speakers : []) {
       if (typeof speaker !== 'string') continue;
       if (!entityIds.has(speaker)) {
         errors.push({
-          path: `${path}.dialogue(${dialogue.id}).speakers`,
-          message: `speaker "${speaker}" not found in entities`,
+          path: `${path}.dialogue(${safeDialogueId}).speakers`,
+          message: `speaker "${sanitizeDiagnosticText(speaker)}" not found in entities`,
         });
       }
     }
@@ -632,13 +642,14 @@ export function validateRefs(pack: ContentPack): RefsResult {
   // but we flag duplicates
   for (const entity of entities) {
     if (Array.isArray(entity.inventory)) {
+      const safeEntityId = sanitizeDiagnosticText(entity.id);
       const seen = new Set<string>();
       for (const item of entity.inventory) {
         if (typeof item !== 'string') continue;
         if (seen.has(item)) {
           errors.push({
-            path: `${path}.entity(${entity.id}).inventory`,
-            message: `duplicate item "${item}"`,
+            path: `${path}.entity(${safeEntityId}).inventory`,
+            message: `duplicate item "${sanitizeDiagnosticText(item)}"`,
           });
         }
         seen.add(item);
@@ -648,19 +659,21 @@ export function validateRefs(pack: ContentPack): RefsResult {
 
   // Quest stage self-references
   for (const quest of quests) {
+    const safeQuestId = sanitizeDiagnosticText(quest.id);
     const stages = (Array.isArray(quest.stages) ? quest.stages : []).filter(isRecord) as NonNullable<QuestDefinition['stages']>;
     const stageIds = new Set(stages.map((s) => s.id).filter((id): id is string => typeof id === 'string'));
     for (const stage of stages) {
+      const safeStageId = sanitizeDiagnosticText(stage.id);
       if (typeof stage.nextStage === 'string' && stage.nextStage.length > 0 && !stageIds.has(stage.nextStage)) {
         errors.push({
-          path: `${path}.quest(${quest.id}).stage(${stage.id}).nextStage`,
-          message: `references unknown stage "${stage.nextStage}"`,
+          path: `${path}.quest(${safeQuestId}).stage(${safeStageId}).nextStage`,
+          message: `references unknown stage "${sanitizeDiagnosticText(stage.nextStage)}"`,
         });
       }
       if (typeof stage.failStage === 'string' && stage.failStage.length > 0 && !stageIds.has(stage.failStage)) {
         errors.push({
-          path: `${path}.quest(${quest.id}).stage(${stage.id}).failStage`,
-          message: `references unknown stage "${stage.failStage}"`,
+          path: `${path}.quest(${safeQuestId}).stage(${safeStageId}).failStage`,
+          message: `references unknown stage "${sanitizeDiagnosticText(stage.failStage)}"`,
         });
       }
     }
@@ -680,13 +693,15 @@ export function validateRefs(pack: ContentPack): RefsResult {
     }
   }
   for (const zone of zones) {
+    const safeZoneId = sanitizeDiagnosticText(zone.id);
     for (const neighbor of Array.isArray(zone.neighbors) ? zone.neighbors : []) {
       if (typeof neighbor !== 'string') continue;
       const neighborSet = zoneNeighborsById.get(neighbor);
       if (neighborSet && !neighborSet.has(zone.id)) {
+        const safeNeighbor = sanitizeDiagnosticText(neighbor);
         advisories.push({
-          path: `${path}.zone(${zone.id}).neighbors`,
-          message: `one-way passage: zone '${zone.id}' lists '${neighbor}' as neighbor but not vice versa — add '${zone.id}' to '${neighbor}'.neighbors if the passage should be two-way`,
+          path: `${path}.zone(${safeZoneId}).neighbors`,
+          message: `one-way passage: zone '${safeZoneId}' lists '${safeNeighbor}' as neighbor but not vice versa — add '${safeZoneId}' to '${safeNeighbor}'.neighbors if the passage should be two-way`,
         });
       }
     }
@@ -753,15 +768,17 @@ export function validateGameContent(
   // Build effective registries: explicit input first, otherwise derive from the pack.
   // F-b6ded9eb: filter isRecord + optional-chain .id before any .map/.verb/.effects
   // walk so a null element cannot TypeError (validateRefs and pack.items already do).
-  const statusReg = buildRegistry(registries.statusIds, idsFrom(pack.statuses));
-  const verbReg = buildRegistry(registries.verbIds, idsFrom(pack.verbs));
+  const safeRegistries: GameContentRegistries =
+    registries && typeof registries === 'object' && !Array.isArray(registries) ? registries : {};
+  const statusReg = buildRegistry(safeRegistries.statusIds, idsFrom(pack.statuses));
+  const verbReg = buildRegistry(safeRegistries.verbIds, idsFrom(pack.verbs));
   // Derive from pack.items[].id the same way statuses/verbs are derived, so a
   // JSON pack loaded with no explicit registries cannot stay green on a
   // dangling itemId. Absent items[] AND absent registries.itemIds → skip
   // (warn-and-degrade), matching the other categories.
   const packItemIds = idsFrom(pack.items);
-  const itemReg = buildRegistry(registries.itemIds, packItemIds);
-  const abilityReg = buildRegistry(registries.abilityIds, idsFrom(pack.abilities));
+  const itemReg = buildRegistry(safeRegistries.itemIds, packItemIds);
+  const abilityReg = buildRegistry(safeRegistries.abilityIds, idsFrom(pack.abilities));
   void abilityReg; // reserved for future entity→ability references; no current source field
 
   const entities = (Array.isArray(pack.entities) ? pack.entities : []).filter(isRecord) as NonNullable<ContentPack['entities']>;
@@ -780,12 +797,13 @@ export function validateGameContent(
   // entity.startingStatuses → status registry
   if (statusReg) {
     for (const entity of entities) {
+      const safeEntityId = sanitizeDiagnosticText(entity.id);
       for (const statusId of Array.isArray(entity.startingStatuses) ? entity.startingStatuses : []) {
         if (typeof statusId !== 'string') continue;
         if (!statusReg.has(statusId)) {
           errors.push({
-            path: `${path}.entity(${entity.id}).startingStatuses`,
-            message: `references unknown status "${statusId}" — define it in the status registry or fix the id`,
+            path: `${path}.entity(${safeEntityId}).startingStatuses`,
+            message: `references unknown status "${sanitizeDiagnosticText(statusId)}" — define it in the status registry or fix the id`,
           });
         }
       }
@@ -795,12 +813,13 @@ export function validateGameContent(
   // entity.inventory + entity.equipment → item registry
   if (itemReg) {
     for (const entity of entities) {
+      const safeEntityId = sanitizeDiagnosticText(entity.id);
       for (const item of Array.isArray(entity.inventory) ? entity.inventory : []) {
         if (typeof item !== 'string') continue;
         if (!itemReg.has(item)) {
           errors.push({
-            path: `${path}.entity(${entity.id}).inventory`,
-            message: `references unknown item "${item}" — define it in the item registry or fix the id`,
+            path: `${path}.entity(${safeEntityId}).inventory`,
+            message: `references unknown item "${sanitizeDiagnosticText(item)}" — define it in the item registry or fix the id`,
           });
         }
       }
@@ -809,8 +828,8 @@ export function validateGameContent(
           if (typeof item !== 'string') continue;
           if (!itemReg.has(item)) {
             errors.push({
-              path: `${path}.entity(${entity.id}).equipment.${slot}`,
-              message: `references unknown item "${item}" — define it in the item registry or fix the id`,
+              path: `${path}.entity(${safeEntityId}).equipment.${sanitizeDiagnosticText(slot)}`,
+              message: `references unknown item "${sanitizeDiagnosticText(item)}" — define it in the item registry or fix the id`,
             });
           }
         }
@@ -821,23 +840,25 @@ export function validateGameContent(
     // Same bug class as entity.inventory above: a typo'd id in a character-creation
     // build-catalog kit ships silently because nothing cross-checks it.
     for (const archetype of archetypes) {
+      const safeArchetypeId = sanitizeDiagnosticText(archetype.id);
       for (const item of Array.isArray(archetype.startingInventory) ? archetype.startingInventory : []) {
         if (typeof item !== 'string') continue;
         if (!itemReg.has(item)) {
           errors.push({
-            path: `${path}.archetype(${archetype.id}).startingInventory`,
-            message: `references unknown item "${item}" — define it in the item registry or fix the id`,
+            path: `${path}.archetype(${safeArchetypeId}).startingInventory`,
+            message: `references unknown item "${sanitizeDiagnosticText(item)}" — define it in the item registry or fix the id`,
           });
         }
       }
     }
     for (const background of backgrounds) {
+      const safeBackgroundId = sanitizeDiagnosticText(background.id);
       for (const item of Array.isArray(background.startingInventory) ? background.startingInventory : []) {
         if (typeof item !== 'string') continue;
         if (!itemReg.has(item)) {
           errors.push({
-            path: `${path}.background(${background.id}).startingInventory`,
-            message: `references unknown item "${item}" — define it in the item registry or fix the id`,
+            path: `${path}.background(${safeBackgroundId}).startingInventory`,
+            message: `references unknown item "${sanitizeDiagnosticText(item)}" — define it in the item registry or fix the id`,
           });
         }
       }
@@ -847,11 +868,12 @@ export function validateGameContent(
     // top level. Same startingInventory shape, same silent-typo class.
     const catalogKits = kitsFromBuildCatalog(pack.buildCatalog);
     for (const kit of catalogKits) {
+      const safeKitId = sanitizeDiagnosticText(kit.id);
       for (const item of kit.startingInventory) {
         if (!itemReg.has(item)) {
           errors.push({
-            path: `${path}.${kit.kind}(${kit.id}).startingInventory`,
-            message: `references unknown item "${item}" — define it in the item registry or fix the id`,
+            path: `${path}.${kit.kind}(${safeKitId}).startingInventory`,
+            message: `references unknown item "${sanitizeDiagnosticText(item)}" — define it in the item registry or fix the id`,
           });
         }
       }
@@ -868,7 +890,7 @@ export function validateGameContent(
         if (typeof rec.itemId === 'string' && !itemReg.has(rec.itemId)) {
           errors.push({
             path: `${path}.itemPlacements[${i}].itemId`,
-            message: `references unknown item "${rec.itemId}" — define it in the item registry or fix the id`,
+            message: `references unknown item "${sanitizeDiagnosticText(rec.itemId)}" — define it in the item registry or fix the id`,
           });
         }
       }
@@ -883,7 +905,7 @@ export function validateGameContent(
       if (isRecord(effect) && typeof effect.itemId === 'string' && !itemReg.has(effect.itemId)) {
         errors.push({
           path: `${path}.itemUseEffect[${i}].itemId`,
-          message: `references unknown item "${effect.itemId}" — define it in the item registry or fix the id`,
+          message: `references unknown item "${sanitizeDiagnosticText(effect.itemId)}" — define it in the item registry or fix the id`,
         });
       }
     }
@@ -892,6 +914,7 @@ export function validateGameContent(
     // shape modules' quest-core.ts already expects at apply time
     // (reward.type === 'item' && typeof reward.params.itemId === 'string').
     for (const quest of quests) {
+      const safeQuestId = sanitizeDiagnosticText(quest.id);
       const rewards = Array.isArray(quest.rewards) ? quest.rewards : [];
       for (let i = 0; i < rewards.length; i++) {
         const reward = rewards[i];
@@ -901,8 +924,8 @@ export function validateGameContent(
             : undefined;
         if (typeof itemId === 'string' && !itemReg.has(itemId)) {
           errors.push({
-            path: `${path}.quest(${quest.id}).rewards[${i}].params.itemId`,
-            message: `references unknown item "${itemId}" — define it in the item registry or fix the id`,
+            path: `${path}.quest(${safeQuestId}).rewards[${i}].params.itemId`,
+            message: `references unknown item "${sanitizeDiagnosticText(itemId)}" — define it in the item registry or fix the id`,
           });
         }
       }
@@ -911,10 +934,11 @@ export function validateGameContent(
 
   // ability.verb → verb registry; apply-status effects → status registry
   for (const ability of abilities) {
+    const safeAbilityId = sanitizeDiagnosticText(ability.id);
     if (verbReg && typeof ability.verb === 'string' && !verbReg.has(ability.verb)) {
       errors.push({
-        path: `${path}.ability(${ability.id}).verb`,
-        message: `references unknown verb "${ability.verb}" — declare it in the ruleset's verbs or fix the id`,
+        path: `${path}.ability(${safeAbilityId}).verb`,
+        message: `references unknown verb "${sanitizeDiagnosticText(ability.verb)}" — declare it in the ruleset's verbs or fix the id`,
       });
     }
 
@@ -926,8 +950,8 @@ export function validateGameContent(
           const statusId = effect.params?.statusId;
           if (typeof statusId === 'string' && !statusReg.has(statusId)) {
             errors.push({
-              path: `${path}.ability(${ability.id}).effects[${i}].params.statusId`,
-              message: `apply-status references unknown status "${statusId}" — define it in the status registry or fix the id`,
+              path: `${path}.ability(${safeAbilityId}).effects[${i}].params.statusId`,
+              message: `apply-status references unknown status "${sanitizeDiagnosticText(statusId)}" — define it in the status registry or fix the id`,
             });
           }
           // Timed StatusDefinition.duration is unread at apply time — the
@@ -938,9 +962,9 @@ export function validateGameContent(
             const def = statusById.get(statusId);
             if (def?.duration?.type === 'ticks') {
               errors.push({
-                path: `${path}.ability(${ability.id}).effects[${i}].params.duration`,
+                path: `${path}.ability(${safeAbilityId}).effects[${i}].params.duration`,
                 message:
-                  `apply-status on timed status "${statusId}" is missing params.duration ` +
+                  `apply-status on timed status "${sanitizeDiagnosticText(statusId)}" is missing params.duration ` +
                   `(definition is ${def.duration.value ?? '?'} ticks) — without it the status applies as permanent`,
               });
             }
@@ -961,8 +985,11 @@ function buildRegistry(
   explicit: string[] | undefined,
   fromPack: string[] | undefined,
 ): Set<string> | null {
-  if (explicit === undefined && fromPack === undefined) return null;
-  return new Set([...(explicit ?? []), ...(fromPack ?? [])]);
+  const validExplicit = Array.isArray(explicit)
+    ? explicit.filter((id): id is string => typeof id === 'string')
+    : undefined;
+  if (validExplicit === undefined && fromPack === undefined) return null;
+  return new Set([...(validExplicit ?? []), ...(fromPack ?? [])]);
 }
 
 function isKitRecord(v: unknown): v is { id: string; startingInventory?: string[] } {

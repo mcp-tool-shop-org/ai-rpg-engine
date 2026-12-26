@@ -417,6 +417,7 @@ export function loadContent(pack: ContentPack): LoadResult {
   if (allErrors.length === 0) {
     const refResult = validateRefs(pack);
     allErrors.push(...refResult.errors);
+    allAdvisories.push(...refResult.advisories);
   }
 
   const ok = allErrors.length === 0;

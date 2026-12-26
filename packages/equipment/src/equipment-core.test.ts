@@ -951,4 +951,56 @@ describe('F-5164895e: starting kits auto-wear on first loadout snapshot', () => 
     };
     expect(pkg.dependencies?.['@ai-rpg-engine/core']).toBe('^4.0.0');
   });
+
+  it('F-89112cd9: guards prototype lookups, non-finite resources, and reports auto-wear status apply errors', () => {
+    const hookErrors: Array<{ hook: string; entityId: string; itemId: string }> = [];
+    let failFirst = true;
+    const flakyApply: EquipmentStatusOps = {
+      registerDefinitions: registerStatusDefinitions,
+      apply: (entity, statusId, tick, opts, world) => {
+        if (failFirst) {
+          failFirst = false;
+          throw new Error('auto-wear-apply-boom');
+        }
+        return applyStatus(entity, statusId, tick, opts, world);
+      },
+      remove: removeStatus,
+    };
+
+    const engine = new Engine({
+      manifest,
+      seed: 7,
+      modules: [
+        statusCore,
+        createEquipmentCore({
+          catalog,
+          statuses: flakyApply,
+          onHookError: (info) =>
+            hookErrors.push({ hook: info.hook, entityId: info.entityId, itemId: info.itemId }),
+        }),
+      ],
+    });
+    engine.store.addZone({ id: 'arena', roomId: 'arena', name: 'Arena', tags: [], neighbors: [] });
+    engine.store.addEntity({
+      ...makePlayer(),
+      inventory: ['chapel-lantern', 'trident-and-net'],
+      resources: { hp: 20, maxHp: 20, stamina: Number.NaN },
+    });
+    engine.store.state.playerId = 'player';
+    engine.store.state.locationId = 'arena';
+
+    // Prototype property names do not match Object.prototype methods.
+    expect(getEntityLoadout(engine.world, 'toString')).toBeUndefined();
+    expect(getEntityLoadout(engine.world, 'constructor')).toBeUndefined();
+
+    ensureStartingLoadouts(engine.store.state);
+
+    // First sorted item ('chapel-lantern') failed apply and surfaced via onHookError;
+    // second item ('trident-and-net') still auto-wore cleanly.
+    expect(hookErrors).toEqual([
+      { hook: 'statuses.apply', entityId: 'player', itemId: 'chapel-lantern' },
+    ]);
+    expect(getEntityLoadout(engine.world, 'player')?.equipped.tool).toBeNull();
+    expect(getEntityLoadout(engine.world, 'player')?.equipped.weapon).toBe('trident-and-net');
+  });
 });

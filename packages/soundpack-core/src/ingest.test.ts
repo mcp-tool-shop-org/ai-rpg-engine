@@ -280,4 +280,28 @@ describe('ingestFilePack (F-2f138ec3)', () => {
     expect(fieldsRes.ingested).toBe(0);
     expect(fieldsRes.errors.length).toBeGreaterThan(0);
   });
+
+  it('rejects forbidden object key variants even with validate: false and uses a null-prototype hashes map (F-d549d960)', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'sp-ingest-proto-'));
+    await writeFile(join(dir, '__proto__'), wavBytes);
+    await writeFile(join(dir, 'constructor'), wavBytes);
+    await writeFile(join(dir, 'ok.wav'), wavBytes);
+
+    const manifest: SoundPackManifest = {
+      name: 'proto-pack',
+      version: '1.0.0',
+      description: 'proto test',
+      author: 'test',
+      entries: [fileEntry('proto_test', ['__proto__', 'constructor', 'ok.wav'])],
+    };
+
+    const store = new MemoryAssetStore();
+    const result = await ingestFilePack(dir, store, { manifest, validate: false });
+    expect(result.ingested).toBe(1);
+    expect(result.errors.some((e) => e.field === 'entries[0].variants[0]')).toBe(true);
+    expect(result.errors.some((e) => e.field === 'entries[0].variants[1]')).toBe(true);
+    const hashes = result.manifest.entries[0].hashes!;
+    expect(Object.getPrototypeOf(hashes)).toBeNull();
+    expect(hashes['ok.wav']).toMatch(/^[a-f0-9]{64}$/);
+  });
 });

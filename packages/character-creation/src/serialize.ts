@@ -81,7 +81,7 @@ function inspectSerializedBuild(json: string): InspectResult {
   const obj = parsed as Record<string, unknown>;
 
   for (const field of REQUIRED_FIELDS) {
-    if (!(field in obj)) {
+    if (!Object.hasOwn(obj, field)) {
       errors.push(`Missing required field: ${field}`);
     }
   }

@@ -215,15 +215,27 @@ describe('runProfile — validate subcommand', () => {
     expect(out.text()).not.toMatch(/✗|⚠|✓/);
   });
 
-  it('--json= of a valid profile is parseable JSON with ok:true', () => {
+  it('--json of a valid profile is parseable JSON with ok:true', () => {
     const file = writeFile('fighter.json', cleanProfile('fighter'));
     const out = capture();
-    const code = runProfile(['validate', file, '--json='], { log: out.log, error: out.log });
+    const code = runProfile(['validate', file, '--json'], { log: out.log, error: out.log });
     expect(code).toBe(0);
     const parsed = JSON.parse(out.text()) as { ok: boolean; errors: unknown[]; warnings: unknown[]; advisories: unknown[] };
     expect(parsed.ok).toBe(true);
     expect(parsed.errors).toEqual([]);
     expect(out.text()).not.toMatch(/✓/);
+  });
+
+  it('--json= and --json=false are rejected instead of silently enabling JSON (F-0aa43e96)', () => {
+    const file = writeFile('fighter.json', cleanProfile('fighter'));
+    for (const token of ['--json=', '--json=false', '--json=0', '--json=typo']) {
+      const out = capture();
+      const errOut = capture();
+      const code = runProfile(['validate', file, token], { log: out.log, error: errOut.log });
+      expect(code).toBe(1);
+      expect(out.text()).toBe('');
+      expect(errOut.text()).toContain('PROFILE_UNKNOWN_FLAG');
+    }
   });
 });
 

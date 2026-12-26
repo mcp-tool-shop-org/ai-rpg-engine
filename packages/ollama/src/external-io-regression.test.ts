@@ -1,13 +1,14 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { createServer } from 'node:http';
+import http, { createServer } from 'node:http';
 import https from 'node:https';
+import { EventEmitter } from 'node:events';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { applyConfirmed, withinRoot, withinRootReal, withinRootRealSync } from './apply-preview.js';
 import { resolveConfig } from './config.js';
-import { createClient, combineAbortSignals, formatModelsReport } from './client.js';
-import { isAllowedUrl, pinnedHttpFetch, readBodyWithByteCap } from './chat-webfetch.js';
+import { createClient, combineAbortSignals, formatModelsReport, MAX_NDJSON_LINE_CHARS } from './client.js';
+import { isAllowedUrl, pinnedHttpFetch, readBodyWithByteCap, webfetch } from './chat-webfetch.js';
 import { runCli, emit } from './cli.js';
 import { endSession, exportSession, loadSession, saveSession, createSession } from './session.js';
 import { resolveImportTarget } from './session-import.js';
@@ -791,6 +792,188 @@ describe('external-io wave-9 regressions (ollama)', () => {
       globalThis.fetch = realFetch;
       logSpy.mockRestore();
       errSpy.mockRestore();
+    }
+  });
+});
+
+describe('external-io wave-11 regressions (ollama)', () => {
+  it('F-c047d209: pinnedHttpFetch rejects invalid/1xx statuses via try/catch and drains null-body responses', async () => {
+    // 1) Status 0 and 1xx reject cleanly instead of throwing synchronously inside socket listener
+    for (const badStatus of [undefined, 100, 102, 600]) {
+      const destroySpy = vi.fn();
+      const resumeSpy = vi.fn();
+      const reqSpy = vi.spyOn(http, 'request').mockImplementation(((_opts: unknown, cb: unknown) => {
+        const req = new EventEmitter() as unknown as http.ClientRequest;
+        req.end = (() => {
+          const res = new EventEmitter() as unknown as http.IncomingMessage;
+          res.statusCode = badStatus;
+          res.statusMessage = 'Test';
+          res.headers = {};
+          res.destroy = destroySpy as unknown as typeof res.destroy;
+          res.resume = resumeSpy as unknown as typeof res.resume;
+          (cb as (r: http.IncomingMessage) => void)(res);
+          return req;
+        }) as typeof req.end;
+        return req;
+      }) as unknown as typeof http.request);
+      try {
+        await expect(
+          pinnedHttpFetch(
+            'http://example.com/',
+            { address: '93.184.216.34', family: 4 },
+            { headers: {} },
+          ),
+        ).rejects.toThrow(/Invalid HTTP response status/i);
+        expect(resumeSpy).toHaveBeenCalled();
+        expect(destroySpy).toHaveBeenCalled();
+      } finally {
+        reqSpy.mockRestore();
+      }
+    }
+
+    // 2) 204 null-body response calls res.resume() and resolves cleanly with null body
+    const resume204 = vi.fn();
+    const req204Spy = vi.spyOn(http, 'request').mockImplementation(((_opts: unknown, cb: unknown) => {
+      const req = new EventEmitter() as unknown as http.ClientRequest;
+      req.end = (() => {
+        const res = new EventEmitter() as unknown as http.IncomingMessage;
+        res.statusCode = 204;
+        res.statusMessage = 'No Content';
+        res.headers = {};
+        res.resume = resume204 as unknown as typeof res.resume;
+        (cb as (r: http.IncomingMessage) => void)(res);
+        return req;
+      }) as typeof req.end;
+      return req;
+    }) as unknown as typeof http.request);
+    try {
+      const response = await pinnedHttpFetch(
+        'http://example.com/',
+        { address: '93.184.216.34', family: 4 },
+        { headers: {} },
+      );
+      expect(response.status).toBe(204);
+      expect(response.body).toBeNull();
+      expect(resume204).toHaveBeenCalledTimes(1);
+    } finally {
+      req204Spy.mockRestore();
+    }
+  });
+
+  it('F-99c09a8e: webfetch rejects non-text Content-Type, matches uppercase HTML, and sanitizes invalid Location', async () => {
+    const realFetch = globalThis.fetch;
+    const enc = new TextEncoder();
+    try {
+      // 1) Binary Content-Type is rejected and body is cancelled
+      const cancelSpy = vi.fn().mockResolvedValue(undefined);
+      globalThis.fetch = vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        headers: new Headers({ 'content-type': 'image/png', 'content-length': '16' }),
+        body: { cancel: cancelSpy },
+      })) as unknown as typeof fetch;
+      const binRes = await webfetch('https://93.184.216.34/pic.png');
+      expect(binRes.ok).toBe(false);
+      expect(binRes.error).toMatch(/Unsupported Content-Type/i);
+      expect(cancelSpy).toHaveBeenCalledTimes(1);
+
+      // 2) Uppercase TEXT/HTML triggers title extraction and tag stripping
+      const html = '<HTML><HEAD><TITLE>Vault Spec</TITLE></HEAD><BODY><SCRIPT>evil()</SCRIPT><P>Clean text</P></BODY></HTML>';
+      const htmlBytes = enc.encode(html);
+      globalThis.fetch = vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        headers: new Headers({
+          'content-type': 'TEXT/HTML; charset=UTF-8',
+          'content-length': String(htmlBytes.byteLength),
+        }),
+        body: new ReadableStream({
+          start(c) {
+            c.enqueue(htmlBytes);
+            c.close();
+          },
+        }),
+      })) as unknown as typeof fetch;
+      const htmlRes = await webfetch('https://93.184.216.34/doc');
+      expect(htmlRes.ok).toBe(true);
+      expect(htmlRes.title).toBe('Vault Spec');
+      expect(htmlRes.content).toBe('Vault Spec Clean text');
+      expect(htmlRes.content).not.toContain('evil()');
+
+      // 3) Invalid redirect Location strips control chars and redacts query secrets
+      globalThis.fetch = vi.fn(async () => ({
+        ok: false,
+        status: 302,
+        statusText: 'Found',
+        headers: new Headers({ location: 'http://[::1\x1b[31m?token=supersecret' }),
+        body: null,
+      })) as unknown as typeof fetch;
+      const badLocRes = await webfetch('https://93.184.216.34/redir');
+      expect(badLocRes.ok).toBe(false);
+      expect(badLocRes.error).toMatch(/Invalid redirect Location/i);
+      expect(badLocRes.error).not.toContain('\x1b[');
+      expect(badLocRes.error).not.toContain('supersecret');
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it('F-e928a80d: loadTranscript returns null for non-object header and skips non-object message lines', async () => {
+    const root = makeTemp();
+    const nullHeaderPath = join(root, 'null-header.jsonl');
+    writeFileSync(nullHeaderPath, 'null\n{"role":"user","content":"hi","timestamp":"2026-01-01"}\n', 'utf-8');
+    expect(await loadTranscript(nullHeaderPath, root)).toBeNull();
+
+    const arrayHeaderPath = join(root, 'arr-header.jsonl');
+    writeFileSync(arrayHeaderPath, '[]\n', 'utf-8');
+    expect(await loadTranscript(arrayHeaderPath, root)).toBeNull();
+
+    const mixedPath = join(root, 'mixed.jsonl');
+    writeFileSync(
+      mixedPath,
+      [
+        JSON.stringify({ _type: 'transcript', sessionName: 'alpha', startedAt: '2026-01-01T00:00:00Z' }),
+        'null',
+        '42',
+        '["not","an","object"]',
+        JSON.stringify({ role: 'user', content: 'kept', timestamp: '2026-01-01T00:00:01Z' }),
+      ].join('\n') + '\n',
+      'utf-8',
+    );
+    const loaded = await loadTranscript(mixedPath, root);
+    expect(loaded).not.toBeNull();
+    expect(loaded!.sessionName).toBe('alpha');
+    expect(loaded!.messages).toHaveLength(1);
+    expect(loaded!.messages[0].content).toBe('kept');
+  });
+
+  it('F-40afcced: streamNdjsonBody reports MAX_NDJSON_LINE_CHARS when a single NDJSON line exceeds 65536 chars', async () => {
+    const realFetch = globalThis.fetch;
+    const enc = new TextEncoder();
+    const oversizedLine = enc.encode('{"response":"' + 'x'.repeat(MAX_NDJSON_LINE_CHARS + 100));
+    try {
+      globalThis.fetch = vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'application/x-ndjson' }),
+        body: new ReadableStream({
+          start(c) {
+            c.enqueue(oversizedLine);
+            c.close();
+          },
+        }),
+      })) as unknown as typeof fetch;
+      const client = createClient(resolveConfig({ baseUrl: 'http://127.0.0.1:11434', maxAttempts: 1 }));
+      const res = await client.generate({ system: 's', prompt: 'p' });
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error).toContain(String(MAX_NDJSON_LINE_CHARS));
+        expect(res.error).not.toContain('8388608');
+      }
+    } finally {
+      globalThis.fetch = realFetch;
     }
   });
 });

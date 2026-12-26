@@ -857,4 +857,52 @@ describe('Wave 4 refs hardening', () => {
       dupItemCheck.errors.filter((e) => e.message.includes('ghost-blade')),
     ).toHaveLength(1);
   });
+
+  it('F-f67fc009: buildRegistry guards non-array registries fields and null registries without throwing TypeError', () => {
+    expect(() =>
+      validateGameContent(
+        { statuses: [] },
+        { statusIds: 42 as unknown as string[], itemIds: 'nope' as unknown as string[] },
+      ),
+    ).not.toThrow();
+    const r = validateGameContent(
+      { statuses: [] },
+      { statusIds: 42 as unknown as string[] },
+    );
+    expect(r.ok).toBe(true);
+
+    expect(() =>
+      validateGameContent(
+        { zones: [{ id: 'z1', name: 'Z1' }] },
+        null as unknown as { statusIds?: string[] },
+      ),
+    ).not.toThrow();
+  });
+
+  it('F-e06ded62: sanitizes ANSI/control sequences in untrusted IDs across validateRefs() and validateGameContent()', () => {
+    const dirtyZone = 'z\x1b[31m\nbad';
+    const dirtyMissing = 'm\x1b[32m\nmissing';
+    const r = validateGameContent(
+      {
+        zones: [
+          { id: dirtyZone, name: 'Bad', neighbors: [dirtyMissing] },
+          { id: dirtyZone, name: 'Dup', neighbors: [] },
+        ],
+        entities: [
+          { id: 'e\x1b[33m\n1', type: 'npc', name: 'E', startingStatuses: ['s\x1b[34m\nmissing'] },
+        ],
+        statuses: [{ id: 'real-status', name: 'Real', tags: [], stacking: 'replace' }],
+      },
+    );
+    expect(r.ok).toBe(false);
+    for (const err of [...r.errors, ...r.advisories]) {
+      expect(err.path).not.toContain('\x1b');
+      expect(err.path).not.toContain('\n');
+      expect(err.message).not.toContain('\x1b');
+      expect(err.message).not.toContain('\n');
+    }
+    expect(r.errors.some((e) => e.path.includes('z\\x1b[31m\\nbad'))).toBe(true);
+    expect(r.errors.some((e) => e.message.includes('m\\x1b[32m\\nmissing'))).toBe(true);
+    expect(r.errors.some((e) => e.message.includes('s\\x1b[34m\\nmissing'))).toBe(true);
+  });
 });

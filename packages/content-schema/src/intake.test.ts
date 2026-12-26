@@ -2369,5 +2369,60 @@ describe('Wave 2 intake hardening — F-12cef80e, F-15abf76a, F-72ad1409, F-73ec
       expect(e.message).not.toContain('\n');
     }
   });
+
+  it('F-98e0793d: skips channel.apply() when channel.validate() returns blocking errors even under atomic: false', () => {
+    const engine = bootEngine();
+    let districtsApplyCalls = 0;
+    let hazardsApplyCalls = 0;
+    const r = applyContentPack(
+      engine,
+      {
+        districts: [{ id: 'd1', name: 'Bad District', zoneIds: [], tags: [] }],
+        hazardDefinitions: [{ id: 'h1', trigger: 'enter', effects: [] }],
+      },
+      {
+        atomic: false,
+        channels: [
+          {
+            key: 'districts',
+            validate: () => [{ path: 'districts[0]', message: 'bad district' }],
+            apply: () => {
+              districtsApplyCalls++;
+              return { applied: 1 };
+            },
+          },
+          {
+            key: 'hazardDefinitions',
+            validate: () => [],
+            apply: () => {
+              hazardsApplyCalls++;
+              return { applied: 1 };
+            },
+          },
+        ],
+      },
+    );
+    expect(r.ok).toBe(false);
+    expect(r.errors.some((e) => e.path === 'districts[0]' && e.message === 'bad district')).toBe(true);
+    expect(districtsApplyCalls).toBe(0);
+    expect(hazardsApplyCalls).toBe(1);
+    expect(r.applied.hazardDefinitions).toBe(1);
+    expect(r.applied.districts).toBeUndefined();
+  });
+
+  it('F-3603ce56: extractSessionContent rejects manifests with empty or whitespace-only title', () => {
+    const emptyTitle = extractSessionContent({
+      manifest: {
+        id: 'pack-1',
+        title: '   ',
+        version: '1.0.0',
+        engineVersion: '>=4.0.0 <5.0.0',
+        ruleset: 'r',
+        modules: [],
+      } as unknown as ContentPack['manifest'],
+    });
+    expect(emptyTitle.manifest).toBeUndefined();
+    expect(emptyTitle.advisories.some((a) => a.path === 'pack.manifest')).toBe(true);
+  });
 });
 

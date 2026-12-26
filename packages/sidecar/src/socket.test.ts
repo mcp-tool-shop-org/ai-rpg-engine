@@ -988,5 +988,43 @@ describe('Security & transport hardening (F-a54b2d42, F-7817da65, F-0114f42c, F-
       connectSpy.mockRestore();
     }
   }, 12000);
+
+  it('drops TCP socket immediately on 16+ digit Content-Length header on both server and client (F-efbbeb4c)', async () => {
+    // 1. Server drops hostile client sending 16-digit Content-Length
+    const serverErrors: string[] = [];
+    const disconnects: number[] = [];
+    const h = startSocketServer(
+      { engine: stubEngine() as never, engineVersion: '4.1.1-test', port: 0, maxConnections: 1 },
+      {
+        onFramingError: (d) => serverErrors.push(d),
+        onDisconnect: (idx) => disconnects.push(idx),
+      },
+    );
+    opened.push(h);
+    const port = await ready(h);
+    const hostile = await connect(port);
+    hostile.socket.write('Content-Length: 9999999999999999\r\n\r\nbody-bytes');
+    await waitUntil(() => disconnects.includes(1), 'server disconnected on 16-digit Content-Length');
+    expect(serverErrors.some((d) => d.includes('bad-length'))).toBe(true);
+
+    // 2. Client drops hostile server sending 16-digit Content-Length
+    const rawServer = net.createServer((sock) => {
+      sock.write('Content-Length: 9999999999999999\r\n\r\nbody-bytes');
+    });
+    await new Promise<void>((resolve) => rawServer.listen(0, '127.0.0.1', resolve));
+    const rawPort = (rawServer.address() as net.AddressInfo).port;
+    const clientErrors: string[] = [];
+    let conn: Awaited<ReturnType<typeof connectSocketClient>> | undefined;
+    try {
+      conn = await connectSocketClient(rawPort, '127.0.0.1', {
+        onFramingError: (d) => clientErrors.push(d),
+      });
+      await waitUntil(() => conn!.client.isClosed && conn!.socket.destroyed, 'client closed on 16-digit header');
+      expect(clientErrors.some((d) => d.includes('bad-length'))).toBe(true);
+    } finally {
+      conn?.close();
+      await new Promise<void>((resolve) => rawServer.close(() => resolve()));
+    }
+  }, 12000);
 });
 

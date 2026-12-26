@@ -560,5 +560,149 @@ describe('SidecarClient resilience (F-304e8b20, F-7610d24e, F-a88a6267, F-3fdd4c
       message: expect.stringContaining('refused: maxConnections reached'),
     });
   });
+
+  it('catches StateDigestError in noteHash(), routes ingestResult errors to reject(), and guards non-array tick.delta (F-ca91d74a)', async () => {
+    const warnings: string[] = [];
+    const staleReports: Array<{ tick: number; expected: string; actual: string; kind?: string; code?: string }> = [];
+    const { client, replyWith } = loopback({
+      onWarning: (w) => warnings.push(w),
+      onStale: (r) => staleReports.push(r),
+    });
+    const hash = stateHash(world);
+    const delta = snapshotDelta(world);
+    replyWith((msg) => {
+      if (msg.method === METHODS.INITIALIZE) {
+        return {
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: {
+            serverName: 'test',
+            engineVersion: '4.1.1-test',
+            digest_spec_version: 2,
+            capabilities: { preview: true, hashes: true, replay: true, snapshot: true, canonicalHashes: true },
+            tick: 0,
+          },
+        };
+      }
+      if (msg.method === METHODS.SNAPSHOT) {
+        return {
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: { tick: 0, hash, snapshotSeq: 1, delta },
+        };
+      }
+      if (msg.method === METHODS.SUBMIT_ACTION) {
+        // Introduces a non-ASCII key so canonicalStateHash throws StateDigestError(NON_ASCII_KEY)
+        return {
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: {
+            tick: 1,
+            hash: 'h1',
+            canonicalHash: '00000000000000000000000000000000',
+            snapshotSeq: 1,
+            events: [],
+            delta: [{ op: 'set', path: ['café'], value: 1 }],
+          },
+        };
+      }
+      return undefined;
+    });
+
+    await client.initialize({ notifications: false, hashes: false, canonicalHashes: true });
+    await client.snapshot();
+
+    // Must settle cleanly (not hang or throw out of handle()) and report canonical_error
+    await expect(client.request(METHODS.SUBMIT_ACTION, { verb: 'look' })).resolves.toMatchObject({ tick: 1 });
+    expect(staleReports).toHaveLength(1);
+    expect(staleReports[0]).toMatchObject({
+      tick: 1,
+      expected: '00000000000000000000000000000000',
+      actual: '',
+      kind: 'canonical_error',
+      code: 'NON_ASCII_KEY',
+    });
+    expect(warnings.some((w) => w.includes('NON_ASCII_KEY'))).toBe(true);
+
+    // If a host callback inside ingestResult throws, request() rejects instead of hanging forever
+    const throwingSent: RpcMessage[] = [];
+    const throwingClient = new SidecarClient(
+      (msg) => {
+        throwingSent.push(msg);
+        if (msg.method === METHODS.INITIALIZE) throwingClient.handle(initOk(msg));
+        if (msg.method === METHODS.SNAPSHOT) {
+          throwingClient.handle({ jsonrpc: '2.0', id: msg.id, result: { tick: 0, hash, snapshotSeq: 1, delta } });
+        }
+      },
+      undefined,
+      {
+        onStale: () => {
+          throw new Error('host onStale blew up');
+        },
+      },
+    );
+    await throwingClient.initialize({ notifications: false, hashes: true });
+    await throwingClient.snapshot();
+    const pendingAct = throwingClient.request(METHODS.SUBMIT_ACTION, { verb: 'look' });
+    const actId = throwingSent.at(-1)!.id;
+    expect(() =>
+      throwingClient.handle({
+        jsonrpc: '2.0',
+        id: actId,
+        result: { tick: 2, hash: 'mismatch', snapshotSeq: 1, events: [], delta: [] },
+      }),
+    ).not.toThrow();
+    await expect(pendingAct).rejects.toThrow(/host onStale blew up/);
+
+    // applyTick() must guard non-array tick.delta and never throw out of handle()
+    const tickWarnings: string[] = [];
+    const { client: tickClient, replyWith: tickReply } = loopback({
+      onWarning: (w) => tickWarnings.push(w),
+    });
+    tickReply((msg) => {
+      if (msg.method === METHODS.INITIALIZE) {
+        return {
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: {
+            serverName: 'test',
+            engineVersion: '4.1.1-test',
+            digest_spec_version: 2,
+            capabilities: { preview: true, hashes: true, replay: true, snapshot: true, canonicalHashes: true },
+            tick: 0,
+          },
+        };
+      }
+      if (msg.method === METHODS.SNAPSHOT) {
+        return { jsonrpc: '2.0', id: msg.id, result: { tick: 0, hash, snapshotSeq: 1, delta } };
+      }
+      return undefined;
+    });
+    await tickClient.initialize({ notifications: true, hashes: false, canonicalHashes: true });
+    await tickClient.snapshot();
+    expect(() =>
+      tickClient.handle({
+        jsonrpc: '2.0',
+        method: NOTIFICATIONS.TICK,
+        params: { tick: 2, hash: 'h2', snapshotSeq: 1, events: [], delta: 'not-an-array' },
+      }),
+    ).not.toThrow();
+    expect(() =>
+      tickClient.handle({
+        jsonrpc: '2.0',
+        method: NOTIFICATIONS.TICK,
+        params: {
+          tick: 3,
+          hash: 'h3',
+          canonicalHash: '11111111111111111111111111111111',
+          snapshotSeq: 1,
+          events: [],
+          delta: [{ op: 'set', path: ['café'], value: 2 }],
+        },
+      }),
+    ).not.toThrow();
+    expect(tickClient.stalenessReports.some((r) => r.kind === 'canonical_error' && r.code === 'NON_ASCII_KEY')).toBe(true);
+    expect(tickWarnings.some((w) => w.includes('NON_ASCII_KEY'))).toBe(true);
+  });
 });
 

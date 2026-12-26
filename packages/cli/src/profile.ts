@@ -29,6 +29,7 @@ import { sanitizeDiagnosticText } from '@ai-rpg-engine/content-schema';
 import { buildProfile, validateProfileSet, type Profile } from '@ai-rpg-engine/modules';
 import { applyGlyphPunctuation, glyphsFor } from '@ai-rpg-engine/terminal-ui';
 import { CLI_JSON_FILE_MAX_BYTES, readBoundedRegularFileSync } from './bounded-read.js';
+import { parseJsonFlag } from './cli-flags.js';
 
 /** Injectable output sink (defaults to console) so tests can capture lines. */
 export interface ProfileCliDeps {
@@ -40,10 +41,6 @@ const defaultDeps: ProfileCliDeps = {
   log: (m) => console.log(m),
   error: (m) => console.error(m),
 };
-
-function wantsJsonFlag(args: string[]): boolean {
-  return args.includes('--json') || args.some((a) => a.startsWith('--json='));
-}
 
 function printProfileHelp(log: (msg: string) => void): void {
   log('Usage: ai-rpg-engine profile <subcommand>');
@@ -59,7 +56,7 @@ function printProfileHelp(log: (msg: string) => void): void {
   log('');
   log('Options (validate):');
   log('  --json            print one JSON object {ok, errors, warnings, advisories}');
-  log('                    (--json and --json= are both accepted; not used by scaffold)');
+  log('                    (not used by scaffold)');
   log('');
   log('Options (all):');
   log('  --ascii, --plain  emit 7-bit ASCII glyphs (also ASCII_ONLY=1 or TERM=dumb)');
@@ -179,10 +176,10 @@ function checkProfileShape(value: unknown, label: string): string[] {
     return problems;
   }
 
-  if (typeof value.id !== 'string' || value.id.length === 0) {
+  if (typeof value.id !== 'string' || value.id.trim().length === 0) {
     problems.push(`${label}.id: must be a non-empty string`);
   }
-  if (typeof value.name !== 'string' || value.name.length === 0) {
+  if (typeof value.name !== 'string' || value.name.trim().length === 0) {
     problems.push(`${label}.name: must be a non-empty string`);
   }
 
@@ -192,7 +189,7 @@ function checkProfileShape(value: unknown, label: string): string[] {
   } else {
     for (const role of ['attack', 'precision', 'resolve'] as const) {
       const stat = sm[role];
-      if (typeof stat !== 'string' || stat.length === 0) {
+      if (typeof stat !== 'string' || stat.trim().length === 0) {
         problems.push(`${label}.statMapping.${role}: must be a non-empty stat name`);
       }
     }
@@ -226,17 +223,25 @@ function runProfileValidate(
   deps: ProfileCliDeps,
   glyphOpts?: { ascii?: boolean },
 ): number {
-  const json = wantsJsonFlag(args);
+  const jsonFlag = parseJsonFlag(args);
+  const json = jsonFlag.ok && jsonFlag.json;
   const g = glyphsFor(glyphOpts);
   const sanitizeHuman = (msg: string) =>
     applyGlyphPunctuation(sanitizeDiagnosticText(msg, 1024), glyphOpts);
   const log = json ? deps.log : (msg: string) => deps.log(sanitizeHuman(msg));
   const error = (msg: string) => deps.error(sanitizeHuman(msg));
 
+  if (!jsonFlag.ok) {
+    error(`${g.errorMark} [PROFILE_UNKNOWN_FLAG] Unknown flag "${jsonFlag.token}".`);
+    error('  Hint: --json is a boolean flag and does not take a value.');
+    printProfileHelp(error);
+    return 1;
+  }
+
   // Reject unknown flags (F-a03e7911)
   for (const arg of args) {
     if (!arg.startsWith('-')) continue;
-    if (arg === '--json' || arg.startsWith('--json=') || arg === '--ascii' || arg === '--plain') continue;
+    if (arg === '--json' || arg === '--ascii' || arg === '--plain') continue;
     if (json) {
       emitProfileJson(log, {
         ok: false,
@@ -365,7 +370,7 @@ function runProfileValidate(
   // shape problems at once (mirrors the validators' report-everything discipline).
   const shapeProblems: string[] = [];
   candidates.forEach((candidate, i) => {
-    const id = isObj(candidate) && typeof candidate.id === 'string' && candidate.id.length > 0
+    const id = isObj(candidate) && typeof candidate.id === 'string' && candidate.id.trim().length > 0
       ? candidate.id
       : `#${i}`;
     shapeProblems.push(...checkProfileShape(candidate, `Profile[${id}]`));

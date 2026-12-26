@@ -202,4 +202,41 @@ describe('validateBuild', () => {
     expect(r.finalStats.wis).toBe(1); // clamped to ruleset min 1
     expect(r.finalResources.maxHp).toBe(r.finalResources.hp);
   });
+
+  it('F-7f3ecf4d: handles non-string name and ignores non-finite or prototype-key trait effects', () => {
+    const nonStringName = { ...validBuild, name: 123 as unknown as string };
+    const r1 = validateBuild(nonStringName, testCatalog, testRuleset);
+    expect(r1.ok).toBe(false);
+    expect(r1.errors).toContain('Character name is required');
+
+    const badTraitCatalog = {
+      ...testCatalog,
+      traits: [
+        ...testCatalog.traits,
+        {
+          id: 'glitch-trait',
+          name: 'Glitch',
+          description: 'Malformed effects',
+          category: 'perk' as const,
+          effects: [
+            { type: 'stat-modifier' as const, stat: 'str', amount: Number.NaN },
+            { type: 'stat-modifier' as const, stat: 'toString', amount: 5 },
+            { type: 'resource-modifier' as const, resource: 'hp', amount: Number.POSITIVE_INFINITY },
+            { type: 'faction-modifier' as const, faction: 'guild', amount: Number.NaN },
+            { type: 'faction-modifier' as const, faction: '__proto__', amount: 10 },
+          ],
+        },
+      ],
+    };
+    const r2 = validateBuild(
+      { ...validBuild, traitIds: ['cursed', 'glitch-trait'] },
+      badTraitCatalog,
+      testRuleset,
+    );
+    expect(r2.ok).toBe(true);
+    expect(Number.isFinite(r2.finalStats.str)).toBe(true);
+    expect(Number.isFinite(r2.finalResources.hp)).toBe(true);
+    expect(r2.resolvedRelations.guild).toBeUndefined();
+    expect(Object.hasOwn(r2.resolvedRelations, '__proto__')).toBe(false);
+  });
 });

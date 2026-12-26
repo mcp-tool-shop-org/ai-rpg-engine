@@ -93,7 +93,13 @@ const CONTENT_LENGTH_PREFIX = 'content-length:';
 
 type ParsedHeader =
   | { ok: true; length: number }
-  | { ok: false; kind: 'malformed-header' | 'bad-length'; detail: string; oversizeLength?: number };
+  | {
+      ok: false;
+      kind: 'malformed-header' | 'bad-length';
+      detail: string;
+      oversizeLength?: number;
+      oversizeBody?: boolean;
+    };
 
 function parseContentLength(header: string): ParsedHeader {
   const lines = header.split('\r\n');
@@ -122,15 +128,18 @@ function parseContentLength(header: string): ParsedHeader {
         ok: false,
         kind: 'bad-length',
         detail: `Content-Length ${rawDigits} is out of range`,
+        oversizeLength: Number.MAX_SAFE_INTEGER,
+        oversizeBody: true,
       };
     }
     const length = Number(normalizedDigits);
     if (!Number.isSafeInteger(length) || length < 0 || length > MAX_MESSAGE_BYTES) {
+      const oversize = Number.isSafeInteger(length) && length > MAX_MESSAGE_BYTES;
       return {
         ok: false,
         kind: 'bad-length',
         detail: `Content-Length ${rawDigits} is out of range`,
-        oversizeLength: Number.isSafeInteger(length) && length > MAX_MESSAGE_BYTES ? length : undefined,
+        ...(oversize ? { oversizeLength: length, oversizeBody: true } : {}),
       };
     }
     found = length;
@@ -363,7 +372,7 @@ export class MessageReader {
         const header = headerBuf.subarray(0, headerEnd).toString('utf-8');
         const parsedHeader = parseContentLength(header);
         if (!parsedHeader.ok) {
-          const oversizeBody = parsedHeader.oversizeLength !== undefined;
+          const oversizeBody = Boolean(parsedHeader.oversizeBody) || parsedHeader.oversizeLength !== undefined;
           this.onError({
             kind: parsedHeader.kind,
             detail: parsedHeader.detail,

@@ -128,4 +128,17 @@ describe('F-c53b68ee — GDScript kit is awaitable and watches transport livenes
     expect(src).toContain('last_tick = -1');
     expect(src).toContain('last_hash = ""');
   });
+
+  it('disconnects on oversize bad-length/16+ digit headers and includes last_close_reason in _fail_pending (F-4e172890, F-efbbeb4c, F-ea20ba5f)', () => {
+    const framingSrc = readFileSync(join(kitDir, 'framing.gd'), 'utf8');
+    expect(framingSrc).toContain('var last_error_oversize_body: bool = false');
+    expect(framingSrc).toContain('"oversize_body": true');
+    expect(framingSrc).toContain('"oversize_length": 9007199254740991');
+    expect(framingSrc).toContain('last_error_oversize_body = is_oversize_body');
+
+    expect(src).toContain('elif framing.last_error_oversize_body:');
+    expect(src).toContain('func _session_closed_message() -> String:');
+    expect(src).toContain('return "session is closed: %s" % last_close_reason');
+    expect(src).toContain('var message := _session_closed_message()');
+  });
 });

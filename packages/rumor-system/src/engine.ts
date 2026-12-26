@@ -100,14 +100,22 @@ export class RumorEngine {
   }
 
   constructor(config?: RumorEngineConfig) {
-    this.maxHops = config?.maxHops ?? DEFAULT_CONFIG.maxHops;
-    this.confidenceDecayPerHop = config?.confidenceDecayPerHop ?? DEFAULT_CONFIG.confidenceDecayPerHop;
-    this.fadingThreshold = config?.fadingThreshold ?? DEFAULT_CONFIG.fadingThreshold;
-    this.deathThreshold = config?.deathThreshold ?? DEFAULT_CONFIG.deathThreshold;
-    this.maxDeadRumors = Math.max(0, config?.maxDeadRumors ?? DEFAULT_CONFIG.maxDeadRumors);
+    const finiteOr = (value: number | undefined, fallback: number): number =>
+      typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+    this.maxHops = Math.max(0, finiteOr(config?.maxHops, DEFAULT_CONFIG.maxHops));
+    this.confidenceDecayPerHop = Math.max(
+      0,
+      finiteOr(config?.confidenceDecayPerHop, DEFAULT_CONFIG.confidenceDecayPerHop),
+    );
+    this.fadingThreshold = finiteOr(config?.fadingThreshold, DEFAULT_CONFIG.fadingThreshold);
+    this.deathThreshold = finiteOr(config?.deathThreshold, DEFAULT_CONFIG.deathThreshold);
+    this.maxDeadRumors = Math.max(0, finiteOr(config?.maxDeadRumors, DEFAULT_CONFIG.maxDeadRumors));
     // No DEFAULT_CONFIG entry: omitted stays undefined so stances never
     // decay unless a caller opts in (F-16e227f2).
-    this.stanceFadeTicks = config?.stanceFadeTicks;
+    this.stanceFadeTicks =
+      typeof config?.stanceFadeTicks === 'number' && Number.isFinite(config.stanceFadeTicks)
+        ? config.stanceFadeTicks
+        : undefined;
     this.mutations = config?.mutations ?? DEFAULT_MUTATIONS;
   }
 
@@ -569,10 +577,10 @@ export class RumorEngine {
     input: Rumor[] | EngineSnapshot,
     config?: RumorEngineConfig,
   ): DeserializeResult {
-    const { rumors, stances } = unwrapSnapshot(input);
+    const warnings: DeserializeWarning[] = [];
+    const { rumors, stances } = unwrapSnapshot(input, warnings);
 
     const engine = new RumorEngine(config);
-    const warnings: DeserializeWarning[] = [];
     let restored = 0;
     let maxNum = 0;
 
@@ -629,12 +637,25 @@ function describeType(value: unknown): string {
   return typeof value;
 }
 
-function unwrapSnapshot(input: unknown): { rumors: Rumor[]; stances: StanceRecord[] } {
+function unwrapSnapshot(
+  input: unknown,
+  warnings: DeserializeWarning[],
+): { rumors: Rumor[]; stances: StanceRecord[] } {
   if (Array.isArray(input)) return { rumors: input, stances: [] };
   if (input !== null && typeof input === 'object' && Array.isArray((input as EngineSnapshot).rumors)) {
-    const stances = Array.isArray((input as EngineSnapshot).stances)
-      ? (input as EngineSnapshot).stances
-      : [];
+    const rawStances = (input as { stances?: unknown }).stances;
+    let stances: StanceRecord[];
+    if (rawStances === undefined) {
+      stances = [];
+    } else if (Array.isArray(rawStances)) {
+      stances = rawStances as StanceRecord[];
+    } else {
+      warnings.push({
+        field: 'stances',
+        message: `ignored malformed stances: expected an array, got ${describeType(rawStances)}`,
+      });
+      stances = [];
+    }
     return { rumors: (input as EngineSnapshot).rumors, stances };
   }
   throw new Error(
@@ -657,7 +678,13 @@ function restoreStances(
       });
       continue;
     }
-    if (!engine.get(entry.rumorId)) continue;
+    if (!engine.get(entry.rumorId)) {
+      warnings.push({
+        field: `stances[${i}].rumorId`,
+        message: `skipped stance for unknown or skipped rumor "${entry.rumorId}"`,
+      });
+      continue;
+    }
     engine.setStance(entry.entityId, entry.rumorId, entry.stance, entry.tick);
   }
 }

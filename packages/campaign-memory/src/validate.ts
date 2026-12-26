@@ -50,7 +50,7 @@ function requireFiniteNonNegative(errors: ValidationError[], field: string, valu
 
 export function validateCampaignRecord(record: unknown): ValidationError[] {
   const errors: ValidationError[] = [];
-  if (!record || typeof record !== 'object') {
+  if (!record || typeof record !== 'object' || Array.isArray(record)) {
     return [{ field: 'root', message: 'must be an object' }];
   }
   const r = record as Record<string, unknown>;
@@ -89,7 +89,7 @@ export function validateCampaignRecord(record: unknown): ValidationError[] {
 
 export function validateRelationshipAxes(axes: unknown): ValidationError[] {
   const errors: ValidationError[] = [];
-  if (!axes || typeof axes !== 'object') {
+  if (!axes || typeof axes !== 'object' || Array.isArray(axes)) {
     return [{ field: 'root', message: 'must be an object' }];
   }
   const a = axes as Record<string, unknown>;
@@ -104,7 +104,7 @@ export function validateRelationshipAxes(axes: unknown): ValidationError[] {
 
 export function validateMemoryFragment(fragment: unknown): ValidationError[] {
   const errors: ValidationError[] = [];
-  if (!fragment || typeof fragment !== 'object') {
+  if (!fragment || typeof fragment !== 'object' || Array.isArray(fragment)) {
     return [{ field: 'root', message: 'must be an object' }];
   }
   const f = fragment as Record<string, unknown>;

@@ -25,7 +25,10 @@ export class NpcMemoryBank {
 
   constructor(entityId: string, config?: CampaignMemoryConfig) {
     this.config = { ...DEFAULT_CONFIG, ...config };
-    this.state = { entityId, subjects: {} };
+    this.state = {
+      entityId,
+      subjects: Object.create(null) as Record<string, NpcMemoryEntry>,
+    };
   }
 
   /** Get the entity ID this memory bank belongs to */
@@ -77,7 +80,9 @@ export class NpcMemoryBank {
 
   /** Get relationship with a specific entity */
   getRelationship(subjectId: string): RelationshipAxes {
-    const entry = this.state.subjects[subjectId];
+    const entry = Object.hasOwn(this.state.subjects, subjectId)
+      ? this.state.subjects[subjectId]
+      : undefined;
     if (!entry) return createDefaultRelationship();
     return { ...entry.relationship };
   }
@@ -113,7 +118,9 @@ export class NpcMemoryBank {
     let results: MemoryFragment[] = [];
 
     if (query.aboutEntity) {
-      const entry = this.state.subjects[query.aboutEntity];
+      const entry = Object.hasOwn(this.state.subjects, query.aboutEntity)
+        ? this.state.subjects[query.aboutEntity]
+        : undefined;
       if (!entry) return [];
       results = [...entry.memories];
     } else {
@@ -141,7 +148,9 @@ export class NpcMemoryBank {
 
   /** Get the most salient memory about someone (cloned so callers cannot mutate internal state, F-0a380aca). */
   strongestMemory(subjectId: string): MemoryFragment | undefined {
-    const entry = this.state.subjects[subjectId];
+    const entry = Object.hasOwn(this.state.subjects, subjectId)
+      ? this.state.subjects[subjectId]
+      : undefined;
     if (!entry || entry.memories.length === 0) return undefined;
 
     let strongest = entry.memories[0];
@@ -202,7 +211,9 @@ export class NpcMemoryBank {
 
   /** Get the full memory entry for a subject */
   getEntry(subjectId: string): NpcMemoryEntry | undefined {
-    const entry = this.state.subjects[subjectId];
+    const entry = Object.hasOwn(this.state.subjects, subjectId)
+      ? this.state.subjects[subjectId]
+      : undefined;
     if (!entry) return undefined;
     return {
       ...entry,
@@ -273,10 +284,16 @@ export class NpcMemoryBank {
     const bank = new NpcMemoryBank(state.entityId, config);
     // Store WITHOUT the version stamp — the runtime state has no use for it,
     // and serialize() re-stamps the current version (which also upgrades
-    // legacy saves on their next write).
+    // legacy saves on their next write). Use a null-prototype map so own keys
+    // such as '__proto__', 'constructor', or 'toString' never walk Object.prototype (F-27c8f567).
+    const parsedSubjects = JSON.parse(JSON.stringify(subjects)) as Record<string, NpcMemoryEntry>;
+    const cleanSubjects = Object.create(null) as Record<string, NpcMemoryEntry>;
+    for (const key of Object.keys(parsedSubjects)) {
+      cleanSubjects[key] = parsedSubjects[key];
+    }
     bank.state = {
       entityId: state.entityId,
-      subjects: JSON.parse(JSON.stringify(subjects)),
+      subjects: cleanSubjects,
     };
     return bank;
   }
@@ -284,14 +301,24 @@ export class NpcMemoryBank {
   // --- Internal ---
 
   private getOrCreateEntry(subjectId: string): NpcMemoryEntry {
-    if (!this.state.subjects[subjectId]) {
-      this.state.subjects[subjectId] = {
+    if (!Object.hasOwn(this.state.subjects, subjectId)) {
+      const entry: NpcMemoryEntry = {
         subjectId,
         relationship: createDefaultRelationship(),
         memories: [],
         lastInteractionTick: 0,
         interactionCount: 0,
       };
+      if (subjectId === '__proto__' && Object.getPrototypeOf(this.state.subjects) !== null) {
+        Object.defineProperty(this.state.subjects, subjectId, {
+          value: entry,
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
+      } else {
+        this.state.subjects[subjectId] = entry;
+      }
     }
     return this.state.subjects[subjectId];
   }

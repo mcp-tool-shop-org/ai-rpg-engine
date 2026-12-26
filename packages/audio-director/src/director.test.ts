@@ -1033,4 +1033,93 @@ describe('AudioDirector', () => {
       expect(customAmbient[0].priority).toBe(DEFAULT_DOMAIN_PRIORITIES.voice);
     });
   });
+
+  describe('Wave 11 fixes (F-62169c17, F-946786ff, F-e382419b, F-d549d960)', () => {
+    it('rewrites omitted-trackId music stop to activeMusicId and drops stop when nothing is playing (F-62169c17)', () => {
+      const director = new AudioDirector();
+
+      // Stopping when nothing is playing must drop the empty-resource stop command
+      const idleStop = director.schedule(makePlan({ musicCue: { action: 'stop', fadeMs: 200 } }), 0);
+      expect(idleStop.filter((c) => c.domain === 'music')).toHaveLength(0);
+      expect(director.getActiveMusic()).toBeNull();
+
+      // Stopping while a track is playing must emit the stopped track's resourceId
+      director.schedule(makePlan({ musicCue: { action: 'play', trackId: 'theme_a', fadeMs: 500 } }), 100);
+      expect(director.getActiveMusic()).toBe('theme_a');
+
+      const stopCmds = director.schedule(makePlan({ musicCue: { action: 'stop', fadeMs: 300 } }), 1000);
+      const musicStops = stopCmds.filter((c) => c.domain === 'music' && c.action === 'stop');
+      expect(musicStops).toHaveLength(1);
+      expect(musicStops[0].resourceId).toBe('theme_a');
+      expect(musicStops[0].params.fadeMs).toBe(300);
+      expect(director.getActiveMusic()).toBeNull();
+    });
+
+    it('fails closed on non-finite opts.now in scheduleSting() while preserving omitted-now behavior (F-946786ff)', () => {
+      const warnings: { field: string; message: string }[] = [];
+      const director = new AudioDirector({ onWarn: (w) => warnings.push(w) });
+
+      for (const badNow of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+        expect(director.scheduleSting('victory_sting', { now: badNow })).toBeUndefined();
+      }
+      expect(warnings.filter((w) => w.field === 'sting.now')).toHaveLength(3);
+
+      // Omitted now still skips cooldown clock and plays
+      const ok = director.scheduleSting('victory_sting');
+      expect(ok?.action).toBe('sting');
+      expect(director.isOnCooldown('victory_sting', 0)).toBe(false);
+    });
+
+    it('clones duckingRules and domainPriorities in constructor so addDuckingRule/config mutations do not leak (F-e382419b)', () => {
+      const sharedDucking = [{ trigger: 'voice' as const, target: 'music' as const, duckLevel: 0.4, fadeMs: 200 }];
+      const sharedPriorities = { ...DEFAULT_DOMAIN_PRIORITIES };
+
+      const dirA = new AudioDirector({ duckingRules: sharedDucking, domainPriorities: sharedPriorities });
+      const dirB = new AudioDirector({ duckingRules: sharedDucking, domainPriorities: sharedPriorities });
+
+      dirA.addDuckingRule({ trigger: 'voice', target: 'ambient', duckLevel: 0.1, fadeMs: 100 });
+      expect(sharedDucking).toHaveLength(1);
+
+      // Mutating caller's objects after construction must not affect either director
+      sharedDucking[0].duckLevel = 0.99;
+      sharedPriorities.voice = 1;
+
+      const plan = makePlan({
+        speaker: { entityId: 'npc', voiceId: 'v1', emotion: 'calm', speed: 1, text: 'Hi.' },
+      });
+      const cmdsA = dirA.schedule(plan, 0);
+      const cmdsB = dirB.schedule(plan, 0);
+
+      expect(cmdsA.some((c) => c.action === 'duck' && c.domain === 'ambient')).toBe(true);
+      expect(cmdsB.some((c) => c.action === 'duck' && c.domain === 'ambient')).toBe(false);
+      expect(cmdsB.find((c) => c.action === 'duck' && c.domain === 'music')?.params.duckLevel).toBe(0.4);
+      expect(cmdsB.find((c) => c.domain === 'voice')?.priority).toBe(DEFAULT_DOMAIN_PRIORITIES.voice);
+    });
+
+    it('guards entry.hashes lookup with Object.hasOwn so inherited Object.prototype properties are never returned (F-d549d960)', () => {
+      const director = new AudioDirector({
+        variantRoll: 0,
+        soundRegistry: {
+          get(id) {
+            if (id === 'sneaky_sfx') {
+              return { source: 'file', variants: ['toString'], hashes: {} };
+            }
+            return undefined;
+          },
+          pickVariant(id) {
+            return id === 'sneaky_sfx' ? 'toString' : undefined;
+          },
+        },
+      });
+
+      const cmds = director.schedule(
+        makePlan({ sfx: [{ effectId: 'sneaky_sfx', timing: 'immediate', intensity: 0.5 }] }),
+        0,
+      );
+      const sfx = cmds.find((c) => c.domain === 'sfx' && c.action === 'play');
+      expect(typeof sfx?.resourceId).toBe('string');
+      expect(sfx?.resourceId).toBe('toString');
+      expect(sfx?.params.hash).toBeUndefined();
+    });
+  });
 });

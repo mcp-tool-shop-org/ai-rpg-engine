@@ -57,12 +57,15 @@ export {
   createCampaignMemoryCore,
   getCampaignJournal,
   getNpcMemory,
+  getQuarantinedMemory,
   formatNpcAttitudes,
   CAMPAIGN_MEMORY_STATE_KEY,
 } from './memory-core.js';
 export type {
   CampaignMemoryCoreConfig,
   CampaignMemoryModuleState,
+  CampaignMemoryCorruptionEntry,
+  CampaignMemoryCorruptionHook,
 } from './memory-core.js';
 
 export type { ValidationError } from './validate.js';

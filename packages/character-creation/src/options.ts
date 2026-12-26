@@ -122,7 +122,9 @@ function pickOne<T>(rng: BuildRng, arr: readonly T[]): T {
     throw new Error('suggestBuild: cannot pick from an empty list');
   }
   if (rng.pick) return rng.pick(arr);
-  const index = Math.min(arr.length - 1, Math.floor(rng.next() * arr.length));
+  const raw = rng.next();
+  const scaled = Number.isFinite(raw) ? Math.floor(raw * arr.length) : 0;
+  const index = Math.max(0, Math.min(arr.length - 1, scaled));
   return arr[index]!;
 }
 

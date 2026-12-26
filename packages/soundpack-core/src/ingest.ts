@@ -279,7 +279,7 @@ export async function ingestFilePack(
     if (!entry || typeof entry !== 'object') continue;
     if (entry.source !== 'file') continue;
 
-    const hashes: Record<string, string> = { ...(entry.hashes ?? {}) };
+    const hashes = Object.assign(Object.create(null), entry.hashes ?? {}) as Record<string, string>;
     const variants = Array.isArray(entry.variants) ? entry.variants : [];
     if (variants.length === 0) {
       warnings.push({
@@ -330,7 +330,12 @@ export async function ingestFilePack(
           ],
           source: checked.relativeSource,
         });
-        hashes[variant] = meta.hash;
+        Object.defineProperty(hashes, variant, {
+          value: meta.hash,
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
         ingested += 1;
       } catch (err) {
         errors.push({

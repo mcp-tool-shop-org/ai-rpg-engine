@@ -68,6 +68,7 @@ import {
 } from '@ai-rpg-engine/modules';
 import { applyGlyphPunctuation, glyphsFor, UNICODE_GLYPHS } from '@ai-rpg-engine/terminal-ui';
 import { CLI_JSON_FILE_MAX_BYTES, readBoundedRegularFileSync } from './bounded-read.js';
+import { parseJsonFlag } from './cli-flags.js';
 
 /** Injectable output sink (defaults to console) so tests can capture lines — the validate.ts contract. */
 export interface AuditContentDeps {
@@ -411,7 +412,18 @@ export function loadAuditContentFile(filePath: string): LoadAuditContentResult {
 
   const explicitPlayerId = parsed.playerId;
   let playerId: string | undefined;
-  if (typeof explicitPlayerId === 'string') {
+  if (explicitPlayerId !== undefined) {
+    if (typeof explicitPlayerId !== 'string' || explicitPlayerId.trim() === '') {
+      return {
+        ok: false,
+        errors: [
+          {
+            path: 'playerId',
+            message: `must be a non-empty string if provided (got ${describe(explicitPlayerId)})`,
+          },
+        ],
+      };
+    }
     if (!entities[explicitPlayerId]) {
       return {
         ok: false,
@@ -579,10 +591,6 @@ function printAuditContentHelp(log: (msg: string) => void): void {
   log('  ai-rpg-engine audit-content ./content/encounters.audit.json');
 }
 
-function wantsJsonFlag(args: string[]): boolean {
-  return args.includes('--json') || args.some((a) => a.startsWith('--json='));
-}
-
 /** Six audit sections as data — inspect-save --json's sibling. */
 export function buildContentAuditData(loaded: AuditContentLoaded): Record<string, unknown> {
   const { entities, player, encounters, bossDefinitions, districts, statMapping, world } = loaded;
@@ -609,7 +617,8 @@ export function buildContentAuditData(loaded: AuditContentLoaded): Record<string
  * unit-testable without spawning a process.
  */
 export function runAuditContent(args: string[], deps: AuditContentDeps = defaultDeps): number {
-  const json = wantsJsonFlag(args);
+  const jsonFlag = parseJsonFlag(args);
+  const json = jsonFlag.ok && jsonFlag.json;
   const forceAscii = args.includes('--ascii') || args.includes('--plain');
   const glyphOpts = forceAscii ? { ascii: true } : undefined;
   const g = glyphsFor(glyphOpts);
@@ -627,9 +636,16 @@ export function runAuditContent(args: string[], deps: AuditContentDeps = default
     return 0;
   }
 
+  if (!jsonFlag.ok) {
+    error(`${g.errorMark} [AUDIT_CONTENT_UNKNOWN_FLAG] Unknown flag "${jsonFlag.token}".`);
+    error('  Hint: --json is a boolean flag and does not take a value.');
+    printAuditContentHelp(error);
+    return 1;
+  }
+
   for (const arg of args) {
     if (!arg.startsWith('-')) continue;
-    if (arg === '--json' || arg.startsWith('--json=') || arg === '--ascii' || arg === '--plain') continue;
+    if (arg === '--json' || arg === '--ascii' || arg === '--plain') continue;
     if (json) {
       log(JSON.stringify({
         ok: false,

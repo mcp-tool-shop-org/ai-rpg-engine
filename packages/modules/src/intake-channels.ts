@@ -475,6 +475,23 @@ export function hazardDefinitionsChannel(opts?: { knownStatusIds?: readonly stri
           });
           hazardOk = false;
         }
+        if (h.tags !== undefined) {
+          if (!Array.isArray(h.tags) || !h.tags.every((t) => typeof t === 'string')) {
+            errors.push({
+              path: `${at}.tags`,
+              message: 'tags must be an array of strings when provided.',
+            });
+            hazardOk = false;
+          } else if (
+            h.tags.some((t) => t.startsWith('burn:') && t.slice('burn:'.length).trim().length === 0)
+          ) {
+            errors.push({
+              path: `${at}.tags`,
+              message: 'burn:<statusId> tag must include a non-empty status id after "burn:".',
+            });
+            hazardOk = false;
+          }
+        }
 
         let effectsOk = true;
         for (const [j, e] of (h.effects as unknown[]).entries()) {
@@ -573,13 +590,6 @@ export function hazardDefinitionsChannel(opts?: { knownStatusIds?: readonly stri
               errors.push({
                 path: `${at}.effects[${j}].tag`,
                 message: 'ignite tag must be a non-empty string when provided.',
-              });
-              effectsOk = false;
-            }
-            if (Array.isArray(h.tags) && h.tags.some((t) => t === 'burn:')) {
-              errors.push({
-                path: `${at}.tags`,
-                message: 'burn:<statusId> tag must include a non-empty status id after "burn:".',
               });
               effectsOk = false;
             }

@@ -135,7 +135,7 @@ func initialize(capabilities: Dictionary = { "notifications": true, "hashes": tr
 
 func snapshot(params: Dictionary = {}) -> int:
 	if _closed:
-		rpc_error.emit(-32004, "session is closed; further methods are refused.", { "method": METHOD_SNAPSHOT })
+		rpc_error.emit(-32004, _session_closed_message(), { "method": METHOD_SNAPSHOT })
 		return -1
 	if _snapshot_in_flight == 0:
 		_queued_ticks.clear()
@@ -187,7 +187,7 @@ func shutdown() -> int:
 
 func _request(method: String, params: Dictionary, extra: Dictionary = {}) -> int:
 	if _closed:
-		rpc_error.emit(-32004, "session is closed; further methods are refused.", { "method": method })
+		rpc_error.emit(-32004, _session_closed_message(), { "method": method })
 		return -1
 	var id := _next_id
 	_next_id += 1
@@ -221,6 +221,8 @@ func _on_framing_error(kind: String, detail: String) -> void:
 	push_warning("[sidecar] framing error: %s: %s" % [kind, detail])
 	framing_fault.emit(kind, detail)
 	if kind == "oversize":
+		_fail_transport("framing error: %s: %s" % [kind, detail])
+	elif framing.last_error_oversize_body:
 		_fail_transport("framing error: %s: %s" % [kind, detail])
 
 
@@ -261,12 +263,19 @@ func _check_timeouts() -> void:
 				_flush_queued_ticks()
 
 
+func _session_closed_message() -> String:
+	if not last_close_reason.is_empty():
+		return "session is closed: %s" % last_close_reason
+	return "session is closed; further methods are refused."
+
+
 func _fail_pending() -> void:
 	var waiting: Array = _pending.keys()
 	_pending.clear()
 	_snapshot_in_flight = 0
+	var message := _session_closed_message()
 	for id in waiting:
-		rpc_error.emit(-32004, "session is closed; further methods are refused.", { "id": id })
+		rpc_error.emit(-32004, message, { "id": id })
 
 
 func _fail_transport(reason: String) -> void:
@@ -274,6 +283,7 @@ func _fail_transport(reason: String) -> void:
 		return
 	_closed = true
 	last_close_reason = reason
+	framing.reset()
 	_fail_pending()
 	closing_with_reason.emit(reason)
 	closing.emit()
@@ -283,6 +293,8 @@ func _fail_transport(reason: String) -> void:
 
 
 func _on_message(msg: Dictionary) -> void:
+	if _closed:
+		return
 	if msg.has("method"):
 		_handle_notification(str(msg["method"]), msg.get("params", {}))
 		return

@@ -34,6 +34,7 @@ import {
   injuryStatusId,
   PROFILE_STATE_KEY,
   DEFAULT_XP_PER_KILL,
+  type ProfileHookError,
   type ProfileStatusOps,
 } from './profile-core.js';
 import type { CharacterBuild } from '@ai-rpg-engine/character-creation';
@@ -600,5 +601,211 @@ describe('F-b0b7f592: injury grantedTags land on actor.tags while active', () =>
     });
     expect(player.tags).not.toContain('injured');
     expect(getEntityProfile(engine.world, 'player')!.tags).not.toContain('injured');
+  });
+});
+
+describe('Wave 11 regressions — F-3109bd21, F-522e7fac, F-78e33436', () => {
+  it('F-3109bd21: filters non-finite and non-number entries from statPenalties and resourcePenalties', () => {
+    const engine = makeEngine();
+    engine.store.recordEvent({
+      id: '',
+      tick: 2,
+      type: 'combat.defeat.survived',
+      payload: {
+        entityId: 'player',
+        severity: 'serious',
+        injuryName: 'Concussion',
+        statPenalties: { vigor: -2, will: Number.NaN, instinct: 'bad' as unknown as number },
+        resourcePenalties: { stamina: -3, hp: Number.POSITIVE_INFINITY, mana: 'nope' as unknown as number },
+      },
+    });
+
+    const profile = getEntityProfile(engine.world, 'player')!;
+    expect(profile.injuries).toHaveLength(1);
+    expect(profile.injuries[0]!.statPenalties).toEqual({ vigor: -2 });
+    expect(profile.injuries[0]!.resourcePenalties).toEqual({ stamina: -3 });
+    expect(engine.world.entities['player'].resources.stamina).toBe(7);
+    expect(Number.isFinite(engine.world.entities['player'].resources.hp)).toBe(true);
+  });
+
+  it('F-522e7fac: reports hook errors across spendTree, evolvedFormFor, statuses.apply, and statuses.remove', () => {
+    const hookErrors: ProfileHookError[] = [];
+    const throwingStatuses: ProfileStatusOps = {
+      registerDefinitions: registerStatusDefinitions,
+      apply: () => {
+        throw new Error('apply-boom');
+      },
+      remove: () => {
+        throw new Error('remove-boom');
+      },
+    };
+    const engine = new Engine({
+      manifest,
+      seed: 11,
+      modules: [
+        statusCore,
+        createCombatCore(),
+        createProfileCore({
+          statuses: throwingStatuses,
+          xpPerKill: XP_THRESHOLDS[1],
+          catalog: {
+            packId: 'test',
+            archetypes: [
+              {
+                id: 'penitent-knight',
+                name: 'Penitent Knight',
+                description: 'Knight',
+                statPriorities: { vigor: 6 },
+                startingTags: [],
+                progressionTreeId: 'knight-tree',
+              },
+            ],
+            backgrounds: [],
+            traits: [],
+            disciplines: [],
+            crossTitles: [],
+            entanglements: [],
+            maxTraits: 2,
+            requiredFlaws: 0,
+            statBudget: 0,
+          },
+          profiles: {
+            player: createProfile(
+              testBuild,
+              { vigor: 6 },
+              { hp: 25, maxHp: 25 },
+              ['player'],
+              'test',
+              'player',
+            ),
+          },
+          progression: {
+            spendTree: () => {
+              throw new Error('spend-boom');
+            },
+            evolvedFormFor: () => {
+              throw new Error('evolve-boom');
+            },
+          },
+          onHookError: (info) => hookErrors.push(info),
+        }),
+      ],
+    });
+    engine.store.addZone({ id: 'cell', roomId: 'cell', name: 'Cell', tags: [], neighbors: [] });
+    engine.store.addEntity(makePlayer());
+    engine.store.addEntity({
+      id: 'foe',
+      blueprintId: 'foe',
+      type: 'npc',
+      name: 'Ash Ghoul',
+      tags: ['enemy'],
+      stats: { vigor: 1 },
+      resources: { hp: 20, maxHp: 20 },
+      statuses: [],
+      zoneId: 'cell',
+    });
+    engine.store.state.playerId = 'player';
+    engine.store.state.locationId = 'cell';
+
+    // 1 & 2: level-up triggers spendTree + evolvedFormFor throws
+    defeat(engine, 'foe', 'Ash Ghoul', 1);
+    // 3: injury triggers statuses.apply throw
+    engine.store.recordEvent({
+      id: '',
+      tick: 2,
+      type: 'combat.defeat.survived',
+      payload: { entityId: 'player', severity: 'serious', injuryName: 'Fracture' },
+    });
+    // 4: heal triggers statuses.remove throw
+    engine.store.recordEvent({
+      id: '',
+      tick: 3,
+      type: 'rest.completed',
+      actorId: 'player',
+      payload: { healed: 5 },
+    });
+
+    expect(hookErrors.map((e) => e.hook)).toEqual([
+      'progression.spendTree',
+      'progression.evolvedFormFor',
+      'statuses.apply',
+      'statuses.remove',
+    ]);
+    // Best-effort continuation still recorded the rank, injury, and heal.
+    const profile = getEntityProfile(engine.world, 'player')!;
+    expect(profile.progression.archetypeRank).toBe(2);
+    expect(profile.injuries[0]!.healed).toBe(true);
+  });
+
+  it('F-78e33436: guards prototype lookups, non-finite existing resources, and clones synced itemChronicle', () => {
+    const itemCatalog: ItemCatalog = {
+      items: [
+        {
+          id: 'ash-blade',
+          name: 'Ash Blade',
+          description: 'A grey blade.',
+          slot: 'weapon',
+          rarity: 'common',
+        },
+      ],
+    };
+    const engine = new Engine({
+      manifest: {
+        ...manifest,
+        modules: ['status-core', 'equipment-core', 'item-chronicle-core', 'character-profile-core'],
+      },
+      seed: 13,
+      modules: [
+        statusCore,
+        createEquipmentCore({ catalog: itemCatalog, statuses: statusOps }),
+        createItemChronicleCore({ catalog: itemCatalog }),
+        createProfileCore({ statuses: statusOps, packId: 'test' }),
+      ],
+    });
+    engine.store.addZone({ id: 'cell', roomId: 'cell', name: 'Cell', tags: [], neighbors: [] });
+    const player = makePlayer();
+    player.inventory = ['ash-blade'];
+    player.resources.stamina = Number.NaN;
+    engine.store.addEntity(player);
+    engine.store.addEntity({
+      id: 'foe',
+      blueprintId: 'foe',
+      type: 'npc',
+      name: 'Ash Ghoul',
+      tags: ['enemy'],
+      stats: { vigor: 1 },
+      resources: { hp: 20, maxHp: 20 },
+      statuses: [],
+      zoneId: 'cell',
+    });
+    engine.store.state.playerId = 'player';
+    engine.store.state.locationId = 'cell';
+
+    // Prototype lookups do not walk Object.prototype.
+    expect(getEntityProfile(engine.world, 'toString')).toBeUndefined();
+    expect(getEntityProfile(engine.world, 'constructor')).toBeUndefined();
+
+    // Non-finite existing resource does not produce NaN when applying resourcePenalties.
+    engine.store.recordEvent({
+      id: '',
+      tick: 1,
+      type: 'combat.defeat.survived',
+      payload: {
+        entityId: 'player',
+        severity: 'light',
+        resourcePenalties: { stamina: -2 },
+      },
+    });
+    expect(engine.world.entities['player'].resources.stamina).toBe(-2);
+
+    // Synced itemChronicle on profile does not alias world.modules['item-chronicle'].entries.
+    ensureStartingLoadouts(engine.world);
+    defeat(engine, 'foe', 'Ash Ghoul', 2);
+    const profile = getEntityProfile(engine.world, 'player')!;
+    const rawNs = engine.world.modules['item-chronicle'] as { entries: Record<string, Array<{ detail: string }>> };
+    expect(profile.itemChronicle['ash-blade']).toBeDefined();
+    expect(profile.itemChronicle['ash-blade']).not.toBe(rawNs.entries['ash-blade']);
+    profile.itemChronicle['ash-blade']![0]!.detail = 'mutated';
+    expect(rawNs.entries['ash-blade']![0]!.detail).not.toBe('mutated');
   });
 });

@@ -142,4 +142,41 @@ describe('Wave 2 load-gate hardening — F-50cbc1e4, F-5e49ed45, F-d5714a12', ()
     expect(moduleRes.report).not.toContain('\x1b');
     expect(moduleRes.report).toContain('bad\\x1b[31m\\nmod');
   });
+
+  it('F-5b4b2f91: sanitizes untrusted contentHash and bare-version prerelease suffixes in gate diagnostics and advisories', () => {
+    const hashRes = runLoadGate(
+      { zones: [{ id: 'z', name: 'Z' }] },
+      {
+        engineVersion: '4.1.1',
+        manifest: {
+          engineVersion: '>=4.0.0 <5.0.0',
+          contentHash: 'sha256:deadbeef\x1b[31m\nspoof',
+        },
+      },
+    );
+    expect(hashRes.ok).toBe(false);
+    const hashCheck = hashRes.checks.find((c) => c.check === 'content-hash');
+    expect(hashCheck?.expected).not.toContain('\x1b');
+    expect(hashCheck?.expected).not.toContain('\n');
+    expect(hashCheck?.expected).toContain('sha256:deadbeef\\x1b[31m\\nspoof');
+    expect(hashRes.report).not.toContain('\x1b');
+    expect(hashRes.report).toContain('sha256:deadbeef\\x1b[31m\\nspoof');
+
+    const bareRes = runLoadGate(
+      { zones: [{ id: 'z', name: 'Z' }] },
+      {
+        engineVersion: '4.1.1',
+        manifest: {
+          engineVersion: '4.1.1-\x1b[31malpha\nline',
+        },
+      },
+    );
+    expect(bareRes.advisories.length).toBeGreaterThan(0);
+    for (const a of bareRes.advisories) {
+      expect(a.message).not.toContain('\x1b');
+      expect(a.message).not.toContain('\n');
+    }
+    expect(bareRes.advisories.some((a) => a.message.includes('4.1.1-\\x1b[31malpha\\nline'))).toBe(true);
+    expect(bareRes.report).not.toContain('\x1b');
+  });
 });

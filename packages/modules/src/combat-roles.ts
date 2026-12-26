@@ -386,8 +386,14 @@ type BossPhaseModuleState = {
 export function createBossPhaseListener(bossDef: BossDefinition): EngineModule {
   const moduleId = `boss-phase:${bossDef.entityId}`;
 
-  function getModuleState(world: WorldState): BossPhaseModuleState {
-    return (world.modules[moduleId] ?? { activatedPhases: [] }) as BossPhaseModuleState;
+  function getModuleState(world: WorldState, attach = false): BossPhaseModuleState {
+    const existing = world.modules[moduleId] as BossPhaseModuleState | undefined;
+    if (existing) return existing;
+    const fresh: BossPhaseModuleState = { activatedPhases: [] };
+    if (attach) {
+      world.modules[moduleId] = fresh;
+    }
+    return fresh;
   }
 
   return {
@@ -447,13 +453,14 @@ export function createBossPhaseListener(bossDef: BossDefinition): EngineModule {
           .map((p, i) => ({ ...p, index: i }))
           .sort((a, b) => b.hpThreshold - a.hpThreshold);
 
-        const state = getModuleState(world);
+        let state = getModuleState(world);
 
         for (const phase of sorted) {
           if (state.activatedPhases.includes(phase.index)) continue;
           if (hpRatio > phase.hpThreshold) continue;
 
-          // Activate this phase
+          // Activate this phase (attach namespace on first mutation if missing)
+          state = getModuleState(world, true);
           state.activatedPhases.push(phase.index);
 
           // Swap tags

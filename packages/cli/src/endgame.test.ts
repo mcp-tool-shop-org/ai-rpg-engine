@@ -13,7 +13,7 @@ import {
   type WorldPressure,
   type CompanionState,
 } from '@ai-rpg-engine/modules';
-import { formatEventLine } from '@ai-rpg-engine/terminal-ui';
+import { formatEventLine, glyphsFor } from '@ai-rpg-engine/terminal-ui';
 import {
   detectBaseOutcome,
   evaluateSessionEnd,
@@ -623,7 +623,7 @@ describe('renderSessionEnd + journalFromEventLog (F1b) — the end screen', () =
     const screen = renderSessionEnd(end, engine.world);
     expect(screen).toContain('VICTORY');
     expect(screen).toContain('KEY MOMENTS');
-    expect(screen).toContain('defeated Crypt Warden — the boss falls');
+    expect(screen).toContain(`defeated Crypt Warden ${glyphsFor().emDash} the boss falls`);
     expect(screen).toContain('Entered Chapel Nave');
   });
 

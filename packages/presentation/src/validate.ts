@@ -37,6 +37,10 @@ function isNonNegativeFinite(value: unknown): value is number {
   return isFiniteNumber(value) && value >= 0;
 }
 
+function isPositiveFinite(value: unknown): value is number {
+  return isFiniteNumber(value) && value > 0;
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -163,8 +167,8 @@ export function validateNarrationPlan(plan: unknown): ValidationError[] {
       if (typeof speaker.emotion !== 'string') {
         errors.push({ field: 'speaker.emotion', message: 'emotion must be a string' });
       }
-      if (!isFiniteNumber(speaker.speed)) {
-        errors.push({ field: 'speaker.speed', message: 'speed must be a finite number' });
+      if (!isPositiveFinite(speaker.speed)) {
+        errors.push({ field: 'speaker.speed', message: 'speed must be a positive finite number' });
       }
       if (typeof speaker.text !== 'string') {
         errors.push({ field: 'speaker.text', message: 'text must be a string' });
@@ -221,8 +225,8 @@ export function validateNarrationPlan(plan: unknown): ValidationError[] {
       if (typeof voiceProfile.emotion !== 'string') {
         errors.push({ field: 'voiceProfile.emotion', message: 'emotion must be a string' });
       }
-      if (!isFiniteNumber(voiceProfile.speed)) {
-        errors.push({ field: 'voiceProfile.speed', message: 'speed must be a finite number' });
+      if (!isPositiveFinite(voiceProfile.speed)) {
+        errors.push({ field: 'voiceProfile.speed', message: 'speed must be a positive finite number' });
       }
     }
   }

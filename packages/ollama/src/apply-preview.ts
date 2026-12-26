@@ -3,8 +3,9 @@
 // OVERWRITE previews a unified diff against the existing file.
 // Writes only with explicit --confirm: sibling .bak then atomic tmp+rename.
 
-import { readFile, mkdir, rename, copyFile, unlink, lstat, open, realpath } from 'node:fs/promises';
-import { lstatSync, realpathSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { readFile, mkdir, rename, unlink, lstat, open, realpath } from 'node:fs/promises';
+import { constants as fsConstants, lstatSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, join } from 'node:path';
 
 export type ApplyPreviewInput = {
@@ -296,18 +297,42 @@ export async function generatePreview(input: ApplyPreviewInput): Promise<ApplyPr
   };
 }
 
-async function atomicReplace(tmpPath: string, destPath: string): Promise<void> {
+async function atomicReplace(
+  tmpPath: string,
+  destPath: string,
+  root: string,
+  label: string,
+): Promise<void> {
   try {
     await rename(tmpPath, destPath);
   } catch (err) {
     const code = (err as NodeJS.ErrnoException | null)?.code;
-    // Windows cannot rename over an existing dest (EPERM/EEXIST).
-    if (code === 'EEXIST' || code === 'EPERM' || code === 'EACCES') {
-      await copyFile(tmpPath, destPath);
-      await unlink(tmpPath);
-      return;
+    // Windows/locked filesystems may fail rename over an existing dest (EEXIST/EPERM/EACCES).
+    // Mirror session.ts replaceExistingAtomic(): move dest aside to a unique swap backup,
+    // move tmp into place, and restore dest from swap backup on failure — never copyFile
+    // over dest and never unlink dest before tmp is in place.
+    if (code !== 'EEXIST' && code !== 'EPERM' && code !== 'EACCES') {
+      throw err;
     }
-    throw err;
+    await assertSafeWritePath(destPath, root, label);
+    try {
+      await lstat(destPath);
+    } catch (statErr) {
+      if ((statErr as NodeJS.ErrnoException | null)?.code === 'ENOENT') {
+        throw err;
+      }
+      throw statErr;
+    }
+    const swapBak = `${destPath}.${process.pid}.${randomBytes(8).toString('hex')}.swapbak`;
+    await assertSafeWritePath(swapBak, root, `${label} swap backup`);
+    await rename(destPath, swapBak);
+    try {
+      await rename(tmpPath, destPath);
+    } catch (replaceErr) {
+      try { await rename(swapBak, destPath); } catch { /* dest unrestorable */ }
+      throw replaceErr;
+    }
+    try { await unlink(swapBak); } catch { /* best-effort swap backup cleanup */ }
   }
 }
 
@@ -329,17 +354,30 @@ export async function assertSafeWritePath(path: string, root: string, label: str
 
 export async function writeFileNoFollow(path: string, contents: string, root: string, label: string): Promise<void> {
   await assertSafeWritePath(path, root, label);
+  const tmpPath = `${path}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`;
+  await assertSafeWritePath(tmpPath, root, `${label} temp`);
+  const flags =
+    fsConstants.O_WRONLY |
+    fsConstants.O_CREAT |
+    fsConstants.O_EXCL |
+    (fsConstants.O_NOFOLLOW ?? 0);
+  let tmpCreated = false;
   try {
-    await unlink(path);
+    const fh = await open(tmpPath, flags);
+    tmpCreated = true;
+    try {
+      await fh.writeFile(contents, 'utf-8');
+    } finally {
+      await fh.close();
+    }
+    await assertSafeWritePath(path, root, label);
+    await atomicReplace(tmpPath, path, root, label);
+    tmpCreated = false;
   } catch (err) {
-    const code = (err as NodeJS.ErrnoException | null)?.code;
-    if (code !== 'ENOENT') throw err;
-  }
-  const fh = await open(path, 'wx');
-  try {
-    await fh.writeFile(contents, 'utf-8');
-  } finally {
-    await fh.close();
+    if (tmpCreated) {
+      try { await unlink(tmpPath); } catch { /* best-effort temp cleanup */ }
+    }
+    throw err;
   }
 }
 
@@ -385,14 +423,11 @@ export async function applyConfirmed(input: ApplyPreviewInput): Promise<ApplyWri
 
   try {
     await writeFileNoFollow(tmpPath, input.content, root, 'temp');
+    await atomicReplace(tmpPath, resolved, root, 'target');
   } catch (err) {
+    try { await unlink(tmpPath); } catch { /* best-effort temp cleanup */ }
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
-
-  if (backupPath) {
-    try { await unlink(resolved); } catch { /* dest already gone */ }
-  }
-  await atomicReplace(tmpPath, resolved);
   return { ok: true, path: resolved, bytes: input.content.length, backupPath };
 }
 

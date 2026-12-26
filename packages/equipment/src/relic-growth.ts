@@ -74,7 +74,7 @@ function getTriggerValue(trigger: GrowthTrigger, chronicle: ItemChronicleEntry[]
 }
 
 function resolveEpithet(pattern: string, itemName: string): string {
-  return pattern.replace('{name}', itemName);
+  return pattern.replace('{name}', () => itemName);
 }
 
 /**

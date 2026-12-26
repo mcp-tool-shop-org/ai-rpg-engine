@@ -38,7 +38,8 @@ export type FileAssetStoreDiagnosticCode =
   | 'hash_mismatch'
   | 'unsafe_path'
   | 'touch_failed'
-  | 'rollback_failed';
+  | 'rollback_failed'
+  | 'delete_failed';
 
 export type FileAssetStoreDiagnostic = {
   code: FileAssetStoreDiagnosticCode;
@@ -303,8 +304,15 @@ export class FileAssetStore implements AssetStore {
       const needsPin =
         tagsRequestPin(mergedTags ?? existing.tags) &&
         (existing.pinned !== true || existing.keep !== true);
-      if (!mergedTags && !needsPin) return cloneMetadata(existing);
-      const base: AssetMetadata = { ...existing, tags: mergedTags ?? [...existing.tags] };
+      const needsSizeRepair = existing.sizeBytes !== data.length;
+      if (!mergedTags && !needsPin && !needsSizeRepair) {
+        return cloneMetadata(existing);
+      }
+      const base: AssetMetadata = {
+        ...existing,
+        sizeBytes: data.length,
+        tags: mergedTags ?? [...existing.tags],
+      };
       const merged = needsPin ? applyPinFlags(base, true) : base;
       await this.writeFileAtomic(
         realRoot,
@@ -552,16 +560,26 @@ export class FileAssetStore implements AssetStore {
       try {
         await fs.unlink(binPath);
         existed = true;
-      } catch {
-        // Blob already gone.
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        if (code !== 'ENOENT') {
+          const reason = err instanceof Error ? err.message : String(err);
+          this.emitDiagnostic('delete_failed', binPath, `failed to unlink blob: ${reason}`);
+          return false;
+        }
       }
     }
     if (await this.verifyRegularFile(realRoot, jsonPath)) {
       try {
         await fs.unlink(jsonPath);
         existed = true;
-      } catch {
-        // Sidecar already gone.
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        if (code !== 'ENOENT') {
+          const reason = err instanceof Error ? err.message : String(err);
+          this.emitDiagnostic('delete_failed', jsonPath, `failed to unlink sidecar: ${reason}`);
+          return false;
+        }
       }
     }
     if (!existed) return false;

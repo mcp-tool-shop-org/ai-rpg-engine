@@ -44,6 +44,15 @@ export class PresentationChannels {
     this.filters.get(channel)!.push(filter);
   }
 
+  private notifyFilterError(err: unknown, event: ResolvedEvent, channel: EventChannel): void {
+    if (!this.onFilterError) return;
+    try {
+      this.onFilterError(err, event, channel);
+    } catch {
+      // A faulty telemetry/logging hook must not break channel or batch isolation (F-8aadcef8).
+    }
+  }
+
   /**
    * Route an event through its declared channels, return presented versions.
    *
@@ -71,10 +80,8 @@ export class PresentationChannels {
     try {
       sourceFingerprint = eventFingerprint(event);
     } catch (err) {
-      if (this.onFilterError) {
-        for (const channel of channels) {
-          this.onFilterError(err, event, channel);
-        }
+      for (const channel of channels) {
+        this.notifyFilterError(err, event, channel);
       }
       return [];
     }
@@ -84,7 +91,7 @@ export class PresentationChannels {
       try {
         current = cloneEvent(event);
       } catch (err) {
-        if (this.onFilterError) this.onFilterError(err, event, channel);
+        this.notifyFilterError(err, event, channel);
         continue;
       }
       const filters = this.filters.get(channel) ?? [];
@@ -95,7 +102,7 @@ export class PresentationChannels {
         try {
           current = filter(input);
         } catch (err) {
-          if (this.onFilterError) this.onFilterError(err, input, channel);
+          this.notifyFilterError(err, input, channel);
           // Fail closed: suppress this event on this channel (see doc above).
           current = null;
         }
@@ -110,7 +117,7 @@ export class PresentationChannels {
           // structure fails closed on this channel rather than throwing (F-10c5e956).
           filtered = eventFingerprint(current) !== sourceFingerprint;
         } catch (err) {
-          if (this.onFilterError) this.onFilterError(err, current, channel);
+          this.notifyFilterError(err, current, channel);
           continue;
         }
         results.push({

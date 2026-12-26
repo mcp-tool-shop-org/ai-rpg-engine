@@ -5,6 +5,8 @@ import { EQUIPMENT_SLOTS } from '@ai-rpg-engine/equipment';
 import type { CharacterProfile } from './types.js';
 import { PROFILE_VERSION } from './types.js';
 
+const FORBIDDEN_CUSTOM_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -326,12 +328,24 @@ export function deserializeProfile(json: string): {
   } else if (!Number.isFinite(obj['totalTurns'])) {
     errors.push(`totalTurns is non-finite (${String(obj['totalTurns'])})`);
   }
-  if (
-    typeof obj['custom'] !== 'object' ||
-    obj['custom'] === null ||
-    Array.isArray(obj['custom'])
-  ) {
+  if (!isPlainRecord(obj['custom'])) {
     errors.push('Missing or invalid custom');
+  } else {
+    const custom = obj['custom'];
+    for (const key of Object.keys(custom)) {
+      if (FORBIDDEN_CUSTOM_KEYS.has(key)) {
+        errors.push(`Forbidden key in custom: ${key}`);
+        continue;
+      }
+      const val = custom[key];
+      if (typeof val === 'number') {
+        if (!Number.isFinite(val)) {
+          errors.push(`custom.${key} is non-finite (${String(val)})`);
+        }
+      } else if (typeof val !== 'string' && typeof val !== 'boolean') {
+        errors.push(`Missing or invalid custom.${key}`);
+      }
+    }
   }
 
   // Progression substructure (CP-03). The old code only checked that

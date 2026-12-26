@@ -185,4 +185,16 @@ describe('loadContentFromFile', () => {
       expect(r.errors.some((e) => e.path === 'options.maxBytes' && e.message.includes('positive finite number'))).toBe(true);
     }
   });
+
+  it('F-3603ce56: returns a structured boundary error (never TypeError) when options is null or non-object', () => {
+    const file = writePack('valid.json', JSON.stringify({ zones: [{ id: 'z', name: 'Z' }] }));
+    for (const badOpts of [null, 42, 'bad', []]) {
+      let r!: ReturnType<typeof loadContentFromFile>;
+      expect(() => {
+        r = loadContentFromFile(file, badOpts as unknown as Parameters<typeof loadContentFromFile>[1]);
+      }).not.toThrow();
+      expect(r.ok).toBe(false);
+      expect(r.errors.some((e) => e.path === 'options')).toBe(true);
+    }
+  });
 });

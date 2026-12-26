@@ -13,10 +13,49 @@
 import type { ResolvedEvent } from '@ai-rpg-engine/core';
 
 /**
- * Matches both current synthetic watermarks (`tick:<t>:idx:<i>:drop:<d>:prev:<p>:fp:<f>`)
- * and legacy watermarks (`tick:<t>:idx:<i>:drop:<d>`) for persisted save compatibility.
+ * Matches current synthetic watermarks (`tick:<t>:idx:<i>:drop:<d>:prev:<p>:fp:<f>`),
+ * optional live un-logged tokens (`:live:<n>`), and legacy watermarks
+ * (`tick:<t>:idx:<i>:drop:<d>`) for persisted save compatibility.
  */
-const SYNTHETIC_COMPACT_RE = /^tick:([^:]+):idx:(\d+):drop:([^:]+)(?::prev:([^:]+):fp:([^:]+))?$/;
+const SYNTHETIC_COMPACT_RE =
+  /^tick:([^:]+):idx:(\d+):drop:([^:]+)(?::prev:([^:]+):fp:([^:]+))?(?::live:(\d+))?$/;
+
+type LiveLogTokenState = {
+  seq: number;
+  tokens: WeakMap<ResolvedEvent, number>;
+};
+
+const liveTokensByLog = new WeakMap<readonly ResolvedEvent[], LiveLogTokenState>();
+const detachedLiveTokens: LiveLogTokenState = { seq: 0, tokens: new WeakMap() };
+
+function getLiveCompactionToken(
+  ev: ResolvedEvent,
+  log?: readonly ResolvedEvent[],
+): number {
+  let state: LiveLogTokenState;
+  if (log) {
+    let existing = liveTokensByLog.get(log);
+    if (!existing) {
+      existing = { seq: 0, tokens: new WeakMap() };
+      liveTokensByLog.set(log, existing);
+    }
+    state = existing;
+  } else {
+    state = detachedLiveTokens;
+  }
+  let token = state.tokens.get(ev);
+  if (token === undefined) {
+    token = ++state.seq;
+    state.tokens.set(ev, token);
+  }
+  return token;
+}
+
+function canonicalSyntheticWatermark(watermark: string): string {
+  const match = SYNTHETIC_COMPACT_RE.exec(watermark);
+  if (!match || match[6] === undefined) return watermark;
+  return watermark.slice(0, watermark.length - `:live:${match[6]}`.length);
+}
 
 export type CompactionCursorContext = {
   /** Full compaction event (used to compute a fallback watermark when `eventId` is absent). */
@@ -117,7 +156,7 @@ export function latestCompactedEventId(log: readonly ResolvedEvent[]): string | 
 }
 
 function resolveLiveWatermark(
-  droppedCount: number,
+  _droppedCount: number,
   eventId?: string,
   context?: CompactionCursorContext,
 ): string | undefined {
@@ -128,35 +167,30 @@ function resolveLiveWatermark(
 
   const log = context?.log;
   let index = context?.index;
-  if (typeof index !== 'number' || !Number.isInteger(index) || index < 0) {
-    if (log) {
-      index = -1;
-      for (let i = log.length - 1; i >= 0; i--) {
-        if (log[i] === ev) {
-          index = i;
-          break;
-        }
+  let inLogByRef = false;
+  if (typeof index === 'number' && Number.isInteger(index) && index >= 0) {
+    inLogByRef = Boolean(log && log[index] === ev);
+  } else if (log) {
+    index = -1;
+    for (let i = log.length - 1; i >= 0; i--) {
+      if (log[i] === ev) {
+        index = i;
+        inLogByRef = true;
+        break;
       }
-      if (index === -1) {
-        for (let i = log.length - 1; i >= 0; i--) {
-          const candidate = log[i];
-          if (
-            candidate?.type === 'event.log.compacted' &&
-            candidate.tick === ev.tick &&
-            candidate.payload?.droppedCount === droppedCount &&
-            !(typeof candidate.id === 'string' && candidate.id.length > 0)
-          ) {
-            index = i;
-            break;
-          }
-        }
-      }
-      if (index === -1) index = log.length;
-    } else {
-      index = 0;
     }
+    if (index === -1) index = log.length;
+  } else {
+    index = 0;
   }
-  return compactionEventId(ev, index, log);
+  const base = compactionEventId(ev, index, log);
+  if (inLogByRef) return base;
+  // Event is not yet in `log` by object reference (e.g. emitted before append or
+  // detached). Attach a monotonic per-log live token so repeated id-less
+  // compactions with identical `(tick, droppedCount)` never collide with an
+  // older entry in `log` or with each other, while `syncCursorWithCompactions`
+  // strips `:live:<n>` when matching the appended log entry (F-77dd56be).
+  return `${base}:live:${getLiveCompactionToken(ev, log)}`;
 }
 
 /**
@@ -225,8 +259,13 @@ export function syncCursorWithCompactions(
     return { cursor, lastCompactedEventId, changed: false };
   }
 
+  const canonicalLastId =
+    lastCompactedEventId !== undefined
+      ? canonicalSyntheticWatermark(lastCompactedEventId)
+      : undefined;
+
   // Latest compaction already accounted for?
-  if (lastCompactedEventId !== undefined && newestId === lastCompactedEventId) {
+  if (canonicalLastId !== undefined && newestId === canonicalLastId) {
     if (cursor > log.length) {
       return { cursor: log.length, lastCompactedEventId, changed: true };
     }
@@ -235,8 +274,8 @@ export function syncCursorWithCompactions(
 
   // Locate watermark position if still present in `log`.
   const lastIdx =
-    lastCompactedEventId !== undefined
-      ? findWatermarkIndex(log, newestIdx, lastCompactedEventId)
+    canonicalLastId !== undefined
+      ? findWatermarkIndex(log, newestIdx, canonicalLastId)
       : -1;
 
   let scanStart: number;
