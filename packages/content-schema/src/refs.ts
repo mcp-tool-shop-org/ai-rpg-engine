@@ -651,13 +651,13 @@ export function validateRefs(pack: ContentPack): RefsResult {
     const stages = (Array.isArray(quest.stages) ? quest.stages : []).filter(isRecord) as NonNullable<QuestDefinition['stages']>;
     const stageIds = new Set(stages.map((s) => s.id).filter((id): id is string => typeof id === 'string'));
     for (const stage of stages) {
-      if (stage.nextStage && !stageIds.has(stage.nextStage)) {
+      if (typeof stage.nextStage === 'string' && stage.nextStage.length > 0 && !stageIds.has(stage.nextStage)) {
         errors.push({
           path: `${path}.quest(${quest.id}).stage(${stage.id}).nextStage`,
           message: `references unknown stage "${stage.nextStage}"`,
         });
       }
-      if (stage.failStage && !stageIds.has(stage.failStage)) {
+      if (typeof stage.failStage === 'string' && stage.failStage.length > 0 && !stageIds.has(stage.failStage)) {
         errors.push({
           path: `${path}.quest(${quest.id}).stage(${stage.id}).failStage`,
           message: `references unknown stage "${stage.failStage}"`,
@@ -669,11 +669,21 @@ export function validateRefs(pack: ContentPack): RefsResult {
   // Zone neighbor symmetry — ADVISORY only (CA-01). A one-way passage (A→B but B↛A) is a
   // legitimate design choice (a ledge you drop off, a collapsing bridge), so it must not
   // force ok:false. We surface it as an actionable advisory instead.
+  // Pre-index zones and neighbor sets once for O(Z + E) lookup (F-800e3ab5).
+  const zoneNeighborsById = new Map<string, Set<string>>();
+  for (const zone of zones) {
+    if (typeof zone.id === 'string' && !zoneNeighborsById.has(zone.id)) {
+      const neighbors = Array.isArray(zone.neighbors)
+        ? zone.neighbors.filter((n): n is string => typeof n === 'string')
+        : [];
+      zoneNeighborsById.set(zone.id, new Set(neighbors));
+    }
+  }
   for (const zone of zones) {
     for (const neighbor of Array.isArray(zone.neighbors) ? zone.neighbors : []) {
       if (typeof neighbor !== 'string') continue;
-      const neighborZone = zones.find((z) => z.id === neighbor);
-      if (neighborZone && !(Array.isArray(neighborZone.neighbors) ? neighborZone.neighbors : []).includes(zone.id)) {
+      const neighborSet = zoneNeighborsById.get(neighbor);
+      if (neighborSet && !neighborSet.has(zone.id)) {
         advisories.push({
           path: `${path}.zone(${zone.id}).neighbors`,
           message: `one-way passage: zone '${zone.id}' lists '${neighbor}' as neighbor but not vice versa — add '${zone.id}' to '${neighbor}'.neighbors if the passage should be two-way`,
@@ -749,13 +759,20 @@ export function validateGameContent(
   // JSON pack loaded with no explicit registries cannot stay green on a
   // dangling itemId. Absent items[] AND absent registries.itemIds → skip
   // (warn-and-degrade), matching the other categories.
-  const itemReg = buildRegistry(registries.itemIds, idsFrom(pack.items));
+  const packItemIds = idsFrom(pack.items);
+  const itemReg = buildRegistry(registries.itemIds, packItemIds);
   const abilityReg = buildRegistry(registries.abilityIds, idsFrom(pack.abilities));
   void abilityReg; // reserved for future entity→ability references; no current source field
 
   const entities = (Array.isArray(pack.entities) ? pack.entities : []).filter(isRecord) as NonNullable<ContentPack['entities']>;
   const abilities = (Array.isArray(pack.abilities) ? pack.abilities : []).filter(isRecord) as NonNullable<ContentPack['abilities']>;
   const statuses = (Array.isArray(pack.statuses) ? pack.statuses : []).filter(isRecord) as NonNullable<ContentPack['statuses']>;
+  const statusById = new Map<string, (typeof statuses)[number]>();
+  for (const s of statuses) {
+    if (typeof s.id === 'string' && !statusById.has(s.id)) {
+      statusById.set(s.id, s);
+    }
+  }
   const quests = (Array.isArray(pack.quests) ? pack.quests : []).filter(isRecord) as NonNullable<ContentPack['quests']>;
   const archetypes = (Array.isArray(pack.archetypes) ? pack.archetypes : []).filter(isRecord) as NonNullable<ContentPack['archetypes']>;
   const backgrounds = (Array.isArray(pack.backgrounds) ? pack.backgrounds : []).filter(isRecord) as NonNullable<ContentPack['backgrounds']>;
@@ -840,18 +857,20 @@ export function validateGameContent(
       }
     }
 
-    // itemPlacements[].itemId → combined item registry (F-a20ea802).
-    // validateRefs checks only when pack.items is non-empty; external
-    // registries.itemIds must also be enforced here.
-    const itemPlacements = Array.isArray(pack.itemPlacements) ? pack.itemPlacements : [];
-    for (let i = 0; i < itemPlacements.length; i++) {
-      const rec = itemPlacements[i];
-      if (!isRecord(rec)) continue;
-      if (typeof rec.itemId === 'string' && !itemReg.has(rec.itemId)) {
-        errors.push({
-          path: `${path}.itemPlacements[${i}].itemId`,
-          message: `references unknown item "${rec.itemId}" — define it in the item registry or fix the id`,
-        });
+    // itemPlacements[].itemId → external item registry (F-a20ea802, F-800e3ab5).
+    // When pack.items is non-empty, validateRefs() already checked itemPlacements[].itemId
+    // against pack.items; only check here when pack.items is empty to avoid duplicate reports.
+    if (!packItemIds || packItemIds.length === 0) {
+      const itemPlacements = Array.isArray(pack.itemPlacements) ? pack.itemPlacements : [];
+      for (let i = 0; i < itemPlacements.length; i++) {
+        const rec = itemPlacements[i];
+        if (!isRecord(rec)) continue;
+        if (typeof rec.itemId === 'string' && !itemReg.has(rec.itemId)) {
+          errors.push({
+            path: `${path}.itemPlacements[${i}].itemId`,
+            message: `references unknown item "${rec.itemId}" — define it in the item registry or fix the id`,
+          });
+        }
       }
     }
 
@@ -916,7 +935,7 @@ export function validateGameContent(
           // Eleven packs duplicate it on the effect; a missing number against
           // a ticks-duration definition applies as permanent.
           if (typeof statusId === 'string' && effect.params?.duration === undefined) {
-            const def = statuses.find((s) => s && s.id === statusId);
+            const def = statusById.get(statusId);
             if (def?.duration?.type === 'ticks') {
               errors.push({
                 path: `${path}.ability(${ability.id}).effects[${i}].params.duration`,

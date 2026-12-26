@@ -210,6 +210,12 @@ export type PackEntry = {
    * lifting (F-40ae713a). Surfaced rather than silently discarded.
    */
   contentLoadError?: string;
+  /**
+   * Non-fatal metadata coercion warnings recorded when an authored JSON pack
+   * supplied invalid difficulty/genres/tones/tags values that were defaulted
+   * or dropped (F-b4ddae9f).
+   */
+  metadataWarnings?: string[];
 };
 
 /**
@@ -279,6 +285,11 @@ export type DiscoverInstalledPacksOptions = {
    * `from.nodeResolution` (F-8c87b57f). Defaults to `['@ai-rpg-engine/']`.
    */
   allowedPackages?: readonly (string | RegExp)[];
+  /**
+   * Optional callback invoked with non-fatal warnings (e.g. invalid authored
+   * JSON metadata fields defaulted or dropped; F-b4ddae9f).
+   */
+  onWarning?: (warning: string) => void;
 };
 
 // --- Pack Summary (for display) ---

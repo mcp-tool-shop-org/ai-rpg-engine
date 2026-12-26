@@ -64,6 +64,15 @@ function describeInvalidEventElement(value: unknown, index: number): string {
   return `element at index ${index} with missing, empty, or non-string type`;
 }
 
+const MAX_LISTED_MODULE_IDS = 12;
+
+function formatRegisteredModules(ids: readonly string[]): string {
+  if (ids.length === 0) return 'No modules are currently registered.';
+  const shown = ids.slice(0, MAX_LISTED_MODULE_IDS).join(', ');
+  const suffix = ids.length > MAX_LISTED_MODULE_IDS ? `, ... (+${ids.length - MAX_LISTED_MODULE_IDS} more)` : '';
+  return `Registered modules: ${shown}${suffix}.`;
+}
+
 /** Host hook for isolated module init/teardown/round failures (F-64f9ad98). */
 export type ModuleLifecycleErrorHook = (
   err: unknown,
@@ -148,7 +157,12 @@ export class ModuleManager {
     if (module.dependsOn) {
       for (const dep of module.dependsOn) {
         if (!this.modules.has(dep) && !this.claimedIds.has(dep)) {
-          throw new Error(`Module "${module.id}" depends on "${dep}" which is not registered`);
+          const available = [...new Set([...this.modules.keys(), ...this.claimedIds])];
+          throw new Error(
+            `Module "${module.id}" depends on "${dep}" which is not registered. ` +
+              `${formatRegisteredModules(available)} ` +
+              `Register "${dep}" in options.modules or check dependsOn for a typo.`,
+          );
         }
       }
     }
@@ -244,11 +258,23 @@ export class ModuleManager {
     return this.inspectors;
   }
 
-  /** Run all rule checks against an action */
-  checkRules(action: import('./types.js').ActionIntent, world: WorldState): { pass: boolean; failedCheck?: string } {
+  /** Run all rule checks against an action (isolates throwing checks — F-f4a7eb18). */
+  checkRules(
+    action: import('./types.js').ActionIntent,
+    world: WorldState,
+  ): { pass: boolean; failedCheck?: string; reason?: string } {
     for (const check of this.ruleChecks) {
-      if (!check.check(action, world)) {
-        return { pass: false, failedCheck: check.id };
+      try {
+        if (!check.check(action, world)) {
+          return { pass: false, failedCheck: check.id };
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        return {
+          pass: false,
+          failedCheck: check.id,
+          reason: `rule check failed: ${check.id} (threw: ${message})`,
+        };
       }
     }
     return { pass: true };

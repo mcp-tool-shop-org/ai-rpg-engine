@@ -45,8 +45,8 @@
 // visual voice. Do not merge the two — one is a save-file-safe player
 // screen, the other is a dev tool over authored (not persisted) content.
 
-import * as fs from 'node:fs';
 import type { EntityState, WorldState, WorldMeta } from '@ai-rpg-engine/core';
+import { sanitizeDiagnosticText } from '@ai-rpg-engine/content-schema';
 import {
   type EncounterDefinition,
   type BossDefinition,
@@ -66,6 +66,8 @@ import {
   auditProjectCombat,
   formatAuditForDirector,
 } from '@ai-rpg-engine/modules';
+import { applyGlyphPunctuation, glyphsFor, UNICODE_GLYPHS } from '@ai-rpg-engine/terminal-ui';
+import { CLI_JSON_FILE_MAX_BYTES, readBoundedRegularFileSync } from './bounded-read.js';
 
 /** Injectable output sink (defaults to console) so tests can capture lines — the validate.ts contract. */
 export interface AuditContentDeps {
@@ -221,7 +223,7 @@ function buildSyntheticWorld(
 export function loadAuditContentFile(filePath: string): LoadAuditContentResult {
   let raw: string;
   try {
-    raw = fs.readFileSync(filePath, 'utf-8');
+    raw = readBoundedRegularFileSync(filePath, CLI_JSON_FILE_MAX_BYTES);
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     return {
@@ -569,7 +571,9 @@ function printAuditContentHelp(log: (msg: string) => void): void {
   log('file, bad JSON, missing entities, or no resolvable player).');
   log('');
   log('Options:');
-  log('  --json  print the six audit sections as one JSON object (no director-voice prose)');
+  log('  --json            print the six audit sections as one JSON object (no director-voice prose)');
+  log('  --ascii, --plain  emit 7-bit ASCII glyphs (also ASCII_ONLY=1 or TERM=dumb)');
+  log('  --help, -h        show this help');
   log('');
   log('Example:');
   log('  ai-rpg-engine audit-content ./content/encounters.audit.json');
@@ -605,8 +609,18 @@ export function buildContentAuditData(loaded: AuditContentLoaded): Record<string
  * unit-testable without spawning a process.
  */
 export function runAuditContent(args: string[], deps: AuditContentDeps = defaultDeps): number {
-  const { log, error } = deps;
   const json = wantsJsonFlag(args);
+  const forceAscii = args.includes('--ascii') || args.includes('--plain');
+  const glyphOpts = forceAscii ? { ascii: true } : undefined;
+  const g = glyphsFor(glyphOpts);
+  const sanitizeHuman = (msg: string) => {
+    const punctuated = applyGlyphPunctuation(sanitizeDiagnosticText(msg, 1024), glyphOpts);
+    return g.rule === UNICODE_GLYPHS.rule
+      ? punctuated
+      : punctuated.replaceAll(UNICODE_GLYPHS.rule, g.rule);
+  };
+  const log = json ? deps.log : (msg: string) => deps.log(sanitizeHuman(msg));
+  const error = (msg: string) => deps.error(sanitizeHuman(msg));
 
   if (args.includes('--help') || args.includes('-h')) {
     printAuditContentHelp(log);
@@ -623,7 +637,7 @@ export function runAuditContent(args: string[], deps: AuditContentDeps = default
       }));
       return 1;
     }
-    error(`✗ [AUDIT_CONTENT_UNKNOWN_FLAG] Unknown flag "${arg}".`);
+    error(`${g.errorMark} [AUDIT_CONTENT_UNKNOWN_FLAG] Unknown flag "${arg}".`);
     printAuditContentHelp(error);
     return 1;
   }
@@ -638,9 +652,9 @@ export function runAuditContent(args: string[], deps: AuditContentDeps = default
       }));
       return 1;
     }
-    error('✗ [AUDIT_CONTENT_FILE_MISSING] Missing <file.json>.');
+    error(`${g.errorMark} [AUDIT_CONTENT_FILE_MISSING] Missing <file.json>.`);
     error('  Hint: provide a path to a content-audit JSON file, e.g. ai-rpg-engine audit-content ./content/encounters.audit.json');
-    printAuditContentHelp(log);
+    printAuditContentHelp(error);
     return 1;
   }
   if (positionals.length > 1) {
@@ -651,7 +665,7 @@ export function runAuditContent(args: string[], deps: AuditContentDeps = default
       }));
       return 1;
     }
-    error(`✗ [AUDIT_CONTENT_UNEXPECTED_ARG] Unexpected extra argument "${positionals[1]}".`);
+    error(`${g.errorMark} [AUDIT_CONTENT_UNEXPECTED_ARG] Unexpected extra argument "${positionals[1]}".`);
     printAuditContentHelp(error);
     return 1;
   }
@@ -665,7 +679,7 @@ export function runAuditContent(args: string[], deps: AuditContentDeps = default
       log(JSON.stringify({ ok: false, errors: [{ path: 'file', message: reason }] }));
       return 1;
     }
-    error(`✗ Content-audit file invalid — load threw: ${reason}`);
+    error(`${g.errorMark} Content-audit file invalid ${g.emDash} load threw: ${reason}`);
     return 1;
   }
   if (!loaded.ok) {
@@ -673,8 +687,8 @@ export function runAuditContent(args: string[], deps: AuditContentDeps = default
       log(JSON.stringify({ ok: false, errors: loaded.errors }));
       return 1;
     }
-    error(`✗ Content-audit file invalid — ${loaded.errors.length} error${loaded.errors.length === 1 ? '' : 's'} in ${file}:`);
-    for (const e of loaded.errors) error(`  ✗ ${e.path}: ${e.message}`);
+    error(`${g.errorMark} Content-audit file invalid ${g.emDash} ${loaded.errors.length} error${loaded.errors.length === 1 ? '' : 's'} in ${file}:`);
+    for (const e of loaded.errors) error(`  ${g.errorMark} ${e.path}: ${e.message}`);
     return 1;
   }
 
@@ -707,16 +721,16 @@ export function runAuditContent(args: string[], deps: AuditContentDeps = default
     report = buildContentAuditReport(loaded);
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
-    error(`✗ Content-audit report failed: ${reason}`);
+    error(`${g.errorMark} Content-audit report failed: ${reason}`);
     return 1;
   }
 
-  log(`✓ Content-audit loaded: ${file}`);
+  log(`${g.okMark} Content-audit loaded: ${file}`);
   log(
     `  ${Object.keys(loaded.entities).length} entities, ${loaded.encounters.length} encounters, ` +
       `${loaded.bossDefinitions.length} boss definitions, ${loaded.districts.length} districts`,
   );
   log('');
-  log(report);
+  deps.log(report.split('\n').map((line) => sanitizeHuman(line)).join('\n'));
   return 0;
 }

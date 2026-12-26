@@ -204,6 +204,12 @@ function formatCollectionCounts(pack: ContentPack): string {
   return parts.join(', ');
 }
 
+function safeLabelId(v: unknown, field = 'id'): string {
+  if (!isPlainObject(v)) return '?';
+  const raw = v[field];
+  return raw === undefined || raw === null ? '?' : sanitizeDiagnosticText(raw);
+}
+
 function collectDuplicateIds(items: unknown[], pathKey: string, kind: string): ValidationError[] {
   const seen = new Set<string>();
   const errors: ValidationError[] = [];
@@ -213,9 +219,10 @@ function collectDuplicateIds(items: unknown[], pathKey: string, kind: string): V
     const id = item.id;
     if (typeof id !== 'string') continue;
     if (seen.has(id)) {
+      const safeId = sanitizeDiagnosticText(id);
       errors.push({
-        path: `${pathKey}[${i}](${id}).id`,
-        message: `duplicate ${kind} id "${id}" — ${kind} ids must be unique; rename one of the copies (at load, the later definition silently replaces the earlier one)`,
+        path: `${pathKey}[${i}](${safeId}).id`,
+        message: `duplicate ${kind} id "${safeId}" — ${kind} ids must be unique; rename one of the copies (at load, the later definition silently replaces the earlier one)`,
       });
     }
     seen.add(id);
@@ -240,30 +247,42 @@ export function loadContent(pack: ContentPack): LoadResult {
   const allErrors: ValidationError[] = [];
   const allAdvisories: ValidationError[] = [];
 
+  // F-53fd73dc / F-a8d37af0: validate optional pack-authored ruleset upfront so
+  // ruleset-bound pack validators handle abilities/statuses once without
+  // duplicating per-element structural or duplicate-ID errors.
+  let rulesetOk = false;
+  if (pack.ruleset !== undefined) {
+    const rulesetResult = validateRulesetDefinition(pack.ruleset, 'pack.ruleset');
+    allErrors.push(...rulesetResult.errors);
+    rulesetOk = rulesetResult.ok;
+  }
+  const rulesetValidatesAbilities = rulesetOk && pack.abilities !== undefined;
+  const rulesetValidatesStatuses = rulesetOk && pack.statuses !== undefined;
+
   // Validate each schema individually. Each validator already rejects non-objects (incl.
   // null) with a structured error, so a null element is reported, never thrown on.
   for (let i = 0; i < (pack.entities ?? []).length; i++) {
     const entity = (pack.entities ?? [])[i];
-    const label = `entities[${i}](${isPlainObject(entity) ? (entity.id ?? '?') : '?'})`;
+    const label = `entities[${i}](${safeLabelId(entity)})`;
     const r = validateEntityBlueprint(entity, label);
     allErrors.push(...r.errors);
   }
   for (let i = 0; i < (pack.zones ?? []).length; i++) {
     const zone = (pack.zones ?? [])[i];
-    const label = `zones[${i}](${isPlainObject(zone) ? (zone.id ?? '?') : '?'})`;
+    const label = `zones[${i}](${safeLabelId(zone)})`;
     const r = validateZoneDefinition(zone, label);
     allErrors.push(...r.errors);
   }
   for (let i = 0; i < (pack.dialogues ?? []).length; i++) {
     const dialogue = (pack.dialogues ?? [])[i];
-    const label = `dialogues[${i}](${isPlainObject(dialogue) ? (dialogue.id ?? '?') : '?'})`;
+    const label = `dialogues[${i}](${safeLabelId(dialogue)})`;
     const r = validateDialogueDefinition(dialogue, label);
     allErrors.push(...r.errors);
     allAdvisories.push(...r.advisories);
   }
   for (let i = 0; i < (pack.quests ?? []).length; i++) {
     const quest = (pack.quests ?? [])[i];
-    const label = `quests[${i}](${isPlainObject(quest) ? (quest.id ?? '?') : '?'})`;
+    const label = `quests[${i}](${safeLabelId(quest)})`;
     const r = validateQuestDefinition(quest, label);
     allErrors.push(...r.errors);
   }
@@ -272,30 +291,34 @@ export function loadContent(pack: ContentPack): LoadResult {
   // identity is the pair it names, not an id of its own.
   for (let i = 0; i < (pack.placements ?? []).length; i++) {
     const p = (pack.placements ?? [])[i];
-    const label = `placements[${i}](${isPlainObject(p) ? (p.entityId ?? '?') : '?'})`;
+    const label = `placements[${i}](${safeLabelId(p, 'entityId')})`;
     allErrors.push(...validateEntityPlacementRecord(p, label).errors);
   }
   for (let i = 0; i < (pack.encounterAnchors ?? []).length; i++) {
     const a = (pack.encounterAnchors ?? [])[i];
-    const label = `encounterAnchors[${i}](${isPlainObject(a) ? (a.id ?? '?') : '?'})`;
+    const label = `encounterAnchors[${i}](${safeLabelId(a)})`;
     allErrors.push(...validateEncounterAnchorRecord(a, label).errors);
   }
-  // F-b6ded9eb: abilities/statuses/verbs were unwalked, so a null element
-  // survived as structural ok:true then TypeError'd in validateGameContent.
-  // Per-element validators report structured errors, matching entities/zones.
-  for (let i = 0; i < (pack.abilities ?? []).length; i++) {
-    const ability = (pack.abilities ?? [])[i];
-    const label = `abilities[${i}](${isPlainObject(ability) ? (ability.id ?? '?') : '?'})`;
-    allErrors.push(...validateAbilityDefinition(ability, label).errors);
+  // F-b6ded9eb / F-a8d37af0: run standalone per-element checks for abilities
+  // and statuses only when the ruleset-bound pack validators below will not run
+  // them, preventing duplicate structural + duplicate-ID reports.
+  if (!rulesetValidatesAbilities) {
+    for (let i = 0; i < (pack.abilities ?? []).length; i++) {
+      const ability = (pack.abilities ?? [])[i];
+      const label = `abilities[${i}](${safeLabelId(ability)})`;
+      allErrors.push(...validateAbilityDefinition(ability, label).errors);
+    }
   }
-  for (let i = 0; i < (pack.statuses ?? []).length; i++) {
-    const status = (pack.statuses ?? [])[i];
-    const label = `statuses[${i}](${isPlainObject(status) ? (status.id ?? '?') : '?'})`;
-    allErrors.push(...validateStatusDefinition(status, label).errors);
+  if (!rulesetValidatesStatuses) {
+    for (let i = 0; i < (pack.statuses ?? []).length; i++) {
+      const status = (pack.statuses ?? [])[i];
+      const label = `statuses[${i}](${safeLabelId(status)})`;
+      allErrors.push(...validateStatusDefinition(status, label).errors);
+    }
   }
   for (let i = 0; i < (pack.verbs ?? []).length; i++) {
     const verb = (pack.verbs ?? [])[i];
-    const label = `verbs[${i}](${isPlainObject(verb) ? (verb.id ?? '?') : '?'})`;
+    const label = `verbs[${i}](${safeLabelId(verb)})`;
     if (!isPlainObject(verb)) {
       allErrors.push({ path: label, message: 'must be an object' });
     } else if (typeof verb.id !== 'string' || verb.id.length === 0) {
@@ -306,7 +329,7 @@ export function loadContent(pack: ContentPack): LoadResult {
   // resolution is validateRefs' job and runs after this pass is clean.
   for (let i = 0; i < (pack.districts ?? []).length; i++) {
     const d = (pack.districts ?? [])[i];
-    const label = `districts[${i}](${isPlainObject(d) ? (d.id ?? '?') : '?'})`;
+    const label = `districts[${i}](${safeLabelId(d)})`;
     allErrors.push(...validateDistrictDefinition(d, label).errors);
   }
   // F-b6a8aa78: hazardDefinitions / items were unwalked collections — a
@@ -314,27 +337,27 @@ export function loadContent(pack: ContentPack): LoadResult {
   // was loadContent ok:true then no-op'd or threw in the interpreter.
   for (let i = 0; i < (pack.hazardDefinitions ?? []).length; i++) {
     const h = (pack.hazardDefinitions ?? [])[i];
-    const label = `hazardDefinitions[${i}](${isPlainObject(h) ? (h.id ?? '?') : '?'})`;
+    const label = `hazardDefinitions[${i}](${safeLabelId(h)})`;
     allErrors.push(...validateHazardDefinition(h, label).errors);
   }
   for (let i = 0; i < (pack.items ?? []).length; i++) {
     const item = (pack.items ?? [])[i];
-    const label = `items[${i}](${isPlainObject(item) ? (item.id ?? '?') : '?'})`;
+    const label = `items[${i}](${safeLabelId(item)})`;
     allErrors.push(...validateItemRecord(item, label).errors);
   }
   for (let i = 0; i < (pack.itemPlacements ?? []).length; i++) {
     const rec = (pack.itemPlacements ?? [])[i];
-    const label = `itemPlacements[${i}](${isPlainObject(rec) ? (rec.itemId ?? '?') : '?'})`;
+    const label = `itemPlacements[${i}](${safeLabelId(rec, 'itemId')})`;
     allErrors.push(...validateItemPlacementRecord(rec, label).errors);
   }
   if (isPlainObject(pack.entityAi)) {
     for (const [id, ai] of Object.entries(pack.entityAi)) {
-      allErrors.push(...validateEntityAiState(ai, `entityAi.${id}`).errors);
+      allErrors.push(...validateEntityAiState(ai, `entityAi.${sanitizeDiagnosticText(id)}`).errors);
     }
   }
   if (isPlainObject(pack.ruleProfiles)) {
     for (const [id, rec] of Object.entries(pack.ruleProfiles)) {
-      allErrors.push(...validateRuleProfile(rec, `ruleProfiles.${id}`).errors);
+      allErrors.push(...validateRuleProfile(rec, `ruleProfiles.${sanitizeDiagnosticText(id)}`).errors);
     }
   }
   if (isPlainObject(pack.factions)) {
@@ -353,7 +376,7 @@ export function loadContent(pack: ContentPack): LoadResult {
   if (Array.isArray(pack.progressionTrees)) {
     for (let i = 0; i < pack.progressionTrees.length; i++) {
       const tree = pack.progressionTrees[i];
-      const label = `progressionTrees[${i}](${isPlainObject(tree) ? (tree.id ?? '?') : '?'})`;
+      const label = `progressionTrees[${i}](${safeLabelId(tree)})`;
       allErrors.push(...validateProgressionTreeDefinition(tree, label).errors);
     }
     allErrors.push(...collectDuplicateIds(pack.progressionTrees, 'progressionTrees', 'progression tree'));
@@ -364,32 +387,27 @@ export function loadContent(pack: ContentPack): LoadResult {
     allAdvisories.push(...bc.advisories);
   }
 
-  // F-53fd73dc: optional pack-authored ruleset. When present, bind abilities
-  // and statuses to it so a JSON pack can prove costs name real resources
-  // without a host-invented TypeScript pairing.
-  if (pack.ruleset !== undefined) {
-    const rulesetResult = validateRulesetDefinition(pack.ruleset, 'pack.ruleset');
-    allErrors.push(...rulesetResult.errors);
-    if (rulesetResult.ok) {
-      if (pack.abilities !== undefined) {
-        const ab = validateAbilityPack(pack.abilities, pack.ruleset, 'pack.abilities');
-        allErrors.push(...ab.errors);
-        allAdvisories.push(...ab.advisories);
-      }
-      if (pack.statuses !== undefined) {
-        const st = validateStatusPackAgainstRuleset(pack.statuses, pack.ruleset, 'pack.statuses');
-        allErrors.push(...st.errors);
-        allAdvisories.push(...st.advisories);
-      }
-    }
+  // F-53fd73dc / F-a8d37af0: bind abilities and statuses against valid ruleset
+  // (covers element shape, duplicate IDs, and ruleset resource/stat/tag binding in one pass).
+  if (rulesetValidatesAbilities && pack.ruleset) {
+    const ab = validateAbilityPack(pack.abilities!, pack.ruleset, 'pack.abilities');
+    allErrors.push(...ab.errors);
+    allAdvisories.push(...ab.advisories);
+  }
+  if (rulesetValidatesStatuses && pack.ruleset) {
+    const st = validateStatusPackAgainstRuleset(pack.statuses!, pack.ruleset, 'pack.statuses');
+    allErrors.push(...st.errors);
+    allAdvisories.push(...st.advisories);
   }
 
-  // F-9c5db864: pack-level uniqueness for abilities/statuses lives on this
-  // load path (validateAbilityPack / validateStatusDefinitionPack are catalog
-  // helpers that need a ruleset; inline the seenIds loop so a duplicate id
-  // cannot loadContent-green).
-  allErrors.push(...collectDuplicateIds(pack.abilities ?? [], 'abilities', 'ability'));
-  allErrors.push(...collectDuplicateIds(pack.statuses ?? [], 'statuses', 'status'));
+  // F-9c5db864: pack-level uniqueness for standalone collections (skip abilities/statuses
+  // when already checked by validateAbilityPack / validateStatusPackAgainstRuleset above).
+  if (!rulesetValidatesAbilities) {
+    allErrors.push(...collectDuplicateIds(pack.abilities ?? [], 'abilities', 'ability'));
+  }
+  if (!rulesetValidatesStatuses) {
+    allErrors.push(...collectDuplicateIds(pack.statuses ?? [], 'statuses', 'status'));
+  }
   allErrors.push(...collectDuplicateIds(pack.hazardDefinitions ?? [], 'hazardDefinitions', 'hazard'));
   allErrors.push(...collectDuplicateIds(pack.items ?? [], 'items', 'item'));
 

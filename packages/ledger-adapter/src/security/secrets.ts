@@ -13,8 +13,9 @@
 // it serializes a `LedgerAdapterState` and throws if anything shaped like an
 // XRPL seed shows up anywhere in it, however deeply nested.
 
+import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import type { IssuerMode, LedgerAdapterState, SecretsSidecar } from '../contracts.js';
 
 // ── Sidecar CRUD (pure — no file IO) ────────────────────────────────────────
@@ -186,6 +187,19 @@ export function loadSidecar(path: string): SecretsSidecar {
   return deserializeSidecar(readFileSync(path, 'utf-8'));
 }
 
+function assertRegularOrMissing(targetPath: string, label: string): void {
+  try {
+    const st = lstatSync(targetPath);
+    if (st.isSymbolicLink() || !st.isFile()) {
+      throw new Error(`refusing to write ${label} through symbolic link or non-regular file`);
+    }
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | null)?.code;
+    if (code === 'ENOENT') return;
+    throw err;
+  }
+}
+
 /** Serialize + write a sidecar atomically with owner-only permissions (0o700 dir / 0o600 file). */
 export function saveSidecar(path: string, sidecar: SecretsSidecar): void {
   const dir = dirname(path);
@@ -195,25 +209,32 @@ export function saveSidecar(path: string, sidecar: SecretsSidecar): void {
   } catch {
     // Best-effort on platforms that ignore POSIX mode bits (e.g., win32).
   }
-  const tmpPath = `${path}.${process.pid}.${Date.now()}.tmp`;
+  assertRegularOrMissing(path, 'secrets sidecar');
+  const tmpPath = `${path}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`;
+  let tmpCreated = false;
   try {
-    writeFileSync(tmpPath, serializeSidecar(sidecar), { encoding: 'utf-8', mode: 0o600 });
+    writeFileSync(tmpPath, serializeSidecar(sidecar), { encoding: 'utf-8', mode: 0o600, flag: 'wx' });
+    tmpCreated = true;
     try {
       chmodSync(tmpPath, 0o600);
     } catch {
       // Best-effort on win32.
     }
+    assertRegularOrMissing(path, 'secrets sidecar');
     renameSync(tmpPath, path);
+    tmpCreated = false;
     try {
       chmodSync(path, 0o600);
     } catch {
       // Best-effort on win32.
     }
   } catch (err) {
-    try {
-      if (existsSync(tmpPath)) unlinkSync(tmpPath);
-    } catch {
-      // Best-effort temp cleanup.
+    if (tmpCreated) {
+      try {
+        if (existsSync(tmpPath)) unlinkSync(tmpPath);
+      } catch {
+        // Best-effort temp cleanup.
+      }
     }
     throw err;
   }

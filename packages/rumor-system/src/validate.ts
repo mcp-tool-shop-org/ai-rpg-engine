@@ -1,7 +1,7 @@
 // Validation helpers for rumor system types
 
-import type { Rumor, RumorQuery } from './types.js';
-import { VALID_STATUSES, VALID_MUTATION_TYPES } from './types.js';
+import type { Rumor } from './types.js';
+import { VALID_STATUSES } from './types.js';
 
 export type ValidationError = { field: string; message: string };
 

@@ -31,7 +31,7 @@ export function validatePackRubric(
   }
   const catalog = Array.isArray(allPacks) ? allPacks : [pack];
   const packId = typeof pack.meta?.id === 'string' ? pack.meta.id : '';
-  const others = catalog.filter((p) => p?.meta?.id !== packId);
+  const others = catalog.filter((p) => p !== pack && (packId.length === 0 || p?.meta?.id !== packId));
   const checks: RubricCheck[] = [];
 
   checks.push(checkDistinctVerbs(pack, others));
@@ -118,8 +118,16 @@ function checkDistinctResourcePressure(pack: PackEntry): RubricCheck {
 
 function checkDistinctFactionTopology(pack: PackEntry): RubricCheck {
   // Inspect the pack's actual district topology: the dimension passes iff at
-  // least one declared district is controlled by a faction (F-b2f07f86).
-  const districts = Array.isArray(pack.districts) ? pack.districts : [];
+  // least one declared district is controlled by a faction (F-b2f07f86, F-643f9b98).
+  if (pack.districts !== undefined && !Array.isArray(pack.districts)) {
+    return {
+      dimension: 'distinct-faction-topology',
+      passed: false,
+      detail:
+        'pack.districts must be an array of { id, controllingFaction } records — set districts to an array or omit it.',
+    };
+  }
+  const districts = pack.districts ?? [];
   const controlled = districts.filter(
     (d): d is { id: string; controllingFaction: string } =>
       d !== null &&
@@ -156,6 +164,13 @@ function checkDistinctPresentationRule(pack: PackEntry, others: PackEntry[]): Ru
       passed: false,
       detail:
         "pack.meta.tones is missing or not an array — set meta.tones to an array of tone strings, e.g. ['dark'].",
+    };
+  }
+  if (own.values.length === 0) {
+    return {
+      dimension: 'distinct-presentation-rule',
+      passed: false,
+      detail: "No tones declared — set meta.tones to at least one tone string, e.g. ['dark'].",
     };
   }
   const packTones = new Set(own.values);
@@ -237,6 +252,13 @@ function checkDistinctNarrativeFantasy(pack: PackEntry, others: PackEntry[]): Ru
       passed: false,
       detail:
         "pack.meta.genres is missing or not an array — set meta.genres to an array of genre strings, e.g. ['fantasy'].",
+    };
+  }
+  if (own.values.length === 0) {
+    return {
+      dimension: 'distinct-narrative-fantasy',
+      passed: false,
+      detail: "No genres declared — set meta.genres to at least one genre string, e.g. ['fantasy'].",
     };
   }
   const uniqueGenres = [...new Set(own.values)].sort();

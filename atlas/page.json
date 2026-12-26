@@ -208,26 +208,95 @@
   ],
   "changes": {
     "fileCounts": {
-      "added": 0,
+      "added": 4,
       "assigned": 0,
-      "changed": 29,
+      "changed": 161,
       "moved": 0,
-      "parts": 11,
+      "parts": 31,
       "removed": 0,
       "unassigned": 0
     },
     "items": [
       {
+        "kind": "door",
+        "sentence": "CI runs 3 more files than before.",
+        "subjects": [
+          ".github/workflows/ci.yml"
+        ]
+      },
+      {
+        "kind": "door",
+        "sentence": "Release runs 3 more files than before.",
+        "subjects": [
+          ".github/workflows/release.yml"
+        ]
+      },
+      {
+        "kind": "landing",
+        "sentence": ".github/workflows/scorecard.yml is now read by scripts/gates.test.ts.",
+        "subjects": [
+          ".github/workflows/scorecard.yml",
+          "scripts/gates.test.ts"
+        ]
+      },
+      {
+        "kind": "landing",
+        "sentence": "packages/ is now also read by scripts/topo-publish-order.mjs.",
+        "subjects": [
+          "packages/",
+          "scripts/topo-publish-order.mjs"
+        ]
+      },
+      {
+        "kind": "landing",
+        "sentence": "packages/core/ is now also read by scripts/gates.test.ts.",
+        "subjects": [
+          "packages/core/",
+          "scripts/gates.test.ts"
+        ]
+      },
+      {
+        "kind": "landing",
+        "sentence": "And 1 more new writer or reader of a place.",
+        "subjects": []
+      },
+      {
+        "kind": "sequence",
+        "sentence": "In packages/cli/src/bin.ts, `main` gained a step, `glyphsFor`, before `closeReadline`.",
+        "subjects": [
+          "packages/cli/src/bin.ts"
+        ]
+      },
+      {
+        "kind": "sequence",
+        "sentence": "In packages/cli/src/bin.ts, `main` gained a step, `glyphsFor`, before `closeReadline`.",
+        "subjects": [
+          "packages/cli/src/bin.ts"
+        ]
+      },
+      {
+        "kind": "sequence",
+        "sentence": "In packages/cli/src/bin.ts, `main` gained a step, `glyphsFor`, before `find`.",
+        "subjects": [
+          "packages/cli/src/bin.ts"
+        ]
+      },
+      {
+        "kind": "sequence",
+        "sentence": "And 8 more changes to the order of work.",
+        "subjects": []
+      },
+      {
         "kind": "counts",
-        "sentence": "Nothing structural changed since 2026-12-26; 29 files changed content.",
+        "sentence": "4 files added and 161 changed content, across 31 parts.",
         "subjects": []
       }
     ],
     "since": {
-      "commit": "dc27e9062934bc5383241f71314be176a4675c1d",
-      "generatedAt": "2026-12-26T01:39:51.937Z"
+      "commit": "db99365fd703b61df741dcef5af8afee5c52d905",
+      "generatedAt": "2026-12-26T01:52:48.886Z"
     },
-    "unchanged": true
+    "unchanged": false
   },
   "changesTogether": [
     {
@@ -308,12 +377,12 @@
   ],
   "changesTogetherNote": [
     "12 files changed together with their own tests, as expected.",
-    "Window: 180 days; a pair counts from 10 shared commits, since 60 source files reach 10 revisions; the floor falls to 3 when fewer than 20 do."
+    "Window: 180 days; a pair counts from 10 shared commits, since 62 source files reach 10 revisions; the floor falls to 3 when fewer than 20 do."
   ],
   "changesTogetherWithTests": 12,
-  "commit": "db99365fd703b61df741dcef5af8afee5c52d905",
+  "commit": "1441cd59ec4da44a6a7f82b0330823ce5d1238a2",
   "defaultBranch": "main",
-  "derived": "40 parts, mostly TypeScript (845 files), JavaScript (14), GDScript (3), CSS (2) and Astro (1). Work enters through 7 doors; CI and Release each reach 35 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.",
+  "derived": "40 parts, mostly TypeScript (849 files), JavaScript (14), GDScript (3), CSS (2) and Astro (1). Work enters through 7 doors; CI and Release each reach 35 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.",
   "doors": [
     {
       "builds": [
@@ -373,7 +442,7 @@
         {
           "boundary": "cli",
           "depth": 0,
-          "files": 74
+          "files": 76
         },
         {
           "boundary": "content-schema",
@@ -383,7 +452,7 @@
         {
           "boundary": "core",
           "depth": 0,
-          "files": 37
+          "files": 38
         },
         {
           "boundary": "docs",
@@ -408,7 +477,7 @@
         {
           "boundary": "modules",
           "depth": 0,
-          "files": 180
+          "files": 181
         },
         {
           "boundary": "ollama",
@@ -682,8 +751,8 @@
         "scripts/gates.test.ts",
         "templates/starter/src/starter.test.ts"
       ],
-      "runsCount": 423,
-      "runsMore": 420,
+      "runsCount": 426,
+      "runsMore": 423,
       "sends": [
         "uploads coverage to Codecov"
       ],
@@ -752,7 +821,7 @@
         {
           "boundary": "cli",
           "depth": 0,
-          "files": 74
+          "files": 76
         },
         {
           "boundary": "content-schema",
@@ -762,7 +831,7 @@
         {
           "boundary": "core",
           "depth": 0,
-          "files": 37
+          "files": 38
         },
         {
           "boundary": "docs",
@@ -787,7 +856,7 @@
         {
           "boundary": "modules",
           "depth": 0,
-          "files": 180
+          "files": 181
         },
         {
           "boundary": "ollama",
@@ -1061,8 +1130,8 @@
         "scripts/gates.test.ts",
         "templates/starter/src/starter.test.ts"
       ],
-      "runsCount": 423,
-      "runsMore": 420,
+      "runsCount": 426,
+      "runsMore": 423,
       "sends": [
         "publishes workspace packages to npm and a container image (on a run by hand, only with dry_run false)"
       ],
@@ -1173,7 +1242,7 @@
         {
           "boundary": "cli",
           "depth": 0,
-          "files": 20
+          "files": 21
         },
         {
           "boundary": "character-creation",
@@ -1617,18 +1686,18 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-26T01:52:48.886Z",
+  "generatedAt": "2026-12-26T02:24:54.951Z",
   "limits": [
     "6 imports could not be resolved: `fixtures/verify_state_digest_vectors.gd` imports `res://framing.gd`; `fixtures/verify_state_digest_vectors.gd` imports `res://sidecar_client.gd`; `packages/cli/src/external-pack.ts` imports a path built at run time; and 3 more.",
-    "12 writes and 45 reads use paths built at run time and are not named here.",
+    "8 writes and 43 reads use paths built at run time and are not named here.",
     "1 write goes to places this repository does not track, so it is not listed as generated.",
-    "11 writes and 129 reads go to a path their caller passes, not to this repository.",
-    "16 writes and 13 reads go to the directory the command is run in or a path their caller passes, not to this repository.",
-    "13 writes and 13 reads go to the directory the command is run in, not to this repository.",
-    "6 writes and 3 reads go to a temporary directory, not to this repository.",
-    "5 commands are built at run time and not followed, 4 of them in tests.",
-    "CI runs or checks 464 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 464.",
-    "Release runs or checks 464 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 464."
+    "10 writes and 132 reads go to a path their caller passes, not to this repository.",
+    "14 writes and 13 reads go to the directory the command is run in or a path their caller passes, not to this repository.",
+    "12 writes and 9 reads go to the directory the command is run in, not to this repository.",
+    "7 writes and 3 reads go to a temporary directory, not to this repository.",
+    "7 commands are built at run time and not followed, 4 of them in tests.",
+    "CI runs or checks 467 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 467.",
+    "Release runs or checks 467 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 467."
   ],
   "mainDoor": ".github/workflows/ci.yml",
   "partLabels": {
@@ -1698,6 +1767,12 @@
         {
           "steps": [
             {
+              "name": "glyphsFor",
+              "part": "terminal-ui",
+              "partLabel": "terminal-ui",
+              "phrase": "`glyphsFor`"
+            },
+            {
               "name": "closeReadline",
               "part": "cli",
               "partLabel": "cli",
@@ -1727,6 +1802,17 @@
             }
           ],
           "when": "!allPacks.some((p) => p.meta.id === raw)"
+        },
+        {
+          "steps": [
+            {
+              "name": "glyphsFor",
+              "part": "terminal-ui",
+              "partLabel": "terminal-ui",
+              "phrase": "`glyphsFor`"
+            }
+          ],
+          "when": "defaultHero && randomHero"
         },
         {
           "steps": [
@@ -1776,7 +1862,7 @@
         {
           "steps": [
             {
-              "count": 3,
+              "count": 4,
               "name": null,
               "part": "terminal-ui",
               "partLabel": "terminal-ui",
@@ -1800,7 +1886,35 @@
       ],
       "entry": "main",
       "file": "packages/cli/src/bin.ts",
-      "inner": [],
+      "inner": [
+        {
+          "file": "packages/cli/src/restore-session.ts",
+          "name": "restoreSessionFromSave",
+          "part": "cli",
+          "partLabel": "cli",
+          "phrase": "`restoreSessionFromSave`",
+          "steps": [
+            {
+              "name": "readBoundedRegularFileSync",
+              "part": "cli",
+              "partLabel": "cli",
+              "phrase": "`readBoundedRegularFileSync`"
+            },
+            {
+              "name": "deserialize",
+              "part": "core",
+              "partLabel": "core",
+              "phrase": "`deserialize`"
+            },
+            {
+              "name": "migrateModuleStates",
+              "part": "core",
+              "partLabel": "core",
+              "phrase": "`migrateModuleStates`"
+            }
+          ]
+        }
+      ],
       "part": "cli",
       "partLabel": "cli",
       "phrase": "`main`",
@@ -1836,34 +1950,16 @@
           "phrase": "`closeReadline`"
         },
         {
-          "name": "promptMenu",
-          "part": "cli",
-          "partLabel": "cli",
-          "phrase": "`promptMenu`"
+          "name": "glyphsFor",
+          "part": "terminal-ui",
+          "partLabel": "terminal-ui",
+          "phrase": "`glyphsFor`"
         },
         {
-          "name": "readRunHistory",
-          "part": "cli",
-          "partLabel": "cli",
-          "phrase": "`readRunHistory`"
-        },
-        {
-          "name": "map",
-          "part": "cli",
-          "partLabel": "cli",
-          "phrase": "`map`"
-        },
-        {
-          "name": "formatRecentRuns",
-          "part": "cli",
-          "partLabel": "cli",
-          "phrase": "`formatRecentRuns`"
-        },
-        {
-          "name": "map",
-          "part": "cli",
-          "partLabel": "cli",
-          "phrase": "`map`"
+          "name": "glyphsFor",
+          "part": "terminal-ui",
+          "partLabel": "terminal-ui",
+          "phrase": "`glyphsFor`"
         }
       ]
     }
@@ -1878,50 +1974,48 @@
     "packages/modules/src/ability-builders.ts",
     "packages/content-schema/src/build-catalog.ts",
     "packages/content-schema/src/validate.ts",
-    "packages/content-schema/src/schemas.ts",
-    "packages/core/src/actions.ts",
-    "packages/core/src/world.ts"
+    "packages/content-schema/src/diagnostic.ts"
   ],
   "summary": null,
   "summaryFrom": null,
-  "testFiles": 421,
+  "testFiles": 424,
   "testedBy": {
-    "asset-registry": 6,
+    "asset-registry": 7,
     "audio-director": 3,
     "campaign-memory": 8,
-    "character-creation": 122,
+    "character-creation": 123,
     "character-profile": 12,
-    "cli": 47,
-    "content-schema": 212,
-    "core": 308,
-    "equipment": 176,
+    "cli": 48,
+    "content-schema": 217,
+    "core": 311,
+    "equipment": 177,
     "image-gen": 7,
     "ledger-adapter": 18,
-    "modules": 260,
+    "modules": 262,
     "ollama": 40,
-    "pack-registry": 110,
+    "pack-registry": 111,
     "presentation": 6,
     "rumor-system": 3,
     "scripts": 1,
-    "sidecar": 18,
+    "sidecar": 19,
     "soundpack-core": 8,
     "starter": 3,
-    "starter-bounty-hunter": 39,
-    "starter-colony": 44,
-    "starter-cyberpunk": 49,
-    "starter-detective": 45,
-    "starter-fantasy": 58,
-    "starter-gladiator": 51,
-    "starter-merchant": 46,
-    "starter-pirate": 47,
-    "starter-ronin": 48,
-    "starter-vampire": 46,
-    "starter-weird-west": 46,
-    "starter-zombie": 45,
-    "terminal-ui": 30
+    "starter-bounty-hunter": 40,
+    "starter-colony": 45,
+    "starter-cyberpunk": 50,
+    "starter-detective": 46,
+    "starter-fantasy": 59,
+    "starter-gladiator": 52,
+    "starter-merchant": 47,
+    "starter-pirate": 48,
+    "starter-ronin": 49,
+    "starter-vampire": 47,
+    "starter-weird-west": 47,
+    "starter-zombie": 46,
+    "terminal-ui": 41
   },
   "testedCodeParts": 33,
-  "unnamedWrites": 12,
+  "unnamedWrites": 8,
   "unread": [
     {
       "place": "docs/c0-alignment/intake-table.json",

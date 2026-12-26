@@ -164,6 +164,17 @@ export type GenerationSuccess = { ok: true } & GenerationResult;
 /** Discriminated union resolved by {@link ImageProvider.generate}. */
 export type GenerationOutcome = GenerationSuccess | GenerationFailure;
 
+/** Structured outcome from an optional provider availability probe (F-023e3423). */
+export type AvailabilityCheck =
+  | { available: true; status?: number }
+  | {
+      available: false;
+      code: 'timeout' | 'network' | 'redirect' | 'http_error';
+      reason: string;
+      status?: number;
+      hint?: string;
+    };
+
 /** Abstract image generation provider. */
 export interface ImageProvider {
   /** Provider name (e.g. 'placeholder', 'comfyui', 'stable-diffusion'). */
@@ -185,6 +196,11 @@ export interface ImageProvider {
   generate(prompt: string, opts?: GenerationOptions): Promise<GenerationOutcome>;
   /** Check if this provider is currently available. */
   isAvailable(): Promise<boolean>;
+  /**
+   * Optional structured availability probe returning failure category,
+   * redacted reason, and remediation hint when unavailable.
+   */
+  checkAvailability?(): Promise<AvailabilityCheck>;
 }
 
 /** Style presets for common genres. */

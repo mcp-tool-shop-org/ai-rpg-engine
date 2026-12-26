@@ -401,6 +401,30 @@ function informantHandler(action: ActionIntent, world: WorldState, wantedSet?: R
   if (!mark && (!wantedSet || !wantedSet.has(targetId))) {
     return reject(action, `nobody knows ${targetId}`, 'Ask after a real mark on the streets or on the warrant list.', { targetId });
   }
+  if (!mark) {
+    return reject(
+      action,
+      `${targetId} has not been seen on the streets`,
+      'The mark is not currently in play. Save your coin until they surface.',
+      { targetId },
+    );
+  }
+  if (resource(mark, 'hp') <= 0) {
+    return reject(
+      action,
+      `${mark.name} is already dead`,
+      'No need to buy a word on a body.',
+      { targetId },
+    );
+  }
+  if (!mark.zoneId) {
+    return reject(
+      action,
+      `nobody has seen ${mark.name}`,
+      'No trail to buy yet. Save your coin until they turn up.',
+      { targetId },
+    );
+  }
 
   const price = informantPrice(resource(actor, 'infamy'));
   const coin = resource(actor, 'coin');
@@ -413,7 +437,7 @@ function informantHandler(action: ActionIntent, world: WorldState, wantedSet?: R
     );
   }
 
-  const whereabouts = mark?.zoneId ?? 'nobody has seen them';
+  const whereabouts = mark.zoneId;
 
   adjust(actor, 'coin', -price, 0, 9999);
   adjust(actor, 'infamy', INFORMANT_INFAMY_GAIN);
@@ -422,7 +446,7 @@ function informantHandler(action: ActionIntent, world: WorldState, wantedSet?: R
 
   return [event(action, 'pursuit.word.bought', {
     markId: targetId,
-    markName: mark?.name ?? targetId,
+    markName: mark.name,
     whereabouts,
     price,
     infamyGained: INFORMANT_INFAMY_GAIN,
@@ -443,6 +467,14 @@ function postBountyHandler(action: ActionIntent, world: WorldState, wantedSet?: 
   const targetId = action.targetIds?.[0] ?? action.toolId;
   if (!targetId) {
     return reject(action, 'no name given', 'post-bounty <name> — whose head are you pricing?');
+  }
+  if (targetId === actor.id) {
+    return reject(
+      action,
+      'cannot post a bounty on yourself',
+      'You cannot post a price on your own name.',
+      { targetId },
+    );
   }
   if (!world.entities[targetId] && (!wantedSet || !wantedSet.has(targetId))) {
     return reject(action, `nobody knows ${targetId}`, 'Post a price on an existing mark or a wanted name.', { targetId });

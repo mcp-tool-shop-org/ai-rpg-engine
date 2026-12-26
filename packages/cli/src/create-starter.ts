@@ -3,6 +3,8 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createRequire } from 'node:module';
+import { sanitizeDiagnosticText } from '@ai-rpg-engine/content-schema';
+import { applyGlyphPunctuation, glyphsFor } from '@ai-rpg-engine/terminal-ui';
 
 const TEMPLATE_FILES = [
     'src/index.ts',
@@ -278,30 +280,80 @@ export function validateScaffold(dir: string): string[] {
     return errors;
 }
 
-function printCreateStarterHelp(): void {
-    console.log('Usage: ai-rpg-engine create-starter <name> [--force] [--out <dir>]');
-    console.log('');
-    console.log('Creates a new starter from the template.');
-    console.log('');
-    console.log('Examples:');
-    console.log('  ai-rpg-engine create-starter western');
-    console.log('  ai-rpg-engine create-starter space-opera --out ./my-project');
-    console.log('  ai-rpg-engine create-starter space-opera --out=./my-project');
-    console.log('');
-    console.log('The generated starter uses buildCombatStack by default');
-    console.log('and includes a marked starter-owned systems section.');
+function printCreateStarterHelp(out: (msg: string) => void = console.log): void {
+    out('Usage: ai-rpg-engine create-starter <name> [--force] [--out <dir>]');
+    out('');
+    out('Creates a new starter from the template.');
+    out('');
+    out('Options:');
+    out('  --force           overwrite template files in an existing starter scaffold');
+    out('  --out <dir>       output directory (--out=<dir> accepted too)');
+    out('  --ascii, --plain  emit 7-bit ASCII glyphs (also ASCII_ONLY=1 or TERM=dumb)');
+    out('  --help, -h        show this help');
+    out('');
+    out('Examples:');
+    out('  ai-rpg-engine create-starter western');
+    out('  ai-rpg-engine create-starter space-opera --out ./my-project');
+    out('  ai-rpg-engine create-starter space-opera --out=./my-project');
+    out('');
+    out('The generated starter uses buildCombatStack by default');
+    out('and includes a marked starter-owned systems section.');
 }
+
+const CREATE_STARTER_VALUE_FLAGS = new Set(['--out']);
 
 /** CLI entry point — returns numeric exit code (0 = success, 1 = error). */
 export function runCreateStarter(args: string[]): number {
+    // Scan left-to-right FIRST so every --out value slot is skipped by
+    // boolean/unknown/positional scans and duplicates are rejected (F-129826b9).
+    const valueSlots = new Set<number>();
+    const seenValueFlags = new Set<string>();
+    let duplicateFlag: string | undefined;
+    for (let i = 0; i < args.length; i++) {
+        if (valueSlots.has(i)) continue;
+        const arg = args[i];
+        const eqIdx = arg.indexOf('=');
+        const flagName = eqIdx >= 0 ? arg.slice(0, eqIdx) : arg;
+        if (CREATE_STARTER_VALUE_FLAGS.has(flagName)) {
+            if (seenValueFlags.has(flagName) && duplicateFlag === undefined) {
+                duplicateFlag = flagName;
+            }
+            seenValueFlags.add(flagName);
+            if (eqIdx < 0 && i + 1 < args.length) {
+                const next = args[i + 1];
+                const nextEqIdx = next.indexOf('=');
+                const nextFlag = nextEqIdx >= 0 ? next.slice(0, nextEqIdx) : next;
+                if (!CREATE_STARTER_VALUE_FLAGS.has(nextFlag)) {
+                    valueSlots.add(i + 1);
+                }
+            }
+        }
+    }
+
+    const hasBooleanFlag = (flag: string): boolean =>
+        args.some((arg, i) => !valueSlots.has(i) && arg === flag);
+    const forceAscii = hasBooleanFlag('--ascii') || hasBooleanFlag('--plain');
+    const glyphOpts = forceAscii ? { ascii: true } : undefined;
+    const g = glyphsFor(glyphOpts);
+    const sanitizeHuman = (msg: string) =>
+        applyGlyphPunctuation(sanitizeDiagnosticText(msg, 1024), glyphOpts);
+    const log = (msg: string) => console.log(sanitizeHuman(msg));
+    const error = (msg: string) => console.error(sanitizeHuman(msg));
+
     // CLI-011: `create-starter --help` is an explicit help request — print this
     // command's own help and exit 0 (help is not an error).
-    if (args.includes('--help') || args.includes('-h')) {
-        printCreateStarterHelp();
+    if (hasBooleanFlag('--help') || hasBooleanFlag('-h')) {
+        printCreateStarterHelp(log);
         return 0;
     }
 
-    const force = args.includes('--force');
+    if (duplicateFlag !== undefined) {
+        error(`${g.errorMark} [CREATE_STARTER_DUPLICATE_FLAG] Duplicate flag "${duplicateFlag}".`);
+        error(`  Hint: pass ${duplicateFlag} at most once.`);
+        return 1;
+    }
+
+    const force = hasBooleanFlag('--force');
 
     // CLI-012: an --out token that is present but carries no value (`--out=`,
     // `--out=   `, or a bare `--out` with no following token) is a likely
@@ -312,8 +364,8 @@ export function runCreateStarter(args: string[]): number {
     if (out.present) {
         const rawValue = out.raw;
         if (rawValue === undefined || rawValue.trim().length === 0 || rawValue.startsWith('-')) {
-            console.error('✗ [CLI_OUT_EMPTY] --out was given but its value is empty.');
-            console.error('  Hint: pass a target directory, e.g. --out ./my-project or --out=./my-project — or omit --out to scaffold into packages/.');
+            error(`${g.errorMark} [CLI_OUT_EMPTY] --out was given but its value is empty.`);
+            error(`  Hint: pass a target directory, e.g. --out ./my-project or --out=./my-project ${g.emDash} or omit --out to scaffold into packages/.`);
             return 1;
         }
         outDir = rawValue;
@@ -321,27 +373,27 @@ export function runCreateStarter(args: string[]): number {
 
     // Reject unknown flags (F-a03e7911)
     for (let i = 0; i < args.length; i++) {
-        if (i === out.valueSlot) continue;
+        if (valueSlots.has(i)) continue;
         const arg = args[i];
         if (!arg.startsWith('-')) continue;
         if (arg === '--force' || arg === '--out' || arg.startsWith('--out=') || arg === '--ascii' || arg === '--plain') {
             continue;
         }
-        console.error(`✗ [CREATE_STARTER_UNKNOWN_FLAG] Unknown flag "${arg}".`);
-        printCreateStarterHelp();
+        error(`${g.errorMark} [CREATE_STARTER_UNKNOWN_FLAG] Unknown flag "${arg}".`);
+        printCreateStarterHelp(error);
         return 1;
     }
 
-    const positionals = args.filter((a, i) => !a.startsWith('-') && i !== out.valueSlot);
+    const positionals = args.filter((a, i) => !a.startsWith('-') && !valueSlots.has(i));
     const name = positionals[0];
 
     if (!name) {
-        printCreateStarterHelp();
+        printCreateStarterHelp(error);
         return 1;
     }
     if (positionals.length > 1) {
-        console.error(`✗ [CREATE_STARTER_UNEXPECTED_ARG] Unexpected extra argument "${positionals[1]}".`);
-        printCreateStarterHelp();
+        error(`${g.errorMark} [CREATE_STARTER_UNEXPECTED_ARG] Unexpected extra argument "${positionals[1]}".`);
+        printCreateStarterHelp(error);
         return 1;
     }
 
@@ -355,18 +407,18 @@ export function runCreateStarter(args: string[]): number {
             validate: true,
         });
 
-        console.log(`✓ Created starter-${name} at ${path.relative(process.cwd(), targetDir)}`);
-        console.log('');
-        console.log('Next steps:');
-        console.log(`  1. cd ${path.relative(process.cwd(), targetDir)}`);
-        console.log('  2. Edit src/ruleset.ts — define your stats and resources');
-        console.log('  3. Edit src/content.ts — add your entities and zones');
-        console.log('  4. Edit src/setup.ts — wire your custom modules');
-        console.log('  5. npm install && npx tsc --noEmit');
-        console.log('  6. npx vitest run');
+        log(`${g.okMark} Created starter-${name} at ${path.relative(process.cwd(), targetDir)}`);
+        log('');
+        log('Next steps:');
+        log(`  1. cd ${path.relative(process.cwd(), targetDir)}`);
+        log(`  2. Edit src/ruleset.ts ${g.emDash} define your stats and resources`);
+        log(`  3. Edit src/content.ts ${g.emDash} add your entities and zones`);
+        log(`  4. Edit src/setup.ts ${g.emDash} wire your custom modules`);
+        log('  5. npm install && npx tsc --noEmit');
+        log('  6. npx vitest run');
         return 0;
     } catch (err) {
-        console.error(`✗ ${(err as Error).message}`);
+        error(`${g.errorMark} ${(err as Error).message}`);
         return 1;
     }
 }

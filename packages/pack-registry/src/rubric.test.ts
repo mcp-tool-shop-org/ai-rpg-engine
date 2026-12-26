@@ -318,4 +318,41 @@ describe('validatePackRubric', () => {
     const sepRes = validatePackRubric(plusOne, [plusOne, twoSep]);
     expect(sepRes.checks.find((c) => c.dimension === 'distinct-narrative-fantasy')?.passed).toBe(true);
   });
+
+  it('F-643f9b98: excludes self by reference when meta.id is undefined, rejects empty tones/genres, and flags non-array districts explicitly', () => {
+    const nameless = makePack('tmp', {
+      verbs: [{ id: 'move', name: 'Move' }, { id: 'forage', name: 'Forage' }],
+      resources: [
+        { id: 'hp', name: 'HP', min: 0, max: 100, default: 50 },
+        { id: 'morale', name: 'Morale', min: 0, max: 10, default: 5 },
+      ],
+      genres: ['western'],
+      tones: ['gritty'],
+      districts: [{ id: 'mesa', controllingFaction: 'rangers' }],
+    });
+    delete (nameless.meta as { id?: string }).id;
+    const namelessRes = validatePackRubric(nameless, [nameless]);
+    expect(namelessRes.checks.find((c) => c.dimension === 'distinct-verbs')?.passed).toBe(true);
+    expect(namelessRes.checks.find((c) => c.dimension === 'distinct-presentation-rule')?.passed).toBe(true);
+    expect(namelessRes.checks.find((c) => c.dimension === 'distinct-narrative-fantasy')?.passed).toBe(true);
+
+    // Empty tones and empty genres must FAIL distinctness checks
+    const emptyMeta = makePack('empty-meta', { tones: [], genres: [] });
+    const emptyRes = validatePackRubric(emptyMeta, [emptyMeta]);
+    const toneCheck = emptyRes.checks.find((c) => c.dimension === 'distinct-presentation-rule');
+    const genreCheck = emptyRes.checks.find((c) => c.dimension === 'distinct-narrative-fantasy');
+    expect(toneCheck?.passed).toBe(false);
+    expect(toneCheck?.detail).toContain('No tones declared');
+    expect(genreCheck?.passed).toBe(false);
+    expect(genreCheck?.detail).toContain('No genres declared');
+
+    // Non-array districts reports malformed type explicitly instead of "No district topology declared"
+    const badDistricts = makePack('bad-districts');
+    (badDistricts as { districts?: unknown }).districts = { id: 'not-array' };
+    const distCheck = validatePackRubric(badDistricts, [badDistricts]).checks.find(
+      (c) => c.dimension === 'distinct-faction-topology',
+    );
+    expect(distCheck?.passed).toBe(false);
+    expect(distCheck?.detail).toContain('must be an array');
+  });
 });

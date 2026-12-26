@@ -726,7 +726,7 @@ describe('Wave 2 modules amend regressions', () => {
     engine.world.entities.npc1.resources.hp = 10;
     engine.submitAction('speak', { targetIds: ['npc1'] });
     const exploit = engine.submitAction('choose', { parameters: { choiceId: 'locked-choice' } });
-    expect(exploit.some((e) => e.type === 'action.rejected' && e.payload.reason === 'choice condition not met')).toBe(true);
+    expect(exploit.some((e) => e.type === 'action.rejected' && String(e.payload.reason).startsWith('choice condition not met'))).toBe(true);
     expect(engine.world.globals.exploited).toBeUndefined();
   });
 

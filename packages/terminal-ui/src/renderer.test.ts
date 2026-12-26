@@ -22,6 +22,8 @@ import {
   textBar,
   DIALOGUE_LOOKBACK,
   SCREEN_WIDTH,
+  MIN_RENDER_WIDTH,
+  resolveRenderWidth,
   wrapToWidth,
   clipToWidth,
   frameRule,
@@ -2257,5 +2259,74 @@ describe('Wave 2 hardening regressions (F-1fb2ff49, F-5a5bf5f9, F-a1ae86a9, F-a8
         payload: { zoneName: 'Dockward', from: 'calm', to: 'locked_down' },
       }),
     ).toBe('> Dockward shifts from Calm to Locked Down.');
+  });
+});
+
+describe('F-03fb5549: RenderOptions.width and narrow-TTY width clamping', () => {
+  it('defaults to deterministic SCREEN_WIDTH (60) in non-TTY contexts', () => {
+    const origIsTTY = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
+    const origColumns = Object.getOwnPropertyDescriptor(process.stdout, 'columns');
+    try {
+      Object.defineProperty(process.stdout, 'isTTY', { value: false, configurable: true });
+      Object.defineProperty(process.stdout, 'columns', { value: 40, configurable: true });
+      expect(resolveRenderWidth()).toBe(SCREEN_WIDTH);
+      expect(frameRule().length).toBe(SCREEN_WIDTH);
+    } finally {
+      if (origIsTTY) Object.defineProperty(process.stdout, 'isTTY', origIsTTY);
+      else delete (process.stdout as { isTTY?: unknown }).isTTY;
+      if (origColumns) Object.defineProperty(process.stdout, 'columns', origColumns);
+      else delete (process.stdout as { columns?: unknown }).columns;
+    }
+  });
+
+  it('clamps to [MIN_RENDER_WIDTH, SCREEN_WIDTH] when stdout is a narrow or wide TTY', () => {
+    const origIsTTY = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
+    const origColumns = Object.getOwnPropertyDescriptor(process.stdout, 'columns');
+    try {
+      Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true });
+      Object.defineProperty(process.stdout, 'columns', { value: 44, configurable: true });
+      expect(resolveRenderWidth()).toBe(44);
+      expect(frameRule().length).toBe(44);
+
+      Object.defineProperty(process.stdout, 'columns', { value: 20, configurable: true });
+      expect(resolveRenderWidth()).toBe(MIN_RENDER_WIDTH);
+
+      Object.defineProperty(process.stdout, 'columns', { value: 120, configurable: true });
+      expect(resolveRenderWidth()).toBe(SCREEN_WIDTH);
+    } finally {
+      if (origIsTTY) Object.defineProperty(process.stdout, 'isTTY', origIsTTY);
+      else delete (process.stdout as { isTTY?: unknown }).isTTY;
+      if (origColumns) Object.defineProperty(process.stdout, 'columns', origColumns);
+      else delete (process.stdout as { columns?: unknown }).columns;
+    }
+  });
+
+  it('honors explicit RenderOptions.width across renderScene, renderEventLog, renderDialogue, and renderFullScreen', () => {
+    const world = makeWorld();
+    world.zones['town-square'].name = 'The Grand Market Square of the Outer Harbor';
+    world.zones['town-square'].tags = ['safe', 'crowded', 'lantern-lit', 'cobblestone'];
+    const player = world.entities['hero'];
+    player.resources.hp = 5;
+    player.resources.maxHp = 20;
+    const events: ResolvedEvent[] = [
+      {
+        id: 'e1',
+        tick: 1,
+        type: 'world.zone.entered',
+        actorId: 'hero',
+        payload: { zoneName: 'The Grand Market Square of the Outer Harbor' },
+      },
+    ];
+    world.eventLog.push(...events);
+    const width = 40;
+    const screen = renderFullScreen(world, events, { color: false, ascii: true, width });
+    const lines = screen.split('\n');
+    // Closing rule and labeled section headers obey the requested width.
+    expect(lines[lines.length - 1]).toBe('-'.repeat(width));
+    expect(lines[0].length).toBe(width);
+    // Every scene/status/log/rule line respects the narrow width (no hard-wrap overflow).
+    for (const line of lines) {
+      expect(stripAnsi(line).length).toBeLessThanOrEqual(width);
+    }
   });
 });

@@ -84,9 +84,11 @@ resources: [
 ],
 ```
 
-### 2. `src/content.ts` — Entities and world
+### 2. `src/content.ts` (and `src/content.json`) — Entities and world
 
 Define your manifest, player, enemies, NPCs, zones, and `pack` / `toContentPack()`. `ZoneDefinition` uses `id`, `name`, `tags`, and `neighbors` (no `roomId`).
+
+The template also ships `src/content.json`, the serialized JSON twin of `toContentPack()` used by `ai-rpg-engine validate` and `sidecar --content`. `src/starter.test.ts` asserts exact parity between `src/content.json` and `toContentPack()`, so whenever you edit `src/content.ts` or `src/ruleset.ts`, update `src/content.json` to match.
 
 ### 3. `src/setup.ts` — Composition root
 
@@ -150,8 +152,8 @@ function createMyPressure(): EngineModule {
     id: 'my-pressure',
     version: '1.0.0',
     register(ctx) {
-      ctx.events.on('combat.round.end', (event: ResolvedEvent, world: WorldState) => {
-        const p = world.entities['player'];
+      ctx.events.on('combat.damage.applied', (event: ResolvedEvent, world: WorldState) => {
+        const p = world.entities[world.playerId ?? 'player'];
         if (p) {
           p.resources.guts = Math.max(0, (p.resources.guts ?? 0) - 3);
         }
@@ -191,6 +193,7 @@ Control AI belief decay and morale:
 buildCombatStack({
   // ...
   cognition: {
+    profiles: myIntentProfiles,
     decay: { baseRate: 0.03, pruneThreshold: 0.1 },
     moraleFleeThresholds: { low: 20, critical: 10 },
   },
@@ -204,6 +207,7 @@ buildCombatStack({
 - [ ] At least one starter-specific resource
 - [ ] `buildCombatStack` with `statMapping` (no custom formulas needed)
 - [ ] At least one custom module demonstrating your game's pressure
+- [ ] `src/content.json` kept in sync with `toContentPack()`
 - [ ] `createGame()` boots and tests pass
 - [ ] `package.json` name follows `@ai-rpg-engine/starter-*` convention
 

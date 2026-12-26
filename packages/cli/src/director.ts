@@ -581,7 +581,7 @@ export function renderDirectorLedger(engine: Pick<Engine, 'world' | 'formulas'>)
 
   if (rendered === 0) {
     lines.push('');
-    lines.push('  Nothing on the books yet — no strategic system carries state');
+    lines.push(`  Nothing on the books yet ${glyphsFor().emDash} no strategic system carries state`);
     lines.push('  in this world. Play on; the ledger fills itself.');
   }
 

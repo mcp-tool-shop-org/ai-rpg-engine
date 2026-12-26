@@ -40,7 +40,7 @@ import type {
   WorldState,
   ResolvedEvent,
 } from '@ai-rpg-engine/core';
-import { makeEvent } from './make-event.js';
+import { makeEvent, rejectAction } from './make-event.js';
 import type { SupplyCategory, EconomyShift, DistrictEconomy } from './economy-core.js';
 import { getDistrictEconomy, setDistrictEconomy, applyEconomyShift, getSupplyLevel } from './economy-core.js';
 import { getDistrictForZone, getDistrictDefinition } from './district-core.js';
@@ -121,25 +121,25 @@ function factionTradeAccess(
 function sellHandler(action: ActionIntent, world: WorldState): ResolvedEvent[] {
   const actor = world.entities[action.actorId];
   if (!actor) {
-    return [makeEvent(action, 'action.rejected', { reason: 'actor not found' })];
+    return [rejectAction(action, 'actor not found')];
   }
 
   const itemId = action.toolId ?? action.targetIds?.[0];
   if (!itemId) {
-    return [makeEvent(action, 'action.rejected', { reason: 'no item specified' })];
+    return [rejectAction(action, 'no item specified')];
   }
 
   const inventory = actor.inventory ?? [];
   const itemIndex = inventory.indexOf(itemId);
   if (itemIndex === -1) {
-    return [makeEvent(action, 'action.rejected', { reason: `you don't have ${itemId}` })];
+    return [rejectAction(action, `you don't have ${itemId}`)];
   }
 
   const zoneId = actor.zoneId ?? world.locationId;
   const districtId = zoneId ? getDistrictForZone(world, zoneId) : undefined;
   const districtEconomy = districtId ? getDistrictEconomy(world, districtId) : undefined;
   if (!districtId || !districtEconomy) {
-    return [makeEvent(action, 'action.rejected', { reason: 'no market here' })];
+    return [rejectAction(action, 'no market here')];
   }
 
   const supplyCategory = inferSupplyCategory(itemId);
@@ -169,12 +169,12 @@ function sellHandler(action: ActionIntent, world: WorldState): ResolvedEvent[] {
 
   const access = factionTradeAccess(world, actor, controllingFactionId);
   if (access === 'denied') {
-    return [makeEvent(action, 'action.rejected', { reason: 'you are not welcome here' })];
+    return [rejectAction(action, 'you are not welcome here')];
   }
 
   const result = computeItemValue(SELL_BASE_VALUE, supplyCategory, ctx);
   if (result.tradeAdvice === 'untradeable') {
-    return [makeEvent(action, 'action.rejected', { reason: result.reason })];
+    return [rejectAction(action, result.reason)];
   }
   if (access === 'privileged') {
     result.finalValue = Math.round(result.finalValue * 1.15);
@@ -470,24 +470,24 @@ export function quoteBuyPrice(world: WorldState, itemId: string, genre?: string)
 function buyHandler(action: ActionIntent, world: WorldState, genre?: string): ResolvedEvent[] {
   const actor = world.entities[action.actorId];
   if (!actor) {
-    return [makeEvent(action, 'action.rejected', { reason: 'actor not found' })];
+    return [rejectAction(action, 'actor not found')];
   }
 
   const itemId = action.toolId ?? action.targetIds?.[0];
   if (!itemId) {
-    return [makeEvent(action, 'action.rejected', { reason: 'no item specified' })];
+    return [rejectAction(action, 'no item specified')];
   }
 
   const zoneId = actor.zoneId ?? world.locationId;
   const districtId = zoneId ? getDistrictForZone(world, zoneId) : undefined;
   const districtEconomy = districtId ? getDistrictEconomy(world, districtId) : undefined;
   if (!districtId || !districtEconomy) {
-    return [makeEvent(action, 'action.rejected', { reason: 'no market here' })];
+    return [rejectAction(action, 'no market here')];
   }
 
   const supplyCategory = findBuyableCategory(districtEconomy, itemId, genre);
   if (!supplyCategory) {
-    return [makeEvent(action, 'action.rejected', { reason: `${itemId} is not for sale here` })];
+    return [rejectAction(action, `${itemId} is not for sale here`)];
   }
 
   // Single source of truth (see quoteBuyPrice's own doc comment): undefined
@@ -498,21 +498,19 @@ function buyHandler(action: ActionIntent, world: WorldState, genre?: string): Re
   const controllingFactionId = getDistrictDefinition(world, districtId)?.controllingFaction;
   const access = factionTradeAccess(world, actor, controllingFactionId);
   if (access === 'denied') {
-    return [makeEvent(action, 'action.rejected', { reason: 'you are not welcome here' })];
+    return [rejectAction(action, 'you are not welcome here')];
   }
 
   const price = quoteBuyPrice(world, itemId, genre);
   if (price === undefined) {
-    return [makeEvent(action, 'action.rejected', { reason: `${itemId} cannot be traded here` })];
+    return [rejectAction(action, `${itemId} cannot be traded here`)];
   }
 
   // F-92c78519: never NaN/undefined arithmetic on a possibly-unseeded resource.
   const coin = actor.resources[SELL_CURRENCY] ?? 0;
   if (coin < price) {
     return [
-      makeEvent(action, 'action.rejected', {
-        reason: `not enough ${SELL_CURRENCY} (need ${price}, have ${coin})`,
-      }),
+      rejectAction(action, `not enough ${SELL_CURRENCY} (need ${price}, have ${coin})`),
     ];
   }
 

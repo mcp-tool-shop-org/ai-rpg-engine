@@ -246,6 +246,33 @@ describe('PG-6: docs-integrity I18N-01 code-span script gate', () => {
       rmSync(okDir, { recursive: true, force: true });
     }
   }, 120_000);
+
+  it('ignores non-Latin backtick template literals inside fenced code blocks (F-384b9ab3)', () => {
+    const fencedDir = mkdtempSync(join(tmpdir(), 'gate-i18n-fenced-'));
+    try {
+      writeFileSync(join(fencedDir, 'README.md'), 'Run `run <path>`.\n');
+      writeFileSync(
+        join(fencedDir, 'README.hi.md'),
+        [
+          'चलाएँ `run <path>`।',
+          '',
+          '```js',
+          'const msg = `नमस्ते ${name}`;',
+          '```',
+          '',
+          '~~~js',
+          'const other = `रन <पथ>`;',
+          '~~~',
+          '',
+        ].join('\n'),
+      );
+      const { status, output } = runNode([docsIntegrity], { DOCS_INTEGRITY_I18N_ROOT: fencedDir });
+      expect(output).toMatch(/ok {3}- no translated README transliterates a code identifier/);
+      expect(status).toBe(0);
+    } finally {
+      rmSync(fencedDir, { recursive: true, force: true });
+    }
+  }, 120_000);
 });
 
 // ---------------------------------------------------------------------------
@@ -439,6 +466,21 @@ describe('workflow wiring: ship gates run in CI and release', () => {
     expect(pages).toContain("'site/**'");
     expect(pages).toContain('npm run build');
     expect(pages).toMatch(/if:\s*github\.ref == 'refs\/heads\/main'/);
+  });
+
+  it('scorecard.yml guards both upload steps on results.sarif presence and sets overwrite: true (F-1598eeee)', () => {
+    const scorecard = readFileSync(join(repoRoot, '.github/workflows/scorecard.yml'), 'utf8');
+    const guards = scorecard.match(/if:\s*\$\{\{\s*always\(\)\s*&&\s*hashFiles\('results\.sarif'\)\s*!=\s*''\s*\}\}/g) ?? [];
+    expect(guards).toHaveLength(2);
+    expect(scorecard).toContain('overwrite: true');
+  });
+
+  it('release.yml restricts {{major}}.{{minor}} to non-prerelease releases and traps temp prefix cleanup (F-5aa4b3cf)', () => {
+    expect(release).toContain(
+      "type=semver,pattern={{major}}.{{minor}},enable=${{ github.event_name == 'release' && github.event.release.prerelease == false }}",
+    );
+    expect(release).toContain('trap \'rm -rf "${prefix:-}"\' EXIT');
+    expect(release).not.toContain('2026-09-16');
   });
 });
 
@@ -1045,6 +1087,43 @@ describe('PG-5: extended exports (types/node/require), browser purity, and start
       rmSync(dir, { recursive: true, force: true });
     }
   }, 120_000);
+
+  it('accepts peerDependencies and optionalDependencies for starter imports (F-65598d06)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gate-starter-peer-'));
+    try {
+      mkdirSync(join(dir, 'src'), { recursive: true });
+      writeFileSync(join(dir, 'LICENSE'), 'MIT\n');
+      writeFileSync(join(dir, 'README.md'), '# starter peer\n');
+      writeFileSync(join(dir, 'index.js'), 'export {};\n');
+      writeFileSync(
+        join(dir, 'src', 'mod.ts'),
+        [
+          "import '@ai-rpg-engine/peer-pkg';",
+          "import '@ai-rpg-engine/opt-pkg';",
+          '',
+        ].join('\n'),
+      );
+      writeFileSync(
+        join(dir, 'package.json'),
+        JSON.stringify({
+          name: '@ai-rpg-engine/starter-peer-fixture',
+          version: '0.0.0',
+          type: 'module',
+          main: './index.js',
+          files: ['index.js', 'LICENSE', 'README.md'],
+          dependencies: {},
+          peerDependencies: { '@ai-rpg-engine/peer-pkg': '^4.0.0' },
+          optionalDependencies: { '@ai-rpg-engine/opt-pkg': '^4.0.0' },
+          license: 'MIT',
+        }, null, 2),
+      );
+      const { status, output } = runNode([checkPackaging, `--dir=${dir}`]);
+      expect(status, output).toBe(0);
+      expect(output).toContain('ok    @ai-rpg-engine/starter-peer-fixture');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
 });
 
 describe('release.yml publish order helper and fail-closed wiring (F-0c1bb291, F-631b3157)', () => {
@@ -1080,7 +1159,7 @@ describe('release.yml publish order helper and fail-closed wiring (F-0c1bb291, F
       write('packages/opt', { name: '@scope/opt' });
       write('packages/base', { name: '@scope/base' });
       write('packages/secret', { name: '@scope/secret', private: true });
-      const res = spawnSync(process.execPath, [topoPublishOrder], {
+      const res = spawnSync(process.execPath, [topoPublishOrder, `--root=${workspace}`], {
         cwd: workspace,
         encoding: 'utf8',
         timeout: 30_000,
@@ -1093,6 +1172,40 @@ describe('release.yml publish order helper and fail-closed wiring (F-0c1bb291, F
       expect(order.indexOf('packages/opt')).toBeLessThan(order.indexOf('packages/app'));
     } finally {
       rmSync(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it('resolves repo root via import.meta.url even when invoked from scripts/ and fails closed on empty roots (F-0e79e3b9)', () => {
+    const fromScripts = spawnSync(process.execPath, [topoPublishOrder], {
+      cwd: join(repoRoot, 'scripts'),
+      encoding: 'utf8',
+      timeout: 30_000,
+    });
+    expect(fromScripts.status, fromScripts.stderr).toBe(0);
+    const lines = fromScripts.stdout.trim().split(/\r?\n/).filter(Boolean);
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines).toContain('packages/core');
+
+    const emptyWs = mkdtempSync(join(tmpdir(), 'topo-order-empty-'));
+    try {
+      const missingDirs = spawnSync(process.execPath, [topoPublishOrder, `--root=${emptyWs}`], {
+        cwd: emptyWs,
+        encoding: 'utf8',
+        timeout: 30_000,
+      });
+      expect(missingDirs.status).toBe(1);
+      expect(missingDirs.stderr).toContain('Neither packages/ nor templates/ exists');
+
+      mkdirSync(join(emptyWs, 'packages'), { recursive: true });
+      const noPkgs = spawnSync(process.execPath, [topoPublishOrder, `--root=${emptyWs}`], {
+        cwd: emptyWs,
+        encoding: 'utf8',
+        timeout: 30_000,
+      });
+      expect(noPkgs.status).toBe(1);
+      expect(noPkgs.stderr).toContain('No publishable workspace packages found');
+    } finally {
+      rmSync(emptyWs, { recursive: true, force: true });
     }
   });
 
@@ -1109,7 +1222,7 @@ describe('release.yml publish order helper and fail-closed wiring (F-0c1bb291, F
         join(cycleWs, 'packages', 'b', 'package.json'),
         JSON.stringify({ name: '@scope/b', dependencies: { '@scope/a': '1.0.0' } }),
       );
-      const res = spawnSync(process.execPath, [topoPublishOrder], {
+      const res = spawnSync(process.execPath, [topoPublishOrder, `--root=${cycleWs}`], {
         cwd: cycleWs,
         encoding: 'utf8',
         timeout: 30_000,
@@ -1124,7 +1237,7 @@ describe('release.yml publish order helper and fail-closed wiring (F-0c1bb291, F
     try {
       mkdirSync(join(badWs, 'packages', 'bad'), { recursive: true });
       writeFileSync(join(badWs, 'packages', 'bad', 'package.json'), '{ not json');
-      const res = spawnSync(process.execPath, [topoPublishOrder], {
+      const res = spawnSync(process.execPath, [topoPublishOrder, `--root=${badWs}`], {
         cwd: badWs,
         encoding: 'utf8',
         timeout: 30_000,

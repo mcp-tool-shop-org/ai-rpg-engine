@@ -42,6 +42,7 @@ import { renderDirectorLedger } from './director.js';
 import { loadExternalPack, PackLoadError, type LoadedPack } from './external-pack.js';
 import { runInspectSave } from './inspect.js';
 import { restoreSessionFromSave, type Session } from './restore-session.js';
+import { SAVE_FILE_MAX_BYTES } from './bounded-read.js';
 
 export { restoreSessionFromSave, type Session };
 
@@ -60,7 +61,7 @@ export const CHECKPOINT_KEEP = 5;
 const CHECKPOINT_FILE_RE = /^checkpoint-(\d+)\.json$/;
 
 function printHelp(log: (msg: string) => void = console.log) {
-  log(`ai-rpg-engine v${version} — simulation-first RPG toolkit`);
+  log(`ai-rpg-engine v${version} ${glyphsFor().emDash} simulation-first RPG toolkit`);
   log('');
   log('Usage: ai-rpg-engine [command]');
   log('');
@@ -132,7 +133,7 @@ export function formatSeedLine(seed: number, packPath?: string): string {
   const cmd = packPath
     ? `ai-rpg-engine run ${packPath} --seed ${seed}`
     : `ai-rpg-engine run --seed ${seed}`;
-  return `  Seed: ${seed} — replay this run with: ${cmd}`;
+  return `  Seed: ${seed} ${glyphsFor().emDash} replay this run with: ${cmd}`;
 }
 
 export type ParsedRunArgs =
@@ -162,14 +163,25 @@ const RUN_FLAG_HINT =
  */
 export function parseRunArgs(runArgs: string[]): ParsedRunArgs {
   let seed: number | null = null;
+  let seenSeed = false;
   let pathArg: string | null = null;
   let packId: string | null = null;
+  let seenPack = false;
   let defaultHero = false;
   let randomHero = false;
   let listPacks = false;
   for (let i = 0; i < runArgs.length; i++) {
     const arg = runArgs[i];
     if (arg === '--seed' || arg.startsWith('--seed=')) {
+      if (seenSeed) {
+        return {
+          ok: false,
+          code: 'INVALID_FLAG',
+          message: 'Duplicate flag "--seed".',
+          hint: 'Pass --seed at most once.',
+        };
+      }
+      seenSeed = true;
       const raw = arg === '--seed' ? runArgs[++i] : arg.slice('--seed='.length);
       if (raw === undefined || raw === '' || !/^\d+$/.test(raw) || Number(raw) > MAX_SEED) {
         return {
@@ -181,6 +193,15 @@ export function parseRunArgs(runArgs: string[]): ParsedRunArgs {
       }
       seed = Number(raw);
     } else if (arg === '--pack' || arg.startsWith('--pack=')) {
+      if (seenPack) {
+        return {
+          ok: false,
+          code: 'INVALID_FLAG',
+          message: 'Duplicate flag "--pack".',
+          hint: 'Pass --pack at most once.',
+        };
+      }
+      seenPack = true;
       const raw = arg === '--pack' ? runArgs[++i] : arg.slice('--pack='.length);
       if (raw === undefined || raw === '' || raw.startsWith('-')) {
         return {
@@ -234,7 +255,7 @@ export function parseRunArgs(runArgs: string[]): ParsedRunArgs {
       ok: false,
       code: 'INVALID_FLAG',
       message: '--random-hero cannot be combined with --default-hero.',
-      hint: "Use --default-hero to keep the pack's authored player, or --random-hero to generate a seeded legal build — not both.",
+      hint: `Use --default-hero to keep the pack's authored player, or --random-hero to generate a seeded legal build ${glyphsFor().emDash} not both.`,
     };
   }
   if (pathArg !== null && packId !== null) {
@@ -466,7 +487,11 @@ async function selectPack(): Promise<LoadedPack> {
 export function readSaveSummary(): { gameId: string; tick: number } | null {
   try {
     if (!fs.existsSync(SAVE_FILE)) return null;
-    const data = JSON.parse(fs.readFileSync(SAVE_FILE, 'utf-8')) as {
+    const read = readSaveJsonFile(SAVE_FILE);
+    if (!read.ok || typeof read.data !== 'object' || read.data === null || Array.isArray(read.data)) {
+      return null;
+    }
+    const data = read.data as {
       world?: { state?: { meta?: { gameId?: unknown; tick?: unknown } } };
     };
     const gameId = data.world?.state?.meta?.gameId;
@@ -523,7 +548,7 @@ export async function maybeOfferResume(external: LoadedPack | null): Promise<Ses
   if (restorable.length === 1) {
     const slot = restorable[0];
     const pack = packForResumeSlot(slot, external)!;
-    console.log(formatFrameBanner(`A saved game exists — ${pack.meta.name} (turn ${slot.tick ?? 0})`));
+    console.log(formatFrameBanner(`A saved game exists ${glyphsFor().emDash} ${pack.meta.name} (turn ${slot.tick ?? 0})`));
     const choice = await promptMenu([
       { label: 'Continue', detail: `Resume ${pack.meta.name} from ${path.resolve(slot.path)}` },
       { label: 'New game', detail: 'Start fresh (the old save remains until you save again)' },
@@ -533,7 +558,7 @@ export async function maybeOfferResume(external: LoadedPack | null): Promise<Ses
   }
 
   const heading = external?.meta.name ?? 'saved games';
-  console.log(formatFrameBanner(`Saved games exist — ${heading}`));
+  console.log(formatFrameBanner(`Saved games exist ${glyphsFor().emDash} ${heading}`));
   const items = [
     ...restorable.map((s) => ({
       label: s.label,
@@ -598,7 +623,7 @@ export async function createNewSession(
       const playerEntity = resolveEntity(build, pack.buildCatalog, pack.ruleset);
       installCreatedPlayer(engine, playerEntity);
     } else {
-      console.log(formatFrameBanner(`CHARACTER CREATION — ${pack.meta.name}`));
+      console.log(formatFrameBanner(`CHARACTER CREATION ${glyphsFor().emDash} ${pack.meta.name}`));
 
       const build = await buildCharacter(pack.buildCatalog, pack.ruleset);
       const playerEntity = resolveEntity(build, pack.buildCatalog, pack.ruleset);
@@ -1059,7 +1084,7 @@ function nextCheckpointOrdinal(saveDir: string): number {
   return max + 1;
 }
 
-export const SAVE_META_MAX_BYTES = 16 * 1024 * 1024;
+export const SAVE_META_MAX_BYTES = SAVE_FILE_MAX_BYTES;
 let atomicWriteSeq = 0;
 
 type SaveFileReadResult =
@@ -1284,6 +1309,7 @@ export function listLoadableSlots(saveDir: string = SAVE_DIR): LoadableSlot[] {
     return [];
   }
 
+  const emDash = glyphsFor().emDash;
   const defaultPath = path.join(saveDir, 'save.json');
   if (fs.existsSync(defaultPath)) {
     try {
@@ -1292,7 +1318,7 @@ export function listLoadableSlots(saveDir: string = SAVE_DIR): LoadableSlot[] {
         slots.push({
           file: 'save.json',
           path: defaultPath,
-          label: `Current save (save.json)${meta.tick === null ? '' : ` — round ${meta.tick}`}`,
+          label: `Current save (save.json)${meta.tick === null ? '' : ` ${emDash} round ${meta.tick}`}`,
           tick: meta.tick,
           kind: 'save',
           gameId: meta.gameId,
@@ -1324,7 +1350,7 @@ export function listLoadableSlots(saveDir: string = SAVE_DIR): LoadableSlot[] {
     slots.push({
       file: f,
       path: filePath,
-      label: `Slot "${slotName}"${meta.tick === null ? '' : ` — round ${meta.tick}`}`,
+      label: `Slot "${slotName}"${meta.tick === null ? '' : ` ${emDash} round ${meta.tick}`}`,
       tick: meta.tick,
       kind: 'slot',
       gameId: meta.gameId,
@@ -1336,7 +1362,7 @@ export function listLoadableSlots(saveDir: string = SAVE_DIR): LoadableSlot[] {
     slots.push({
       file: c.file,
       path: filePath,
-      label: `${c.file}${c.tick === null ? ' — (round unknown)' : ` — round ${c.tick}`}`,
+      label: `${c.file}${c.tick === null ? ` ${emDash} (round unknown)` : ` ${emDash} round ${c.tick}`}`,
       tick: c.tick,
       kind: 'checkpoint',
       gameId: c.gameId,
@@ -1418,7 +1444,7 @@ export async function confirmUnsavedQuit(
   const prompt = deps.promptMenu ?? promptMenu;
   const save = deps.save ?? saveGameGuarded;
   const log = deps.log ?? console.log;
-  log('  Unsaved progress — this session has not been written since your last action.');
+  log(`  Unsaved progress ${glyphsFor().emDash} this session has not been written since your last action.`);
   const idx = await prompt([
     { label: 'Save', detail: `Write ${SAVE_FILE} and leave` },
     { label: 'Discard', detail: 'Leave without saving this session' },
@@ -1447,7 +1473,7 @@ export async function promptAndLoadSave(
   const saveDir = deps.saveDir ?? SAVE_DIR;
   const slots = listLoadableSlots(saveDir);
   if (slots.length === 0) {
-    log('  No saves yet — type save (or save <name>) first.');
+    log(`  No saves yet ${glyphsFor().emDash} type save (or save <name>) first.`);
     return null;
   }
   const prompt = deps.promptMenu ?? promptMenu;
@@ -1460,10 +1486,11 @@ export async function promptAndLoadSave(
  *  a one-line fallback instead (formatRecentRuns' empty-string contract). */
 export function formatCheckpointList(checkpoints: CheckpointInfo[]): string {
   if (checkpoints.length === 0) return '';
+  const emDash = glyphsFor().emDash;
   const lines = ['  Available checkpoints (newest first):'];
   checkpoints.forEach((c, i) => {
     const round = c.tick === null ? '(round unknown)' : `round ${c.tick}`;
-    lines.push(`    [${i + 1}] ${c.file} — ${round}`);
+    lines.push(`    [${i + 1}] ${c.file} ${emDash} ${round}`);
   });
   return lines.join('\n');
 }
@@ -1522,7 +1549,7 @@ export function saveGameGuarded(
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     log(`  [SAVE_WRITE_FAILED] Could not write ${resolvedPath}: ${reason}`);
-    log('  Hint: run from a directory you can write to. Your session is still live — you can keep playing or try "save" again.');
+    log(`  Hint: run from a directory you can write to. Your session is still live ${glyphsFor().emDash} you can keep playing or try "save" again.`);
     return false;
   }
   // Named slots sit alongside save.json; the rotator stays on the default pointer.
@@ -1552,7 +1579,7 @@ export function formatGameHelp(engine: Engine, ruleset?: RulesetDefinition): str
     { id: 'save', description: `Save the game (writes ${SAVE_FILE}; save <name> writes a named slot)` },
     { id: 'load', description: 'Load a save or checkpoint (load <name>, or pick from the menu)' },
     { id: 'checkpoints', description: 'List rotating checkpoints, newest first' },
-    { id: 'wait', description: 'Pass without acting — the world still ticks (NPCs, recovery, rumors)' },
+    { id: 'wait', description: `Pass without acting ${glyphsFor().emDash} the world still ticks (NPCs, recovery, rumors)` },
     { id: 'quit', description: 'Exit the game (prompts to save if you have unsaved progress)' },
     { id: 'help', description: 'Show this list' },
   ];
@@ -1665,14 +1692,14 @@ export function handlePlayerInput(
   }
   if (firstWord === 'checkpoints') {
     const formatted = formatCheckpointList(listCheckpoints(SAVE_DIR));
-    log(formatted === '' ? '  No checkpoints yet — save at least once to create one.' : formatted);
+    log(formatted === '' ? `  No checkpoints yet ${glyphsFor().emDash} save at least once to create one.` : formatted);
     return { kind: 'help' };
   }
   if (firstWord === 'load') {
     if (restTokens.length === 0) {
       if (!opts.pack) {
         const formatted = formatCheckpointList(listCheckpoints(SAVE_DIR));
-        log(formatted === '' ? '  No checkpoints yet — save at least once to create one.' : formatted);
+        log(formatted === '' ? `  No checkpoints yet ${glyphsFor().emDash} save at least once to create one.` : formatted);
         log('  Type load <name> inside a session to restore, or replay --pack <path> from the shell.');
         return { kind: 'help' };
       }
@@ -1895,7 +1922,9 @@ const REPLAY_FLAG_HINT =
 export function parseReplayArgs(args: string[]): ParsedReplayArgs {
   let savePath: string | null = null;
   let pack: string | null = null;
+  let seenPack = false;
   let checkpoint: string | null = null;
+  let seenCheckpoint = false;
   let list = false;
   let replayFlag = false;
   for (let i = 0; i < args.length; i++) {
@@ -1912,6 +1941,16 @@ export function parseReplayArgs(args: string[]): ParsedReplayArgs {
       continue;
     }
     if (arg === '--checkpoint' || arg.startsWith('--checkpoint=')) {
+      if (seenCheckpoint) {
+        return {
+          ok: false,
+          code: 'INVALID_FLAG',
+          token: '--checkpoint',
+          message: 'Duplicate flag "--checkpoint".',
+          hint: 'Pass --checkpoint at most once.',
+        };
+      }
+      seenCheckpoint = true;
       const raw = arg === '--checkpoint' ? args[++i] : arg.slice('--checkpoint='.length);
       if (raw === undefined || raw === '' || raw.startsWith('-')) {
         return {
@@ -1926,6 +1965,16 @@ export function parseReplayArgs(args: string[]): ParsedReplayArgs {
       continue;
     }
     if (arg === '--pack' || arg.startsWith('--pack=')) {
+      if (seenPack) {
+        return {
+          ok: false,
+          code: 'INVALID_FLAG',
+          token: '--pack',
+          message: 'Duplicate flag "--pack".',
+          hint: 'Pass --pack at most once.',
+        };
+      }
+      seenPack = true;
       const raw = arg === '--pack' ? args[++i] : arg.slice('--pack='.length);
       if (raw === undefined || raw === '' || raw.startsWith('-')) {
         return {
@@ -2029,7 +2078,7 @@ export async function replayGame(args: string[] = []): Promise<Session | number>
   // F-b369c8c5: --list-checkpoints is informational only — it never restores.
   if (parsed.listCheckpoints) {
     const formatted = formatCheckpointList(listCheckpoints(SAVE_DIR));
-    console.log(formatted === '' ? '  No checkpoints yet — save at least once to create one.' : formatted);
+    console.log(formatted === '' ? `  No checkpoints yet ${glyphsFor().emDash} save at least once to create one.` : formatted);
     return 0;
   }
 

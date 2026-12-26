@@ -26,6 +26,14 @@ import { getPartyState, getActiveCompanions, formatPartyPresence } from './compa
 import { getPersistedOpportunities, getOpportunitiesForNpc, formatOpportunityForDialogue } from './opportunity-core.js';
 
 const KNOWN_CONDITION_TYPE_SET: ReadonlySet<string> = new Set(KNOWN_CONDITION_TYPES);
+const VALID_LEVERAGE_CURRENCIES: ReadonlySet<string> = new Set<LeverageCurrency>([
+  'favor',
+  'debt',
+  'blackmail',
+  'influence',
+  'heat',
+  'legitimacy',
+]);
 
 export type DialogueState = {
   activeDialogue: string | null;
@@ -182,24 +190,41 @@ function chooseHandler(
     return [rejected(action, 'no choices available')];
   }
 
-  const choiceId = action.parameters?.choiceId as string;
+  const choiceId = action.parameters?.choiceId as string | undefined;
   const choiceIndex = action.parameters?.choiceIndex as number | undefined;
 
   let choice;
+  let availableCount = 0;
   if (choiceId) {
     choice = currentNode.choices.find(c => c.id === choiceId);
   } else if (choiceIndex !== undefined) {
     const available = currentNode.choices.filter(c => !c.condition || evaluateCondition(c.condition, world));
+    availableCount = available.length;
     choice = available[choiceIndex];
   }
 
   if (!choice) {
-    return [rejected(action, 'invalid choice')];
+    if (choiceId) {
+      return [rejected(action, `invalid choice: unknown choiceId "${choiceId}"`)];
+    }
+    if (choiceIndex !== undefined) {
+      const rangeDetail = availableCount > 0
+        ? `valid: 0..${availableCount - 1}`
+        : 'no available choices';
+      return [rejected(action, `invalid choice: choiceIndex ${choiceIndex} out of range (${rangeDetail})`)];
+    }
+    return [rejected(action, 'invalid choice: no choiceId or choiceIndex provided')];
   }
 
-  // F-61f6bfd8: enforce choice.condition regardless of whether selected by choiceId or choiceIndex
-  if (choice.condition && !evaluateCondition(choice.condition, world)) {
-    return [rejected(action, 'choice condition not met')];
+  // F-61f6bfd8 / F-3f52cf34: enforce choice.condition regardless of whether selected by
+  // choiceId or choiceIndex, preserving the 'choice condition not met' prefix while
+  // attaching the failing condition verdict reason.
+  if (choice.condition) {
+    const verdict = evaluateConditionVerdict(choice.condition, world);
+    if (!verdict.ok) {
+      const detail = verdict.reason ? `: ${verdict.reason}` : '';
+      return [rejected(action, `choice condition not met${detail}`)];
+    }
   }
 
   const events: ResolvedEvent[] = [
@@ -321,9 +346,23 @@ function applyDialogueEffect(
   effect: EffectDefinition,
   world: WorldState,
 ): ResolvedEvent[] {
+  const params = (effect.params ?? {}) as Record<string, unknown>;
+
   if (effect.type === 'set-global') {
-    const key = effect.params.key as string;
-    const value = effect.params.value;
+    const key = params.key;
+    const value = params.value as ScalarValue | undefined;
+    if (typeof key !== 'string' || key.trim().length === 0) {
+      return [makeEvent(action, 'dialogue.effect.unknown', {
+        effectType: effect.type,
+        reason: "set-global requires a non-empty string 'key'",
+      })];
+    }
+    if (value === undefined) {
+      return [makeEvent(action, 'dialogue.effect.unknown', {
+        effectType: effect.type,
+        reason: `set-global for key '${key}' requires a defined 'value'`,
+      })];
+    }
     world.globals[key] = value;
     return [makeEvent(action, 'world.flag.changed', { key, value })];
   }
@@ -334,11 +373,23 @@ function applyDialogueEffect(
   // a mechanical action's consequence would — trade pricing, faction-cognition
   // reads, a later leverage-at-least/reputation-at-least gate, etc. all see it.
   // Handled explicitly, BEFORE the generic unknown-effect fallback below
-  // (V3-DLG-3) — that fallback's behavior/message for genuinely unhandled
-  // types is untouched.
+  // (V3-DLG-3).
   if (effect.type === 'leverage-adjust') {
-    const currency = effect.params.currency as LeverageCurrency;
-    const delta = effect.params.delta as number;
+    const currencyRaw = params.currency;
+    const delta = params.delta;
+    if (typeof currencyRaw !== 'string' || !VALID_LEVERAGE_CURRENCIES.has(currencyRaw)) {
+      return [makeEvent(action, 'dialogue.effect.unknown', {
+        effectType: effect.type,
+        reason: `leverage-adjust requires a valid currency (${[...VALID_LEVERAGE_CURRENCIES].join(', ')}); got '${String(currencyRaw)}'`,
+      })];
+    }
+    if (typeof delta !== 'number' || !Number.isFinite(delta)) {
+      return [makeEvent(action, 'dialogue.effect.unknown', {
+        effectType: effect.type,
+        reason: `leverage-adjust requires a finite numeric 'delta' (got ${String(delta)})`,
+      })];
+    }
+    const currency = currencyRaw as LeverageCurrency;
     const player = world.entities[world.playerId];
     if (!player) {
       // Same warn-and-degrade posture as the fallback below — a dialogue
@@ -360,8 +411,20 @@ function applyDialogueEffect(
   }
 
   if (effect.type === 'reputation-adjust') {
-    const factionId = effect.params.factionId as string;
-    const delta = effect.params.delta as number;
+    const factionId = params.factionId;
+    const delta = params.delta;
+    if (typeof factionId !== 'string' || factionId.trim().length === 0) {
+      return [makeEvent(action, 'dialogue.effect.unknown', {
+        effectType: effect.type,
+        reason: "reputation-adjust requires a non-empty string 'factionId'",
+      })];
+    }
+    if (typeof delta !== 'number' || !Number.isFinite(delta)) {
+      return [makeEvent(action, 'dialogue.effect.unknown', {
+        effectType: effect.type,
+        reason: `reputation-adjust requires a finite numeric 'delta' (got ${String(delta)})`,
+      })];
+    }
     // The exact accrued-global store player-leverage.ts's applyLeverageEffects
     // writes for its own 'reputation' effect case (addGlobal(world,
     // `reputation_${factionId}`, delta)) and evaluateCondition's
@@ -378,15 +441,13 @@ function applyDialogueEffect(
     return [makeEvent(action, 'reputation.adjusted', { factionId, delta, value })];
   }
 
-  // Warn-and-degrade (F-db919552): dialogue-core only implements
-  // 'set-global'. EffectDefinition is the SAME shared type ability-effects.ts
-  // fully implements (damage, heal, apply-status, resource-modify, ...), so a
-  // content author writing a dialogue choice's effects using that exact shape
-  // silently saw it do nothing. Mirrors ability-effects.ts's
-  // 'ability.effect.unknown' event for the same class of mistake.
+  // Warn-and-degrade (F-db919552 / F-5c289637): dialogue-core handles
+  // 'set-global', 'leverage-adjust', and 'reputation-adjust'. EffectDefinition
+  // is the SAME shared type ability-effects.ts implements (damage, heal, ...),
+  // so surfacing unhandled effect types avoids silent drops.
   return [makeEvent(action, 'dialogue.effect.unknown', {
     effectType: effect.type,
-    reason: `dialogue-core only handles 'set-global' effects; no handler for effect type: ${effect.type}`,
+    reason: `dialogue-core only handles 'set-global', 'leverage-adjust', and 'reputation-adjust' effects; no handler for effect type: ${effect.type}`,
   })];
 }
 
@@ -521,15 +582,23 @@ function pressureHintForWorld(world: WorldState): string {
   return formatPressureForDialogue(highest);
 }
 
-function evaluateCondition(
+function evaluateConditionVerdict(
   condition: import('@ai-rpg-engine/content-schema').ConditionSpec,
   world: WorldState,
-): boolean {
+): { ok: boolean; reason?: string } {
   if (condition.type === 'global-equals') {
-    return world.globals[condition.params.key as string] === condition.params.value;
+    const key = condition.params.key as string;
+    const expected = condition.params.value;
+    const actual = world.globals[key];
+    return actual === expected
+      ? { ok: true }
+      : { ok: false, reason: `global "${key}" is ${String(actual)}, expected ${String(expected)}` };
   }
   if (condition.type === 'global-set') {
-    return world.globals[condition.params.key as string] !== undefined;
+    const key = condition.params.key as string;
+    return world.globals[key] !== undefined
+      ? { ok: true }
+      : { ok: false, reason: `global "${key}" is not set` };
   }
 
   // Every evaluable KNOWN_CONDITION_TYPES family routes through the one
@@ -539,11 +608,19 @@ function evaluateCondition(
   // Unknown kinds still fall through to the silent-true default below
   // (V3-DLG-3) so existing content is unchanged.
   if (KNOWN_CONDITION_TYPE_SET.has(condition.type)) {
-    return evaluateCompiledCondition(condition, world, world.playerId).ok;
+    const verdict = evaluateCompiledCondition(condition, world, world.playerId);
+    return { ok: verdict.ok, reason: verdict.reason };
   }
 
   // Unknown condition kind: warn-and-degrade default of true (V3-DLG-3,
   // untouched — existing content may rely on it).
-  return true;
+  return { ok: true };
+}
+
+function evaluateCondition(
+  condition: import('@ai-rpg-engine/content-schema').ConditionSpec,
+  world: WorldState,
+): boolean {
+  return evaluateConditionVerdict(condition, world).ok;
 }
 

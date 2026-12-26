@@ -12,6 +12,7 @@
 // unchanged (a human can't outtype a pending prompt).
 
 import * as readline from 'node:readline';
+import { glyphsFor } from '@ai-rpg-engine/terminal-ui';
 
 let rl: readline.Interface | null = null;
 let closingExplicitly = false;
@@ -233,7 +234,7 @@ export async function promptMultiSelect(
 ): Promise<number[]> {
   const min = opts.min ?? 0;
   const max = opts.max ?? items.length;
-  const hint = opts.hint ? ` — ${opts.hint}` : '';
+  const hint = opts.hint ? ` ${glyphsFor().emDash} ${opts.hint}` : '';
 
   printMenuItems(items);
   console.log();

@@ -238,6 +238,80 @@ function resolveRelativeJsModule(fromFile, specifier) {
   return null;
 }
 
+/** Map publishable/workspace package names to their dir and parsed package.json. */
+function buildWorkspaceMap() {
+  const map = new Map();
+  const rootPkgPath = join(root, 'package.json');
+  if (!existsSync(rootPkgPath)) return map;
+  const { workspaces = [] } = JSON.parse(readFileSync(rootPkgPath, 'utf8'));
+  for (const pattern of workspaces) {
+    if (pattern.endsWith('/*')) {
+      const parent = join(root, pattern.slice(0, -2));
+      if (!existsSync(parent)) continue;
+      for (const entry of readdirSync(parent, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        const pkgDir = join(parent, entry.name);
+        const pkgPath = join(pkgDir, 'package.json');
+        if (!existsSync(pkgPath)) continue;
+        const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
+        if (pkg.name) map.set(pkg.name, { dir: pkgDir, pkg });
+      }
+    } else {
+      const pkgDir = join(root, pattern);
+      const pkgPath = join(pkgDir, 'package.json');
+      if (!existsSync(pkgPath)) continue;
+      const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
+      if (pkg.name) map.set(pkg.name, { dir: pkgDir, pkg });
+    }
+  }
+  return map;
+}
+
+const workspaceByName = buildWorkspaceMap();
+
+function pickBrowserExportTarget(exp) {
+  if (typeof exp === 'string') return exp;
+  if (Array.isArray(exp)) {
+    for (const item of exp) {
+      const hit = pickBrowserExportTarget(item);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  if (exp && typeof exp === 'object') {
+    for (const cond of ['browser', 'import', 'default']) {
+      if (cond in exp) {
+        const hit = pickBrowserExportTarget(exp[cond]);
+        if (hit) return hit;
+      }
+    }
+  }
+  return null;
+}
+
+function resolveWorkspaceJsModule(specifier) {
+  const parts = specifier.split('/');
+  if (parts.length < 2) return null;
+  const pkgName = `${parts[0]}/${parts[1]}`;
+  const ws = workspaceByName.get(pkgName);
+  if (!ws) return null;
+  const subpathKey = parts.length > 2 ? `./${parts.slice(2).join('/')}` : '.';
+  let relTarget = null;
+  if (ws.pkg.exports && typeof ws.pkg.exports === 'object') {
+    if (subpathKey in ws.pkg.exports) {
+      relTarget = pickBrowserExportTarget(ws.pkg.exports[subpathKey]);
+    } else if (subpathKey === '.' && !Object.keys(ws.pkg.exports).some((k) => k.startsWith('.'))) {
+      relTarget = pickBrowserExportTarget(ws.pkg.exports);
+    }
+  } else if (subpathKey === '.' && typeof ws.pkg.main === 'string') {
+    relTarget = ws.pkg.main;
+  }
+  const normalized = normalizePackPath(relTarget);
+  if (!normalized || !/\.(?:mjs|cjs|js)$/.test(normalized)) return null;
+  const full = resolve(ws.dir, normalized);
+  return isFile(full) ? full : null;
+}
+
 function findBrowserNodeImports(dir, pkg) {
   const targets = [];
   collectBrowserTargets(pkg.exports, false, targets);
@@ -263,6 +337,11 @@ function findBrowserNodeImports(dir, pkg) {
           nodeHits.push(`${ref.kind}(${ref.specifier})`);
         } else if (ref.specifier.startsWith('./') || ref.specifier.startsWith('../')) {
           const next = resolveRelativeJsModule(current, ref.specifier);
+          if (next && !visited.has(next)) {
+            queue.push(next);
+          }
+        } else if (ref.specifier.startsWith('@ai-rpg-engine/')) {
+          const next = resolveWorkspaceJsModule(ref.specifier);
           if (next && !visited.has(next)) {
             queue.push(next);
           }
@@ -301,7 +380,11 @@ function findUndeclaredStarterImports(dir, pkg) {
   if (!String(pkg.name ?? '').startsWith('@ai-rpg-engine/starter-')) return [];
   const srcDir = join(dir, 'src');
   if (!existsSync(srcDir)) return [];
-  const deps = new Set(Object.keys(pkg.dependencies ?? {}));
+  const deps = new Set([
+    ...Object.keys(pkg.dependencies ?? {}),
+    ...Object.keys(pkg.peerDependencies ?? {}),
+    ...Object.keys(pkg.optionalDependencies ?? {}),
+  ]);
   const allDeps = new Set([...deps, ...Object.keys(pkg.devDependencies ?? {})]);
   const violations = [];
   const rootResolved = resolve(dir);
@@ -372,7 +455,10 @@ for (const dir of packageDirs()) {
     // `{ "<pkg>": { files, ... } }`. release.yml pins npm 11.x for OIDC, but
     // this gate still reads either shape so a local npm 12 CLI cannot throw
     // "Cannot read properties of undefined (reading 'files')".
-    const entry = Array.isArray(report) ? report[0] : Object.values(report)[0];
+    const entry = Array.isArray(report) ? report[0] : (report && typeof report === 'object' ? Object.values(report)[0] : undefined);
+    if (!entry || !Array.isArray(entry.files)) {
+      throw new Error('npm pack --dry-run --json returned an empty or malformed entry without files[]');
+    }
     fileSet = new Set(entry.files.map((f) => String(f.path).replace(/\\/g, '/')));
   } catch (err) {
     const timedOut = err && (err.killed === true || err.code === 'ETIMEDOUT');

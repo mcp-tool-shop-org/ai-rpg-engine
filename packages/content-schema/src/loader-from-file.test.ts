@@ -176,4 +176,13 @@ describe('loadContentFromFile', () => {
     expect(r.ok).toBe(true);
     expect(r.advisories.some((a) => a.message.includes('unreachable'))).toBe(true);
   });
+
+  it('F-2ba531fe: rejects invalid options.maxBytes (NaN, <= 0, Infinity) with a structured boundary error', () => {
+    const file = writePack('valid.json', JSON.stringify({ zones: [{ id: 'z', name: 'Z' }] }));
+    for (const badMax of [Number.NaN, 0, -100, Number.POSITIVE_INFINITY]) {
+      const r = loadContentFromFile(file, { maxBytes: badMax });
+      expect(r.ok).toBe(false);
+      expect(r.errors.some((e) => e.path === 'options.maxBytes' && e.message.includes('positive finite number'))).toBe(true);
+    }
+  });
 });

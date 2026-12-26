@@ -31,6 +31,8 @@ const NOTIFY_RESYNC_REQUIRED := "sim/resyncRequired"
 
 signal tick(notification: Dictionary)
 signal closing()
+signal closing_with_reason(reason: String)
+signal framing_fault(kind: String, detail: String)
 signal resync_required(notice: Dictionary)
 signal stale(report: Dictionary)
 signal rpc_error(code: int, message: String, data: Variant)
@@ -42,6 +44,7 @@ var has_baseline: bool = false
 var applied_snapshot_seq: int = 0
 var last_tick: int = -1
 var last_hash: String = ""
+var last_close_reason: String = ""
 var canonical_hashes: bool = false
 var server_digest_spec_version: int = 0
 var digest_version_warnings: Array[String] = []
@@ -63,6 +66,21 @@ func _init() -> void:
 
 
 func connect_to_host(host: String, port: int) -> int:
+	if _socket != null:
+		_socket.disconnect_from_host()
+		_socket = null
+	if not _pending.is_empty():
+		_fail_pending()
+	else:
+		_snapshot_in_flight = 0
+	_queued_ticks.clear()
+	mirrored_state = {}
+	has_baseline = false
+	applied_snapshot_seq = 0
+	last_tick = -1
+	last_hash = ""
+	last_close_reason = ""
+	framing.reset()
 	_closed = false
 	_socket = StreamPeerTCP.new()
 	_socket.set_no_delay(true)
@@ -81,8 +99,11 @@ func poll() -> void:
 	var avail := _socket.get_available_bytes()
 	if avail > 0:
 		var got: Array = _socket.get_data(avail)
-		if got[0] == OK:
-			framing.push(got[1])
+		if got[0] != OK:
+			push_warning("[sidecar] socket get_data failed with error %d" % int(got[0]))
+			_fail_transport("read error %d" % int(got[0]))
+			return
+		framing.push(got[1])
 
 
 func disconnect_from_host() -> void:
@@ -198,6 +219,9 @@ func _send(msg: Dictionary) -> int:
 
 func _on_framing_error(kind: String, detail: String) -> void:
 	push_warning("[sidecar] framing error: %s: %s" % [kind, detail])
+	framing_fault.emit(kind, detail)
+	if kind == "oversize":
+		_fail_transport("framing error: %s: %s" % [kind, detail])
 
 
 func _normalize_rpc_id(id: Variant) -> Variant:
@@ -245,11 +269,13 @@ func _fail_pending() -> void:
 		rpc_error.emit(-32004, "session is closed; further methods are refused.", { "id": id })
 
 
-func _fail_transport(_reason: String) -> void:
+func _fail_transport(reason: String) -> void:
 	if _closed:
 		return
 	_closed = true
+	last_close_reason = reason
 	_fail_pending()
+	closing_with_reason.emit(reason)
 	closing.emit()
 	if _socket != null:
 		_socket.disconnect_from_host()
@@ -311,7 +337,12 @@ func _on_message(msg: Dictionary) -> void:
 
 func _handle_notification(method: String, params: Variant) -> void:
 	if method == NOTIFY_CLOSING:
-		_fail_transport("sim/closing")
+		var reason := "sim/closing"
+		if typeof(params) == TYPE_DICTIONARY:
+			var raw_reason: Variant = (params as Dictionary).get("reason", "")
+			if typeof(raw_reason) == TYPE_STRING and not str(raw_reason).is_empty():
+				reason = str(raw_reason)
+		_fail_transport(reason)
 		return
 	if method == NOTIFY_RESYNC_REQUIRED:
 		var notice: Dictionary = params if typeof(params) == TYPE_DICTIONARY else {}

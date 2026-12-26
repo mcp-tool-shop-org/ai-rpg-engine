@@ -434,8 +434,9 @@ export function buildNarrationPlan(input: BuildNarrationPlanInput): NarrationPla
   const events = input.events ?? [];
   const resolve = input.resolveSoundCue ?? IDENTITY_RESOLVER;
 
-  const trimmed = input.sceneText.trim();
-  const sceneText = trimmed.length > 0 ? input.sceneText : '…';
+  const rawSceneText = typeof input.sceneText === 'string' ? input.sceneText : '';
+  const trimmed = rawSceneText.trim();
+  const sceneText = trimmed.length > 0 ? rawSceneText : '…';
 
   const sfx: SfxCue[] = collectSoundCues(events).map((cue) => {
     const resolved = resolve(cue);

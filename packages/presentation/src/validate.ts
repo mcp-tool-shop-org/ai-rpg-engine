@@ -51,7 +51,7 @@ export function validateNarrationPlan(plan: unknown): ValidationError[] {
 
   const p = plan;
 
-  if (typeof p.sceneText !== 'string' || p.sceneText.length === 0) {
+  if (typeof p.sceneText !== 'string' || p.sceneText.trim().length === 0) {
     errors.push({ field: 'sceneText', message: 'sceneText must be a non-empty string' });
   }
 

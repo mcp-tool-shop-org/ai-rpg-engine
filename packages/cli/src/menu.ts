@@ -105,7 +105,7 @@ import {
   isCompanionRecruitable,
   formatPartyStatusLine,
 } from '@ai-rpg-engine/modules';
-import { frameRule, wrapToWidth, clipToWidth, SCREEN_WIDTH, glyphsFor } from '@ai-rpg-engine/terminal-ui';
+import { frameRule, wrapToWidth, clipToWidth, SCREEN_WIDTH, glyphsFor, applyGlyphPunctuation } from '@ai-rpg-engine/terminal-ui';
 import { getAbilityCatalog } from './turns.js';
 import { describeActionError } from './guard.js';
 
@@ -1143,7 +1143,7 @@ export const WAIT_MENU_VERB = 'wait';
  * without a player action. computeExtras already drops extras during dialogue.
  */
 export function buildWaitActions(): ExtraAction[] {
-  return [{ verb: WAIT_MENU_VERB, label: WAIT_MENU_LABEL, group: 'wait' }];
+  return [{ verb: WAIT_MENU_VERB, label: applyGlyphPunctuation(WAIT_MENU_LABEL), group: 'wait' }];
 }
 
 export const JOURNAL_MENU_LABEL = 'Journal — quests and undertakings';
@@ -1157,7 +1157,7 @@ export const JOURNAL_MENU_VERB = 'journal';
  * the journal must not advance the world.
  */
 export function buildJournalActions(): ExtraAction[] {
-  return [{ verb: JOURNAL_MENU_VERB, label: JOURNAL_MENU_LABEL, group: 'journal' }];
+  return [{ verb: JOURNAL_MENU_VERB, label: applyGlyphPunctuation(JOURNAL_MENU_LABEL), group: 'journal' }];
 }
 
 /** One active quest's journal lines: banner, stage position + hook, objectives. */
@@ -1274,7 +1274,7 @@ export const DIRECTOR_MENU_VERB = 'director-ledger';
  * verb — consulting the ledger must not advance the world.
  */
 export function buildDirectorActions(): ExtraAction[] {
-  return [{ verb: DIRECTOR_MENU_VERB, label: DIRECTOR_MENU_LABEL, group: 'director' }];
+  return [{ verb: DIRECTOR_MENU_VERB, label: applyGlyphPunctuation(DIRECTOR_MENU_LABEL), group: 'director' }];
 }
 
 // ---------------------------------------------------------------------------

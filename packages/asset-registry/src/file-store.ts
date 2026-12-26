@@ -11,9 +11,10 @@ import * as path from 'node:path';
 import type { AssetMetadata, AssetInput, AssetFilter, AssetGetOptions, AssetStore, StoreQuota } from './types.js';
 import { VALID_ASSET_KINDS } from './types.js';
 import { hashBytes, isValidHash } from './hash.js';
-import { matchesFilter, unionTags, cloneMetadata } from './filter.js';
+import { matchesFilter, unionTags, cloneMetadata, validateAssetInput } from './filter.js';
 import {
   OverQuotaError,
+  validateStoreQuota,
   wouldExceedQuota,
   assertQuotaFeasible,
   sortOldestFirst,
@@ -26,6 +27,31 @@ import {
 
 const SHARD_RE = /^[a-f0-9]{2}$/;
 let atomicSeq = 0;
+
+/** Default maximum `.json` sidecar file size in bytes (1 MiB; F-b2578956). */
+export const DEFAULT_MAX_SIDECAR_BYTES = 1024 * 1024;
+
+export type FileAssetStoreDiagnosticCode =
+  | 'oversized_sidecar'
+  | 'corrupt_sidecar'
+  | 'invalid_sidecar_shape'
+  | 'hash_mismatch'
+  | 'unsafe_path'
+  | 'touch_failed'
+  | 'rollback_failed';
+
+export type FileAssetStoreDiagnostic = {
+  code: FileAssetStoreDiagnosticCode;
+  path: string;
+  message: string;
+};
+
+export type FileAssetStoreOptions = {
+  /** Maximum sidecar `.json` size in bytes before skipping (defaults to 1 MiB). */
+  maxSidecarBytes?: number;
+  /** Optional diagnostic hook invoked when skipping corrupt/unsafe/oversized sidecars or failing metadata writes. */
+  onDiagnostic?: (diagnostic: FileAssetStoreDiagnostic) => void;
+};
 
 /**
  * Runtime shape check for a parsed metadata sidecar (F-4d8f612a, F-a920595e, F-fa70326c).
@@ -65,11 +91,34 @@ function isContainedPath(realRoot: string, candidate: string): boolean {
 export class FileAssetStore implements AssetStore {
   /** Async mutex serializing mutating store operations (F-6876faf5). */
   private writeQueue: Promise<void> = Promise.resolve();
+  private readonly maxSidecarBytes: number;
+  private readonly onDiagnostic?: (diagnostic: FileAssetStoreDiagnostic) => void;
 
   constructor(
     private readonly root: string,
     private readonly quota?: StoreQuota,
-  ) {}
+    options?: FileAssetStoreOptions,
+  ) {
+    if (quota !== undefined) validateStoreQuota(quota);
+    if (options?.maxSidecarBytes !== undefined) {
+      if (
+        typeof options.maxSidecarBytes !== 'number' ||
+        !Number.isFinite(options.maxSidecarBytes) ||
+        options.maxSidecarBytes <= 0
+      ) {
+        throw new RangeError(
+          `[asset-registry] FileAssetStore.maxSidecarBytes must be a positive finite number ` +
+            `(got ${String(options.maxSidecarBytes)})`,
+        );
+      }
+    }
+    this.maxSidecarBytes = options?.maxSidecarBytes ?? DEFAULT_MAX_SIDECAR_BYTES;
+    this.onDiagnostic = options?.onDiagnostic;
+  }
+
+  private emitDiagnostic(code: FileAssetStoreDiagnosticCode, filePath: string, message: string): void {
+    this.onDiagnostic?.({ code, path: filePath, message });
+  }
 
   private withLock<T>(fn: () => Promise<T>): Promise<T> {
     const prev = this.writeQueue;
@@ -97,9 +146,16 @@ export class FileAssetStore implements AssetStore {
   private async verifyShardDir(realRoot: string, shardPath: string): Promise<string | null> {
     try {
       const lstat = await fs.lstat(shardPath);
-      if (lstat.isSymbolicLink() || !lstat.isDirectory()) return null;
+      if (lstat.isSymbolicLink() || !lstat.isDirectory()) {
+        this.emitDiagnostic('unsafe_path', shardPath, 'shard path is a symlink or non-directory');
+        return null;
+      }
       const real = await fs.realpath(shardPath);
-      return isContainedPath(realRoot, real) ? real : null;
+      if (!isContainedPath(realRoot, real)) {
+        this.emitDiagnostic('unsafe_path', shardPath, 'shard directory escapes store root');
+        return null;
+      }
+      return real;
     } catch {
       return null;
     }
@@ -115,9 +171,15 @@ export class FileAssetStore implements AssetStore {
   ): Promise<{ realPath: string; size: number } | null> {
     try {
       const lstat = await fs.lstat(filePath);
-      if (lstat.isSymbolicLink() || !lstat.isFile()) return null;
+      if (lstat.isSymbolicLink() || !lstat.isFile()) {
+        this.emitDiagnostic('unsafe_path', filePath, 'file path is a symlink or non-regular file');
+        return null;
+      }
       const real = await fs.realpath(filePath);
-      if (!isContainedPath(realRoot, real)) return null;
+      if (!isContainedPath(realRoot, real)) {
+        this.emitDiagnostic('unsafe_path', filePath, 'file path escapes store root');
+        return null;
+      }
       return { realPath: real, size: lstat.size };
     } catch {
       return null;
@@ -193,6 +255,7 @@ export class FileAssetStore implements AssetStore {
   }
 
   private async putUnlocked(data: Uint8Array, input: AssetInput): Promise<AssetMetadata> {
+    validateAssetInput(input);
     const hash = hashBytes(data);
 
     // Dedup — same bytes reuse the stored asset. Union incoming tags so a
@@ -269,12 +332,22 @@ export class FileAssetStore implements AssetStore {
     const stored = tagsRequestPin(metadata.tags) ? applyPinFlags(metadata, true) : metadata;
 
     const { realRoot, shardPath } = await this.ensureSafeShardDir(hash);
-    await this.writeFileAtomic(realRoot, path.join(shardPath, `${hash}.bin`), data);
-    await this.writeFileAtomic(
-      realRoot,
-      path.join(shardPath, `${hash}.json`),
-      JSON.stringify(stored, null, 2),
-    );
+    const binPath = path.join(shardPath, `${hash}.bin`);
+    const jsonPath = path.join(shardPath, `${hash}.json`);
+    await this.writeFileAtomic(realRoot, binPath, data);
+    try {
+      await this.writeFileAtomic(realRoot, jsonPath, JSON.stringify(stored, null, 2));
+    } catch (err) {
+      // Roll back the newly written .bin blob so a failed sidecar write never leaves
+      // an orphaned blob invisible to list()/count()/totalBytes()/evictUntil() (F-a949500c).
+      try {
+        await fs.unlink(binPath);
+      } catch (unlinkErr) {
+        const reason = unlinkErr instanceof Error ? unlinkErr.message : String(unlinkErr);
+        this.emitDiagnostic('rollback_failed', binPath, `failed to unlink orphaned blob after sidecar write error: ${reason}`);
+      }
+      throw err;
+    }
 
     return cloneMetadata(stored);
   }
@@ -321,14 +394,31 @@ export class FileAssetStore implements AssetStore {
     if (!shard) return null;
     const file = await this.verifyRegularFile(realRoot, path.join(shard, `${hash}.json`));
     if (!file) return null;
+    if (file.size > this.maxSidecarBytes) {
+      this.emitDiagnostic(
+        'oversized_sidecar',
+        file.realPath,
+        `sidecar size ${file.size} bytes exceeds maxSidecarBytes (${this.maxSidecarBytes})`,
+      );
+      return null;
+    }
     let parsed: unknown;
     try {
       const json = await fs.readFile(file.realPath, 'utf-8');
       parsed = JSON.parse(json);
-    } catch {
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      this.emitDiagnostic('corrupt_sidecar', file.realPath, `failed to read/parse sidecar JSON: ${reason}`);
       return null;
     }
-    if (!isAssetMetadataShape(parsed) || parsed.hash !== hash) return null;
+    if (!isAssetMetadataShape(parsed)) {
+      this.emitDiagnostic('invalid_sidecar_shape', file.realPath, 'sidecar JSON failed AssetMetadata shape validation');
+      return null;
+    }
+    if (parsed.hash !== hash) {
+      this.emitDiagnostic('hash_mismatch', file.realPath, `sidecar hash "${parsed.hash}" does not match expected "${hash}"`);
+      return null;
+    }
     return cloneMetadata(parsed);
   }
 
@@ -397,16 +487,32 @@ export class FileAssetStore implements AssetStore {
 
         const sidecar = await this.verifyRegularFile(realRoot, path.join(shardPath, file));
         if (!sidecar) continue;
+        if (sidecar.size > this.maxSidecarBytes) {
+          this.emitDiagnostic(
+            'oversized_sidecar',
+            sidecar.realPath,
+            `sidecar size ${sidecar.size} bytes exceeds maxSidecarBytes (${this.maxSidecarBytes})`,
+          );
+          continue;
+        }
 
         let parsed: unknown;
         try {
           const json = await fs.readFile(sidecar.realPath, 'utf-8');
           parsed = JSON.parse(json);
-        } catch {
+        } catch (err) {
+          const reason = err instanceof Error ? err.message : String(err);
+          this.emitDiagnostic('corrupt_sidecar', sidecar.realPath, `failed to read/parse sidecar JSON: ${reason}`);
           continue;
         }
-        if (!isAssetMetadataShape(parsed)) continue;
-        if (parsed.hash !== stem || parsed.hash.slice(0, 2) !== shard) continue;
+        if (!isAssetMetadataShape(parsed)) {
+          this.emitDiagnostic('invalid_sidecar_shape', sidecar.realPath, 'sidecar JSON failed AssetMetadata shape validation');
+          continue;
+        }
+        if (parsed.hash !== stem || parsed.hash.slice(0, 2) !== shard) {
+          this.emitDiagnostic('hash_mismatch', sidecar.realPath, `sidecar hash "${parsed.hash}" does not match filename stem "${stem}"`);
+          continue;
+        }
 
         const blob = await this.verifyRegularFile(realRoot, path.join(shardPath, `${parsed.hash}.bin`));
         if (!blob) continue;
@@ -481,6 +587,7 @@ export class FileAssetStore implements AssetStore {
   }
 
   async evictUntil(quota: StoreQuota, keepHashes?: readonly string[]): Promise<number> {
+    validateStoreQuota(quota);
     return this.withLock(() => this.evictUntilUnlocked(quota, keepHashes));
   }
 
@@ -571,7 +678,9 @@ export class FileAssetStore implements AssetStore {
         JSON.stringify(merged, null, 2),
       );
       return true;
-    } catch {
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      this.emitDiagnostic('touch_failed', path.join(this.root, hash.slice(0, 2), `${hash}.json`), `failed to stamp accessedAt: ${reason}`);
       return false;
     }
   }

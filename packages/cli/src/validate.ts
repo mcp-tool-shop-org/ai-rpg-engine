@@ -15,7 +15,6 @@
 // runValidate RETURNS the exit code and accepts an injected logger so it is unit-testable
 // without spawning a process; bin.ts converts the returned code into process.exit.
 
-import * as fs from 'node:fs';
 import {
   checkUnresolvedAiProfiles,
   loadContentFromFile,
@@ -24,6 +23,8 @@ import {
   type GateContext,
 } from '@ai-rpg-engine/content-schema';
 import { BUILTIN_INTENT_PROFILES } from '@ai-rpg-engine/modules';
+import { applyGlyphPunctuation, glyphsFor } from '@ai-rpg-engine/terminal-ui';
+import { MANIFEST_MAX_BYTES, readBoundedRegularFileSync } from './bounded-read.js';
 import { ENGINE_VERSION } from './engine-version.js';
 
 /** Injectable output sink (defaults to console) so tests can capture lines. */
@@ -76,27 +77,76 @@ function printValidateHelp(log: (msg: string) => void): void {
   log('                                 (default: fail; warn emits stderr lines and exits 0)');
   log('  --no-gate                      structural validation only (pre-C1 behaviour)');
   log('  --json                         print one JSON object {ok, errors, advisories, checks, ...}');
+  log('  --ascii, --plain               emit 7-bit ASCII glyphs (also ASCII_ONLY=1 or TERM=dumb)');
+  log('  --help, -h                     show this help');
   log('');
   log('Example:');
   log('  ai-rpg-engine validate ./content/content-pack.json --manifest ./content/manifest.json');
 }
 
-function wantsJsonFlag(args: string[]): boolean {
-  return args.includes('--json') || args.some((a) => a.startsWith('--json='));
-}
+const VALIDATE_VALUE_FLAGS = new Set(['--manifest', '--unresolved-ai-profile']);
 
 /**
  * Run the validate command. Returns the process exit code (0 = valid, 1 = errors or a
  * usage problem). Pure with respect to its inputs aside from the injected logger.
  */
 export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): number {
-  const json = wantsJsonFlag(args);
-  const log = json ? deps.log : (msg: string) => deps.log(sanitizeDiagnosticText(msg, 1024));
-  const error = (msg: string) => deps.error(sanitizeDiagnosticText(msg, 1024));
+  // Scan left-to-right FIRST so every value slot of --manifest / --unresolved-ai-profile
+  // is skipped by boolean/unknown/positional scans and duplicates are rejected (F-129826b9).
+  const valueSlots = new Set<number>();
+  const seenValueFlags = new Set<string>();
+  let duplicateFlag: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    if (valueSlots.has(i)) continue;
+    const arg = args[i];
+    const eqIdx = arg.indexOf('=');
+    const flagName = eqIdx >= 0 ? arg.slice(0, eqIdx) : arg;
+    if (VALIDATE_VALUE_FLAGS.has(flagName)) {
+      if (seenValueFlags.has(flagName) && duplicateFlag === undefined) {
+        duplicateFlag = flagName;
+      }
+      seenValueFlags.add(flagName);
+      if (eqIdx < 0 && i + 1 < args.length) {
+        const next = args[i + 1];
+        const nextEqIdx = next.indexOf('=');
+        const nextFlag = nextEqIdx >= 0 ? next.slice(0, nextEqIdx) : next;
+        if (!VALIDATE_VALUE_FLAGS.has(nextFlag)) {
+          valueSlots.add(i + 1);
+        }
+      }
+    }
+  }
 
-  if (args.includes('--help') || args.includes('-h')) {
+  const hasBooleanFlag = (flag: string): boolean =>
+    args.some((arg, i) => !valueSlots.has(i) && arg === flag);
+  const json = args.some(
+    (arg, i) => !valueSlots.has(i) && (arg === '--json' || arg.startsWith('--json=')),
+  );
+  const forceAscii = hasBooleanFlag('--ascii') || hasBooleanFlag('--plain');
+  const glyphOpts = forceAscii ? { ascii: true } : undefined;
+  const g = glyphsFor(glyphOpts);
+  const sanitizeHuman = (msg: string) =>
+    applyGlyphPunctuation(sanitizeDiagnosticText(msg, 1024), glyphOpts);
+  const log = json ? deps.log : (msg: string) => deps.log(sanitizeHuman(msg));
+  const error = (msg: string) => deps.error(sanitizeHuman(msg));
+
+  if (hasBooleanFlag('--help') || hasBooleanFlag('-h')) {
     printValidateHelp(log);
     return 0;
+  }
+
+  if (duplicateFlag !== undefined) {
+    if (json) {
+      log(JSON.stringify({
+        ok: false,
+        errors: [{ path: 'args', message: `[VALIDATE_DUPLICATE_FLAG] Duplicate flag "${duplicateFlag}".` }],
+        advisories: [],
+      }));
+      return 1;
+    }
+    error(`${g.errorMark} [VALIDATE_DUPLICATE_FLAG] Duplicate flag "${duplicateFlag}".`);
+    error(`  Hint: pass ${duplicateFlag} at most once.`);
+    return 1;
   }
 
   // --manifest takes a value (space form AND equals form), so it must not be
@@ -114,7 +164,7 @@ export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): n
       }));
       return 1;
     }
-    error('✗ [VALIDATE_MANIFEST_MISSING] --manifest needs a path.');
+    error(`${g.errorMark} [VALIDATE_MANIFEST_MISSING] --manifest needs a path.`);
     error('  Hint: ai-rpg-engine validate ./content-pack.json --manifest ./manifest.json');
     return 1;
   }
@@ -136,7 +186,7 @@ export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): n
         return 1;
       }
       error(
-        `✗ [VALIDATE_INVALID_UNRESOLVED_AI_PROFILE] --unresolved-ai-profile must be "fail" or "warn", got "${rawPolicy ?? '(missing)'}".`,
+        `${g.errorMark} [VALIDATE_INVALID_UNRESOLVED_AI_PROFILE] --unresolved-ai-profile must be "fail" or "warn", got "${rawPolicy ?? '(missing)'}".`,
       );
       error('  Hint: pass --unresolved-ai-profile fail (default) or --unresolved-ai-profile warn.');
       error('');
@@ -147,9 +197,6 @@ export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): n
   }
 
   // Reject unknown flags before inspecting positionals (F-a03e7911)
-  const valueSlots = new Set<number>();
-  if (manifest.valueSlot >= 0) valueSlots.add(manifest.valueSlot);
-  if (unresolvedAiProfileFlag.valueSlot >= 0) valueSlots.add(unresolvedAiProfileFlag.valueSlot);
   for (let i = 0; i < args.length; i++) {
     if (valueSlots.has(i)) continue;
     const arg = args[i];
@@ -177,15 +224,13 @@ export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): n
       }));
       return 1;
     }
-    error(`✗ [VALIDATE_UNKNOWN_FLAG] Unknown flag "${arg}".`);
+    error(`${g.errorMark} [VALIDATE_UNKNOWN_FLAG] Unknown flag "${arg}".`);
     printValidateHelp(error);
     return 1;
   }
 
   // Skip space-form value slots so flag values are not mistaken for the pack path.
-  const positional = args.filter(
-    (a, i) => !a.startsWith('-') && i !== manifest.valueSlot && i !== unresolvedAiProfileFlag.valueSlot,
-  );
+  const positional = args.filter((a, i) => !a.startsWith('-') && !valueSlots.has(i));
   const file = positional[0];
   if (!file) {
     if (json) {
@@ -196,9 +241,9 @@ export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): n
       }));
       return 1;
     }
-    error('✗ [VALIDATE_FILE_MISSING] Missing <file.json>.');
+    error(`${g.errorMark} [VALIDATE_FILE_MISSING] Missing <file.json>.`);
     error('  Hint: provide a path to a JSON content pack, e.g. ai-rpg-engine validate ./content/zones.json');
-    printValidateHelp(log);
+    printValidateHelp(error);
     return 1;
   }
   if (positional.length > 1) {
@@ -210,13 +255,13 @@ export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): n
       }));
       return 1;
     }
-    error(`✗ [VALIDATE_UNEXPECTED_ARG] Unexpected extra argument "${positional[1]}".`);
+    error(`${g.errorMark} [VALIDATE_UNEXPECTED_ARG] Unexpected extra argument "${positional[1]}".`);
     printValidateHelp(error);
     return 1;
   }
 
   const result = loadContentFromFile(file);
-  const skipGate = args.includes('--no-gate');
+  const skipGate = hasBooleanFlag('--no-gate');
   const fileFailed = result.errors.some((e) => e.path === 'file');
   const profileIssues =
     skipGate || fileFailed
@@ -226,7 +271,7 @@ export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): n
   const profileWarnings = unresolvedAiProfilePolicy === 'warn' ? profileIssues : [];
 
   for (const w of profileWarnings) {
-    error(`⚠ [${w.code}] ${w.path}: ${w.message}`);
+    error(`${g.warningMark} [${w.code}] ${w.path}: ${w.message}`);
   }
 
   if (json) {
@@ -237,7 +282,7 @@ export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): n
       const ctx: GateContext = { engineVersion: ENGINE_VERSION };
       if (manifestPath !== undefined) {
         try {
-          const parsed: unknown = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
+          const parsed: unknown = JSON.parse(readBoundedRegularFileSync(manifestPath, MANIFEST_MAX_BYTES));
           if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
             log(JSON.stringify({
               ok: false,
@@ -280,20 +325,20 @@ export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): n
 
   // --- Errors (block; nonzero exit) ---
   if (combinedErrors.length > 0) {
-    error(`✗ Content invalid — ${combinedErrors.length} error${combinedErrors.length === 1 ? '' : 's'} in ${file}:`);
+    error(`${g.errorMark} Content invalid ${g.emDash} ${combinedErrors.length} error${combinedErrors.length === 1 ? '' : 's'} in ${file}:`);
     for (const e of combinedErrors) {
       // The validators embed the actionable hint inside `message` (e.g. "… — fix the id"),
       // so `<path>: <message>` already carries path + message + hint.
-      error(`  ✗ ${e.path}: ${e.message}`);
+      error(`  ${g.errorMark} ${e.path}: ${e.message}`);
     }
   }
 
   // --- Advisories (do NOT block; printed separately, always) ---
   if (result.advisories.length > 0) {
     log('');
-    log(`⚠ ${result.advisories.length} advisor${result.advisories.length === 1 ? 'y' : 'ies'} (not blocking):`);
+    log(`${g.warningMark} ${result.advisories.length} advisor${result.advisories.length === 1 ? 'y' : 'ies'} (not blocking):`);
     for (const a of result.advisories) {
-      log(`  ⚠ ${a.path}: ${a.message}`);
+      log(`  ${g.warningMark} ${a.path}: ${a.message}`);
     }
   }
 
@@ -305,15 +350,15 @@ export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): n
     const ctx: GateContext = { engineVersion: ENGINE_VERSION };
     if (manifestPath !== undefined) {
       try {
-        const parsed: unknown = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
+        const parsed: unknown = JSON.parse(readBoundedRegularFileSync(manifestPath, MANIFEST_MAX_BYTES));
         if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-          error(`✗ gate.manifest: "${manifestPath}" is not a JSON object.`);
+          error(`${g.errorMark} gate.manifest: "${manifestPath}" is not a JSON object.`);
           return 1;
         }
         ctx.manifest = parsed as GateContext['manifest'];
       } catch (err) {
         const reason = err instanceof Error ? err.message : String(err);
-        error(`✗ gate.manifest: could not read "${manifestPath}": ${reason}`);
+        error(`${g.errorMark} gate.manifest: could not read "${manifestPath}": ${reason}`);
         error('  Hint: point --manifest at the manifest.json the exporter wrote next to the content pack.');
         return 1;
       }
@@ -330,11 +375,11 @@ export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): n
     }
     // Unverified checks are stated, never implied to have passed.
     for (const c of gate.checks) {
-      if (c.skipped) log(`  ⚠ gate.${c.check}: not verified — ${c.skipped}.`);
+      if (c.skipped) log(`  ${g.warningMark} gate.${c.check}: not verified ${g.emDash} ${c.skipped}.`);
     }
     for (const a of gate.advisories) {
       if (!a.path.startsWith('gate.')) continue;
-      log(`  ⚠ ${a.path}: ${a.message}`);
+      log(`  ${g.warningMark} ${a.path}: ${a.message}`);
     }
   }
 
@@ -343,10 +388,10 @@ export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): n
   }
 
   // Clean (errors === 0). Report the positive summary from the loader.
-  log(`✓ Content valid: ${file}`);
+  log(`${g.okMark} Content valid: ${file}`);
   log(`  ${result.summary}`);
   if (result.advisories.length > 0) {
-    log(`  (${result.advisories.length} advisory note${result.advisories.length === 1 ? '' : 's'} above — review when convenient.)`);
+    log(`  (${result.advisories.length} advisory note${result.advisories.length === 1 ? '' : 's'} above ${g.emDash} review when convenient.)`);
   }
   return 0;
 }

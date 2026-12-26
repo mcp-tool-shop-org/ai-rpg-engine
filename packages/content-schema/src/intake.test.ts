@@ -2260,5 +2260,114 @@ describe('Wave 2 intake hardening — F-12cef80e, F-15abf76a, F-72ad1409, F-73ec
     expect(r.errors.some((e) => e.message.includes('ghost\\x1b[31m\\nspoof'))).toBe(true);
     expect(r.errors.some((e) => e.message.includes('bad\\x1b[33m\\nitem'))).toBe(true);
   });
+
+  it('F-d894e9bb: surfaces channel rollback() exceptions as structured channel_rollback_failed errors', () => {
+    const engine = bootEngine();
+    const r = applyContentPack(
+      engine,
+      {
+        districts: [{ id: 'd1', name: 'D1', zoneIds: [], tags: [] }],
+        encounterAnchors: [
+          { id: 'e1', zoneId: 'z1', encounterType: 'ambush', enemyIds: [], probability: 0.5, cooldownTurns: 1, tags: [] },
+        ],
+      },
+      {
+        channels: [
+          {
+            key: 'districts',
+            apply: () => ({ applied: 1 }),
+            rollback: () => {
+              throw new Error('registry locked\x1b[31m\nnow');
+            },
+          },
+          {
+            key: 'encounterAnchors',
+            apply: () => {
+              throw new Error('anchor boom');
+            },
+          },
+        ],
+      },
+    );
+    expect(r.ok).toBe(false);
+    const rbErr = r.errors.find((e) => e.code === 'channel_rollback_failed');
+    expect(rbErr).toBeDefined();
+    expect(rbErr?.path).toBe('pack.districts');
+    expect(rbErr?.message).toContain('registry locked\\x1b[31m\\nnow');
+    expect(rbErr?.message).not.toContain('\x1b');
+  });
+
+  it('F-ff9b3c65: registerItemCatalog deep-clones items, merges overlays by id, and omits applied.items if state.modules is unavailable', () => {
+    const engine = bootEngine();
+    const baseItem = {
+      id: 'sword',
+      name: 'Iron Sword',
+      statModifiers: { might: 2 },
+      grantedTags: ['blade'],
+    };
+    const shieldItem = { id: 'shield', name: 'Oak Shield', grantedTags: ['armor'] };
+    const r1 = applyContentPack(engine, { items: [baseItem, shieldItem] });
+    expect(r1.ok).toBe(true);
+    expect(r1.applied.items).toBe(2);
+
+    // Mutating the input pack must NOT mutate stored module catalog
+    baseItem.statModifiers.might = 999;
+    baseItem.grantedTags.push('mutated');
+    const storedAfterBase = engine.store.state.modules['content-pack-items'] as Array<Record<string, unknown>>;
+    expect((storedAfterBase.find((i) => i.id === 'sword')?.statModifiers as Record<string, number>)?.might).toBe(2);
+    expect(storedAfterBase.find((i) => i.id === 'sword')?.grantedTags).toEqual(['blade']);
+
+    // Overlay pack merges by id without wiping base shield
+    const r2 = applyContentPack(engine, {
+      items: [
+        { id: 'sword', name: 'Steel Sword', statModifiers: { might: 5 } },
+        { id: 'potion', name: 'Healing Draught' },
+      ],
+    });
+    expect(r2.ok).toBe(true);
+    expect(r2.applied.items).toBe(2);
+    const storedAfterOverlay = engine.store.state.modules['content-pack-items'] as Array<Record<string, unknown>>;
+    expect(storedAfterOverlay.map((i) => i.id)).toEqual(['sword', 'shield', 'potion']);
+    expect(storedAfterOverlay.find((i) => i.id === 'sword')?.name).toBe('Steel Sword');
+
+    // Non-object state.modules must not report applied.items
+    const brokenEngine = bootEngine();
+    (brokenEngine.store.state as { modules?: unknown }).modules = null;
+    const r3 = applyContentPack(brokenEngine, { items: [{ id: 'dagger', name: 'Dagger' }] });
+    expect(r3.applied.items).toBeUndefined();
+  });
+
+  it('F-fd807240: sanitizes untrusted keys/ids in intake dropped[] and retainResolvedItems() diagnostics', () => {
+    const engine = bootEngine();
+    const r = applyContentPack(engine, {
+      entities: [
+        {
+          id: 'hero',
+          type: 'player',
+          name: 'Hero',
+          faction: 'fac\x1b[31m\nmissing',
+          ruleProfileId: 'rp\x1b[32m\nmissing',
+          inventory: ['inv\x1b[33m\nmissing'],
+          equipment: { ['slot\x1b[34m\nx']: 'eq\x1b[35m\nmissing' },
+        },
+      ],
+      items: [{ id: 'real-item', name: 'Real Item' }],
+      factions: { 'bad\x1b[36m\nfac': { id: '' } as unknown as { id: string; name: string; reputation: number; disposition: string } },
+      ruleProfiles: { 'bad\x1b[37m\nrp': { statMapping: null } as unknown as { statMapping: { attack: string; precision: string; resolve: string } } },
+      districts: [{ id: 'd1', name: 'D1', zoneIds: [], tags: [], controllingFaction: 'dist\x1b[31m\nfac' }],
+    }, { atomic: false });
+    for (const d of r.dropped) {
+      expect(d.path).not.toContain('\x1b');
+      expect(d.path).not.toContain('\n');
+      expect(d.detail).not.toContain('\x1b');
+      expect(d.detail).not.toContain('\n');
+    }
+    for (const e of r.errors) {
+      expect(e.path).not.toContain('\x1b');
+      expect(e.path).not.toContain('\n');
+      expect(e.message).not.toContain('\x1b');
+      expect(e.message).not.toContain('\n');
+    }
+  });
 });
 

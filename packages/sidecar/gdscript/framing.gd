@@ -34,6 +34,12 @@ func push_text(chunk: String) -> void:
 	push(chunk.to_utf8_buffer())
 
 
+func reset() -> void:
+	_clear_buffer()
+	_discard_remaining = 0
+	_discard_just_started = false
+
+
 func encode_message(message: Dictionary) -> PackedByteArray:
 	var body := JSON.stringify(message)
 	var body_bytes := body.to_utf8_buffer()

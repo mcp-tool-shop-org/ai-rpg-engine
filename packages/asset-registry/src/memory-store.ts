@@ -2,9 +2,10 @@
 
 import type { AssetMetadata, AssetInput, AssetFilter, AssetGetOptions, AssetStore, StoreQuota } from './types.js';
 import { hashBytes } from './hash.js';
-import { matchesFilter, unionTags, cloneMetadata } from './filter.js';
+import { matchesFilter, unionTags, cloneMetadata, validateAssetInput } from './filter.js';
 import {
   OverQuotaError,
+  validateStoreQuota,
   wouldExceedQuota,
   assertQuotaFeasible,
   sortOldestFirst,
@@ -21,7 +22,9 @@ export class MemoryAssetStore implements AssetStore {
   private data = new Map<string, Uint8Array>();
   private meta = new Map<string, AssetMetadata>();
 
-  constructor(private readonly quota?: StoreQuota) {}
+  constructor(private readonly quota?: StoreQuota) {
+    if (quota !== undefined) validateStoreQuota(quota);
+  }
 
   private withLock<T>(fn: () => Promise<T>): Promise<T> {
     const prev = this.writeQueue;
@@ -37,6 +40,7 @@ export class MemoryAssetStore implements AssetStore {
   }
 
   private async putUnlocked(data: Uint8Array, input: AssetInput): Promise<AssetMetadata> {
+    validateAssetInput(input);
     const hash = hashBytes(data);
 
     // Dedup — same bytes reuse the stored asset. Union incoming tags so a
@@ -131,6 +135,7 @@ export class MemoryAssetStore implements AssetStore {
   }
 
   async evictUntil(quota: StoreQuota, keepHashes?: readonly string[]): Promise<number> {
+    validateStoreQuota(quota);
     return this.withLock(async () => this.evictUntilUnlocked(quota, keepHashes));
   }
 

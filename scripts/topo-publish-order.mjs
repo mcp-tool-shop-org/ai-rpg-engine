@@ -10,20 +10,26 @@
  * circular workspace dependencies.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, posix } from 'node:path';
+import { dirname, join, posix, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 function fail(message) {
   console.error(message);
   process.exit(1);
 }
 
-const root = process.cwd();
+const rootArg = process.argv.find((a) => a.startsWith('--root='));
+const root = rootArg
+  ? resolve(rootArg.slice('--root='.length))
+  : resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const entries = [];
 const seenNames = new Map();
+let foundBaseDir = false;
 
 for (const base of ['packages', 'templates']) {
   const basePath = join(root, base);
   if (!existsSync(basePath)) continue;
+  foundBaseDir = true;
   const dirents = readdirSync(basePath, { withFileTypes: true }).sort((a, b) =>
     a.name.localeCompare(b.name),
   );
@@ -57,6 +63,13 @@ for (const base of ['packages', 'templates']) {
     ]);
     entries.push({ dir, name: pkg.name, deps });
   }
+}
+
+if (!foundBaseDir) {
+  fail(`Neither packages/ nor templates/ exists under ${root}`);
+}
+if (entries.length === 0) {
+  fail(`No publishable workspace packages found under ${root}`);
 }
 
 const byName = new Map(entries.map((e) => [e.name, e]));

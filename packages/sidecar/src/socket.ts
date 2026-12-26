@@ -45,7 +45,7 @@ import type { ByteWritable, RpcMessage } from './framing.js';
 import { MessageReader, encodeMessage } from './framing.js';
 import { SidecarClient, type SidecarClientOptions } from './client.js';
 import { SidecarServer, type SidecarServerOptions } from './server.js';
-import { WRITE_METHODS, type MethodName } from './protocol.js';
+import { NOTIFICATIONS, WRITE_METHODS, type MethodName } from './protocol.js';
 
 export const DEFAULT_HANDSHAKE_TIMEOUT_MS = 30_000;
 export const DEFAULT_IDLE_TIMEOUT_MS = 300_000;
@@ -112,6 +112,36 @@ function logStderr(line: string): void {
   process.stderr.write(`[sidecar] ${line}\n`);
 }
 
+function closeSocketWithReason(
+  socket: net.Socket,
+  code: string,
+  reason: string,
+  fallbackMs = 150,
+): void {
+  if (socket.destroyed) return;
+  const timer = setTimeout(() => {
+    if (!socket.destroyed) socket.destroy();
+  }, fallbackMs);
+  timer.unref?.();
+  socket.once('close', () => clearTimeout(timer));
+  try {
+    const frame = encodeMessage({
+      jsonrpc: '2.0',
+      method: NOTIFICATIONS.CLOSING,
+      params: { reason, code },
+    });
+    if (!socket.writableEnded) {
+      socket.end(frame);
+    } else {
+      clearTimeout(timer);
+      socket.destroy();
+    }
+  } catch {
+    clearTimeout(timer);
+    if (!socket.destroyed) socket.destroy();
+  }
+}
+
 function resolveLoopbackHost(host: string | undefined): string {
   const trimmed = host?.trim();
   return trimmed ? trimmed : '127.0.0.1';
@@ -160,8 +190,23 @@ export function startSocketServer(
   }
 
   const maxConnections = options.maxConnections ?? 1;
+  if (typeof maxConnections !== 'number' || !Number.isInteger(maxConnections) || maxConnections < 1) {
+    throw new RangeError(
+      `[sidecar] maxConnections must be a finite integer >= 1 (received ${String(options.maxConnections)})`,
+    );
+  }
   const handshakeTimeoutMs = options.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
+  if (typeof handshakeTimeoutMs !== 'number' || !Number.isFinite(handshakeTimeoutMs) || handshakeTimeoutMs < 0) {
+    throw new RangeError(
+      `[sidecar] handshakeTimeoutMs must be a finite number >= 0 (received ${String(options.handshakeTimeoutMs)})`,
+    );
+  }
   const idleTimeoutMs = options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
+  if (typeof idleTimeoutMs !== 'number' || !Number.isFinite(idleTimeoutMs) || idleTimeoutMs < 0) {
+    throw new RangeError(
+      `[sidecar] idleTimeoutMs must be a finite number >= 0 (received ${String(options.idleTimeoutMs)})`,
+    );
+  }
   const sessions: SidecarServer[] = [];
   const live = new Set<net.Socket>();
   const liveSessions = new Map<net.Socket, SidecarServer>();
@@ -190,13 +235,7 @@ export function startSocketServer(
         'Concurrent writers would interleave in socket arrival order, which is not deterministic — ' +
         'the one property this wire exists to preserve. Disconnect the other client, or start a second sidecar.';
       onRefused(reason);
-      socket.end(
-        encodeMessage({
-          jsonrpc: '2.0',
-          method: 'sim/closing',
-          params: { reason },
-        }),
-      );
+      closeSocketWithReason(socket, 'MAX_CONNECTIONS', reason);
       return;
     }
 
@@ -218,24 +257,6 @@ export function startSocketServer(
         handshakeTimer = undefined;
       }
     };
-
-    if (handshakeTimeoutMs > 0) {
-      handshakeTimer = setTimeout(() => {
-        handshakeTimer = undefined;
-        if (socket.destroyed) return;
-        onError(new Error(`handshake timed out after ${handshakeTimeoutMs}ms without initialize`));
-        socket.destroy();
-      }, handshakeTimeoutMs);
-      handshakeTimer.unref?.();
-    }
-
-    if (idleTimeoutMs > 0) {
-      socket.setTimeout(idleTimeoutMs, () => {
-        if (socket.destroyed) return;
-        onError(new Error(`socket idle timeout after ${idleTimeoutMs}ms`));
-        socket.destroy();
-      });
-    }
 
     let awaitingDrain = false;
     const send = (msg: RpcMessage): void => {
@@ -282,12 +303,11 @@ export function startSocketServer(
       if (server.listening) server.close();
     };
     let readerDetached = false;
-    let reader: MessageReader;
     const onData = (chunk: Buffer): void => {
       if (readerDetached || socket.destroyed || session.isClosed) return;
       reader.push(chunk);
     };
-    reader = new MessageReader(
+    const reader = new MessageReader(
       (msg) => {
         // F-0c32debc: MessageReader.drain() can continue past an oversizeBody error
         // in the same chunk and emit a trailing frame synchronously after socket.destroy().
@@ -308,14 +328,41 @@ export function startSocketServer(
       },
       (err) => {
         if (readerDetached) return;
-        onFramingError(`${err.kind}: ${err.detail}`);
+        const detail = `${err.kind}: ${err.detail}`;
+        onFramingError(detail);
         if (err.kind === 'oversize' || err.oversizeBody) {
           readerDetached = true;
           socket.off('data', onData);
-          if (!socket.destroyed) socket.destroy();
+          clearHandshakeTimer();
+          closeSocketWithReason(socket, 'FRAMING_ERROR', `framing error: ${detail}`);
         }
       },
     );
+
+    if (handshakeTimeoutMs > 0) {
+      handshakeTimer = setTimeout(() => {
+        handshakeTimer = undefined;
+        if (socket.destroyed) return;
+        const reason = `handshake timed out after ${handshakeTimeoutMs}ms without initialize`;
+        readerDetached = true;
+        socket.off('data', onData);
+        onError(new Error(reason));
+        closeSocketWithReason(socket, 'HANDSHAKE_TIMEOUT', reason);
+      }, handshakeTimeoutMs);
+      handshakeTimer.unref?.();
+    }
+
+    if (idleTimeoutMs > 0) {
+      socket.setTimeout(idleTimeoutMs, () => {
+        if (socket.destroyed) return;
+        const reason = `socket idle timeout after ${idleTimeoutMs}ms`;
+        readerDetached = true;
+        socket.off('data', onData);
+        clearHandshakeTimer();
+        onError(new Error(reason));
+        closeSocketWithReason(socket, 'IDLE_TIMEOUT', reason);
+      });
+    }
 
     socket.on('data', onData);
     sessions.push(session);
@@ -367,6 +414,11 @@ export type SocketAsWritable = ByteWritable;
 export type SocketClientOptions = SidecarClientOptions & {
   /** Per-connection framing fault callback. Defaults to logging to stderr (F-cce0d8c9). */
   onFramingError?: (detail: string) => void;
+  /**
+   * Abort and reject the TCP connect attempt if it does not establish within
+   * this many milliseconds. Default 0 (disabled). Must be a finite number >= 0 (F-b4ff61dc).
+   */
+  connectTimeoutMs?: number;
 };
 
 export type SocketClientHandles = {
@@ -386,31 +438,102 @@ export function connectSocketClient(
   options?: SocketClientOptions,
 ): Promise<SocketClientHandles> {
   const targetHost = resolveLoopbackHost(host);
+  const connectTimeoutMs = options?.connectTimeoutMs ?? 0;
+  if (typeof connectTimeoutMs !== 'number' || !Number.isFinite(connectTimeoutMs) || connectTimeoutMs < 0) {
+    throw new RangeError(
+      `[sidecar] connectTimeoutMs must be a finite number >= 0 (received ${String(options?.connectTimeoutMs)})`,
+    );
+  }
   const onFramingError =
     options?.onFramingError ?? ((detail: string) => logStderr(`framing error: ${detail}`));
   return new Promise((resolve, reject) => {
+    let settled = false;
+    let connectTimer: ReturnType<typeof setTimeout> | undefined;
+    const clearConnectTimer = (): void => {
+      if (connectTimer !== undefined) {
+        clearTimeout(connectTimer);
+        connectTimer = undefined;
+      }
+    };
+    const onConnectError = (err: Error): void => {
+      if (settled) return;
+      settled = true;
+      clearConnectTimer();
+      reject(err);
+    };
+
     const socket = net.createConnection({ port, host: targetHost }, () => {
+      if (settled) return;
+      settled = true;
+      clearConnectTimer();
+      socket.off('error', onConnectError);
       socket.setNoDelay(true);
       const client = new SidecarClient((msg) => {
         if (socket.destroyed || socket.writableEnded) return;
         socket.write(encodeMessage(msg));
       }, options);
+      let readerDetached = false;
+      const onData = (c: Buffer): void => {
+        if (readerDetached || socket.destroyed) return;
+        reader.push(c);
+      };
       const reader = new MessageReader(
-        (msg) => client.handle(msg),
-        (err) => onFramingError(`${err.kind}: ${err.detail}`),
+        (msg) => {
+          if (readerDetached || socket.destroyed) return;
+          client.handle(msg);
+        },
+        (err) => {
+          if (readerDetached) return;
+          const detail = `${err.kind}: ${err.detail}`;
+          onFramingError(detail);
+          if (err.kind === 'oversize' || err.oversizeBody) {
+            readerDetached = true;
+            socket.off('data', onData);
+            const fatalErr = new Error(`framing error: ${detail}`);
+            client.disconnect(fatalErr);
+            if (!socket.destroyed) socket.destroy();
+          }
+        },
       );
-      socket.on('data', (c: Buffer) => reader.push(c));
-      socket.on('close', () => client.disconnect());
-      socket.on('error', (err) => client.disconnect(err));
+      socket.on('data', onData);
+      socket.on('close', () => {
+        readerDetached = true;
+        socket.off('data', onData);
+        client.disconnect();
+      });
+      socket.on('error', (err) => {
+        readerDetached = true;
+        socket.off('data', onData);
+        client.disconnect(err);
+      });
       resolve({
         client,
         socket,
         close: () => {
+          readerDetached = true;
+          socket.off('data', onData);
           client.disconnect();
           if (!socket.destroyed) socket.destroy();
         },
       });
     });
-    socket.once('error', reject);
+    socket.once('error', onConnectError);
+
+    if (connectTimeoutMs > 0) {
+      connectTimer = setTimeout(() => {
+        connectTimer = undefined;
+        if (settled) return;
+        settled = true;
+        socket.off('error', onConnectError);
+        socket.on('error', () => undefined);
+        const timeoutErr = new Error(
+          `connect to ${targetHost}:${port} timed out after ${connectTimeoutMs}ms`,
+        );
+        timeoutErr.name = 'TimeoutError';
+        if (!socket.destroyed) socket.destroy();
+        reject(timeoutErr);
+      }, connectTimeoutMs);
+      connectTimer.unref?.();
+    }
   });
 }

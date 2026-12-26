@@ -369,11 +369,17 @@ describe('core-spine — Engine.deserialize validates actionLog shape (F-e53d5e9
     expect(loaded.getActionLog()).toEqual([]);
   });
 
-  it('accepts a null actionLog (defaults to [])', () => {
+  it('rejects a null actionLog with SAVE_MALFORMED (F-ae62e975)', () => {
     const parsed = JSON.parse(savedGame(21));
     parsed.actionLog = null;
-    const loaded = Engine.deserialize(JSON.stringify(parsed), { modules: [echoModule()] });
-    expect(loaded.getActionLog()).toEqual([]);
+    try {
+      Engine.deserialize(JSON.stringify(parsed), { modules: [echoModule()] });
+      throw new Error('should have thrown');
+    } catch (e) {
+      expect(e).toBeInstanceOf(SaveLoadError);
+      expect((e as SaveLoadError).code).toBe('SAVE_MALFORMED');
+      expect((e as SaveLoadError).message).toContain('actionLog');
+    }
   });
 
   it('control — a valid actionLog array still round-trips through deserialize', () => {

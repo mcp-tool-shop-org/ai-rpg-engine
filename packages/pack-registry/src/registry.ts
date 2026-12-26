@@ -30,6 +30,18 @@ export function registerPack(entry: PackEntry): void {
       `registerPack: entry.meta.id must be a non-empty string (got ${describeValue(id)}) — set meta.id to a unique pack id`,
     );
   }
+  const name = (meta as { name?: unknown }).name;
+  if (typeof name !== 'string' || name.length === 0) {
+    throw new Error(
+      `registerPack: pack "${id}" meta.name must be a non-empty string (got ${describeValue(name)}) — set meta.name to a human-readable pack name`,
+    );
+  }
+  const ruleset = (entry as { ruleset?: unknown }).ruleset;
+  if (ruleset === null || typeof ruleset !== 'object' || Array.isArray(ruleset)) {
+    throw new Error(
+      `registerPack: pack "${id}" entry.ruleset must be an object (got ${describeValue(ruleset)}) — pass a RulesetDefinition object`,
+    );
+  }
   for (const field of ['genres', 'tones', 'tags'] as const) {
     const v = (meta as Record<string, unknown>)[field];
     if (!Array.isArray(v)) {
@@ -70,6 +82,7 @@ export function getAllPacks(): PackEntry[] {
 }
 
 export function filterPacks(filter: PackFilter): PackEntry[] {
+  if (!filter || typeof filter !== 'object') return getAllPacks();
   return getAllPacks().filter((entry) => {
     const meta = entry?.meta;
     if (!meta || typeof meta !== 'object') return false;
@@ -106,6 +119,10 @@ export function getPackSummaries(): PackSummary[] {
       ? { needsRuntimeHost: true as const }
       : {}),
   }));
+}
+
+export function unregisterPack(id: string): boolean {
+  return entries.delete(id);
 }
 
 export function clearRegistry(): void {

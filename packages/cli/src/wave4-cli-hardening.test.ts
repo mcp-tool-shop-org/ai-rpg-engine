@@ -122,8 +122,8 @@ describe('F-e574739f: save loaders check isFile(), enforce SAVE_META_MAX_BYTES, 
   });
 });
 
-describe('F-f7334bec: duplicate value flags cannot smuggle boolean flags into runSidecar', () => {
-  it('treats duplicate --start and --seed value slots as values, not --allow-remote or --help', async () => {
+describe('F-f7334bec & F-ad97e4e8: duplicate value flags cannot smuggle boolean flags and are rejected in runSidecar', () => {
+  it('treats duplicate --start and --seed value slots as values (not --allow-remote or --help) and rejects with [SIDECAR_DUPLICATE_FLAG]', async () => {
     const remoteErrs: string[] = [];
     const remoteCode = await runSidecar(
       ['chapel-threshold', '--listen', '0', '--host', '0.0.0.0', '--start', 'chapel-entry', '--start', '--allow-remote'],
@@ -131,7 +131,8 @@ describe('F-f7334bec: duplicate value flags cannot smuggle boolean flags into ru
     );
     const remoteOut = remoteErrs.join('\n');
     expect(remoteCode).toBe(1);
-    expect(remoteOut).toContain('[SIDECAR_REMOTE_HOST_REFUSED]');
+    expect(remoteOut).toContain('[SIDECAR_DUPLICATE_FLAG]');
+    expect(remoteOut).toContain('--start');
     expect(remoteOut).not.toContain('WARNING: binding unauthenticated');
 
     const helpErrs: string[] = [];
@@ -141,7 +142,7 @@ describe('F-f7334bec: duplicate value flags cannot smuggle boolean flags into ru
     );
     const helpOut = helpErrs.join('\n');
     expect(helpCode).toBe(1);
-    expect(helpOut).toContain('[SIDECAR_REMOTE_HOST_REFUSED]');
+    expect(helpOut).toContain('[SIDECAR_DUPLICATE_FLAG]');
     expect(helpOut).not.toContain('Usage: ai-rpg-engine sidecar');
 
     const seedErrs: string[] = [];
@@ -151,11 +152,12 @@ describe('F-f7334bec: duplicate value flags cannot smuggle boolean flags into ru
     );
     const seedOut = seedErrs.join('\n');
     expect(seedCode).toBe(1);
-    expect(seedOut).toContain('[SIDECAR_REMOTE_HOST_REFUSED]');
+    expect(seedOut).toContain('[SIDECAR_DUPLICATE_FLAG]');
+    expect(seedOut).toContain('--seed');
     expect(seedOut).not.toContain('WARNING: binding unauthenticated');
   });
 
-  it('still honors a standalone --allow-remote following a complete duplicate value-flag pair', async () => {
+  it('rejects duplicate value flags even when followed by a standalone --allow-remote (F-ad97e4e8)', async () => {
     const errs: string[] = [];
     const code = await runSidecar(
       [
@@ -171,8 +173,8 @@ describe('F-f7334bec: duplicate value flags cannot smuggle boolean flags into ru
     );
     const out = errs.join('\n');
     expect(code).toBe(1);
-    expect(out).toContain('WARNING: binding unauthenticated');
-    expect(out).toContain('[SIDECAR_INVALID_UNRESOLVED_AI_PROFILE]');
-    expect(out).not.toContain('[SIDECAR_REMOTE_HOST_REFUSED]');
+    expect(out).toContain('[SIDECAR_DUPLICATE_FLAG]');
+    expect(out).toContain('--start');
+    expect(out).not.toContain('WARNING: binding unauthenticated');
   });
 });

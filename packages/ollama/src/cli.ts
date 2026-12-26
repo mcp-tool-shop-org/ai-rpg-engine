@@ -1,6 +1,6 @@
 // CLI wiring — parses argv for `ai` subcommands and dispatches
 
-import { writeFile, mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { resolveConfig } from './config.js';
 import type { OllamaConfig } from './config.js';
@@ -52,7 +52,7 @@ import {
 } from './macros.js';
 import {
   generatePreview, applyConfirmed, undoLastApply, withinRoot, withinRootReal, resolveUnderRoot,
-  formatContentAppliedDetail, formatUndoResultDetail,
+  writeFileNoFollow, formatContentAppliedDetail, formatUndoResultDetail,
 } from './apply-preview.js';
 import {
   loadSession, saveSession, createSession,
@@ -216,7 +216,7 @@ export async function emit(
       process.exit(1);
     }
     await mkdir(dirname(resolved), { recursive: true });
-    await writeFile(resolved, text, 'utf-8');
+    await writeFileNoFollow(resolved, text, projectRoot, '--write target');
     console.error(`Wrote ${resolved}`);
   } else {
     console.log(text);
@@ -1773,8 +1773,12 @@ async function runCliInner(args: string[]): Promise<void> {
         configuredModel: config.model,
         models: models.ok ? models.models : undefined,
         version: version.ok ? version.version : undefined,
+        versionError: !version.ok && models.ok ? version.error : undefined,
         error: models.ok ? undefined : models.error,
       });
+      if (!version.ok && models.ok) {
+        console.error(`Warning: could not read Ollama version (${version.error})`);
+      }
       await emit(report, flags.write, projectRoot);
       if (!models.ok) process.exit(1);
       break;
@@ -1792,8 +1796,18 @@ async function runCliInner(args: string[]): Promise<void> {
       break;
     }
 
-    default:
+    case '':
+    case 'help':
+    case '--help':
+    case '-h':
       console.log(formatCliHelp(await packageVersion()));
       break;
+
+    default:
+      throw new CliError(
+        'UNKNOWN_COMMAND',
+        `Unknown command "${command}"`,
+        'Run "ai --help" to list available commands.',
+      );
   }
 }

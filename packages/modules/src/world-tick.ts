@@ -452,6 +452,8 @@ export type WorldTickOptions = {
 export type WorldTickResult = {
   /** False when the guarded tick threw (session survived; round's tick lost). */
   ok: boolean;
+  /** Bounded failure message populated when `ok` is false (F-5bf2e75a). */
+  error?: string;
   /** Heat after this tick (post-decay). */
   heat: number;
   /** Pressures that spawned this tick (evaluate spawns + fallout chains). */
@@ -559,6 +561,7 @@ export function createWorldTick(options?: WorldTickModuleOptions): EngineModule 
           existing.lastCompactedEventId,
           dropped,
           event.id,
+          { event, log: world.eventLog },
         );
         if (!next.applied) return;
         existing.lastEventIndex = next.cursor;
@@ -2441,7 +2444,7 @@ function runMoveAdvisorStep(
  * applied — the same partial-round contract NPC turns already have.)
  */
 export function runWorldTick(engine: Engine, opts: WorldTickOptions = {}): WorldTickResult {
-  const log = opts.log ?? console.log;
+  const log = opts.log ?? console.error;
   try {
     return tickWorld(engine, opts.genre ?? '');
   } catch (err) {
@@ -2455,6 +2458,7 @@ export function runWorldTick(engine: Engine, opts: WorldTickOptions = {}): World
     const world = engine.store.state;
     return {
       ok: false,
+      error: line,
       heat: num(world.globals[HEAT_KEY]),
       spawned: [],
       revealed: [],

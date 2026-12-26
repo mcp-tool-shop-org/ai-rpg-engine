@@ -22,8 +22,11 @@ import { scheduleAll, compareAudioCommands } from './scheduler.js';
  * reads the wall clock, so identical inputs + identical `now` always produce the
  * identical command stream — a requirement of the engine's determinism contract.
  */
+const DEFAULT_COOLDOWN_MS = 2000;
+
 export class AudioDirector {
   private cooldowns = new Map<string, CooldownEntry>();
+  private stingCooldowns = new Map<string, CooldownEntry>();
   private activeLayers = new Map<string, { domain: AudioDomain; resourceId: string }>();
   /** Current music stem resourceId (resolved hash or logical trackId). */
   private activeMusicId: string | null = null;
@@ -37,8 +40,20 @@ export class AudioDirector {
   private variantRoll: number;
 
   constructor(config?: AudioDirectorConfig) {
-    this.defaultCooldownMs = config?.defaultCooldownMs ?? 2000;
-    this.cooldownOverrides = config?.cooldownMs ?? {};
+    const rawDefault = config?.defaultCooldownMs;
+    this.defaultCooldownMs =
+      typeof rawDefault === 'number' && Number.isFinite(rawDefault) && rawDefault >= 0
+        ? rawDefault
+        : DEFAULT_COOLDOWN_MS;
+    const normalizedOverrides: Record<string, number> = {};
+    if (config?.cooldownMs) {
+      for (const [key, value] of Object.entries(config.cooldownMs)) {
+        if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+          normalizedOverrides[key] = value;
+        }
+      }
+    }
+    this.cooldownOverrides = normalizedOverrides;
     this.duckingRules = config?.duckingRules ?? [...DEFAULT_DUCKING_RULES];
     this.domainPriorities = config?.domainPriorities ?? { ...DEFAULT_DOMAIN_PRIORITIES };
     this.onWarn = config?.onWarn;
@@ -57,7 +72,18 @@ export class AudioDirector {
   /** Resolve the cooldown for a resource: per-resource override, else the default. */
   private cooldownFor(resourceId: string): number {
     const override = this.cooldownOverrides[resourceId];
-    return typeof override === 'number' ? override : this.defaultCooldownMs;
+    return typeof override === 'number' && Number.isFinite(override) && override >= 0
+      ? override
+      : this.defaultCooldownMs;
+  }
+
+  private isEntryOnCooldown(entry: CooldownEntry | undefined, now: number): boolean {
+    if (!Number.isFinite(now)) return true;
+    if (!entry) return false;
+    if (!Number.isFinite(entry.lastPlayedMs)) return false;
+    // Clock regression (e.g. save load / reset) must not permanently lock a sound.
+    if (now < entry.lastPlayedMs) return false;
+    return now - entry.lastPlayedMs < entry.cooldownMs;
   }
 
   /**
@@ -106,20 +132,20 @@ export class AudioDirector {
       ? raw.map((cmd) => this.resolveCommand(cmd))
       : raw;
 
-    // Filter out cooled-down resources, including duplicates within the same
-    // NarrationPlan batch (F-c7d7f1ac). Key by logical effectId so per-resource
-    // cooldownMs overrides still apply when soundRegistry rewrites resourceId to a hash (F-5651113e).
+    // Filter out cooled-down SFX resources, including duplicates within the same
+    // NarrationPlan batch (F-c7d7f1ac). Scoped to domain === 'sfx' so sting
+    // cooldowns never suppress loop-stem music or voice playback (F-3cabf273).
+    // Key by logical effectId so per-resource cooldownMs overrides still apply
+    // when soundRegistry rewrites resourceId to a hash (F-5651113e).
     const playedSfxInBatch = new Set<string>();
     const filtered = resolved.filter((cmd) => {
-      if (cmd.action !== 'play') return true;
+      if (cmd.action !== 'play' || cmd.domain !== 'sfx') return true;
       const cdKey = this.cooldownKey(cmd);
-      if (this.isOnCooldown(cdKey, now)) return false;
-      if (cmd.domain === 'sfx') {
-        const cd = this.cooldownFor(cdKey);
-        if (cd > 0) {
-          if (playedSfxInBatch.has(cdKey)) return false;
-          playedSfxInBatch.add(cdKey);
-        }
+      if (this.isEntryOnCooldown(this.cooldowns.get(cdKey), now)) return false;
+      const cd = this.cooldownFor(cdKey);
+      if (cd > 0) {
+        if (playedSfxInBatch.has(cdKey)) return false;
+        playedSfxInBatch.add(cdKey);
       }
       return true;
     });
@@ -226,12 +252,10 @@ export class AudioDirector {
    */
   isOnCooldown(resourceId: string, now: number): boolean {
     if (!Number.isFinite(now)) return true;
-    const entry = this.cooldowns.get(resourceId);
-    if (!entry) return false;
-    if (!Number.isFinite(entry.lastPlayedMs)) return false;
-    // Clock regression (e.g. save load / reset) must not permanently lock a sound.
-    if (now < entry.lastPlayedMs) return false;
-    return now - entry.lastPlayedMs < entry.cooldownMs;
+    return (
+      this.isEntryOnCooldown(this.cooldowns.get(resourceId), now) ||
+      this.isEntryOnCooldown(this.stingCooldowns.get(resourceId), now)
+    );
   }
 
   /** Register a ducking rule. */
@@ -282,8 +306,21 @@ export class AudioDirector {
     resourceId: string,
     opts?: { priority?: number; fadeMs?: number; now?: number },
   ): AudioCommand | undefined {
+    if (typeof resourceId !== 'string' || resourceId.trim().length === 0) {
+      const warning: ScheduleWarning = {
+        field: 'sting.resourceId',
+        message: 'scheduleSting() requires a non-empty resourceId (skipped)',
+      };
+      this.lastWarnings.push(warning);
+      this.onWarn?.(warning);
+      return undefined;
+    }
     const now = opts?.now;
-    if (typeof now === 'number' && Number.isFinite(now) && this.isOnCooldown(resourceId, now)) {
+    if (
+      typeof now === 'number' &&
+      Number.isFinite(now) &&
+      this.isEntryOnCooldown(this.stingCooldowns.get(resourceId), now)
+    ) {
       return undefined;
     }
     const raw: AudioCommand = {
@@ -296,7 +333,7 @@ export class AudioDirector {
     };
     const resolved = this.resolveCommand(raw);
     if (typeof now === 'number' && Number.isFinite(now)) {
-      this.cooldowns.set(resourceId, {
+      this.stingCooldowns.set(resourceId, {
         resourceId,
         lastPlayedMs: now,
         cooldownMs: this.cooldownFor(resourceId),
@@ -352,6 +389,19 @@ export class AudioDirector {
   /** Clear all cooldowns (e.g. on scene change). */
   clearCooldowns(): void {
     this.cooldowns.clear();
+    this.stingCooldowns.clear();
+  }
+
+  /**
+   * Reset all runtime scheduling state (cooldowns, active layers, active music,
+   * warnings) — e.g. on save LOAD or timeline rebase (F-da18a721).
+   */
+  reset(): void {
+    this.cooldowns.clear();
+    this.stingCooldowns.clear();
+    this.activeLayers.clear();
+    this.activeMusicId = null;
+    this.lastWarnings = [];
   }
 
   /**
@@ -364,9 +414,9 @@ export class AudioDirector {
   }
 
   /**
-   * Rewrite a play/crossfade/start/stop command's resourceId from a logical
-   * effectId to an ingested audio hash (or variant filename) when a file-source
-   * entry exists (F-b82f6f77).
+   * Rewrite a play/crossfade/start/stop/intensify/soften command's resourceId
+   * from a logical effectId to an ingested audio hash (or variant filename)
+   * when a file-source entry exists (F-b82f6f77, F-9dc26e9d).
    */
   private resolveCommand(cmd: AudioCommand): AudioCommand {
     const registry = this.soundRegistry;
@@ -375,7 +425,9 @@ export class AudioDirector {
       cmd.action !== 'play' &&
       cmd.action !== 'crossfade' &&
       cmd.action !== 'start' &&
-      cmd.action !== 'stop'
+      cmd.action !== 'stop' &&
+      cmd.action !== 'intensify' &&
+      cmd.action !== 'soften'
     ) return cmd;
     if (!cmd.resourceId) return cmd;
     if (
@@ -402,22 +454,55 @@ export class AudioDirector {
     };
   }
 
-  /** Build ducking commands based on active triggers. */
+  /**
+   * Build ducking commands based on active triggers, deduplicated per target
+   * domain by deepest duckLevel, highest trigger priority, and corresponding
+   * fadeMs (F-fc98fab3).
+   */
   private buildDuckingCommands(commands: AudioCommand[]): AudioCommand[] {
-    const ducking: AudioCommand[] = [];
     const triggerDomains = new Set(commands.filter((c) => c.action === 'play').map((c) => c.domain));
+    const byTarget = new Map<AudioDomain, { duckLevel: number; fadeMs: number; priority: number }>();
 
     for (const rule of this.duckingRules) {
-      if (triggerDomains.has(rule.trigger)) {
-        ducking.push({
-          domain: rule.target,
-          action: 'duck',
-          resourceId: '__all__',
-          priority: this.domainPriorities[rule.trigger],
-          timing: 0,
-          params: { duckLevel: rule.duckLevel, fadeMs: rule.fadeMs },
+      if (!triggerDomains.has(rule.trigger)) continue;
+      const priority = this.domainPriorities[rule.trigger];
+      const existing = byTarget.get(rule.target);
+      if (!existing) {
+        byTarget.set(rule.target, {
+          duckLevel: rule.duckLevel,
+          fadeMs: rule.fadeMs,
+          priority,
         });
+      } else {
+        const nextPriority = Math.max(existing.priority, priority);
+        if (rule.duckLevel < existing.duckLevel) {
+          byTarget.set(rule.target, {
+            duckLevel: rule.duckLevel,
+            fadeMs: rule.fadeMs,
+            priority: nextPriority,
+          });
+        } else if (rule.duckLevel === existing.duckLevel && priority > existing.priority) {
+          byTarget.set(rule.target, {
+            duckLevel: existing.duckLevel,
+            fadeMs: rule.fadeMs,
+            priority: nextPriority,
+          });
+        } else {
+          existing.priority = nextPriority;
+        }
       }
+    }
+
+    const ducking: AudioCommand[] = [];
+    for (const [target, chosen] of byTarget) {
+      ducking.push({
+        domain: target,
+        action: 'duck',
+        resourceId: '__all__',
+        priority: chosen.priority,
+        timing: 0,
+        params: { duckLevel: chosen.duckLevel, fadeMs: chosen.fadeMs },
+      });
     }
 
     return ducking;

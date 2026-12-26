@@ -41,8 +41,12 @@ function defaultCanonicalHashState(state: unknown): string {
   return canonicalStateHash(state);
 }
 
-function sessionClosedError(): Error & { code: number } {
-  const e = new Error('session is closed; further methods are refused.') as Error & { code: number };
+function sessionClosedError(reason?: string): Error & { code: number } {
+  const message =
+    reason && reason.length > 0
+      ? `session is closed: ${reason}`
+      : 'session is closed; further methods are refused.';
+  const e = new Error(message) as Error & { code: number };
   e.code = ERROR_CODES.SESSION_CLOSED;
   return e;
 }
@@ -84,6 +88,12 @@ export type SidecarClientOptions = {
    */
   onWarning?: (warning: string) => void;
   /**
+   * Called once when the session closes via `sim/closing` or transport
+   * disconnect (F-aba2a72d). `reason` carries the server's `params.reason`
+   * when provided, or the transport error message.
+   */
+  onClose?: (reason: string | undefined, err?: Error) => void;
+  /**
    * Reject a request that gets no reply within this many milliseconds.
    * Default 30_000 so a quiet socket cannot stall the renderer forever.
    * Pass 0 to wait indefinitely.
@@ -113,6 +123,7 @@ export class SidecarClient {
   private readonly warnings: string[] = [];
   private serverInfo?: InitializeResult;
   private closed = false;
+  private closeReasonValue: string | undefined;
   private hashesEnabled = true;
   private notificationsEnabled = true;
   private canonicalHashesEnabled = false;
@@ -128,6 +139,7 @@ export class SidecarClient {
   private readonly onStale?: (report: StalenessReport) => void;
   private readonly onResyncRequired?: (notice: ResyncRequiredNotification) => void;
   private readonly onWarning?: (warning: string) => void;
+  private readonly onClose?: (reason: string | undefined, err?: Error) => void;
   private readonly requestTimeoutMs: number;
   private readonly maxHistory: number;
 
@@ -143,6 +155,7 @@ export class SidecarClient {
       this.onStale = options?.onStale;
       this.onResyncRequired = options?.onResyncRequired;
       this.onWarning = options?.onWarning;
+      this.onClose = options?.onClose;
       this.requestTimeoutMs = options?.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
       this.maxHistory = normalizeMaxHistory(options?.maxHistory);
     } else {
@@ -152,6 +165,7 @@ export class SidecarClient {
       this.onStale = opts.onStale;
       this.onResyncRequired = opts.onResyncRequired;
       this.onWarning = opts.onWarning;
+      this.onClose = opts.onClose;
       this.requestTimeoutMs = opts.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
       this.maxHistory = normalizeMaxHistory(opts.maxHistory);
     }
@@ -190,8 +204,17 @@ export class SidecarClient {
 
   private handleNotification(method: string, params: Record<string, unknown>): void {
     if (method === NOTIFICATIONS.CLOSING) {
+      const wasClosed = this.closed;
       this.closed = true;
-      this.failPending(sessionClosedError());
+      const reason =
+        typeof params.reason === 'string' && params.reason.length > 0 ? params.reason : undefined;
+      if (reason !== undefined && this.closeReasonValue === undefined) {
+        this.closeReasonValue = reason;
+      }
+      this.failPending(sessionClosedError(this.closeReasonValue));
+      if (!wasClosed) {
+        this.onClose?.(this.closeReasonValue);
+      }
       return;
     }
     if (method === NOTIFICATIONS.RESYNC_REQUIRED) {
@@ -230,11 +253,18 @@ export class SidecarClient {
    * Rejects every in-flight request so the renderer cannot hang on a dead peer.
    */
   disconnect(err?: Error): void {
+    const wasClosed = this.closed;
     this.closed = true;
+    if (this.closeReasonValue === undefined && err && typeof err.message === 'string' && err.message.length > 0) {
+      this.closeReasonValue = err.message;
+    }
     if (err && (err as Error & { code?: number }).code === undefined) {
       (err as Error & { code?: number }).code = ERROR_CODES.SESSION_CLOSED;
     }
-    this.failPending(err ?? sessionClosedError());
+    this.failPending(err ?? sessionClosedError(this.closeReasonValue));
+    if (!wasClosed) {
+      this.onClose?.(this.closeReasonValue, err);
+    }
   }
 
   private failPending(err: Error): void {
@@ -248,7 +278,7 @@ export class SidecarClient {
 
   request<T = unknown>(method: string, params: Record<string, unknown> = {}): Promise<T> {
     if (this.closed) {
-      return Promise.reject(sessionClosedError());
+      return Promise.reject(sessionClosedError(this.closeReasonValue));
     }
     const id = this.nextId++;
     return new Promise<T>((resolve, reject) => {
@@ -453,6 +483,11 @@ export class SidecarClient {
 
   get isClosed(): boolean {
     return this.closed;
+  }
+
+  /** Reason supplied by the server's `sim/closing` frame or transport error, if any. */
+  get closeReason(): string | undefined {
+    return this.closeReasonValue;
   }
 
   listActions(actorId?: string): Promise<ListActionsResult> {

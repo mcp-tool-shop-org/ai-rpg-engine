@@ -32,7 +32,7 @@ export type AbilityPackSummary = {
   /** Average cost per ability (total cost units / ability count) */
   averageCostPerAbility: number;
   /** Abilities sorted by cooldown descending */
-  abilitiesByCooldown: Array<{ id: string; name: string; cooldown: number }>;
+  abilitiesByCooldown: Array<{ id: string; name: string; cooldown: number; targetType?: string }>;
   /** Status IDs referenced by apply-status effects */
   statusesApplied: string[];
   /** Status IDs referenced by remove-status effects */
@@ -145,7 +145,7 @@ export function summarizeAbilityPack(
   }
 
   const abilitiesByCooldown = abilities
-    .map((a) => ({ id: a.id, name: a.name, cooldown: a.cooldown ?? 0 }))
+    .map((a) => ({ id: a.id, name: a.name, cooldown: a.cooldown ?? 0, targetType: a.target.type }))
     .sort((a, b) => b.cooldown - a.cooldown);
 
   // Categorize abilities by function
@@ -250,7 +250,7 @@ export function formatAbilityPackMarkdown(summary: AbilityPackSummary): string {
   lines.push('| Ability | Cooldown | Target |');
   lines.push('|---------|----------|--------|');
   for (const ab of summary.abilitiesByCooldown) {
-    lines.push(`| ${ab.name} | ${ab.cooldown} | — |`);
+    lines.push(`| ${ab.name} | ${ab.cooldown} | ${ab.targetType ?? '—'} |`);
   }
   lines.push('');
 

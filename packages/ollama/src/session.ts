@@ -2,9 +2,9 @@
 // Active copy lives in .ai-session.json; named slots live under .ai-sessions/<slug>.json.
 // Commands read session state to enrich prompts but never require it.
 
-import { readFile, writeFile, unlink, lstat, mkdir, open, readdir, rename } from 'node:fs/promises';
+import { readFile, unlink, lstat, mkdir, readdir, rename } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { withinRootReal } from './apply-preview.js';
+import { withinRootReal, assertSafeWritePath, writeFileNoFollow } from './apply-preview.js';
 import type { CritiqueIssue } from './parsers.js';
 import type { BuildState } from './chat-build-planner.js';
 import type { TuningState } from './chat-balance-analyzer.js';
@@ -609,38 +609,6 @@ export async function tryLoadSession(projectRoot: string): Promise<DesignSession
  * dest → dest.bak, then dest.new → dest so dest bytes stay intact until
  * replacement is complete (F-3eee19a1).
  */
-async function assertSafeWritePath(path: string, root: string, label: string): Promise<void> {
-  if (!(await withinRootReal(path, root))) {
-    throw new Error(`Error: ${label} path escapes project root (${path})`);
-  }
-  try {
-    const st = await lstat(path);
-    if (st.isSymbolicLink() || !st.isFile()) {
-      throw new Error(`Error: refusing to write through symbolic link or non-regular file (${path})`);
-    }
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException | null)?.code;
-    if (code === 'ENOENT') return;
-    throw err;
-  }
-}
-
-async function writeFileNoFollow(path: string, contents: string, root: string, label: string): Promise<void> {
-  await assertSafeWritePath(path, root, label);
-  try {
-    await unlink(path);
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException | null)?.code;
-    if (code !== 'ENOENT') throw err;
-  }
-  const fh = await open(path, 'wx');
-  try {
-    await fh.writeFile(contents, 'utf-8');
-  } finally {
-    await fh.close();
-  }
-}
-
 async function atomicWriteFile(file: string, contents: string, root: string): Promise<void> {
   await assertSafeWritePath(file, root, 'session');
   const tmpPath = `${file}.tmp`;
@@ -976,7 +944,7 @@ export async function exportSession(
     throw new Error(`Error: export path escapes project root (${resolved})`);
   }
   await mkdir(dirname(resolved), { recursive: true });
-  await writeFile(resolved, json, 'utf-8');
+  await writeFileNoFollow(resolved, json, projectRoot, 'session export');
   return { json, path: resolved };
 }
 

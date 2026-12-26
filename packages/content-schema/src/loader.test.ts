@@ -479,4 +479,65 @@ describe('loadContent', () => {
     expect(r.ok).toBe(false);
     expect(r.errors.some((e) => e.path === 'factions.guild.id' && e.message.includes('does not match map key'))).toBe(true);
   });
+
+  it('F-a8d37af0: does not duplicate ability/status structural or duplicate-ID errors when pack.ruleset is valid', () => {
+    const r = loadContent({
+      ruleset: {
+        id: 'test-rs',
+        name: 'Test',
+        version: '1.0.0',
+        stats: [{ id: 'might', name: 'Might', default: 5 }],
+        resources: [{ id: 'mana', name: 'Mana', default: 10 }],
+        verbs: [{ id: 'cast', name: 'Cast' }],
+        formulas: [],
+        defaultModules: [],
+        progressionModels: [],
+      },
+      abilities: [
+        {
+          id: 'bolt',
+          name: 'Bolt',
+          verb: 'cast',
+          tags: [],
+          target: { type: 'single' },
+          effects: [{ type: 'damage', params: { amount: 5 } }],
+        },
+        {
+          id: 'bolt',
+          name: 'Bolt 2',
+          verb: 'cast',
+          tags: [],
+          target: { type: 'single' },
+          effects: 'not-an-array' as unknown as [],
+        },
+      ],
+      statuses: [
+        { id: 'burn', name: 'Burn', tags: [], stacking: 'stack' },
+        { id: 'burn', name: 'Burn 2', tags: [], stacking: 'bogus' as unknown as 'stack' },
+      ],
+    });
+    expect(r.ok).toBe(false);
+    expect(r.errors.filter((e) => e.message.includes('duplicate ability id "bolt"'))).toHaveLength(1);
+    expect(r.errors.filter((e) => e.message.includes('duplicate status id "burn"'))).toHaveLength(1);
+    expect(r.errors.filter((e) => e.path.endsWith('.effects'))).toHaveLength(1);
+    expect(r.errors.filter((e) => e.path.endsWith('.stacking'))).toHaveLength(1);
+  });
+
+  it('F-fd807240: sanitizes untrusted entityAi/ruleProfiles map keys and element IDs in loadContent diagnostics', () => {
+    const r = loadContent({
+      entities: [{ id: 'bad\x1b[31m\nhero', type: 'player' } as unknown as { id: string; type: string; name: string }],
+      entityAi: { 'ai\x1b[32m\nkey': 'not-object' as unknown as { profileId: string } },
+      ruleProfiles: { 'rp\x1b[33m\nkey': { statMapping: 'nope' } as unknown as { statMapping: { attack: string; precision: string; resolve: string } } },
+    });
+    expect(r.ok).toBe(false);
+    for (const err of r.errors) {
+      expect(err.path).not.toContain('\x1b');
+      expect(err.path).not.toContain('\n');
+      expect(err.message).not.toContain('\x1b');
+      expect(err.message).not.toContain('\n');
+    }
+    expect(r.errors.some((e) => e.path.includes('bad\\x1b[31m\\nhero'))).toBe(true);
+    expect(r.errors.some((e) => e.path.includes('entityAi.ai\\x1b[32m\\nkey'))).toBe(true);
+    expect(r.errors.some((e) => e.path.includes('ruleProfiles.rp\\x1b[33m\\nkey'))).toBe(true);
+  });
 });

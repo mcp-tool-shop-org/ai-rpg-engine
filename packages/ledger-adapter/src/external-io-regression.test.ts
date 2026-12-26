@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +10,7 @@ import {
   deserializeSidecar,
   saveSidecar,
   redactSeedsInText,
+  assertTestnetHost,
   assertTestnetLedgerIdentity,
 } from './security/index.js';
 import { buildSettlementMemo, buildItemNFTUri } from './contracts.js';
@@ -359,5 +360,89 @@ describe('external-io wave-6 regressions (ledger-adapter)', () => {
     expect(res2.success).toBe(false);
     expect(res2.message).not.toContain(SAMPLE_FAMILY_SEED);
     expect(res2.message).toContain('...');
+  });
+});
+
+describe('external-io wave-9 regressions (ledger-adapter)', () => {
+  it('F-ce617986: assertTestnetHost omits raw URL TypeError cause and redacts credentials/query tokens in thrown messages', () => {
+    try {
+      assertTestnetHost('wss://alice:supersecret@[bad?token=leakedtoken');
+      expect.unreachable('should throw');
+    } catch (err) {
+      const e = err as Error;
+      expect(e.message).not.toContain('supersecret');
+      expect(e.message).not.toContain('leakedtoken');
+      expect(e.cause).toBeUndefined();
+    }
+
+    try {
+      assertTestnetHost('wss://s1.ripple.com:51233/path?api_key=topsecret');
+      expect.unreachable('should throw');
+    } catch (err) {
+      const e = err as Error;
+      expect(e.message).toContain('s1.ripple.com');
+      expect(e.message).not.toContain('topsecret');
+      expect(e.message).not.toContain('api_key');
+    }
+  });
+
+  it('F-f5770396: assertTestnetHost enforces ws/wss/http/https schemes and rejects embedded URL credentials', () => {
+    expect(() => assertTestnetHost('ftp://s.altnet.rippletest.net')).toThrow(/scheme/i);
+    expect(() => assertTestnetHost('file:///s.altnet.rippletest.net')).toThrow(/scheme/i);
+
+    try {
+      assertTestnetHost('wss://alice_secret_user:secretpass@s.altnet.rippletest.net:51233');
+      expect.unreachable('should throw');
+    } catch (err) {
+      const e = err as Error;
+      expect(e.message).toMatch(/credentials/i);
+      expect(e.message).not.toContain('secretpass');
+      expect(e.message).not.toContain('alice_secret_user');
+    }
+
+    expect(() => assertTestnetHost('ws://s.altnet.rippletest.net:51233')).not.toThrow();
+    expect(() => assertTestnetHost('wss://s.altnet.rippletest.net:51233')).not.toThrow();
+    expect(() => assertTestnetHost('http://s.devnet.rippletest.net:51234')).not.toThrow();
+    expect(() => assertTestnetHost('https://s.devnet.rippletest.net:51234')).not.toThrow();
+  });
+
+  it('F-8f2dc78a: saveSidecar rejects directory or symlink targets and writes atomically via wx temp file', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ledger-sec-w9-'));
+    try {
+      const sc = createSidecar();
+      putSeed(sc, 'rTest1', SAMPLE_SEED);
+
+      // Non-regular directory target is rejected
+      const dirTarget = join(dir, 'dir-as-sidecar');
+      mkdirSync(dirTarget);
+      expect(() => saveSidecar(dirTarget, sc)).toThrow(/symbolic link|non-regular/i);
+
+      // Symlink target is rejected (when permitted by platform)
+      const victim = join(dir, 'victim.json');
+      writeFileSync(victim, 'DO-NOT-TOUCH', 'utf-8');
+      const linkTarget = join(dir, 'link-sidecar.json');
+      let linked = false;
+      try {
+        symlinkSync(victim, linkTarget, 'file');
+        linked = true;
+      } catch {
+        // Symlink creation may require elevation on Windows
+      }
+      if (linked) {
+        expect(() => saveSidecar(linkTarget, sc)).toThrow(/symbolic link|non-regular/i);
+        expect(readFileSync(victim, 'utf-8')).toBe('DO-NOT-TOUCH');
+      }
+
+      // Normal atomic write + overwrite succeeds cleanly
+      const validFile = join(dir, '.secrets', 'sidecar.json');
+      saveSidecar(validFile, sc);
+      putSeed(sc, 'rTest2', SAMPLE_FAMILY_SEED);
+      saveSidecar(validFile, sc);
+      expect(JSON.parse(readFileSync(validFile, 'utf-8'))).toEqual({
+        seeds: { rTest1: SAMPLE_SEED, rTest2: SAMPLE_FAMILY_SEED },
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

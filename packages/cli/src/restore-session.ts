@@ -5,9 +5,9 @@
 // migrateModuleStates, initializeNamespaces) instead of stopping at
 // WorldStore.deserialize and exiting 0 on a save Continue would reject.
 
-import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { WorldStore, SaveLoadError, migrateModuleStates, type Engine } from '@ai-rpg-engine/core';
+import { SAVE_FILE_MAX_BYTES, readBoundedRegularFileSync } from './bounded-read.js';
 import type { LoadedPack } from './external-pack.js';
 
 const SAVE_FILE = path.join('.ai-rpg-engine', 'save.json');
@@ -55,7 +55,9 @@ export type Session = { engine: Engine; pack: LoadedPack };
  */
 export function restoreSessionFromSave(pack: LoadedPack, saveData?: unknown): Session {
   const rawData =
-    saveData !== undefined ? saveData : JSON.parse(fs.readFileSync(SAVE_FILE, 'utf-8'));
+    saveData !== undefined
+      ? saveData
+      : JSON.parse(readBoundedRegularFileSync(SAVE_FILE, SAVE_FILE_MAX_BYTES));
   if (typeof rawData !== 'object' || rawData === null || Array.isArray(rawData)) {
     throw new SaveLoadError({
       code: 'SAVE_MALFORMED',

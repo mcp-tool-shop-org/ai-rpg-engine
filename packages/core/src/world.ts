@@ -92,7 +92,9 @@ export const SAVE_MIGRATIONS: Record<string, (state: WorldState) => WorldState> 
   // '0.1.0': (state) => { ...; state.meta.saveVersion = '0.2.0'; return state; },
 };
 
-/** Compare two dotted version strings. Returns -1 | 0 | 1 (a vs b). */
+/** Compare two dotted numeric version strings. Returns -1 | 0 | 1 (a vs b). */
+const STRICT_VERSION_RE = /^\d+(\.\d+)*$/;
+
 function compareVersions(a: string, b: string): number {
   const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
   const pb = b.split('.').map((n) => parseInt(n, 10) || 0);
@@ -136,6 +138,11 @@ function isForbiddenKey(key: string): boolean {
 }
 
 function assertSafeKey(kind: string, key: string): void {
+  if (typeof key !== 'string' || key.length === 0) {
+    throw new Error(
+      `Invalid ${kind} key: ${kind} ids must be non-empty strings (got ${describeJsonValue(key)}${key === '' ? ' ""' : ''}).`,
+    );
+  }
   if (isForbiddenKey(key)) {
     throw new Error(`Invalid ${kind} key "${key}": prototype property names are forbidden.`);
   }
@@ -171,7 +178,22 @@ function describeJsonValue(v: unknown): string {
  * backfill any of these fields for legacy saves before the assert fires.
  */
 export function assertSaveMetaShape(meta: unknown): void {
-  const m = (meta ?? {}) as Partial<
+  if (typeof meta !== 'object' || meta === null || Array.isArray(meta)) {
+    throw new SaveLoadError({
+      code: 'SAVE_MALFORMED',
+      message: `Save meta must be a plain object, got ${describeJsonValue(meta)}.`,
+      hint: 'The save file is corrupt or was not produced by this engine. Restore from a backup.',
+    });
+  }
+  const badMetaKey = findForbiddenOwnKey(meta);
+  if (badMetaKey !== undefined) {
+    throw new SaveLoadError({
+      code: 'SAVE_MALFORMED',
+      message: `Save meta contains forbidden prototype key "${badMetaKey}".`,
+      hint: 'The save file is corrupt or crafted. Restore from a backup.',
+    });
+  }
+  const m = meta as Partial<
     Record<'gameId' | 'activeRuleset' | 'activeModules' | 'seed' | 'tick', unknown>
   >;
   const fail = (field: string, expected: string, got: unknown, hint?: string): never => {
@@ -319,6 +341,13 @@ export function migrateSaveState(state: WorldState): WorldState {
       hint: 'The save file is corrupt or was not produced by this engine.',
     });
   }
+  if (!STRICT_VERSION_RE.test(from)) {
+    throw new SaveLoadError({
+      code: 'SAVE_MALFORMED',
+      message: `Save meta.saveVersion "${from}" is not a valid dotted numeric version (expected X.Y.Z format, e.g. "${SAVE_VERSION}").`,
+      hint: `Expected a dotted numeric version like "${SAVE_VERSION}" with no prefixes or suffixes. The save file is corrupt or was not produced by this engine. Restore from a backup.`,
+    });
+  }
   const cmp = compareVersions(from, SAVE_VERSION);
 
   if (cmp === 0) return state;
@@ -334,8 +363,16 @@ export function migrateSaveState(state: WorldState): WorldState {
   // Older save: walk the migration chain forward.
   let current = state;
   let guard = 0;
-  while (compareVersions(current.meta.saveVersion ?? '0.0.0', SAVE_VERSION) < 0) {
+  while (true) {
     const at = current.meta.saveVersion ?? '0.0.0';
+    if (typeof at !== 'string' || !STRICT_VERSION_RE.test(at)) {
+      throw new SaveLoadError({
+        code: 'SAVE_MALFORMED',
+        message: `Save meta.saveVersion "${String(at)}" is not a valid dotted numeric version (expected X.Y.Z format, e.g. "${SAVE_VERSION}").`,
+        hint: `Expected a dotted numeric version like "${SAVE_VERSION}" with no prefixes or suffixes. The save file is corrupt or a migration wrote an invalid version.`,
+      });
+    }
+    if (compareVersions(at, SAVE_VERSION) >= 0) break;
     const migrate = SAVE_MIGRATIONS[at];
     if (!migrate) {
       throw new SaveLoadError({
@@ -449,6 +486,20 @@ export function migrateModuleStates(
   }
 }
 
+function assertValidEventLogRetention(retention: EventLogRetention): void {
+  const mode = (retention as { mode?: unknown })?.mode;
+  if (mode === 'keep-all' || mode === 'keep-last-ticks' || mode === 'checkpoint-compact') {
+    return;
+  }
+  const hint =
+    mode === 'keep-last'
+      ? ' Did you mean to pass this policy to actionLogRetention instead of eventLogRetention?'
+      : '';
+  throw new Error(
+    `Invalid eventLogRetention mode "${String(mode)}". Expected one of: keep-all, keep-last-ticks, checkpoint-compact.${hint}`,
+  );
+}
+
 export class WorldStore {
   readonly state: WorldState;
   readonly rng: SeededRNG;
@@ -471,6 +522,9 @@ export class WorldStore {
     this.events = new EventBus({ onListenerError: options.onListenerError });
     this.statBounds = new Map((options.ruleset?.stats ?? []).map((s) => [s.id, s]));
     this.resourceBounds = new Map((options.ruleset?.resources ?? []).map((r) => [r.id, r]));
+    if (options.eventLogRetention !== undefined) {
+      assertValidEventLogRetention(options.eventLogRetention);
+    }
     this.eventLogRetention = options.eventLogRetention ?? { mode: 'keep-all' };
 
     this.state = {
@@ -592,7 +646,17 @@ export class WorldStore {
     if (!entity.resources || typeof entity.resources !== 'object' || Array.isArray(entity.resources)) {
       entity.resources = {};
     }
-    const current = Object.hasOwn(entity.resources, resourceId) ? (entity.resources[resourceId] ?? 0) : 0;
+    const rawCurrent = Object.hasOwn(entity.resources, resourceId) ? (entity.resources[resourceId] ?? 0) : 0;
+    const current = typeof rawCurrent === 'number' && Number.isFinite(rawCurrent) ? rawCurrent : 0;
+    if (typeof delta !== 'number' || !Number.isFinite(delta)) {
+      this.emitEvent('resource.modify.missed', {
+        entityId,
+        resourceId,
+        delta: typeof delta === 'number' ? String(delta) : delta,
+        reason: `Invalid non-finite delta (${String(delta)}) for resource "${resourceId}" on entity "${entityId}". Resource value was left unchanged; check the caller's formula or stat lookup for NaN/Infinity.`,
+      });
+      return current;
+    }
     // Clamp into the ruleset-declared range when this store was built with a
     // ruleset that bounds the resource (v2.5 C7 — there was no upper clamp).
     // Without a ruleset, or for a resource the ruleset does not declare, the
@@ -689,6 +753,7 @@ export class WorldStore {
   }
 
   setEventLogRetention(retention: EventLogRetention): void {
+    assertValidEventLogRetention(retention);
     this.eventLogRetention = retention;
   }
 
@@ -703,7 +768,9 @@ export class WorldStore {
    */
   compactEventLog(): ResolvedEvent | undefined {
     const policy = this.eventLogRetention;
-    if (!policy || policy.mode === 'keep-all') return undefined;
+    if (!policy) return undefined;
+    assertValidEventLogRetention(policy);
+    if (policy.mode === 'keep-all') return undefined;
 
     const log = this.state.eventLog;
     const before = log.length;
@@ -717,14 +784,17 @@ export class WorldStore {
       const ticks = Math.floor(policy.ticks);
       const minTick = this.state.meta.tick - ticks + (ticks > 0 ? 1 : 0);
       kept = log.filter((e) => e && typeof e.tick === 'number' && e.tick >= minTick);
-      minKeptTick = ticks > 0 ? minTick : undefined;
-    } else {
+      minKeptTick = minTick;
+    } else if (policy.mode === 'checkpoint-compact') {
       const sealed = policy.sealedThroughTick;
       if (typeof sealed !== 'number' || !Number.isFinite(sealed)) {
         return undefined;
       }
       kept = log.filter((e) => e && typeof e.tick === 'number' && e.tick > sealed);
       minKeptTick = sealed + 1;
+    } else {
+      assertValidEventLogRetention(policy);
+      return undefined;
     }
 
     const droppedCount = before - kept.length;

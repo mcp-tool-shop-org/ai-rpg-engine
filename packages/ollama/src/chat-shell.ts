@@ -42,9 +42,9 @@ import {
 } from './session.js';
 import { importSessionArtifacts } from './session-import.js';
 import { assembleContentPack, defaultPackWritePath, formatEmitPackReport, packJson } from './commands/emit-pack.js';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { withinRootReal, resolveUnderRoot } from './apply-preview.js';
+import { withinRootReal, resolveUnderRoot, writeFileNoFollow } from './apply-preview.js';
 import {
   resolveAlias, formatGroupedHelp,
   buildStudioSnapshot, formatStudioDashboard,
@@ -1202,7 +1202,7 @@ export async function handleSlashCommand(
           return 'handled';
         }
         await mkdir(dirname(resolved), { recursive: true });
-        await writeFile(resolved, packJson(assembled.pack), 'utf-8');
+        await writeFileNoFollow(resolved, packJson(assembled.pack), projectRoot, 'emit-pack');
         console.log(`Wrote ${resolved}`);
         console.log(formatEmitPackReport(assembled));
         const session = listingSession;

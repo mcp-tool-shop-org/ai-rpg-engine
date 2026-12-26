@@ -170,6 +170,8 @@ export function encounterAnchorsChannel(): IntakeChannel {
       const zoneTables: Record<string, string[]> = {};
       const zoneChance: Record<string, number> = {};
       const zoneCooldown: Record<string, number> = {};
+      const zoneChanceOwner: Record<string, { anchorId: string; value: number }> = {};
+      const zoneCooldownOwner: Record<string, { anchorId: string; value: number }> = {};
       const seenTemplateIds = new Set<string>();
       let applied = 0;
 
@@ -235,8 +237,75 @@ export function encounterAnchorsChannel(): IntakeChannel {
         }
         if (!resolvable) continue;
 
-        const probability = typeof a.probability === 'number' ? a.probability : undefined;
-        const cooldownTurns = typeof a.cooldownTurns === 'number' ? a.cooldownTurns : undefined;
+        let probability: number | undefined;
+        let cooldownTurns: number | undefined;
+        let anchorValid = true;
+
+        if (a.probability !== undefined) {
+          if (
+            typeof a.probability !== 'number' ||
+            !Number.isFinite(a.probability) ||
+            a.probability < 0 ||
+            a.probability > 1
+          ) {
+            errors.push({
+              path: `${at}.probability`,
+              message: `must be a finite number in [0, 1] (got ${String(a.probability)}).`,
+            });
+            anchorValid = false;
+          } else {
+            probability = a.probability;
+          }
+        }
+
+        if (a.cooldownTurns !== undefined) {
+          if (
+            typeof a.cooldownTurns !== 'number' ||
+            !Number.isFinite(a.cooldownTurns) ||
+            !Number.isInteger(a.cooldownTurns) ||
+            a.cooldownTurns < 0
+          ) {
+            errors.push({
+              path: `${at}.cooldownTurns`,
+              message: `must be a finite non-negative integer (got ${String(a.cooldownTurns)}).`,
+            });
+            anchorValid = false;
+          } else {
+            cooldownTurns = a.cooldownTurns;
+          }
+        }
+
+        if (!anchorValid) continue;
+
+        if (
+          probability !== undefined &&
+          zoneChanceOwner[zoneId] !== undefined &&
+          zoneChanceOwner[zoneId].value !== probability
+        ) {
+          errors.push({
+            path: `${at}.probability`,
+            message:
+              `conflicts with earlier anchor "${zoneChanceOwner[zoneId].anchorId}" on zone "${zoneId}" ` +
+              `(probability ${zoneChanceOwner[zoneId].value} vs ${probability}) — zone probability is shared per zone.`,
+          });
+          anchorValid = false;
+        }
+
+        if (
+          cooldownTurns !== undefined &&
+          zoneCooldownOwner[zoneId] !== undefined &&
+          zoneCooldownOwner[zoneId].value !== cooldownTurns
+        ) {
+          errors.push({
+            path: `${at}.cooldownTurns`,
+            message:
+              `conflicts with earlier anchor "${zoneCooldownOwner[zoneId].anchorId}" on zone "${zoneId}" ` +
+              `(cooldownTurns ${zoneCooldownOwner[zoneId].value} vs ${cooldownTurns}) — zone cooldown is shared per zone.`,
+          });
+          anchorValid = false;
+        }
+
+        if (!anchorValid) continue;
 
         encounters.push({
           id,
@@ -253,8 +322,14 @@ export function encounterAnchorsChannel(): IntakeChannel {
         // encounter keeps the authored table readable; authors wanting 2:1 add
         // two anchors, which is the idiom the string[] table already affords.
         (zoneTables[zoneId] ??= []).push(id);
-        if (probability !== undefined) zoneChance[zoneId] = probability;
-        if (cooldownTurns !== undefined && cooldownTurns > 0) zoneCooldown[zoneId] = cooldownTurns;
+        if (probability !== undefined) {
+          zoneChanceOwner[zoneId] ??= { anchorId: id, value: probability };
+          zoneChance[zoneId] = probability;
+        }
+        if (cooldownTurns !== undefined) {
+          zoneCooldownOwner[zoneId] ??= { anchorId: id, value: cooldownTurns };
+          if (cooldownTurns > 0) zoneCooldown[zoneId] = cooldownTurns;
+        }
         applied++;
       }
 
@@ -356,6 +431,9 @@ export function hazardDefinitionsChannel(opts?: { knownStatusIds?: readonly stri
 
       const TRIGGERS = ['on-enter', 'per-turn', 'on-exit', 'timed'];
       const KINDS = ['damage', 'status', 'instakill', 'ignite'];
+      const PASSABLE_VALUES = ['yes', 'flying-only', 'never'];
+      const TICK_ON_VALUES = ['turn-start', 'turn-end'];
+      const STACKING_VALUES = ['refresh', 'stack', 'ignore'];
 
       for (let i = 0; i < data.length; i++) {
         const h = data[i] as Record<string, unknown> | null;
@@ -381,18 +459,133 @@ export function hazardDefinitionsChannel(opts?: { knownStatusIds?: readonly stri
           errors.push({ path: `${at}.effects`, message: 'must be an array (empty is legal for a terrain-only hazard).' });
           continue;
         }
+
+        let hazardOk = true;
+        if (h.passable !== undefined && (typeof h.passable !== 'string' || !PASSABLE_VALUES.includes(h.passable))) {
+          errors.push({
+            path: `${at}.passable`,
+            message: `must be one of ${PASSABLE_VALUES.join(', ')} (got ${String(h.passable)}).`,
+          });
+          hazardOk = false;
+        }
+        if (h.moveCostDelta !== undefined && (typeof h.moveCostDelta !== 'number' || !Number.isFinite(h.moveCostDelta))) {
+          errors.push({
+            path: `${at}.moveCostDelta`,
+            message: `must be a finite number (got ${String(h.moveCostDelta)}).`,
+          });
+          hazardOk = false;
+        }
+
         let effectsOk = true;
         for (const [j, e] of (h.effects as unknown[]).entries()) {
-          const kind = (e as { kind?: unknown } | null)?.kind;
+          if (e === null || typeof e !== 'object' || Array.isArray(e)) {
+            errors.push({ path: `${at}.effects[${j}]`, message: 'must be an object.' });
+            effectsOk = false;
+            continue;
+          }
+          const eff = e as Record<string, unknown>;
+          const kind = eff.kind;
           if (typeof kind !== 'string' || !KINDS.includes(kind)) {
             errors.push({
               path: `${at}.effects[${j}].kind`,
               message: `must be one of ${KINDS.join(', ')} — the effect union is CLOSED, so content selects a kind rather than defining one.`,
             });
             effectsOk = false;
+            continue;
+          }
+
+          if (kind === 'damage') {
+            if (typeof eff.amount !== 'number' || !Number.isFinite(eff.amount) || eff.amount < 0) {
+              errors.push({
+                path: `${at}.effects[${j}].amount`,
+                message: `damage amount must be a finite non-negative number (got ${String(eff.amount)}).`,
+              });
+              effectsOk = false;
+            }
+            if (typeof eff.tickOn !== 'string' || !TICK_ON_VALUES.includes(eff.tickOn)) {
+              errors.push({
+                path: `${at}.effects[${j}].tickOn`,
+                message: `damage tickOn must be one of ${TICK_ON_VALUES.join(', ')} (got ${String(eff.tickOn)}).`,
+              });
+              effectsOk = false;
+            }
+            if (eff.amountIsPercentMaxHp !== undefined && typeof eff.amountIsPercentMaxHp !== 'boolean') {
+              errors.push({
+                path: `${at}.effects[${j}].amountIsPercentMaxHp`,
+                message: 'must be a boolean when provided.',
+              });
+              effectsOk = false;
+            }
+            if (
+              eff.durationTicks !== undefined &&
+              (typeof eff.durationTicks !== 'number' ||
+                !Number.isFinite(eff.durationTicks) ||
+                !Number.isInteger(eff.durationTicks) ||
+                eff.durationTicks <= 0)
+            ) {
+              errors.push({
+                path: `${at}.effects[${j}].durationTicks`,
+                message: `must be a positive integer when provided (got ${String(eff.durationTicks)}).`,
+              });
+              effectsOk = false;
+            }
+          } else if (kind === 'status') {
+            if (typeof eff.statusId !== 'string' || eff.statusId.trim().length === 0) {
+              errors.push({
+                path: `${at}.effects[${j}].statusId`,
+                message: 'status effect requires a non-empty string statusId.',
+              });
+              effectsOk = false;
+            }
+            if (
+              typeof eff.chance !== 'number' ||
+              !Number.isFinite(eff.chance) ||
+              eff.chance < 0 ||
+              eff.chance > 1
+            ) {
+              errors.push({
+                path: `${at}.effects[${j}].chance`,
+                message: `status chance must be a finite number in [0, 1] (got ${String(eff.chance)}).`,
+              });
+              effectsOk = false;
+            }
+            if (typeof eff.stacking !== 'string' || !STACKING_VALUES.includes(eff.stacking)) {
+              errors.push({
+                path: `${at}.effects[${j}].stacking`,
+                message: `status stacking must be one of ${STACKING_VALUES.join(', ')} (got ${String(eff.stacking)}).`,
+              });
+              effectsOk = false;
+            }
+          } else if (kind === 'ignite') {
+            if (
+              typeof eff.igniteChance !== 'number' ||
+              !Number.isFinite(eff.igniteChance) ||
+              eff.igniteChance < 0 ||
+              eff.igniteChance > 1
+            ) {
+              errors.push({
+                path: `${at}.effects[${j}].igniteChance`,
+                message: `igniteChance must be a finite number in [0, 1] (got ${String(eff.igniteChance)}).`,
+              });
+              effectsOk = false;
+            }
+            if (eff.tag !== undefined && (typeof eff.tag !== 'string' || eff.tag.trim().length === 0)) {
+              errors.push({
+                path: `${at}.effects[${j}].tag`,
+                message: 'ignite tag must be a non-empty string when provided.',
+              });
+              effectsOk = false;
+            }
+            if (Array.isArray(h.tags) && h.tags.some((t) => t === 'burn:')) {
+              errors.push({
+                path: `${at}.tags`,
+                message: 'burn:<statusId> tag must include a non-empty status id after "burn:".',
+              });
+              effectsOk = false;
+            }
           }
         }
-        if (!effectsOk) continue;
+        if (!hazardOk || !effectsOk) continue;
 
         specs.push({
           id,

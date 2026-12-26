@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { FileAssetStore } from './file-store.js';
+import { FileAssetStore, type FileAssetStoreDiagnostic } from './file-store.js';
 import { OverQuotaError } from './quota.js';
 import type { AssetInput } from './types.js';
 
@@ -673,5 +673,67 @@ describe('FileAssetStore Wave 4 quota & actual size consistency', () => {
     const binPath = path.join(tmpDir, meta.hash.slice(0, 2), `${meta.hash}.bin`);
     await fs.unlink(binPath);
     expect(await store.getMeta(meta.hash)).toBeNull();
+  });
+
+  it('F-4cbe01a7: FileAssetStore rejects invalid AssetInput upfront without writing .bin or .json', async () => {
+    await expect(store.put(testData, { ...testInput, kind: 'video' as unknown as AssetInput['kind'] })).rejects.toThrow(RangeError);
+    await expect(store.put(testData, { ...testInput, mimeType: null as unknown as string })).rejects.toThrow(TypeError);
+    await expect(store.put(testData, { ...testInput, tags: 'not-array' as unknown as string[] })).rejects.toThrow(TypeError);
+    await expect(store.put(testData, { ...testInput, width: Number.POSITIVE_INFINITY })).rejects.toThrow(RangeError);
+    await expect(store.put(testData, { ...testInput, height: -10 })).rejects.toThrow(RangeError);
+    expect(await store.count()).toBe(0);
+    expect(await fs.readdir(tmpDir)).toEqual([]);
+  });
+
+  it('F-4ec34fbc: FileAssetStore rejects malformed StoreQuota in constructor and evictUntil()', async () => {
+    expect(() => new FileAssetStore(tmpDir, { maxBytes: Number.NaN, policy: 'reject' })).toThrow(RangeError);
+    expect(() => new FileAssetStore(tmpDir, { maxCount: 2.2, policy: 'evict-oldest' })).toThrow(RangeError);
+    expect(() => new FileAssetStore(tmpDir, { maxCount: 1, policy: 'drop-all' as unknown as 'reject' })).toThrow(RangeError);
+    await expect(store.evictUntil({ maxBytes: -1, policy: 'evict-lru' })).rejects.toThrow(RangeError);
+  });
+
+  it('F-a949500c: rolls back newly written .bin blob if sidecar .json write fails', async () => {
+    const payload = new Uint8Array([42, 43, 44, 45]);
+    const { hashBytes } = await import('./hash.js');
+    const hash = hashBytes(payload);
+    const shardDir = path.join(tmpDir, hash.slice(0, 2));
+    await fs.mkdir(shardDir, { recursive: true });
+    // Pre-create a directory at `<hash>.json` so writeFileAtomic rejects the .json write
+    await fs.mkdir(path.join(shardDir, `${hash}.json`));
+
+    await expect(store.put(payload, testInput)).rejects.toThrow(/non-file|symlink/i);
+    // The .bin written immediately before .json must be unlinked (no orphaned blob)
+    expect(await store.has(hash)).toBe(false);
+    expect(await store.getMeta(hash)).toBeNull();
+    expect(await store.count()).toBe(0);
+  });
+
+  it('F-b2578956: enforces maxSidecarBytes and emits diagnostics on oversized/corrupt/unsafe sidecars', async () => {
+    const diagnostics: FileAssetStoreDiagnostic[] = [];
+    const bounded = new FileAssetStore(tmpDir, undefined, {
+      maxSidecarBytes: 256,
+      onDiagnostic: (d) => diagnostics.push(d),
+    });
+
+    // Valid small asset works
+    const meta = await bounded.put(testData, { kind: 'icon', mimeType: 'image/png', tags: [] });
+    expect(await bounded.getMeta(meta.hash)).not.toBeNull();
+
+    // Oversized sidecar (> 256 bytes) is rejected without reading the full file and emits diagnostic
+    const sidecarPath = path.join(tmpDir, meta.hash.slice(0, 2), `${meta.hash}.json`);
+    await fs.writeFile(sidecarPath, JSON.stringify({ ...meta, source: 'x'.repeat(500) }));
+    expect(await bounded.getMeta(meta.hash)).toBeNull();
+    expect(await bounded.list()).toEqual([]);
+    expect(diagnostics.some((d) => d.code === 'oversized_sidecar')).toBe(true);
+
+    // Corrupt JSON emits corrupt_sidecar diagnostic
+    diagnostics.length = 0;
+    await fs.writeFile(sidecarPath, '{not valid json');
+    expect(await bounded.getMeta(meta.hash)).toBeNull();
+    expect(diagnostics.some((d) => d.code === 'corrupt_sidecar')).toBe(true);
+
+    // Rejects invalid maxSidecarBytes option
+    expect(() => new FileAssetStore(tmpDir, undefined, { maxSidecarBytes: 0 })).toThrow(RangeError);
+    expect(() => new FileAssetStore(tmpDir, undefined, { maxSidecarBytes: Number.NaN })).toThrow(RangeError);
   });
 });

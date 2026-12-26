@@ -238,13 +238,14 @@ describe('runProfile — subcommand routing', () => {
     expect(text).toContain('--json');
   });
 
-  it('exits nonzero with usage when the subcommand is missing', () => {
+  it('exits nonzero with usage on stderr when the subcommand is missing', () => {
     const out = capture();
     const errOut = capture();
     const code = runProfile([], { log: out.log, error: errOut.log });
     expect(code).not.toBe(0);
     expect(errOut.text()).toContain('PROFILE_SUBCOMMAND_MISSING');
-    expect(out.text()).toContain('profile validate <file.json>');
+    expect(errOut.text()).toContain('profile validate <file.json>');
+    expect(out.text()).toBe('');
   });
 
   it('exits nonzero on an unknown subcommand', () => {

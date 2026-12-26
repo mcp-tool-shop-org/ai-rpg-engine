@@ -17,6 +17,8 @@ export {
   DIALOGUE_LOOKBACK,
   EVENT_LOG_LOOKBACK,
   SCREEN_WIDTH,
+  MIN_RENDER_WIDTH,
+  resolveRenderWidth,
   BODY_INDENT,
   frameRule,
   clipToWidth,

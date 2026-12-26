@@ -23,7 +23,7 @@ import type {
   ResolvedEvent,
   EntityState,
 } from '@ai-rpg-engine/core';
-import { makeEvent } from './make-event.js';
+import { makeEvent, rejectAction } from './make-event.js';
 import { applyStatus, removeStatus, hasStatus } from './status-core.js';
 import { COMBAT_STATES, simpleRoll, DEFAULT_STAT_MAPPING, resolveEntityMapping } from './combat-core.js';
 import type { CombatFormulas, CombatStatMapping } from './combat-core.js';
@@ -217,10 +217,10 @@ function braceHandler(
   const actor = world.entities[action.actorId];
 
   if (!actor) {
-    return [makeEvent(action, 'action.rejected', { reason: 'actor not found' })];
+    return [rejectAction(action, 'actor not found')];
   }
   if ((actor.resources.hp ?? 0) <= 0) {
-    return [makeEvent(action, 'action.rejected', { reason: 'actor is defeated' })];
+    return [rejectAction(action, 'actor is defeated')];
   }
 
   // Stamina cost — see combat-core.ts's attackHandler comment
@@ -231,7 +231,7 @@ function braceHandler(
     const staminaCost = 1;
     const currentStamina = actor.resources.stamina;
     if (currentStamina < staminaCost) {
-      return [makeEvent(action, 'action.rejected', { reason: 'not enough stamina' })];
+      return [rejectAction(action, 'not enough stamina')];
     }
     actor.resources.stamina = currentStamina - staminaCost;
     events.push(makeEvent(action, 'resource.changed', {
@@ -307,10 +307,10 @@ function repositionHandler(
   const actor = world.entities[action.actorId];
 
   if (!actor) {
-    return [makeEvent(action, 'action.rejected', { reason: 'actor not found' })];
+    return [rejectAction(action, 'actor not found')];
   }
   if ((actor.resources.hp ?? 0) <= 0) {
-    return [makeEvent(action, 'action.rejected', { reason: 'actor is defeated' })];
+    return [rejectAction(action, 'actor is defeated')];
   }
 
   // Stamina cost — see combat-core.ts's attackHandler comment
@@ -321,7 +321,7 @@ function repositionHandler(
     const staminaCost = 1;
     const currentStamina = actor.resources.stamina;
     if (currentStamina < staminaCost) {
-      return [makeEvent(action, 'action.rejected', { reason: 'not enough stamina' })];
+      return [rejectAction(action, 'not enough stamina')];
     }
     actor.resources.stamina = currentStamina - staminaCost;
     events.push(makeEvent(action, 'resource.changed', {

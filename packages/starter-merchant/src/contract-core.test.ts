@@ -400,9 +400,40 @@ describe('the obligation clock', () => {
     const obligation = getOpenObligations(engine.world)[0];
     engine.world.meta.tick = obligation.dueTick + 20;
 
+    const observed: string[] = [];
+    engine.store.events.on('merchant.lien.accrued', (ev) => observed.push(ev.id));
+
     engine.submitAction('move', { targetIds: ['weighing-floor'] });
 
     expect(engine.world.entities.factor.resources.lien).toBeGreaterThan(0);
+    const accrued = eventsOfType(engine, 'merchant.lien.accrued');
+    expect(accrued).toHaveLength(1);
+    expect(accrued[0].id).toMatch(/^evt_/);
+    expect(observed).toEqual([accrued[0].id]);
+  });
+
+  it('seizure on zone entry dispatches through the event bus and triggers the setup.ts scene.seizure audio cue (F-cf61716f)', () => {
+    const engine = createGame(71);
+    const player = engine.world.entities.factor;
+    player.inventory = [...(player.inventory ?? []), 'guild-seal'];
+    player.zoneId = engine.world.entities['broker-inaya'].zoneId;
+    engine.submitAction('consign', { parameters: { itemId: 'bale-of-flax' }, targetIds: ['broker-inaya'] });
+
+    const seizedIds: string[] = [];
+    engine.store.events.on('merchant.instrument.seized', (ev) => seizedIds.push(ev.id));
+
+    player.resources.lien = SEIZURE_THRESHOLD;
+    engine.submitAction('move', { targetIds: ['long-quay'] });
+
+    const seized = engine.world.eventLog.filter((e) => e.type === 'merchant.instrument.seized');
+    expect(seized).toHaveLength(1);
+    expect(seized[0].id).toMatch(/^evt_/);
+    expect(seizedIds).toEqual([seized[0].id]);
+
+    const audioCues = engine.world.eventLog.filter(
+      (e) => e.type === 'audio.cue.requested' && e.payload.cueId === 'scene.seizure',
+    );
+    expect(audioCues).toHaveLength(1);
   });
 });
 
@@ -429,6 +460,40 @@ describe('underwrite', () => {
     engine.submitAction('underwrite', { targetIds: ['broker-inaya'] });
     expect(eventsOfType(engine, 'merchant.risk.underwritten')).toHaveLength(0);
     expect(String(eventsOfType(engine, 'action.rejected')[1].payload.reason)).toContain('not here');
+  });
+
+  it('rejects underwrite after the guild seal is revoked (F-d4696d2b)', () => {
+    const engine = harness();
+    engine.world.globals['seal-revoked'] = true;
+    const before = engine.world.entities.factor.resources.liquidity;
+
+    engine.submitAction('underwrite', { targetIds: ['broker-inaya'] });
+
+    expect(eventsOfType(engine, 'merchant.risk.underwritten')).toHaveLength(0);
+    expect(engine.world.entities.factor.resources.liquidity).toBe(before);
+    expect(getContractState(engine.world).underwritten).toHaveLength(0);
+    expect(String(eventsOfType(engine, 'action.rejected')[0].payload.reason)).toContain('revoked');
+  });
+
+  it('rejects duplicate unclaimed policies against the same counterparty until matured (F-d4696d2b)', () => {
+    const engine = harness();
+    engine.submitAction('underwrite', { targetIds: ['broker-inaya'] });
+    const liquidityAfterFirst = engine.world.entities.factor.resources.liquidity;
+
+    engine.submitAction('underwrite', { targetIds: ['broker-inaya'] });
+    expect(eventsOfType(engine, 'merchant.risk.underwritten')).toHaveLength(1);
+    expect(engine.world.entities.factor.resources.liquidity).toBe(liquidityAfterFirst);
+    expect(getContractState(engine.world).underwritten).toHaveLength(1);
+    expect(String(eventsOfType(engine, 'action.rejected')[0].payload.reason)).toContain('already underwriting');
+
+    // Once the active policy matures, underwriting the same counterparty is allowed again.
+    engine.world.meta.tick += 20;
+    tickObligations(engine.world, engine.world.meta.tick);
+    expect(getContractState(engine.world).underwritten[0].claimed).toBe(true);
+
+    engine.submitAction('underwrite', { targetIds: ['broker-inaya'] });
+    expect(eventsOfType(engine, 'merchant.risk.underwritten')).toHaveLength(2);
+    expect(getContractState(engine.world).underwritten).toHaveLength(2);
   });
 });
 

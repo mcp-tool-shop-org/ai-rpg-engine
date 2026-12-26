@@ -381,9 +381,9 @@ import { registerStatusDefinitions } from '@ai-rpg-engine/modules';
 registerStatusDefinitions(myStatusDefinitions);
 ```
 
-## 10-Pack Coverage
+## 12-Pack Coverage
 
-All 10 starter packs have 3+ abilities, cleanse coverage, and resistance profiles as of Phase 5:
+All 12 shipped starter packs have 3+ abilities. The 10 original combat-focused starter packs carry cleanse coverage and resistance profiles as of Phase 5, while the 2 non-combat/systemic starters (Merchant and Bounty Hunter) ship 3 pack-specific abilities tailored to commerce and pursuit loops:
 
 | Pack | Abilities | Statuses | Cleanse | Resistances | Identity |
 |------|-----------|----------|---------|-------------|----------|
@@ -397,6 +397,8 @@ All 10 starter packs have 3+ abilities, cleanse coverage, and resistance profile
 | Detective | 4 | 1 | Yes | 1 entity | Investigator — deduce + composure + expose + cleanse |
 | Zombie | 4 | 1 | Yes | 2 entities | Survivor — swing + triage + war-cry + instinct |
 | Colony | 4 | 1 | Yes | 2 entities | Commander — plasma + protocol + override + reboot |
+| Merchant | 3 | 3 | No | 0 entities | Trade factor — read the room + call the debt + cut losses |
+| Bounty Hunter | 3 | 4 | No | 0 entities | Thief-taker — read the board + run him down + quiet word |
 
 ### Status Ecosystem
 

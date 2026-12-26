@@ -61,6 +61,11 @@ export class FeltPresenter {
     this.zoneRegistry.load(CORE_SOUND_PACK);
   }
 
+  /** Clear accumulated audio state (cooldowns, active layers, active music) on LOAD / timeline rebase. */
+  reset(): void {
+    this.director.reset();
+  }
+
   present(world: WorldState, events: readonly ResolvedEvent[]): FeltPayload {
     const playerId = world.playerId;
     const plan = buildNarrationPlan({

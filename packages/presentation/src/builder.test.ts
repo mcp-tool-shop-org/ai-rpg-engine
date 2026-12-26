@@ -371,6 +371,14 @@ describe('buildNarrationPlan: robustness + determinism', () => {
     expect(validateNarrationPlan(plan)).toEqual([]);
   });
 
+  it('non-string sceneText from untyped JS callers degrades cleanly to placeholder without throwing (F-3542b7a7)', () => {
+    for (const bad of [undefined, null, 42, {}]) {
+      const plan = buildNarrationPlan({ sceneText: bad as unknown as string });
+      expect(plan.sceneText).toBe('…');
+      expect(validateNarrationPlan(plan)).toEqual([]);
+    }
+  });
+
   it('voiceProfile passes through untouched', () => {
     const plan = buildNarrationPlan({
       sceneText: 'A voice narrates.',

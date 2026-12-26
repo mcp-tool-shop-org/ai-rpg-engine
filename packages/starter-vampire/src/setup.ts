@@ -92,16 +92,10 @@ const vampireCombatProfile: CombatResourceProfile = {
   ],
 };
 
-// ─── Intent profiles (F1-cs-a) ──────────────────────────────────────────────
-// Every hostile entity in content.ts declares an ai.profileId. The cognition
-// config must supply an IntentProfile for each declared id — with an empty
-// profileMap no enemy ever resolves an intent, so enemies never act.
-// `calculating` is a newer built-in; resolve it from the installed modules
-// build when present, otherwise back the same id with the closest established
-// behavior so every declared id still resolves.
-
 /**
- * Intent profiles wired into this pack's cognition config:
+ * All six built-in intent profiles from @ai-rpg-engine/modules (aggressive,
+ * cautious, territorial, calculating, passive, follower), spread from
+ * BUILTIN_INTENT_PROFILES. Authored entity assignments in content.ts:
  * - feral-thrall → aggressive (bloodlust-driven feeder)
  * - witch-hunter → calculating (methodical hunter who picks his moment)
  * - elder-vampire → calculating (court schemer who feeds selectively)

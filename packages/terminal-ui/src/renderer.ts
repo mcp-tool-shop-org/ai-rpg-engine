@@ -23,14 +23,41 @@ import {
   withGlyphs,
 } from './glyphs.js';
 
-/** Visible width of every rule line the renderer emits. */
+/** Visible width of every rule line the renderer emits by default. */
 export const SCREEN_WIDTH = 60;
+/** Minimum auto-detected terminal width before clamping (narrow split panes). */
+export const MIN_RENDER_WIDTH = 32;
 /** Body copy indent — scene lines, HUD, log, dialogue, journal hooks. */
 export const BODY_INDENT = '  ';
 
-/** Flush-left frame rule: one character, SCREEN_WIDTH columns, indent 0. */
-export function frameRule(opts?: { ascii?: boolean }): string {
-  return glyphsFor(opts).rule.repeat(SCREEN_WIDTH);
+/**
+ * Resolve the active render width in columns.
+ *
+ * Precedence:
+ *   1. Explicit positive finite `opts.width` (floored, min 1).
+ *   2. Interactive TTY stdout with finite positive `columns`:
+ *      clamped to `[MIN_RENDER_WIDTH, SCREEN_WIDTH]` so narrow panes stay
+ *      intact without widening past the 60-column layout.
+ *   3. Deterministic `SCREEN_WIDTH` (60) in non-TTY / test contexts.
+ */
+export function resolveRenderWidth(opts?: { width?: number }): number {
+  if (opts?.width !== undefined && Number.isFinite(opts.width) && opts.width > 0) {
+    return Math.max(1, Math.floor(opts.width));
+  }
+  if (
+    process.stdout?.isTTY === true &&
+    typeof process.stdout.columns === 'number' &&
+    Number.isFinite(process.stdout.columns) &&
+    process.stdout.columns > 0
+  ) {
+    return Math.min(SCREEN_WIDTH, Math.max(MIN_RENDER_WIDTH, Math.floor(process.stdout.columns)));
+  }
+  return SCREEN_WIDTH;
+}
+
+/** Flush-left frame rule: one character, resolved width columns, indent 0. */
+export function frameRule(opts?: { ascii?: boolean; width?: number }): string {
+  return glyphsFor(opts).rule.repeat(resolveRenderWidth(opts));
 }
 
 /** Ellipsis `text` so its visible length is at most `width`. */
@@ -103,6 +130,12 @@ export type RenderOptions = {
    */
   ascii?: boolean;
   /**
+   * Explicit render width in columns. Omitted → Math.min(SCREEN_WIDTH,
+   * Math.max(MIN_RENDER_WIDTH, process.stdout.columns)) on an interactive TTY,
+   * or deterministic SCREEN_WIDTH (60) in non-TTY / test contexts.
+   */
+  width?: number;
+  /**
    * F-dc8a82be / F-b30e754a: the CLI-composed party status line (menu.ts's
    * buildPartyStatusLine, wrapping modules' formatPartyStatusLine) — plain
    * text, already carrying its own two-space indent. Rendered as one more
@@ -138,8 +171,8 @@ function paletteFor(opts?: RenderOptions): Palette {
 }
 
 /** A full-width plain rule (screen closer, unlabeled separators). */
-function rule(pal: Palette): string {
-  return pal.dim(frameRule());
+function rule(pal: Palette, width: number = SCREEN_WIDTH): string {
+  return pal.dim(frameRule({ width }));
 }
 
 /**
@@ -224,13 +257,14 @@ function relicDisplayNames(world: WorldState): Record<string, string> {
  * characters. The label is bold, the rule dim — the label carries the
  * information; the weight difference is only emphasis.
  */
-function sectionRule(label: string, pal: Palette): string {
-  // `── ` + label + ` ` + fill  === SCREEN_WIDTH. Clamp the label so fill
+function sectionRule(label: string, pal: Palette, width: number = SCREEN_WIDTH): string {
+  // `── ` + label + ` ` + fill  === width. Clamp the label so fill
   // is never forced to 0 by an over-long zone name (F-9916b83c).
-  const rule = glyphsFor().rule;
-  const clipped = clipToWidth(label, SCREEN_WIDTH - 4);
-  const fill = Math.max(0, SCREEN_WIDTH - 4 - clipped.length);
-  return pal.dim(`${rule}${rule} `) + pal.bold(clipped) + pal.dim(` ${rule.repeat(fill)}`);
+  const ruleChar = glyphsFor().rule;
+  const maxLabel = Math.max(0, width - 4);
+  const clipped = clipToWidth(label, maxLabel);
+  const fill = Math.max(0, width - 4 - clipped.length);
+  return pal.dim(`${ruleChar}${ruleChar} `) + pal.bold(clipped) + pal.dim(` ${ruleChar.repeat(fill)}`);
 }
 
 /**
@@ -388,7 +422,7 @@ function wrapJoined(parts: string[], width: number = SCREEN_WIDTH, indent: strin
 }
 
 /** HP + bar + optional (low) on its own line, shrinking the bar if needed. */
-function hpVitalsLine(player: EntityState, pal: Palette): string {
+function hpVitalsLine(player: EntityState, pal: Palette, width: number = SCREEN_WIDTH): string {
   const rawHp = player.resources.hp;
   const hp = typeof rawHp === 'number' && Number.isFinite(rawHp) ? rawHp : 0;
   const maxHp = maxOf(player, 'hp');
@@ -399,10 +433,10 @@ function hpVitalsLine(player: EntityState, pal: Palette): string {
   while (barWidth >= 0) {
     const bar = barWidth > 0 ? ` ${paintedBar(hp, maxHp, pal, barWidth)}` : '';
     const line = `${BODY_INDENT}HP ${hp}/${maxHp}${bar}${lowMark}`;
-    if (stripAnsi(line).length <= SCREEN_WIDTH) return line;
+    if (stripAnsi(line).length <= width) return line;
     barWidth -= 1;
   }
-  return clipToWidth(`${BODY_INDENT}HP ${hp}/${maxHp}${lowMark}`, SCREEN_WIDTH);
+  return clipToWidth(`${BODY_INDENT}HP ${hp}/${maxHp}${lowMark}`, width);
 }
 
 /**
@@ -433,7 +467,7 @@ function playerIdentityParts(player: EntityState): string[] {
   return parts;
 }
 
-function playerVitals(player: EntityState, pal: Palette): string {
+function playerVitals(player: EntityState, pal: Palette, width: number = SCREEN_WIDTH): string {
   const rest: string[] = [];
   for (const [resource, value] of Object.entries(player.resources)) {
     if (resource === 'hp' || resource.startsWith('max')) continue;
@@ -442,45 +476,51 @@ function playerVitals(player: EntityState, pal: Palette): string {
     const label = humanizeStateId(resource);
     rest.push(max !== undefined ? `${label} ${value}/${max}` : `${label} ${value}`);
   }
-  return [hpVitalsLine(player, pal), ...wrapJoined(rest)].join('\n');
+  return [hpVitalsLine(player, pal, width), ...wrapJoined(rest, width)].join('\n');
 }
 
 export function renderScene(world: WorldState, opts?: RenderOptions): string {
   const pal = paletteFor(opts);
   const ascii = opts?.ascii ?? detectAsciiOnly();
-  return withGlyphs(ascii, () => renderSceneInner(world, pal, opts?.partyLine));
+  const width = resolveRenderWidth(opts);
+  return withGlyphs(ascii, () => renderSceneInner(world, pal, opts?.partyLine, width));
 }
 
-function renderSceneInner(world: WorldState, pal: Palette, partyLine?: string): string {
+function renderSceneInner(
+  world: WorldState,
+  pal: Palette,
+  partyLine?: string,
+  width: number = SCREEN_WIDTH,
+): string {
   const zone = world.zones[world.locationId];
   if (!zone) {
-    return `${sectionRule('Scene', pal)}\n  You are nowhere.\n`;
+    return `${sectionRule('Scene', pal, width)}\n  You are nowhere.\n`;
   }
 
   // Scene body — groups joined by single blank lines, empty groups skipped.
   const groups: string[] = [];
 
   if (zone.tags.length > 0) {
-    groups.push(wrapToWidth(`  ${pal.dim(`[${zone.tags.join(', ')}]`)}`).join('\n'));
+    groups.push(wrapToWidth(`  ${pal.dim(`[${zone.tags.join(', ')}]`)}`, width).join('\n'));
   }
 
   const entities = Object.values(world.entities).filter(
     e => e.zoneId === zone.id && e.id !== world.playerId
   );
   if (entities.length > 0) {
-    groups.push(entities.map(e => wrapToWidth(entityLine(e, pal)).join('\n')).join('\n'));
+    groups.push(entities.map(e => wrapToWidth(entityLine(e, pal), width).join('\n')).join('\n'));
   }
 
   if (zone.interactables && zone.interactables.length > 0) {
-    groups.push(zone.interactables.map(item => wrapToWidth(`  * ${item}`).join('\n')).join('\n'));
+    groups.push(zone.interactables.map(item => wrapToWidth(`  * ${item}`, width).join('\n')).join('\n'));
   }
 
   if (zone.neighbors.length > 0) {
     const names = zone.neighbors.map(n => world.zones[n]?.name ?? n).join(', ');
-    groups.push(wrapToWidth(`  Exits: ${names}`).join('\n'));
+    groups.push(wrapToWidth(`  Exits: ${names}`, width).join('\n'));
   }
 
-  const lines: string[] = [sectionRule(zone.name, pal)];
+  const lines: string[] = [sectionRule(zone.name, pal, width)];
   if (groups.length > 0) {
     lines.push(groups.join('\n\n'));
   }
@@ -488,16 +528,17 @@ function renderSceneInner(world: WorldState, pal: Palette, partyLine?: string): 
   // Player HUD — its own labeled section so status reads at a glance.
   const player = world.entities[world.playerId];
   if (player) {
-    const hud: string[] = playerVitals(player, pal).split('\n');
+    const hud: string[] = playerVitals(player, pal, width).split('\n');
     const statChips = playerStatChips(player);
-    if (statChips.length > 0) hud.push(...wrapJoined(statChips));
+    if (statChips.length > 0) hud.push(...wrapJoined(statChips, width));
     const identity = playerIdentityParts(player);
     if (identity.length > 0) {
-      hud.push(...wrapToWidth(`${BODY_INDENT}Identity: ${identity.join(` ${glyphsFor().midDot} `)}`));
+      hud.push(...wrapToWidth(`${BODY_INDENT}Identity: ${identity.join(` ${glyphsFor().midDot} `)}`, width));
     }
     if (player.statuses.length > 0) {
       hud.push(...wrapToWidth(
         `${BODY_INDENT}Status: ${player.statuses.map(s => humanizeStateId(s.statusId)).join(', ')}`,
+        width,
       ));
     }
     const relicNames = relicDisplayNames(world);
@@ -506,7 +547,7 @@ function renderSceneInner(world: WorldState, pal: Palette, partyLine?: string): 
       // statuses are (rusted-mace → Rusted Mace) so the HUD never leaks
       // kebab catalog keys (F-bfd20ef8).
       const names = player.inventory.map(id => relicNames[id] ?? humanizeStateId(id));
-      hud.push(...wrapToWidth(`${BODY_INDENT}Items: ${names.join(', ')}`));
+      hud.push(...wrapToWidth(`${BODY_INDENT}Items: ${names.join(', ')}`, width));
     }
     // Gated on there being something in a slot, so a pack that never wires
     // equipment-core — or a player who has equipped nothing — renders the
@@ -516,15 +557,15 @@ function renderSceneInner(world: WorldState, pal: Palette, partyLine?: string): 
       const names = equipped.map(
         ([slot, id]) => `${humanizeStateId(slot)}: ${relicNames[id] ?? humanizeStateId(id)}`,
       );
-      hud.push(...wrapToWidth(`${BODY_INDENT}Equipped: ${names.join(', ')}`));
+      hud.push(...wrapToWidth(`${BODY_INDENT}Equipped: ${names.join(', ')}`, width));
     }
     // F-dc8a82be: party is whole-player-state information like the rest of
     // the Status section, but least tied to the player's own body, so it
     // closes out the block. formatPartyStatusLine's own output already
     // carries the same two-space indent every other HUD line uses.
-    if (partyLine) hud.push(...wrapToWidth(partyLine));
+    if (partyLine) hud.push(...wrapToWidth(partyLine, width));
     lines.push('');
-    lines.push(sectionRule('Status', pal));
+    lines.push(sectionRule('Status', pal, width));
     lines.push(hud.join('\n'));
   }
 
@@ -608,7 +649,8 @@ function paintEventLine(type: string, line: string, pal: Palette): string {
 export function renderEventLog(events: ResolvedEvent[], limit = 8, opts?: RenderOptions): string {
   const pal = paletteFor(opts);
   const ascii = opts?.ascii ?? detectAsciiOnly();
-  return withGlyphs(ascii, () => renderEventLogInner(events, limit, pal, opts?.playerId));
+  const width = resolveRenderWidth(opts);
+  return withGlyphs(ascii, () => renderEventLogInner(events, limit, pal, opts?.playerId, width));
 }
 
 function renderEventLogInner(
@@ -616,6 +658,7 @@ function renderEventLogInner(
   limit: number,
   pal: Palette,
   playerId?: string,
+  width: number = SCREEN_WIDTH,
 ): string {
   // CS-C-004: filter to renderable events FIRST, then take the last `limit`.
   // The old order (slice(-limit), then format) let unrenderable bookkeeping —
@@ -628,7 +671,7 @@ function renderEventLogInner(
   for (let i = scanStart; i < events.length; i++) {
     const formatted = formatEventLine(events[i], formatOpts);
     if (formatted) {
-      for (const wrapped of wrapToWidth(`${BODY_INDENT}${formatted}`)) {
+      for (const wrapped of wrapToWidth(`${BODY_INDENT}${formatted}`, width)) {
         lines.push(paintEventLine(events[i].type, wrapped, pal));
       }
     }
@@ -1694,10 +1737,11 @@ export function visibleDialogueChoices(world: WorldState): DialogueChoiceOnScree
 export function renderDialogue(world: WorldState, opts?: RenderOptions): string | null {
   const pal = paletteFor(opts);
   const ascii = opts?.ascii ?? detectAsciiOnly();
-  return withGlyphs(ascii, () => renderDialogueInner(world, pal));
+  const width = resolveRenderWidth(opts);
+  return withGlyphs(ascii, () => renderDialogueInner(world, pal, width));
 }
 
-function renderDialogueInner(world: WorldState, pal: Palette): string | null {
+function renderDialogueInner(world: WorldState, pal: Palette, width: number = SCREEN_WIDTH): string | null {
   const dState = world.modules['dialogue-core'] as { activeDialogue: string | null } | undefined;
   if (!dState?.activeDialogue) {
     // Show the last spoken line briefly if dialogue just ended. The tick
@@ -1729,12 +1773,12 @@ function renderDialogueInner(world: WorldState, pal: Palette): string | null {
   // F-fdc1f590 (R4): textureHint — its own line, verbatim, ABOVE the speaker
   // line (already a complete clause; npc-agency's generateNpcTextures).
   const textureHint = payloadString(payload, 'textureHint');
-  if (textureHint) lines.push(...wrapToWidth(`${BODY_INDENT}${textureHint}`));
+  if (textureHint) lines.push(...wrapToWidth(`${BODY_INDENT}${textureHint}`, width));
 
   // dialogueBias — its own line, verbatim, between textureHint and speaker
   // (social-consequence.ts already produces complete sentences).
   const dialogueBias = payloadString(payload, 'dialogueBias');
-  if (dialogueBias) lines.push(...wrapToWidth(`${BODY_INDENT}${dialogueBias}`));
+  if (dialogueBias) lines.push(...wrapToWidth(`${BODY_INDENT}${dialogueBias}`, width));
 
   const speaker = payloadString(payload, 'speaker') ?? 'Someone';
   const spoken = payloadString(payload, 'text') ?? '';
@@ -1742,7 +1786,7 @@ function renderDialogueInner(world: WorldState, pal: Palette): string | null {
   // parenthetical appended to the speaker name on the SAME line.
   const dialogueHint = payloadString(payload, 'dialogueHint');
   const speakerLabel = dialogueHint ? `${speaker} (${dialogueHint})` : speaker;
-  const spokenLines = wrapToWidth(`${BODY_INDENT}${speakerLabel}: "${spoken}"`);
+  const spokenLines = wrapToWidth(`${BODY_INDENT}${speakerLabel}: "${spoken}"`, width);
   spokenLines.forEach((line, i) => {
     lines.push(i === 0 ? line.replace(`${speakerLabel}:`, () => `${pal.bold(speakerLabel)}:`) : line);
   });
@@ -1762,7 +1806,7 @@ function renderDialogueInner(world: WorldState, pal: Palette): string | null {
     const count = Math.max(normalized.length, ...normalized.map(c => c.index + 1));
     for (const choice of normalized) {
       const num = paddedMenuIndex(choice.index, count);
-      lines.push(...wrapToWidth(`  ${pal.cyan(num)} ${choice.text}`));
+      lines.push(...wrapToWidth(`  ${pal.cyan(num)} ${choice.text}`, width));
     }
   }
 
@@ -1774,11 +1818,11 @@ function renderDialogueInner(world: WorldState, pal: Palette): string | null {
   // punctuation — no invented trailing periods).
   const footer: string[] = [];
   const partyPresence = payloadString(payload, 'partyPresence');
-  if (partyPresence) footer.push(...wrapToWidth(`${BODY_INDENT}(${partyPresence})`));
+  if (partyPresence) footer.push(...wrapToWidth(`${BODY_INDENT}(${partyPresence})`, width));
   const pressureHint = payloadString(payload, 'pressureHint');
-  if (pressureHint) footer.push(...wrapToWidth(`${BODY_INDENT}(Meanwhile: ${pressureHint})`));
+  if (pressureHint) footer.push(...wrapToWidth(`${BODY_INDENT}(Meanwhile: ${pressureHint})`, width));
   const opportunityHint = payloadString(payload, 'opportunityHint');
-  if (opportunityHint) footer.push(...wrapToWidth(`${BODY_INDENT}(Unfinished business: ${opportunityHint})`));
+  if (opportunityHint) footer.push(...wrapToWidth(`${BODY_INDENT}(Unfinished business: ${opportunityHint})`, width));
   if (footer.length > 0) {
     lines.push('');
     lines.push(...footer);
@@ -1808,13 +1852,15 @@ export type FullScreenOptions = RenderOptions & {
 };
 
 export function renderFullScreen(world: WorldState, recentEvents: ResolvedEvent[], opts?: FullScreenOptions): string {
-  // Resolve color AND glyphs ONCE per screen so every section renders under
-  // the same decision — no mid-frame flips if the environment changes under us.
+  // Resolve color, glyphs, AND width ONCE per screen so every section renders
+  // under the same decision — no mid-frame flips if the environment changes under us.
   const pal = paletteFor(opts);
   const ascii = opts?.ascii ?? detectAsciiOnly();
+  const width = resolveRenderWidth(opts);
   const resolved: RenderOptions = {
     color: pal.enabled,
     ascii,
+    width,
     partyLine: opts?.partyLine,
     playerId: world.playerId,
   };
@@ -1827,7 +1873,7 @@ export function renderFullScreen(world: WorldState, recentEvents: ResolvedEvent[
   // Check for active dialogue
   const dialogueDisplay = renderDialogue(world, resolved);
   if (dialogueDisplay) {
-    sections.push(`${sectionRule('Dialogue', pal)}\n${dialogueDisplay}`);
+    sections.push(`${sectionRule('Dialogue', pal, width)}\n${dialogueDisplay}`);
   }
 
   // CS-C-004 (part 2): render the log from the world's own eventLog when it
@@ -1840,7 +1886,7 @@ export function renderFullScreen(world: WorldState, recentEvents: ResolvedEvent[
   const eventSource = world.eventLog && world.eventLog.length > 0 ? world.eventLog : recentEvents;
   const eventLog = renderEventLog(eventSource, 8, resolved);
   if (eventLog) {
-    sections.push(`${sectionRule('Log', pal)}\n${eventLog}`);
+    sections.push(`${sectionRule('Log', pal, width)}\n${eventLog}`);
   }
 
   // The numbered Actions section is suppressed while dialogue CHOICES are
@@ -1855,12 +1901,12 @@ export function renderFullScreen(world: WorldState, recentEvents: ResolvedEvent[
   const showActions = (opts?.actions ?? true) && visibleDialogueChoices(world).length === 0;
   if (showActions) {
     sections.push(
-      `${sectionRule('Actions', pal)}\n${renderActions(world, { ...resolved, extras: opts?.extraActions })}`,
+      `${sectionRule('Actions', pal, width)}\n${renderActions(world, { ...resolved, extras: opts?.extraActions })}`,
     );
   }
 
   // Sections each end with '\n'; joining with '\n' yields exactly one blank
   // line between blocks. The closing rule sits tight under the last line.
-  return sections.join('\n') + rule(pal);
+  return sections.join('\n') + rule(pal, width);
   });
 }

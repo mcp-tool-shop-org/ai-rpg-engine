@@ -1188,7 +1188,7 @@ export function applyContentPack(
       advisories.push({
         path: 'pack.playerId',
         message:
-          `${playerBps.length} entities declare type: 'player' (${playerBps.map((e) => e.id).join(', ')}) — ` +
+          `${playerBps.length} entities declare type: 'player' (${playerBps.map((e) => sanitizeDiagnosticText(e.id)).join(', ')}) — ` +
           'cannot infer world.playerId from an ambiguous pack. Set engine.store.state.playerId explicitly.',
       });
     }
@@ -1197,11 +1197,13 @@ export function applyContentPack(
   // --- items (core catalog + entity inventory already copied) ---
   // pack.items is no longer evaluated-not-mapped: inventory/equipment ids that
   // resolve against it already sit on EntityState (entityBlueprintToState +
-  // retainResolvedItems). Count the catalog so a forge export that only
-  // declares items[] is applied, not advised.
+  // retainResolvedItems). Count the catalog only when registration actually
+  // wrote to state.modules (F-ff9b3c65).
   if (Array.isArray(pack.items) && pack.items.length > 0) {
-    applied.items = itemCatalogIds.size;
-    registerItemCatalog(engine, pack.items);
+    const registeredItems = registerItemCatalog(engine, pack.items);
+    if (registeredItems > 0) {
+      applied.items = registeredItems;
+    }
   }
 
   // --- itemPlacements (authored giveItem) ---
@@ -1275,7 +1277,7 @@ export function applyContentPack(
               path: `entities[${i}](${idOf(bp)}).ruleProfileId`,
               reason: 'needs-module-vocabulary',
               detail:
-                `unresolved ruleProfileId "${bp.ruleProfileId}" — pack.ruleProfiles (merged with any ` +
+                `unresolved ruleProfileId "${sanitizeDiagnosticText(bp.ruleProfileId)}" — pack.ruleProfiles (merged with any ` +
                 'host-registered ruleProfiles) has no entry for this id. The pointer is copied; the registry ' +
                 'is not. Dropped, not refused (does not flip applyContentPack.ok).',
             });
@@ -1300,7 +1302,7 @@ export function applyContentPack(
               path: `entities[${i}](${idOf(bp)}).faction`,
               reason: 'needs-module-vocabulary',
               detail:
-                `unresolved faction "${bp.faction}" — pack.factions (merged with any host-registered ` +
+                `unresolved faction "${sanitizeDiagnosticText(bp.faction)}" — pack.factions (merged with any host-registered ` +
                 'factions) has no entry for this id. The pointer is copied; the registry is not. ' +
                 'Dropped, not refused (does not flip applyContentPack.ok).',
             });
@@ -1320,7 +1322,7 @@ export function applyContentPack(
           path: `districts[${i}](${idOf(d)}).controllingFaction`,
           reason: 'needs-module-vocabulary',
           detail:
-            `unresolved faction "${d.controllingFaction}" — pack.factions (merged with any host-registered ` +
+            `unresolved faction "${sanitizeDiagnosticText(d.controllingFaction)}" — pack.factions (merged with any host-registered ` +
             'factions) has no entry for this id. The pointer is copied; the registry is not. ' +
             'Dropped, not refused (does not flip applyContentPack.ok).',
         });
@@ -1364,7 +1366,7 @@ export function applyContentPack(
       }
     } catch (err) {
       channelThrew = true;
-      const reason = err instanceof Error ? err.message : String(err);
+      const reason = sanitizeDiagnosticText(err instanceof Error ? err.message : String(err), 200);
       errors.push({
         path: `pack.${key}`,
         message:
@@ -1395,7 +1397,7 @@ export function applyContentPack(
         report = channel.apply(engine, raw[key]);
       } catch (err) {
         channelThrew = true;
-        const reason = err instanceof Error ? err.message : String(err);
+        const reason = sanitizeDiagnosticText(err instanceof Error ? err.message : String(err), 200);
         errors.push({
           path: `pack.${key}`,
           message:
@@ -1413,10 +1415,18 @@ export function applyContentPack(
 
   const rollbackChannels = (): void => {
     for (let i = appliedChannels.length - 1; i >= 0; i--) {
+      const ch = appliedChannels[i];
       try {
-        appliedChannels[i].rollback?.(engine);
-      } catch {
-        // Best-effort channel rollback; WorldState is still restored cleanly.
+        ch.rollback?.(engine);
+      } catch (err) {
+        const safeKey = sanitizeDiagnosticText(ch.key);
+        const reason = sanitizeDiagnosticText(err instanceof Error ? err.message : String(err), 200);
+        errors.push({
+          path: `pack.${safeKey}`,
+          code: 'channel_rollback_failed',
+          message:
+            `intake channel "${safeKey}" rollback() threw: ${reason} — external module registry may remain partially mutated`,
+        });
       }
     }
   };
@@ -1921,11 +1931,12 @@ function cloneRuleProfiles(
       typeof mapping.precision !== 'string' || mapping.precision.length === 0 ||
       typeof mapping.resolve !== 'string' || mapping.resolve.length === 0
     ) {
+      const safeId = sanitizeDiagnosticText(id);
       dropped.push({
-        path: `pack.ruleProfiles.${id}`,
+        path: `pack.ruleProfiles.${safeId}`,
         reason: 'needs-module-vocabulary',
         detail:
-          `unresolved ruleProfile "${id}" — expected { statMapping: { attack, precision, resolve } }. ` +
+          `unresolved ruleProfile "${safeId}" — expected { statMapping: { attack, precision, resolve } }. ` +
           'Dropped, not refused (does not flip applyContentPack.ok).',
       });
       continue;
@@ -1978,11 +1989,12 @@ function cloneFactions(
       typeof rec.reputation !== 'number' || !Number.isFinite(rec.reputation) ||
       typeof rec.disposition !== 'string' || rec.disposition.length === 0
     ) {
+      const safeId = sanitizeDiagnosticText(id);
       dropped.push({
-        path: `pack.factions.${id}`,
+        path: `pack.factions.${safeId}`,
         reason: 'needs-module-vocabulary',
         detail:
-          `unresolved faction "${id}" — expected { id, name, reputation (finite), disposition }. ` +
+          `unresolved faction "${safeId}" — expected { id, name, reputation (finite), disposition }. ` +
           'Dropped, not refused (does not flip applyContentPack.ok).',
       });
       continue;
@@ -2062,7 +2074,7 @@ function retainResolvedItems(
       else {
         errors.push({
           path: `${label}.inventory`,
-          message: `item "${id}" is not in pack.items — inventory ids must resolve against the pack catalog`,
+          message: `item "${sanitizeDiagnosticText(id)}" is not in pack.items — inventory ids must resolve against the pack catalog`,
         });
       }
     }
@@ -2076,8 +2088,8 @@ function retainResolvedItems(
       if (catalog.has(item)) kept[slot] = item;
       else {
         errors.push({
-          path: `${label}.equipment.${slot}`,
-          message: `item "${item}" is not in pack.items — equipment ids must resolve against the pack catalog`,
+          path: `${label}.equipment.${sanitizeDiagnosticText(slot)}`,
+          message: `item "${sanitizeDiagnosticText(item)}" is not in pack.items — equipment ids must resolve against the pack catalog`,
         });
       }
     }
@@ -2085,9 +2097,62 @@ function retainResolvedItems(
   }
 }
 
-/** Stash the catalog on world.modules so later hosts can read it without a parallel type. */
-function registerItemCatalog(engine: Engine, items: NonNullable<ContentPack['items']>): void {
+function deepCloneItemValue<T>(v: T): T {
+  if (Array.isArray(v)) {
+    return v.map((el) => deepCloneItemValue(el)) as unknown as T;
+  }
+  if (v !== null && typeof v === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+      if (DANGEROUS_KEYS.has(k)) continue;
+      out[k] = deepCloneItemValue(val);
+    }
+    return out as T;
+  }
+  return v;
+}
+
+/**
+ * Stash the item catalog on world.modules so later hosts can read it without a parallel type.
+ * Deep-clones item records and merges onto existing items by id (overlay semantics; F-ff9b3c65).
+ * Returns the number of valid pack items actually written (0 when state.modules is unavailable).
+ */
+function registerItemCatalog(engine: Engine, items: NonNullable<ContentPack['items']>): number {
   const modules = engine.store.state.modules;
-  if (!isRecord(modules)) return;
-  modules['content-pack-items'] = items.map((item) => ({ ...item }));
+  if (!isRecord(modules)) return 0;
+
+  const existingRaw = Array.isArray(modules['content-pack-items'])
+    ? (modules['content-pack-items'] as unknown[])
+    : [];
+  const merged: Array<Record<string, unknown>> = [];
+  const indexById = new Map<string, number>();
+
+  for (const prev of existingRaw) {
+    if (!isRecord(prev) || typeof prev.id !== 'string') continue;
+    const cloned = deepCloneItemValue(prev);
+    const existingIdx = indexById.get(prev.id);
+    if (existingIdx !== undefined) {
+      merged[existingIdx] = cloned;
+    } else {
+      indexById.set(prev.id, merged.length);
+      merged.push(cloned);
+    }
+  }
+
+  const incomingIds = new Set<string>();
+  for (const item of items) {
+    if (!isRecord(item) || typeof item.id !== 'string') continue;
+    const cloned = deepCloneItemValue(item);
+    incomingIds.add(item.id);
+    const existingIdx = indexById.get(item.id);
+    if (existingIdx !== undefined) {
+      merged[existingIdx] = cloned;
+    } else {
+      indexById.set(item.id, merged.length);
+      merged.push(cloned);
+    }
+  }
+
+  modules['content-pack-items'] = merged;
+  return incomingIds.size;
 }

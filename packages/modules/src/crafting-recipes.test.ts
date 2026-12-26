@@ -394,7 +394,8 @@ describe('crafting-core module (F-6631dd57) — the salvage/craft/repair/modify 
       const emitted = engine.drainEvents();
       const rejection = emitted.find((e) => e.type === 'action.rejected');
       expect(rejection, `${verb} should emit action.rejected`).toBeDefined();
-      expect(rejection!.payload.reason).toBe(`unknown verb: ${verb}`);
+      expect(rejection!.payload.reason).toContain(`unknown verb: ${verb}`);
+      expect(emitted.some((e) => e.type === 'action.rejected')).toBe(true);
       expect(emitted.some((e) => successTypes.includes(e.type)), `${verb} must not succeed`).toBe(false);
     }
     // No state mutation from any of the four unknown-verb attempts.

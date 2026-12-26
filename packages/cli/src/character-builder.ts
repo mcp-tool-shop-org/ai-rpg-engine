@@ -53,10 +53,11 @@ function traitSelectionProblems(pickedIds: string[], catalog: BuildCatalog): str
     .filter((t): t is BuildCatalog['traits'][number] => t !== undefined);
 
   const flawCount = picked.filter((t) => t.category === 'flaw').length;
+  const emDash = glyphsFor().emDash;
   if (flawCount < catalog.requiredFlaws) {
     const noun = catalog.requiredFlaws === 1 ? 'flaw' : 'flaws';
     problems.push(
-      `Pick at least ${catalog.requiredFlaws} ${noun} — the items marked "(flaw)". This selection has ${flawCount}.`,
+      `Pick at least ${catalog.requiredFlaws} ${noun} ${emDash} the items marked "(flaw)". This selection has ${flawCount}.`,
     );
   }
 
@@ -65,7 +66,7 @@ function traitSelectionProblems(pickedIds: string[], catalog: BuildCatalog): str
       const a = picked[i];
       const b = picked[j];
       if (a.incompatibleWith?.includes(b.id) || b.incompatibleWith?.includes(a.id)) {
-        problems.push(`${a.name} and ${b.name} are incompatible — pick one or the other.`);
+        problems.push(`${a.name} and ${b.name} are incompatible ${emDash} pick one or the other.`);
       }
     }
   }
@@ -86,9 +87,10 @@ export async function buildCharacter(
   const catalogCheck = validateBuildCatalog(catalog);
   if (!catalogCheck.ok) {
     const detail = catalogCheck.errors.map((e) => `${e.path}: ${e.message}`).join('; ');
+    const emDash = glyphsFor().emDash;
     throw new Error(
-      `[CATALOG_UNSATISFIABLE] Character creation cannot start — the build catalog is not self-consistent: ${detail}. ` +
-      'Hint: fix the pack (add compatible flaw traits, lower requiredFlaws, or raise maxTraits) — no possible selection can satisfy it as authored.',
+      `[CATALOG_UNSATISFIABLE] Character creation cannot start ${emDash} the build catalog is not self-consistent: ${detail}. ` +
+      `Hint: fix the pack (add compatible flaw traits, lower requiredFlaws, or raise maxTraits) ${emDash} no possible selection can satisfy it as authored.`,
     );
   }
 
@@ -104,9 +106,10 @@ export async function buildCharacter(
   if (catalog.archetypes.length === 0) emptyCatalogFields.push('archetypes');
   if (catalog.backgrounds.length === 0) emptyCatalogFields.push('backgrounds');
   if (emptyCatalogFields.length > 0) {
+    const emDash = glyphsFor().emDash;
     throw new Error(
-      `[CATALOG_UNSATISFIABLE] Character creation cannot start — the build catalog defines no ${emptyCatalogFields.join(' and no ')}. ` +
-      'Hint: fix the pack — every build catalog needs at least one archetype and one background to offer.',
+      `[CATALOG_UNSATISFIABLE] Character creation cannot start ${emDash} the build catalog defines no ${emptyCatalogFields.join(' and no ')}. ` +
+      `Hint: fix the pack ${emDash} every build catalog needs at least one archetype and one background to offer.`,
     );
   }
 
@@ -263,9 +266,9 @@ export async function buildCharacter(
       // from the TRAIT step — name, archetype, and background are preserved —
       // instead of restarting the whole wizard from name entry.
       if (!validation.ok) {
-        const errMark = glyphsFor().errorMark;
-        printFrame('This build is not valid:', validation.errors.map((err) => `${errMark} ${err}`));
-        console.log("\n  Let's fix that — back to trait selection (your name, archetype, and background are kept)...\n");
+        const g = glyphsFor();
+        printFrame('This build is not valid:', validation.errors.map((err) => `${g.errorMark} ${err}`));
+        console.log(`\n  Let's fix that ${g.emDash} back to trait selection (your name, archetype, and background are kept)...\n`);
         continue;
       }
 

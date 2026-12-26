@@ -32,8 +32,8 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
-# Force the docker/* JS actions (login/metadata/build-push) onto Node 24 — they
-# still ship Node 20 entrypoints, which GitHub removes from runners on 2026-09-16.
+# Keep the docker/* JS actions (login/metadata/build-push) on the Node 24
+# runtime now that Node 20 has been retired from GitHub runners.
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
@@ -179,6 +179,7 @@ jobs:
           set -euo pipefail
           ver=$(node -p "require('./packages/cli/package.json').version")
           prefix=$(mktemp -d)
+          trap 'rm -rf "${prefix:-}"' EXIT
           echo "installing @ai-rpg-engine/cli@$ver from https://registry.npmjs.org into $prefix"
           delays=(5 10 20 30 45 45)
           max_attempts=$(( ${#delays[@]} + 1 ))
@@ -396,7 +397,7 @@ jobs:
           images: ghcr.io/${{ github.repository }}
           tags: |
             type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}},enable=${{ github.event_name != 'release' || github.event.release.prerelease == false }}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ github.event_name == 'release' && github.event.release.prerelease == false }}
             type=raw,value=latest,enable=${{ github.event_name == 'release' && github.event.release.prerelease == false }}
             type=raw,value=edge,enable=${{ github.event_name == 'workflow_dispatch' }}
 

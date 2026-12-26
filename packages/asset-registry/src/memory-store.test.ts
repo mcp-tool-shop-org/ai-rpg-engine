@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { MemoryAssetStore } from './memory-store.js';
-import { OverQuotaError } from './quota.js';
+import { OverQuotaError, sortOldestFirst, validateStoreQuota } from './quota.js';
 import type { AssetInput } from './types.js';
 
 const testInput: AssetInput = {
@@ -425,5 +425,62 @@ describe('MemoryAssetStore accessedAt / evict-lru (F-caad5a4d)', () => {
     const listed = await free.list({ tag: 'tag-a' });
     expect(listed).toHaveLength(1);
     expect(listed[0].tags).toEqual(expect.arrayContaining(['tag-a', 'tag-b', 'tag-c']));
+  });
+
+  it('F-4cbe01a7: rejects invalid AssetInput upfront without touching quota or store', async () => {
+    const s = new MemoryAssetStore({ maxCount: 1, policy: 'reject' });
+    await expect(s.put(testData, { ...testInput, kind: 'bogus' as unknown as AssetInput['kind'] })).rejects.toThrow(RangeError);
+    await expect(s.put(testData, { ...testInput, mimeType: 42 as unknown as string })).rejects.toThrow(TypeError);
+    await expect(s.put(testData, { ...testInput, tags: ['ok', 99 as unknown as string] })).rejects.toThrow(TypeError);
+    await expect(s.put(testData, { ...testInput, width: -1 })).rejects.toThrow(RangeError);
+    await expect(s.put(testData, { ...testInput, height: Number.NaN })).rejects.toThrow(RangeError);
+    expect(await s.count()).toBe(0);
+  });
+
+  it('F-4ec34fbc: rejects malformed StoreQuota in constructor and evictUntil()', async () => {
+    expect(() => new MemoryAssetStore({ maxBytes: Number.NaN, policy: 'reject' })).toThrow(RangeError);
+    expect(() => new MemoryAssetStore({ maxBytes: -5, policy: 'reject' })).toThrow(RangeError);
+    expect(() => new MemoryAssetStore({ maxCount: 1.5, policy: 'reject' })).toThrow(RangeError);
+    expect(() => new MemoryAssetStore({ maxCount: -1, policy: 'reject' })).toThrow(RangeError);
+    expect(() => new MemoryAssetStore({ maxCount: 1, policy: 'unknown' as unknown as 'reject' })).toThrow(RangeError);
+    expect(() => validateStoreQuota(null as unknown as Parameters<typeof validateStoreQuota>[0])).toThrow(TypeError);
+
+    const s = new MemoryAssetStore();
+    await expect(
+      s.evictUntil({ maxBytes: Number.NaN, policy: 'evict-oldest' }),
+    ).rejects.toThrow(RangeError);
+    await expect(
+      s.evictUntil({ maxCount: 1, policy: 'bogus' as unknown as 'reject' }),
+    ).rejects.toThrow(RangeError);
+  });
+
+  it('F-4e83938e: sortOldestFirst compares ISO timezone offsets chronologically and breaks ties by code-unit hash', () => {
+    // 2026-01-01T02:00:00+05:00 == 2025-12-31T21:00:00Z (EARLIER than 2026-01-01T00:00:00Z)
+    const earlierOffset = {
+      hash: 'b'.repeat(64),
+      kind: 'portrait' as const,
+      mimeType: 'image/png',
+      sizeBytes: 10,
+      tags: [],
+      createdAt: '2026-01-01T02:00:00+05:00',
+    };
+    const laterUtc = {
+      hash: 'a'.repeat(64),
+      kind: 'portrait' as const,
+      mimeType: 'image/png',
+      sizeBytes: 10,
+      tags: [],
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const sameInstantA = {
+      hash: '0'.repeat(64),
+      kind: 'portrait' as const,
+      mimeType: 'image/png',
+      sizeBytes: 10,
+      tags: [],
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const ordered = sortOldestFirst([laterUtc, earlierOffset, sameInstantA]);
+    expect(ordered.map((m) => m.hash)).toEqual([earlierOffset.hash, sameInstantA.hash, laterUtc.hash]);
   });
 });

@@ -135,4 +135,28 @@ describe('FeltPresenter', () => {
     expect(victorySfx).toBeDefined();
     expect(victorySfx!.timing).toBeGreaterThan(1000);
   });
+
+  it('reset() clears active music and cooldowns so post-LOAD zone entry emits no stale crossfade stop (F-da18a721)', () => {
+    const felt = new FeltPresenter();
+    const w = worldOf();
+    w.meta.tick = 1;
+    const enterCrypt = bearing({
+      type: 'world.zone.entered',
+      actorId: 'hero',
+      payload: { zoneId: 'crypt', tone: 'dread' },
+    });
+    const first = felt.present(w, [enterCrypt]);
+    const firstTrack = first.audio.find((c) => c.domain === 'music' && c.action === 'play')?.resourceId;
+    expect(firstTrack).toBeTruthy();
+
+    felt.reset();
+
+    const enterSanctuary = bearing({
+      type: 'world.zone.entered',
+      actorId: 'hero',
+      payload: { zoneId: 'sanctuary', tone: 'wonder' },
+    });
+    const afterReset = felt.present(w, [enterSanctuary]);
+    expect(afterReset.audio.filter((c) => c.domain === 'music' && c.action === 'stop')).toHaveLength(0);
+  });
 });

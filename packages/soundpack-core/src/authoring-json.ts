@@ -7,6 +7,8 @@ import { validateManifest } from './validate.js';
 export type LoadJsonOptions = {
   /** Run {@link validateManifest}. Default true on the JSON path. */
   validate?: boolean;
+  /** Maximum file size in bytes accepted by {@link loadFile}. Default 50 MiB. */
+  maxFileBytes?: number;
 };
 
 export type ScaffoldManifestOptions = {

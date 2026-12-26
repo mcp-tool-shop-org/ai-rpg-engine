@@ -16,7 +16,7 @@ export type { OllamaConfig } from './config.js';
 export { createClient, formatModelsReport, combineAbortSignals, MAX_GENERATE_BODY_BYTES } from './client.js';
 export type {
   OllamaTextClient, PromptInput, PromptResult,
-  OllamaRetryInfo, OllamaClientOptions,
+  OllamaRetryInfo, OllamaClientOptions, RequestOptions,
   GenerateOptions, GenerateStreamInput, GenerateStreamChunk,
   OllamaModelInfo, ListModelsResult, VersionResult,
 } from './client.js';

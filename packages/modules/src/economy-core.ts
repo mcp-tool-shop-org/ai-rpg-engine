@@ -252,10 +252,12 @@ export function getMostSurplusSupply(economy: DistrictEconomy): SupplyCategory |
 
 /** Check if black market conditions are met (contraband > 30 or any non-contraband scarcity < 20). */
 export function isBlackMarketCondition(economy: DistrictEconomy): boolean {
-  if (economy.supplies.contraband.level > 30) return true;
+  const contrabandLevel = economy.supplies?.contraband?.level ?? BASELINE;
+  if (contrabandLevel > 30) return true;
   for (const cat of ALL_CATEGORIES) {
     if (cat === 'contraband') continue;
-    if (economy.supplies[cat].level < 20) return true;
+    const level = economy.supplies?.[cat]?.level ?? BASELINE;
+    if (level < 20) return true;
   }
   return false;
 }
@@ -342,12 +344,12 @@ export function tickDistrictEconomy(
   const commerceBuffer = (commerce - BASELINE) * 0.02;
 
   for (const cat of ALL_CATEGORIES) {
-    const prev = economy.supplies[cat];
+    const target = economy.baseline?.[cat] ?? BASELINE;
+    const prev = economy.supplies?.[cat] ?? { category: cat, level: target, trend: 'stable' as const };
     let level = prev.level;
     // Seek THIS district's normal when it has one (createDistrictEconomy
     // records the genre+tag profile it seeded), else the universal 50 — which
     // is what every economy built by hand still gets, unchanged.
-    const target = economy.baseline?.[cat] ?? BASELINE;
     const distFromBaseline = level - target;
 
     if (Math.abs(distFromBaseline) > 1) {
@@ -395,7 +397,14 @@ export function applyEconomyShift(
   economy: DistrictEconomy,
   shift: EconomyShift,
 ): DistrictEconomy {
-  const prev = economy.supplies[shift.category];
+  if (!ALL_CATEGORIES.includes(shift.category)) {
+    return economy;
+  }
+  const prev = economy.supplies?.[shift.category] ?? {
+    category: shift.category,
+    level: economy.baseline?.[shift.category] ?? BASELINE,
+    trend: 'stable' as const,
+  };
   const newLevel = clamp(prev.level + shift.delta);
   const trend = deriveSupplyTrend(newLevel, prev.level);
 

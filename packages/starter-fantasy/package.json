@@ -13,7 +13,6 @@
   },
   "files": [
     "dist",
-    "content",
     "src/content.json"
   ],
   "scripts": {

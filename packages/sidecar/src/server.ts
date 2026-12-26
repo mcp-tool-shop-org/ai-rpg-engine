@@ -675,7 +675,7 @@ export class SidecarServer {
             } else {
               const message =
                 err instanceof SaveLoadError || err instanceof Error ? err.message : String(err);
-              this.fail(id, ERROR_CODES.INVALID_PARAMS, `load refused: ${message}`);
+              this.fail(id, ERROR_CODES.INVALID_PARAMS, `load refused: ${sanitizeDiagnosticMessage(message, 256)}`);
             }
           }
           return;
@@ -1179,6 +1179,7 @@ export class SidecarServer {
     this.snapshotSeq = prepared.nextSnapshotSeq;
     this.rebaseInvalidated = false;
     this.packIntake = undefined;
+    this.felt.reset();
     if (prepared.tickResult) {
       this.pushTick(prepared.tickResult);
     }
@@ -1209,6 +1210,7 @@ export class SidecarServer {
     this.hasSnapshotted = false;
     this.rebaseInvalidated = true;
     this.packIntake = undefined;
+    this.felt.reset();
     if (reason) {
       this.notifyResyncRequired(reason, err);
     }
@@ -1394,6 +1396,33 @@ export class SidecarServer {
             const detail = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
             process.stderr.write(
               `[sidecar] failed to send SNAPSHOT_TOO_LARGE reply: ${sanitizeDiagnosticMessage(detail, 256)}\n`,
+            );
+          }
+        } else if (
+          msg.method === NOTIFICATIONS.TICK &&
+          !this.closed &&
+          !this.gate.closed &&
+          this.initialized &&
+          this.clientCapabilities.notifications !== false
+        ) {
+          const tickParams = msg.params as TickNotification | undefined;
+          const notice: ResyncRequiredNotification = {
+            tick: typeof tickParams?.tick === 'number' ? tickParams.tick : this.engine.store.tick,
+            snapshotSeq:
+              typeof tickParams?.snapshotSeq === 'number' ? tickParams.snapshotSeq : this.snapshotSeq,
+            reason: 'tick_skipped',
+            code: 'SNAPSHOT_TOO_LARGE',
+            message: sanitizeDiagnosticMessage(
+              `outbound sim/tick exceeded MAX_MESSAGE_BYTES (${err.byteLength} bytes); call snapshot with omitEventLog: true or windowed collections to resync.`,
+              256,
+            ),
+          };
+          try {
+            this.send({ jsonrpc: '2.0', method: NOTIFICATIONS.RESYNC_REQUIRED, params: notice });
+          } catch (fallbackErr) {
+            const detail = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
+            process.stderr.write(
+              `[sidecar] failed to send sim/resyncRequired for oversized tick: ${sanitizeDiagnosticMessage(detail, 256)}\n`,
             );
           }
         }

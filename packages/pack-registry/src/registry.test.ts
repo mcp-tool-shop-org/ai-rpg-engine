@@ -235,4 +235,17 @@ describe('PackRegistry', () => {
     (numericId.manifest as { id?: unknown }).id = 42;
     expect(() => registerPack(numericId)).toThrow(/manifest\.id \(number\) must match meta\.id/);
   });
+
+  it('F-67a7b469: filterPacks guards null/undefined filters and registerPack validates meta.name and entry.ruleset', () => {
+    registerPack(makePack({ id: 'safe-pack' }));
+    expect(filterPacks(null as unknown as Parameters<typeof filterPacks>[0])).toHaveLength(1);
+    expect(filterPacks(undefined as unknown as Parameters<typeof filterPacks>[0])).toHaveLength(1);
+
+    const blankName = makePack({ id: 'blank-name', name: '' });
+    expect(() => registerPack(blankName)).toThrow(/meta\.name must be a non-empty string/);
+
+    const missingRuleset = makePack({ id: 'no-ruleset' });
+    (missingRuleset as { ruleset?: unknown }).ruleset = null;
+    expect(() => registerPack(missingRuleset)).toThrow(/entry\.ruleset must be an object/);
+  });
 });

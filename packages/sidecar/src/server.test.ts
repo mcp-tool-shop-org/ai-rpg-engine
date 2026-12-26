@@ -2501,6 +2501,133 @@ describe('Server hardening (F-7a70eeec, F-d4fab52a, F-9e7393cc)', () => {
     expect(res.events.some((e) => e.id.startsWith('old-'))).toBe(false);
     expect(sent.some((m) => m.method === NOTIFICATIONS.RESYNC_REQUIRED)).toBe(true);
   });
+
+  it('emits sim/resyncRequired with SNAPSHOT_TOO_LARGE when outbound sim/tick exceeds MAX_MESSAGE_BYTES (F-accd372f)', () => {
+    const engine = createTestEngine({
+      modules: [brandModule()],
+      playerId: 'hero',
+      startZone: 'room',
+      entities: [
+        {
+          id: 'hero',
+          blueprintId: 'hero',
+          type: 'player',
+          name: 'Hero',
+          tags: ['player'],
+          stats: {},
+          resources: { hp: 10 },
+          statuses: [],
+          zoneId: 'room',
+        },
+      ],
+      zones: [{ id: 'room', roomId: 'room', name: 'Room', tags: [], neighbors: [] }],
+    });
+    const sent: RpcMessage[] = [];
+    const server = new SidecarServer({ engine, engineVersion: '4.1.1-test' }, (msg) => {
+      if (msg.method === NOTIFICATIONS.TICK) {
+        throw new MessageTooLargeError(17_000_000);
+      }
+      sent.push(msg);
+    });
+    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation((() => true) as typeof process.stderr.write);
+    try {
+      server.handle({ jsonrpc: '2.0', id: 1, method: METHODS.INITIALIZE, params: {} });
+      server.handle({ jsonrpc: '2.0', id: 2, method: METHODS.SNAPSHOT, params: {} });
+      server.handle({ jsonrpc: '2.0', id: 3, method: METHODS.SUBMIT_ACTION, params: { verb: 'brand' } });
+
+      const notice = sent.find((m) => m.method === NOTIFICATIONS.RESYNC_REQUIRED);
+      expect(notice).toBeDefined();
+      expect(notice?.params).toMatchObject({
+        reason: 'tick_skipped',
+        code: 'SNAPSHOT_TOO_LARGE',
+      });
+      expect((notice?.params as { message?: string })?.message).toMatch(/omitEventLog/);
+    } finally {
+      stderrSpy.mockRestore();
+    }
+  });
+
+  it('sanitizes non-StateDigestError messages in LOAD refusal responses (F-3b9d727a)', () => {
+    const { server, sent } = boot();
+    const longBad = `bad\x1b[31m\n${'x'.repeat(400)}`;
+    server.handle({ jsonrpc: '2.0', id: 77, method: METHODS.LOAD, params: { serialized: longBad } });
+    const reply = sent.find((m) => m.id === 77);
+    const err = reply?.error as { code: number; message: string } | undefined;
+    expect(err?.code).toBe(ERROR_CODES.INVALID_PARAMS);
+    expect(err?.message).toMatch(/^load refused: /);
+    expect(err?.message).not.toContain('\x1b');
+    expect(err?.message).not.toContain('\n');
+    expect(err!.message.length).toBeLessThanOrEqual('load refused: '.length + 256);
+  });
+
+  it('resets FeltPresenter on LOAD rebase so prior timeline music does not trigger a stale crossfade stop (F-da18a721)', async () => {
+    const zoneModule: EngineModule = {
+      id: 'zone-enter-probe',
+      version: '1.0.0',
+      register(ctx) {
+        ctx.actions.registerVerb('enter-zone', (action, world) => {
+          const zoneId = String(action.parameters?.zoneId ?? 'crypt');
+          const tone = String(action.parameters?.tone ?? 'dread');
+          return [
+            {
+              id: `evt-zone-${zoneId}-${world.meta.tick}`,
+              tick: world.meta.tick,
+              type: 'world.zone.entered',
+              actorId: world.playerId,
+              payload: { zoneId, tone },
+              presentation: { channels: ['objective'] },
+            },
+          ];
+        });
+      },
+    };
+    const engine = createTestEngine({
+      modules: [zoneModule],
+      playerId: 'hero',
+      startZone: 'room',
+      entities: [
+        {
+          id: 'hero',
+          blueprintId: 'hero',
+          type: 'player',
+          name: 'Hero',
+          tags: ['player'],
+          stats: {},
+          resources: { hp: 10 },
+          statuses: [],
+          zoneId: 'room',
+        },
+      ],
+      zones: [{ id: 'room', roomId: 'room', name: 'Room', tags: [], neighbors: [] }],
+    });
+    const box: { server?: SidecarServer; client?: SidecarClient } = {};
+    box.server = new SidecarServer({ engine, engineVersion: '4.1.1-test' }, (m) => {
+      box.client!.handle(JSON.parse(JSON.stringify(m)) as RpcMessage);
+    });
+    box.client = new SidecarClient((m) => box.server!.handle(m));
+
+    await box.client.initialize({ notifications: true, hashes: true, audio: true });
+    await box.client.snapshot();
+    const initialSave = await box.client.save();
+
+    // Enter dread zone to populate activeMusicId on FeltPresenter
+    const firstTurn = (await box.client.request(METHODS.SUBMIT_ACTION, {
+      verb: 'enter-zone',
+      parameters: { zoneId: 'crypt', tone: 'dread' },
+    })) as SubmitActionResult;
+    expect(firstTurn.felt?.audio.some((cmd) => cmd.domain === 'music' && cmd.action === 'play')).toBe(true);
+
+    // LOAD initial save -> must reset FeltPresenter
+    await box.client.load(initialSave.serialized);
+
+    // Enter wonder zone -> must NOT emit a stale crossfade stop for the pre-LOAD dread track
+    const postLoadTurn = (await box.client.request(METHODS.SUBMIT_ACTION, {
+      verb: 'enter-zone',
+      parameters: { zoneId: 'sanctuary', tone: 'wonder' },
+    })) as SubmitActionResult;
+    expect(postLoadTurn.felt?.audio.filter((cmd) => cmd.domain === 'music' && cmd.action === 'stop')).toEqual([]);
+    box.server.detach();
+  });
 });
 
 

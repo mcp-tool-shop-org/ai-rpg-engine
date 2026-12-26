@@ -410,7 +410,7 @@ describe('dialogue-core: chooseHandler navigation', () => {
     const engine = buildEngine();
     engine.submitAction('speak', { targetIds: ['merchant'] });
     const events = engine.submitAction('choose', { parameters: { choiceId: 'nonexistent' } });
-    expect(events.some(e => e.type === 'action.rejected' && e.payload.reason === 'invalid choice')).toBe(true);
+    expect(events.some(e => e.type === 'action.rejected' && String(e.payload.reason).startsWith('invalid choice') && String(e.payload.reason).includes('nonexistent'))).toBe(true);
   });
 
   it('mid-branch: a choice with a valid nextNodeId advances activeNodeId and renders the next node', () => {
@@ -647,11 +647,12 @@ describe('dialogue-core: action.rejected payloads name the verb', () => {
     const r3 = rejectionOf(e3.submitAction('choose', { parameters: { choiceId: 'x' } }));
     expect(r3?.payload).toMatchObject({ verb: 'choose', reason: 'no choices available' });
 
-    // 4. Out-of-range choiceIndex on a node that HAS choices -> "invalid choice".
+    // 4. Out-of-range choiceIndex on a node that HAS choices -> "invalid choice" with range detail.
     const e4 = buildEngine();
     e4.submitAction('speak', { targetIds: ['merchant'] });
     const r4 = rejectionOf(e4.submitAction('choose', { parameters: { choiceIndex: 99 } }));
-    expect(r4?.payload).toMatchObject({ verb: 'choose', reason: 'invalid choice' });
+    expect(r4?.payload).toMatchObject({ verb: 'choose', reason: expect.stringContaining('invalid choice') });
+    expect(String(r4?.payload.reason)).toContain('99');
   });
 
   it("speakHandler names verb 'speak' on its rejection branches", () => {

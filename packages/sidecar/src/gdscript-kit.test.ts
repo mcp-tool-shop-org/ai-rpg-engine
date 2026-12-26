@@ -107,4 +107,25 @@ describe('F-c53b68ee — GDScript kit is awaitable and watches transport livenes
     expect(src).toContain('"requested_canonical_hashes"');
     expect(src).toContain('"requested_writes"');
   });
+
+  it('preserves closing reasons, emits framing_fault/disconnects on oversize, checks get_data errors, and resets state on reconnect (F-039fe265, F-ed48f8e9)', () => {
+    const framingSrc = readFileSync(join(kitDir, 'framing.gd'), 'utf8');
+    expect(framingSrc).toMatch(/func reset\(\) -> void:/);
+    expect(framingSrc).toContain('_discard_remaining = 0');
+    expect(framingSrc).toContain('_discard_just_started = false');
+
+    expect(src).toMatch(/signal closing_with_reason\(reason: String\)/);
+    expect(src).toMatch(/signal framing_fault\(kind: String, detail: String\)/);
+    expect(src).toContain('if got[0] != OK:');
+    expect(src).toContain('_fail_transport("read error %d" % int(got[0]))');
+    expect(src).toContain('framing_fault.emit(kind, detail)');
+    expect(src).toContain('if kind == "oversize":');
+    expect(src).toContain('closing_with_reason.emit(reason)');
+    expect(src).toContain('framing.reset()');
+    expect(src).toContain('_queued_ticks.clear()');
+    expect(src).toContain('has_baseline = false');
+    expect(src).toContain('applied_snapshot_seq = 0');
+    expect(src).toContain('last_tick = -1');
+    expect(src).toContain('last_hash = ""');
+  });
 });

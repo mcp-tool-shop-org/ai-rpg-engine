@@ -73,6 +73,7 @@ const latestTag = (() => {
       cwd: root,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 10_000,
     })
       .split('\n')
       .map((s) => s.trim())
@@ -151,9 +152,9 @@ check('SHIP_GATE references the current package.json version', () => {
   assert.ok(shipGate.includes(VERSION), `SHIP_GATE.md does not mention current version ${VERSION}`);
 });
 check(`SHIP_GATE states the real chapter count (${realChapterCount})`, () => {
-  assert.ok(!/25 chapters/.test(shipGate), 'SHIP_GATE.md still claims "25 chapters"');
+  assert.ok(!/\b25 chapters\b/.test(shipGate), 'SHIP_GATE.md still claims "25 chapters"');
   assert.ok(
-    new RegExp(`${realChapterCount} chapters`).test(shipGate),
+    new RegExp(`\\b${realChapterCount} chapters\\b`).test(shipGate),
     `SHIP_GATE.md should state "${realChapterCount} chapters"`,
   );
 });
@@ -169,11 +170,11 @@ check('SCORECARD is not stuck on the 2026-03-06 snapshot date', () => {
   assert.notEqual(dateLine[1], '2026-03-06', 'SCORECARD still dated 2026-03-06');
 });
 check('SCORECARD does not claim stale "29 chapters"', () => {
-  assert.ok(!/29 chapters/.test(scorecard), 'SCORECARD still claims "29 chapters"');
+  assert.ok(!/\b29 chapters\b/.test(scorecard), 'SCORECARD still claims "29 chapters"');
 });
 check(`SCORECARD states the real chapter count (${realChapterCount})`, () => {
   assert.ok(
-    new RegExp(`${realChapterCount} chapters`).test(scorecard),
+    new RegExp(`\\b${realChapterCount} chapters\\b`).test(scorecard),
     `SCORECARD should state "${realChapterCount} chapters"`,
   );
 });
@@ -329,10 +330,36 @@ const SCRIPTS = [
   ['Thai', /[฀-๿]/],
 ];
 
+/** Strip fenced code blocks (```...``` and ~~~...~~~) before matching inline code spans. */
+const stripFencedCodeBlocks = (markdown) => {
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+  const kept = [];
+  let fenceChar = null;
+  let fenceLen = 0;
+  for (const line of lines) {
+    if (fenceChar === null) {
+      const open = line.match(/^ {0,3}(`{3,}|~{3,})/);
+      if (open) {
+        fenceChar = open[1][0];
+        fenceLen = open[1].length;
+        continue;
+      }
+      kept.push(line);
+    } else {
+      const close = line.match(new RegExp(`^ {0,3}${fenceChar}{${fenceLen},}[ \\t]*$`));
+      if (close) {
+        fenceChar = null;
+        fenceLen = 0;
+      }
+    }
+  }
+  return kept.join('\n');
+};
+
 /** Script names appearing anywhere in the inline code spans of a markdown body. */
 const scriptsInCodeSpans = (markdown) => {
   const found = new Set();
-  for (const [, inner] of markdown.matchAll(INLINE_CODE_SPAN)) {
+  for (const [, inner] of stripFencedCodeBlocks(markdown).matchAll(INLINE_CODE_SPAN)) {
     for (const [name, re] of SCRIPTS) if (re.test(inner)) found.add(name);
   }
   return found;
@@ -378,7 +405,7 @@ for (const dir of readmeDirs(i18nRoot)) {
     const lang = entry.match(TRANSLATED_README)?.[1];
     if (!lang) continue;
     i18nFilesScanned++;
-    const body = readFileSync(join(dir, entry), 'utf8');
+    const body = stripFencedCodeBlocks(readFileSync(join(dir, entry), 'utf8'));
     const offenders = [];
     for (const [whole, inner] of body.matchAll(INLINE_CODE_SPAN)) {
       const foreign = SCRIPTS.filter(([name, re]) => re.test(inner) && !allowed.has(name)).map(

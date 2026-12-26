@@ -1,30 +1,6 @@
 // Runtime content validators — clear errors, no external deps
 
-import type {
-  EntityBlueprint,
-  AbilityDefinition,
-  StatusDefinition,
-  ZoneDefinition,
-  RoomDefinition,
-  QuestDefinition,
-  DialogueDefinition,
-  ProgressionTreeDefinition,
-  SoundCueDefinition,
-  TargetSpec,
-  ResourceCost,
-  ConditionSpec,
-  CheckDefinition,
-  EffectDefinition,
-  DurationSpec,
-  ModifierDefinition,
-  TriggerDefinition,
-  TextBlock,
-  ExitDefinition,
-  DialogueChoice,
-  DialogueNode,
-  QuestStage,
-  ProgressionNode,
-} from './schemas.js';
+import { sanitizeDiagnosticText } from './diagnostic.js';
 
 // --- Result type ---
 
@@ -41,17 +17,8 @@ export type ValidationResult = {
   errors: ValidationError[];
 };
 
-function ok(): ValidationResult {
-  return { ok: true, errors: [] };
-}
-
 function fail(errors: ValidationError[]): ValidationResult {
   return { ok: false, errors };
-}
-
-function merge(...results: ValidationResult[]): ValidationResult {
-  const errors = results.flatMap((r) => r.errors);
-  return { ok: errors.length === 0, errors };
 }
 
 // --- Helpers ---
@@ -62,19 +29,29 @@ function checker(path: string): Checker {
   return { errors: [], path };
 }
 
-function reqStr(c: Checker, obj: Record<string, unknown>, field: string): void {
-  const v = obj[field];
-  if (typeof v !== 'string' || v.length === 0) {
-    c.errors.push({ path: `${c.path}.${field}`, message: `required non-empty string` });
-  }
-}
-
 function describeNumber(v: unknown): string {
   if (typeof v !== 'number') return v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v;
   if (Number.isNaN(v)) return 'NaN';
   if (v === Infinity) return 'Infinity';
   if (v === -Infinity) return '-Infinity';
   return String(v);
+}
+
+function describeReceived(v: unknown): string {
+  if (v === undefined) return 'undefined';
+  if (v === null) return 'null';
+  if (typeof v === 'string') return v.length === 0 ? 'empty string ""' : `"${sanitizeDiagnosticText(v)}"`;
+  if (typeof v === 'number') return describeNumber(v);
+  if (typeof v === 'boolean') return String(v);
+  if (Array.isArray(v)) return 'array';
+  return typeof v;
+}
+
+function reqStr(c: Checker, obj: Record<string, unknown>, field: string): void {
+  const v = obj[field];
+  if (typeof v !== 'string' || v.length === 0) {
+    c.errors.push({ path: `${c.path}.${field}`, message: `required non-empty string (got ${describeReceived(v)})` });
+  }
 }
 
 /** Non-finite numbers (NaN / ±Infinity, including JSON 1e1000 overflow) are authoring errors, not values to clamp. */
@@ -123,12 +100,12 @@ function optStrArr(c: Checker, obj: Record<string, unknown>, field: string): voi
 function reqStrArr(c: Checker, obj: Record<string, unknown>, field: string): void {
   const v = obj[field];
   if (!Array.isArray(v)) {
-    c.errors.push({ path: `${c.path}.${field}`, message: `required array` });
+    c.errors.push({ path: `${c.path}.${field}`, message: `required array (got ${describeReceived(v)})` });
     return;
   }
   for (let i = 0; i < v.length; i++) {
     if (typeof v[i] !== 'string') {
-      c.errors.push({ path: `${c.path}.${field}[${i}]`, message: `must be a string` });
+      c.errors.push({ path: `${c.path}.${field}[${i}]`, message: `must be a string (got ${describeReceived(v[i])})` });
     }
   }
 }
@@ -193,7 +170,7 @@ function optRecord(c: Checker, obj: Record<string, unknown>, field: string, valT
 function reqEnum<T extends string>(c: Checker, obj: Record<string, unknown>, field: string, values: T[]): void {
   const v = obj[field];
   if (!values.includes(v as T)) {
-    c.errors.push({ path: `${c.path}.${field}`, message: `must be one of: ${values.join(', ')}` });
+    c.errors.push({ path: `${c.path}.${field}`, message: `must be one of: ${values.join(', ')} (got ${describeReceived(v)})` });
   }
 }
 
@@ -201,17 +178,8 @@ function optEnum<T extends string>(c: Checker, obj: Record<string, unknown>, fie
   const v = obj[field];
   if (v === undefined) return;
   if (!values.includes(v as T)) {
-    c.errors.push({ path: `${c.path}.${field}`, message: `must be one of: ${values.join(', ')}` });
+    c.errors.push({ path: `${c.path}.${field}`, message: `must be one of: ${values.join(', ')} (got ${describeReceived(v)})` });
   }
-}
-
-function reqObj(c: Checker, obj: Record<string, unknown>, field: string): boolean {
-  const v = obj[field];
-  if (typeof v !== 'object' || v === null || Array.isArray(v)) {
-    c.errors.push({ path: `${c.path}.${field}`, message: `required object` });
-    return false;
-  }
-  return true;
 }
 
 function isObj(v: unknown): v is Record<string, unknown> {
@@ -380,7 +348,7 @@ function vExitDefinition(path: string, v: unknown): ValidationError[] {
   return c.errors;
 }
 
-function vArr<T>(path: string, arr: unknown, itemValidator: (p: string, v: unknown) => ValidationError[]): ValidationError[] {
+function vArr(path: string, arr: unknown, itemValidator: (p: string, v: unknown) => ValidationError[]): ValidationError[] {
   if (!Array.isArray(arr)) return [{ path, message: 'must be an array' }];
   const errors: ValidationError[] = [];
   for (let i = 0; i < arr.length; i++) {
@@ -919,6 +887,15 @@ export function validateDialogueDefinition(
   } else {
     const nodes = v.nodes as Record<string, unknown>;
     const nodeIds = new Set(Object.keys(nodes));
+    const declaredSpeakers = new Set<string>(
+      Array.isArray(v.speakers)
+        ? (v.speakers as unknown[]).filter((s): s is string => typeof s === 'string')
+        : [],
+    );
+    const declaredSpeakersLower = new Set<string>(
+      [...declaredSpeakers].map((s) => s.toLowerCase()),
+    );
+    const speakersUseDisplayNames = [...declaredSpeakers].some((s) => /[A-Z\s]/.test(s));
 
     // Verify entryNodeId exists
     if (typeof v.entryNodeId === 'string' && !nodeIds.has(v.entryNodeId)) {
@@ -934,6 +911,29 @@ export function validateDialogueDefinition(
       const nc = checker(np);
       reqStr(nc, node, 'id');
       optStr(nc, node, 'speaker');
+
+      // Advisory for undeclared node.speaker (F-fa0a3d9c):
+      // Dialogue packs conventionally put entity IDs in dialogue.speakers and
+      // capitalized display names in node.speaker (e.g. 'npc-quartermaster' vs
+      // 'Quartermaster'). Warn when dialogue.speakers is empty or when node.speaker
+      // looks like an entity id (or speakers itself uses display names) and is undeclared.
+      if (typeof node.speaker === 'string' && node.speaker.length > 0) {
+        if (declaredSpeakers.size === 0) {
+          advisories.push({
+            path: `${np}.speaker`,
+            message: `speaker "${sanitizeDiagnosticText(node.speaker)}" is set on node "${sanitizeDiagnosticText(nodeId)}" while dialogue.speakers is empty — declare participating speaker ids in dialogue.speakers`,
+          });
+        } else if (
+          !declaredSpeakers.has(node.speaker) &&
+          !declaredSpeakersLower.has(node.speaker.toLowerCase()) &&
+          (speakersUseDisplayNames || /^[a-z0-9][a-z0-9_-]*$/.test(node.speaker))
+        ) {
+          advisories.push({
+            path: `${np}.speaker`,
+            message: `speaker "${sanitizeDiagnosticText(node.speaker)}" is not declared in dialogue.speakers — add it to dialogue.speakers or fix the speaker id`,
+          });
+        }
+      }
 
       // text can be string or TextBlock[]
       if (typeof node.text !== 'string' && !Array.isArray(node.text)) {
@@ -952,6 +952,7 @@ export function validateDialogueDefinition(
         if (!Array.isArray(node.choices)) {
           nc.errors.push({ path: `${np}.choices`, message: 'must be an array' });
         } else {
+          const seenChoiceIds = new Set<string>();
           for (let i = 0; i < (node.choices as unknown[]).length; i++) {
             const ch = (node.choices as unknown[])[i];
             const cp = `${np}.choices[${i}]`;
@@ -960,6 +961,16 @@ export function validateDialogueDefinition(
             } else {
               const cc = checker(cp);
               reqStr(cc, ch, 'id');
+              if (typeof ch.id === 'string' && ch.id.length > 0) {
+                if (seenChoiceIds.has(ch.id)) {
+                  const safeChoiceId = sanitizeDiagnosticText(ch.id);
+                  cc.errors.push({
+                    path: `${cp}.id`,
+                    message: `duplicate choice id "${safeChoiceId}" within node "${sanitizeDiagnosticText(nodeId)}" — choice ids within a node must be unique; rename one of the copies`,
+                  });
+                }
+                seenChoiceIds.add(ch.id);
+              }
               reqStr(cc, ch, 'text');
               reqStr(cc, ch, 'nextNodeId');
               if (typeof ch.nextNodeId === 'string' && !nodeIds.has(ch.nextNodeId)) {
@@ -1058,6 +1069,9 @@ export function validateProgressionTreeDefinition(v: unknown, path = 'Progressio
         reqStr(nc, n, 'name');
         optStr(nc, n, 'description');
         reqNum(nc, n, 'cost');
+        if (typeof n.cost === 'number' && Number.isFinite(n.cost) && n.cost < 0) {
+          nc.errors.push({ path: `${np}.cost`, message: 'must be a non-negative number' });
+        }
         const validReqs: string[] = [];
         if (n.requires !== undefined) {
           if (!Array.isArray(n.requires)) {
@@ -1221,11 +1235,16 @@ function checkDuplicateIds(
   items: unknown[],
 ): void {
   const seen = new Set<string>();
-  for (const item of items) {
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
     if (!isObj(item)) continue;
     if (typeof item.id === 'string') {
       if (seen.has(item.id)) {
-        errors.push({ path: collectionPath, message: `duplicate ${kind} id "${item.id}"` });
+        const safeId = sanitizeDiagnosticText(item.id);
+        errors.push({
+          path: `${collectionPath}[${i}](${safeId}).id`,
+          message: `duplicate ${kind} id "${safeId}" — ${kind} ids must be unique; rename one of the copies`,
+        });
       }
       seen.add(item.id);
     }
@@ -1389,7 +1408,7 @@ export function validateAbilityPack(
               message: `references unknown resource "${cost.resourceId}" (not in ruleset or implicit)`,
             });
           }
-          if (typeof cost.amount === 'number') abCost += cost.amount;
+          if (typeof cost.amount === 'number' && Number.isFinite(cost.amount)) abCost += cost.amount;
         }
       }
     }
@@ -1443,15 +1462,15 @@ export function validateAbilityPack(
           statusTagCounts.set(params.statusId, (statusTagCounts.get(params.statusId) ?? 0) + 1);
         }
 
-        // Track damage
-        if (effect.type === 'damage' && typeof params.amount === 'number') {
+        // Track damage (guard finite numbers so invalid NaN/Infinity never poisons pack advisories; F-fa0a3d9c)
+        if (effect.type === 'damage' && typeof params.amount === 'number' && Number.isFinite(params.amount)) {
           damageAmounts.push(params.amount);
         }
       }
     }
 
     // Per-ability advisory: zero-cost-zero-cooldown
-    const cooldown = typeof ab.cooldown === 'number' ? ab.cooldown : 0;
+    const cooldown = typeof ab.cooldown === 'number' && Number.isFinite(ab.cooldown) ? ab.cooldown : 0;
     if (abCost === 0 && cooldown === 0) {
       advisories.push({
         path: abPath,
@@ -1503,7 +1522,13 @@ export function validateAbilityPack(
         const abDamages: number[] = [];
         if (Array.isArray(ab.effects)) {
           for (const effect of (ab.effects as unknown[])) {
-            if (isObj(effect) && effect.type === 'damage' && isObj(effect.params) && typeof effect.params.amount === 'number') {
+            if (
+              isObj(effect) &&
+              effect.type === 'damage' &&
+              isObj(effect.params) &&
+              typeof effect.params.amount === 'number' &&
+              Number.isFinite(effect.params.amount)
+            ) {
               abDamages.push(effect.params.amount);
             }
           }

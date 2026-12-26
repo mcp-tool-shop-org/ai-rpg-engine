@@ -1,6 +1,6 @@
 # Chapter 57 — Composition Guide
 
-AI RPG Engine ships 10 starter worlds. They are **examples**, not templates. Each one demonstrates how to combine engine modules into a game with its own combat identity, resource economy, and narrative pressure.
+AI RPG Engine ships 12 starter worlds. They are **examples**, not templates. Each one demonstrates how to combine engine modules into a game with its own combat identity, resource economy, and narrative pressure.
 
 This chapter shows you how to build your own game by composing the same pieces the starters use.
 
@@ -38,7 +38,7 @@ const statMapping = { attack: 'might', precision: 'agility', resolve: 'will' };
 
 You can define stats beyond these three — exploration stats, social stats, crafting stats. The mapping only governs combat formulas.
 
-**Reference:** All 10 starter mappings are listed in the [Starter Decomposition Audit](../starter-decomposition-audit.md#cross-starter-matrix).
+**Reference:** The original 10 combat starter mappings are listed in the [Starter Decomposition Audit](../starter-decomposition-audit.md#cross-starter-matrix); `starter-merchant` (`tongue` / `ledger` / `standing`) and `starter-bounty-hunter` (`grip` / `nose` / `authority`) follow the same three-stat pattern.
 
 ---
 
@@ -354,6 +354,8 @@ Each starter demonstrates specific patterns. Here's what to borrow from each:
 | **Vampire** | Opposing dual resources (bloodlust vs humanity) |
 | **Gladiator** | Performance resource economy, 3-phase boss |
 | **Ronin** | Multiple protector roles, spiritual + social dual resources |
+| **Merchant** | Obligation clock, inverted combat economy (`liquidity` drains on combat), checkpoint event vocabulary |
+| **Bounty Hunter** | Three-state pursuit machine derived from heat + faction alert, warrant/infamy tension |
 
 To study a starter's wiring, read its `packages/starter-*/src/setup.ts`. The resource profile and `buildCombatStack` call (or equivalent manual wiring) are always in the first 100 lines.
 

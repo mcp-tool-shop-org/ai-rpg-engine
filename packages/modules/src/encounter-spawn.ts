@@ -556,6 +556,7 @@ export function createEncounterSpawn(config: EncounterSpawnConfig): EngineModule
           existing.lastCompactedEventId,
           dropped,
           event.id,
+          { event, log: world.eventLog },
         );
         if (!next.applied) return;
         existing.cursor = next.cursor;

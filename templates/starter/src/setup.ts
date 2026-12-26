@@ -39,7 +39,7 @@ function createTensionPressure(): EngineModule {
         version: '1.0.0',
         register(ctx) {
             ctx.events.on('combat.damage.applied', (event: ResolvedEvent, world: WorldState) => {
-                const p = world.entities['player'];
+                const p = world.entities[world.playerId ?? 'player'];
                 if (p && p.resources.tension !== undefined) {
                     p.resources.tension = Math.min(100, (p.resources.tension ?? 0) + 5);
                 }

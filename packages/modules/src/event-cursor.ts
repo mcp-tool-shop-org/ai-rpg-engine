@@ -12,15 +12,64 @@
 
 import type { ResolvedEvent } from '@ai-rpg-engine/core';
 
-const SYNTHETIC_COMPACT_RE = /^tick:(.+):idx:(\d+):drop:(.+)$/;
+/**
+ * Matches both current synthetic watermarks (`tick:<t>:idx:<i>:drop:<d>:prev:<p>:fp:<f>`)
+ * and legacy watermarks (`tick:<t>:idx:<i>:drop:<d>`) for persisted save compatibility.
+ */
+const SYNTHETIC_COMPACT_RE = /^tick:([^:]+):idx:(\d+):drop:([^:]+)(?::prev:([^:]+):fp:([^:]+))?$/;
 
-function compactionEventId(ev: ResolvedEvent, index: number): string {
+export type CompactionCursorContext = {
+  /** Full compaction event (used to compute a fallback watermark when `eventId` is absent). */
+  event?: ResolvedEvent;
+  /** Index of the compaction event in `log`, if already known. */
+  index?: number;
+  /** Event log containing the compaction event (for index resolution & boundary fingerprinting). */
+  log?: readonly ResolvedEvent[];
+};
+
+function fnv1aHex(input: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+function stablePayloadFingerprint(ev: ResolvedEvent): string {
+  const payload = ev.payload ?? {};
+  const keys = Object.keys(payload).sort();
+  const parts: string[] = [`a=${ev.actorId ?? ''}`];
+  for (const k of keys) {
+    const v = payload[k];
+    parts.push(`${k}=${typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v)}`);
+  }
+  return fnv1aHex(parts.join('|'));
+}
+
+function boundaryPrevFingerprint(log: readonly ResolvedEvent[] | undefined, index: number): string {
+  if (!log || index <= 0) return 'START';
+  const prev = log[index - 1];
+  if (!prev) return 'START';
+  if (typeof prev.id === 'string' && prev.id.length > 0) {
+    return `id_${fnv1aHex(prev.id)}`;
+  }
+  return `ev_${fnv1aHex(`${prev.type}@${prev.tick}|${stablePayloadFingerprint(prev)}`)}`;
+}
+
+function compactionEventId(
+  ev: ResolvedEvent,
+  index: number,
+  log?: readonly ResolvedEvent[],
+): string {
   if (typeof ev.id === 'string' && ev.id.length > 0) return ev.id;
   const dropped =
     typeof ev.payload?.droppedCount === 'number' && ev.payload.droppedCount > 0
       ? ev.payload.droppedCount
       : 0;
-  return `tick:${ev.tick}:idx:${index}:drop:${dropped}`;
+  const prevFp = boundaryPrevFingerprint(log, index);
+  const selfFp = stablePayloadFingerprint(ev);
+  return `tick:${ev.tick}:idx:${index}:drop:${dropped}:prev:${prevFp}:fp:${selfFp}`;
 }
 
 function findWatermarkIndex(
@@ -30,13 +79,13 @@ function findWatermarkIndex(
 ): number {
   for (let i = newestIdx; i >= 0; i--) {
     const ev = log[i];
-    if (ev?.type === 'event.log.compacted' && compactionEventId(ev, i) === lastCompactedEventId) {
+    if (ev?.type === 'event.log.compacted' && compactionEventId(ev, i, log) === lastCompactedEventId) {
       return i;
     }
   }
   const match = SYNTHETIC_COMPACT_RE.exec(lastCompactedEventId);
   if (!match) return -1;
-  const [, tickStr, idxStr, dropStr] = match;
+  const [, tickStr, idxStr, dropStr, prevFp, selfFp] = match;
   const origIdx = Number(idxStr);
   for (let i = Math.min(newestIdx, origIdx - 1); i >= 0; i--) {
     const ev = log[i];
@@ -46,9 +95,12 @@ function findWatermarkIndex(
       typeof ev.payload?.droppedCount === 'number' && ev.payload.droppedCount > 0
         ? ev.payload.droppedCount
         : 0;
-    if (String(ev.tick) === tickStr && String(dropped) === dropStr) {
-      return i;
+    if (String(ev.tick) !== tickStr || String(dropped) !== dropStr) continue;
+    if (selfFp !== undefined && stablePayloadFingerprint(ev) !== selfFp) continue;
+    if (prevFp !== undefined && prevFp !== 'START' && i > 0 && boundaryPrevFingerprint(log, i) !== prevFp) {
+      continue;
     }
+    return i;
   }
   return -1;
 }
@@ -58,31 +110,80 @@ export function latestCompactedEventId(log: readonly ResolvedEvent[]): string | 
   for (let i = log.length - 1; i >= 0; i--) {
     const ev = log[i];
     if (ev?.type === 'event.log.compacted') {
-      return compactionEventId(ev, i);
+      return compactionEventId(ev, i, log);
     }
   }
   return undefined;
 }
 
+function resolveLiveWatermark(
+  droppedCount: number,
+  eventId?: string,
+  context?: CompactionCursorContext,
+): string | undefined {
+  if (typeof eventId === 'string' && eventId.length > 0) return eventId;
+  const ev = context?.event;
+  if (!ev) return undefined;
+  if (typeof ev.id === 'string' && ev.id.length > 0) return ev.id;
+
+  const log = context?.log;
+  let index = context?.index;
+  if (typeof index !== 'number' || !Number.isInteger(index) || index < 0) {
+    if (log) {
+      index = -1;
+      for (let i = log.length - 1; i >= 0; i--) {
+        if (log[i] === ev) {
+          index = i;
+          break;
+        }
+      }
+      if (index === -1) {
+        for (let i = log.length - 1; i >= 0; i--) {
+          const candidate = log[i];
+          if (
+            candidate?.type === 'event.log.compacted' &&
+            candidate.tick === ev.tick &&
+            candidate.payload?.droppedCount === droppedCount &&
+            !(typeof candidate.id === 'string' && candidate.id.length > 0)
+          ) {
+            index = i;
+            break;
+          }
+        }
+      }
+      if (index === -1) index = log.length;
+    } else {
+      index = 0;
+    }
+  }
+  return compactionEventId(ev, index, log);
+}
+
 /**
  * Apply one live `event.log.compacted` event to a cursor state, idempotently
- * skipping if `eventId` matches `lastCompactedEventId`.
+ * skipping if the resolved event watermark matches `lastCompactedEventId`.
+ *
+ * Live listeners should pass `{ event, log: world.eventLog }` in `context` so
+ * id-less compaction events record the exact same boundary-disambiguated
+ * watermark that `syncCursorWithCompactions` computes (F-0ea3776a / F-9841f721).
  */
 export function applyCompactionToCursor(
   cursor: number,
   lastCompactedEventId: string | undefined,
   droppedCount: number,
   eventId?: string,
+  context?: CompactionCursorContext,
 ): { cursor: number; lastCompactedEventId?: string; applied: boolean } {
   if (droppedCount <= 0) {
     return { cursor, lastCompactedEventId, applied: false };
   }
-  if (eventId && lastCompactedEventId === eventId) {
+  const watermark = resolveLiveWatermark(droppedCount, eventId, context);
+  if (watermark && lastCompactedEventId === watermark) {
     return { cursor, lastCompactedEventId, applied: false };
   }
   return {
     cursor: Math.max(0, cursor - droppedCount),
-    lastCompactedEventId: eventId && eventId.length > 0 ? eventId : lastCompactedEventId,
+    lastCompactedEventId: watermark ?? lastCompactedEventId,
     applied: true,
   };
 }
@@ -112,7 +213,7 @@ export function syncCursorWithCompactions(
     const ev = log[i];
     if (ev?.type === 'event.log.compacted') {
       newestIdx = i;
-      newestId = compactionEventId(ev, i);
+      newestId = compactionEventId(ev, i, log);
       break;
     }
   }
@@ -162,7 +263,7 @@ export function syncCursorWithCompactions(
       ev.payload.droppedCount > 0
     ) {
       unappliedDropped += ev.payload.droppedCount;
-      appliedNewestId = compactionEventId(ev, i);
+      appliedNewestId = compactionEventId(ev, i, log);
     }
   }
 

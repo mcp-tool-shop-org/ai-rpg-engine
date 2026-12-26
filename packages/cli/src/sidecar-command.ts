@@ -11,7 +11,6 @@
 // above the engine — `runWorldTick` is a per-round function the CLI drives, not
 // a verb, which v3.6 learned by shipping a probe that could never have seen it.
 
-import * as fs from 'node:fs';
 import { startStdioServer, startSocketServer, type PackIntakeSummary } from '@ai-rpg-engine/sidecar';
 import {
   applyContentPack,
@@ -26,8 +25,10 @@ import {
   emitZoneEnteredForPlacement,
 } from '@ai-rpg-engine/modules';
 import type { WorldState } from '@ai-rpg-engine/core';
+import { applyGlyphPunctuation, glyphsFor } from '@ai-rpg-engine/terminal-ui';
 import { allPacks } from './packs.js';
 import { runHostileRound } from './bin.js';
+import { MANIFEST_MAX_BYTES, readBoundedRegularFileSync } from './bounded-read.js';
 import { ENGINE_VERSION } from './engine-version.js';
 import { loadExternalPack, PackLoadError, type LoadedPack } from './external-pack.js';
 
@@ -119,7 +120,8 @@ function printSidecarHelp(error: (msg: string) => void): void {
   error(
     'Usage: ai-rpg-engine sidecar <pack-id|path> [--seed <n>] [--listen <port>] [--host <addr>] [--allow-remote]'
     + ' [--content <pack.json>] [--start <zone-id>] [--manifest <manifest.json>]'
-    + ' [--unresolved-ai-profile fail|warn]',
+    + ' [--unresolved-ai-profile fail|warn] [--shock <districtId>:<metric>:<delta>@<round>]'
+    + ' [--ascii|--plain]',
   );
   error('');
   error('Runs the simulation as a JSON-RPC server. One authoritative sim, N rendering');
@@ -176,6 +178,13 @@ function printSidecarHelp(error: (msg: string) => void): void {
   error('                   host\'s opening zone with no path to the authored world.');
   error('                   Required when --content applied at least one zone.');
   error('');
+  error('SCENARIO & OUTPUT');
+  error('  --shock <districtId>:<metric>:<delta>@<round>');
+  error('                   Apply a host-side district metric delta before the given round');
+  error('                   (round >= 1, e.g. dockward:stability:-25@2).');
+  error('  --ascii, --plain Emit 7-bit ASCII glyphs in diagnostics (also ASCII_ONLY=1 or TERM=dumb).');
+  error('  --help, -h       Show this help.');
+  error('');
   error('One client at a time under --listen. Two clients would interleave in socket');
   error('arrival order, which is not deterministic, and determinism through the wire is');
   error('the property this server exists to preserve. A second connection is refused');
@@ -196,8 +205,6 @@ function printSidecarHelp(error: (msg: string) => void): void {
  * and `replay --pack` do (F-dda90fe8).
  */
 export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps): Promise<number | null> {
-  const error = (msg: string) => deps.error(sanitizeDiagnosticText(msg, 1024));
-
   // Every flag that takes a VALUE, so boolean/unknown/positional scans can skip those values.
   // Space form (`--flag value`) AND equals form (`--flag=value`) — `run` already
   // accepts `--seed=<n>` and `replay` already accepts `--checkpoint=<selector>`.
@@ -212,21 +219,39 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
   const unresolvedAiProfile = readFlag(args, '--unresolved-ai-profile');
   // Scan left-to-right so every occurrence of any flag in SIDECAR_VALUE_FLAGS
   // records its space-form value slot — duplicate flags cannot leak a value
-  // token into boolean/unknown/positional scans (F-f7334bec).
+  // token into boolean/unknown/positional scans (F-f7334bec) and are rejected
+  // explicitly below (F-ad97e4e8).
   const valueIndices = new Set<number>();
+  const seenValueFlags = new Set<string>();
+  let duplicateFlag: string | undefined;
   for (let i = 0; i < args.length; i++) {
     if (valueIndices.has(i)) continue;
-    if (SIDECAR_VALUE_FLAGS.has(args[i]) && i + 1 < args.length) {
-      const next = args[i + 1];
-      const eqIdx = next.indexOf('=');
-      const nextFlag = eqIdx >= 0 ? next.slice(0, eqIdx) : next;
-      if (!SIDECAR_VALUE_FLAGS.has(nextFlag)) {
-        valueIndices.add(i + 1);
+    const arg = args[i];
+    const eqIdx = arg.indexOf('=');
+    const flagName = eqIdx >= 0 ? arg.slice(0, eqIdx) : arg;
+    if (SIDECAR_VALUE_FLAGS.has(flagName)) {
+      if (seenValueFlags.has(flagName) && duplicateFlag === undefined) {
+        duplicateFlag = flagName;
+      }
+      seenValueFlags.add(flagName);
+      if (eqIdx < 0 && i + 1 < args.length) {
+        const next = args[i + 1];
+        const nextEqIdx = next.indexOf('=');
+        const nextFlag = nextEqIdx >= 0 ? next.slice(0, nextEqIdx) : next;
+        if (!SIDECAR_VALUE_FLAGS.has(nextFlag)) {
+          valueIndices.add(i + 1);
+        }
       }
     }
   }
   const hasBooleanFlag = (flag: string): boolean =>
     args.some((arg, i) => !valueIndices.has(i) && arg === flag);
+
+  const forceAscii = hasBooleanFlag('--ascii') || hasBooleanFlag('--plain');
+  const glyphOpts = forceAscii ? { ascii: true } : undefined;
+  const g = glyphsFor(glyphOpts);
+  const error = (msg: string) =>
+    deps.error(applyGlyphPunctuation(sanitizeDiagnosticText(msg, 1024), glyphOpts));
 
   if (hasBooleanFlag('--help') || hasBooleanFlag('-h')) {
     printSidecarHelp(error);
@@ -234,8 +259,6 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
   }
 
   const allowRemote = hasBooleanFlag('--allow-remote');
-  void hasBooleanFlag('--ascii');
-  void hasBooleanFlag('--plain');
 
   // Reject unknown flags before inspecting positionals or loading any external module.
   for (let i = 0; i < args.length; i++) {
@@ -246,8 +269,14 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
     const eqIdx = arg.indexOf('=');
     const flagName = eqIdx >= 0 ? arg.slice(0, eqIdx) : arg;
     if (SIDECAR_VALUE_FLAGS.has(flagName)) continue;
-    error(`✗ [SIDECAR_UNKNOWN_FLAG] Unknown flag "${arg}".`);
+    error(`${g.errorMark} [SIDECAR_UNKNOWN_FLAG] Unknown flag "${arg}".`);
     printSidecarHelp(error);
+    return 1;
+  }
+
+  if (duplicateFlag !== undefined) {
+    error(`${g.errorMark} [SIDECAR_DUPLICATE_FLAG] Duplicate flag "${duplicateFlag}".`);
+    error(`  Hint: pass ${duplicateFlag} at most once.`);
     return 1;
   }
 
@@ -260,12 +289,12 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
   const packId = positionals[0];
 
   if (!packId) {
-    error('✗ [SIDECAR_PACK_MISSING] Missing <pack-id|path>.');
+    error(`${g.errorMark} [SIDECAR_PACK_MISSING] Missing <pack-id|path>.`);
     printSidecarHelp(error);
     return 1;
   }
   if (positionals.length > 1) {
-    error(`✗ [SIDECAR_UNEXPECTED_ARG] Unexpected extra argument "${positionals[1]}".`);
+    error(`${g.errorMark} [SIDECAR_UNEXPECTED_ARG] Unexpected extra argument "${positionals[1]}".`);
     printSidecarHelp(error);
     return 1;
   }
@@ -277,7 +306,7 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
   let seedValue: number | undefined;
   if (seed.present) {
     if (isMissingValue(seed) || seedRaw === undefined || !/^\d+$/.test(seedRaw) || Number(seedRaw) > MAX_SEED) {
-      error(`✗ [SIDECAR_INVALID_SEED] --seed must be a whole-token decimal integer (0-${MAX_SEED}), got "${seedRaw ?? '(missing)'}".`);
+      error(`${g.errorMark} [SIDECAR_INVALID_SEED] --seed must be a whole-token decimal integer (0-${MAX_SEED}), got "${seedRaw ?? '(missing)'}".`);
       error(`  Hint: pass --seed <n> or --seed=<n>, matching run (e.g. --seed 482913 or --seed=482913).`);
       return 1;
     }
@@ -287,14 +316,14 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
   let port: number | undefined;
   if (listen.present) {
     if (isMissingValue(listen)) {
-      error('✗ [SIDECAR_LISTEN_MISSING_PORT] --listen requires a port (use 0 for an ephemeral one).');
+      error(`${g.errorMark} [SIDECAR_LISTEN_MISSING_PORT] --listen requires a port (use 0 for an ephemeral one).`);
       error('  Hint: pass --listen <port> or --listen=<port>.');
       return 1;
     }
     // Whole-token digits only — Number('1e3') is 1000 and would silently bind
     // a different port than the spelling the operator typed (F-3d3c8eb5).
     if (listenRaw === undefined || !/^\d+$/.test(listenRaw) || Number(listenRaw) > 65535) {
-      error(`✗ [SIDECAR_INVALID_PORT] --listen must be a whole-token decimal port in 0..65535, got "${listenRaw}".`);
+      error(`${g.errorMark} [SIDECAR_INVALID_PORT] --listen must be a whole-token decimal port in 0..65535, got "${listenRaw}".`);
       error('  Hint: pass --listen <port> or --listen=<port> (use 0 for an ephemeral port).');
       return 1;
     }
@@ -302,26 +331,26 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
   }
 
   if (host.present && (isMissingValue(host) || trimmedHost === '')) {
-    error('✗ [SIDECAR_HOST_MISSING] --host requires a non-empty host address.');
+    error(`${g.errorMark} [SIDECAR_HOST_MISSING] --host requires a non-empty host address.`);
     error('  Hint: pass --host <addr> or --host=<addr> (e.g. --host 127.0.0.1).');
     return 1;
   }
 
   if (hostRaw !== undefined && port === undefined) {
-    error('✗ [SIDECAR_HOST_WITHOUT_LISTEN] --host only applies to --listen; the stdio transport has no address.');
+    error(`${g.errorMark} [SIDECAR_HOST_WITHOUT_LISTEN] --host only applies to --listen; the stdio transport has no address.`);
     return 1;
   }
 
   if (hostRaw !== undefined && !isLoopbackHost(hostRaw)) {
     if (!allowRemote) {
       error(
-        `✗ [SIDECAR_REMOTE_HOST_REFUSED] Refusing to bind unauthenticated sidecar to non-loopback host "${hostRaw}" without --allow-remote.`,
+        `${g.errorMark} [SIDECAR_REMOTE_HOST_REFUSED] Refusing to bind unauthenticated sidecar to non-loopback host "${hostRaw}" without --allow-remote.`,
       );
       error('  Hint: bind to 127.0.0.1 / ::1 / localhost, or pass --allow-remote to accept remote simulation commands.');
       return 1;
     }
     error(
-      `⚠ [sidecar] WARNING: binding unauthenticated JSON-RPC sidecar to non-loopback host "${hostRaw}" (--allow-remote). Remote hosts can execute simulation commands.`,
+      `${g.warningMark} [sidecar] WARNING: binding unauthenticated JSON-RPC sidecar to non-loopback host "${hostRaw}" (--allow-remote). Remote hosts can execute simulation commands.`,
     );
   }
 
@@ -330,7 +359,7 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
     const rawPolicy = unresolvedAiProfile.raw;
     if (isMissingValue(unresolvedAiProfile) || (rawPolicy !== 'fail' && rawPolicy !== 'warn')) {
       error(
-        `✗ [SIDECAR_INVALID_UNRESOLVED_AI_PROFILE] --unresolved-ai-profile must be "fail" or "warn", got "${rawPolicy ?? '(missing)'}".`,
+        `${g.errorMark} [SIDECAR_INVALID_UNRESOLVED_AI_PROFILE] --unresolved-ai-profile must be "fail" or "warn", got "${rawPolicy ?? '(missing)'}".`,
       );
       error('  Hint: pass --unresolved-ai-profile fail (default) or --unresolved-ai-profile warn.');
       error('');
@@ -342,18 +371,18 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
 
   // Validate --content / --manifest / --start / --shock flag syntax BEFORE importing external packs.
   if (content.present && isMissingValue(content)) {
-    error('✗ [SIDECAR_CONTENT_MISSING_PATH] --content requires a path to an exported content pack.');
+    error(`${g.errorMark} [SIDECAR_CONTENT_MISSING_PATH] --content requires a path to an exported content pack.`);
     return 1;
   }
 
   if (content.present && manifest.present && (isMissingValue(manifest) || (manifest.raw?.startsWith('-') ?? false))) {
-    error('✗ [SIDECAR_MANIFEST_MISSING_PATH] --manifest needs a path.');
+    error(`${g.errorMark} [SIDECAR_MANIFEST_MISSING_PATH] --manifest needs a path.`);
     error('  Hint: ai-rpg-engine sidecar <pack-id> --content ./content-pack.json --manifest ./manifest.json --start <zone-id>');
     return 1;
   }
 
   if (isMissingValue(start)) {
-    error('✗ [SIDECAR_START_MISSING_ZONE] --start requires a zone id.');
+    error(`${g.errorMark} [SIDECAR_START_MISSING_ZONE] --start requires a zone id.`);
     return 1;
   }
 
@@ -361,18 +390,18 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
   if (shock.present) {
     const spec = shock.raw;
     if (spec === undefined || spec === '') {
-      error('✗ [SIDECAR_SHOCK_MISSING_SPEC] --shock requires <districtId>:<metric>:<delta>@<round>.');
+      error(`${g.errorMark} [SIDECAR_SHOCK_MISSING_SPEC] --shock requires <districtId>:<metric>:<delta>@<round>.`);
       return 1;
     }
     const m = /^([\w-]+):([\w-]+):(-?\d+)@(\d+)$/.exec(spec);
     if (!m) {
-      error(`✗ [SIDECAR_SHOCK_MALFORMED] could not parse "${spec}".`);
+      error(`${g.errorMark} [SIDECAR_SHOCK_MALFORMED] could not parse "${spec}".`);
       error('  Expected <districtId>:<metric>:<delta>@<round>, e.g. dockward:stability:-25@2');
       return 1;
     }
     cue = { districtId: m[1], metric: m[2], delta: Number(m[3]), round: Number(m[4]) };
     if (cue.round < 1) {
-      error('✗ [SIDECAR_SHOCK_BAD_ROUND] the round must be 1 or greater.');
+      error(`${g.errorMark} [SIDECAR_SHOCK_BAD_ROUND] the round must be 1 or greater.`);
       return 1;
     }
   }
@@ -382,7 +411,7 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
   let pack: LoadedPack | undefined = allPacks.find((p) => p.meta.id === packId);
   if (!pack) {
     if (!looksLikePath(packId)) {
-      error(`✗ [SIDECAR_PACK_UNKNOWN] No pack "${packId}".`);
+      error(`${g.errorMark} [SIDECAR_PACK_UNKNOWN] No pack "${packId}".`);
       error(`  Available: ${allPacks.map((p) => p.meta.id).join(', ')}`);
       error('  Hint: pass a bundled id, or sidecar <path> (e.g. ./my-pack) for a scaffolded module.');
       return 1;
@@ -391,7 +420,7 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
       pack = await loadExternalPack(packId);
     } catch (err) {
       if (err instanceof PackLoadError) {
-        error(`✗ [SIDECAR_PACK_UNKNOWN] No pack "${packId}".`);
+        error(`${g.errorMark} [SIDECAR_PACK_UNKNOWN] No pack "${packId}".`);
         error(`  Hint: sidecar <path> loads a scaffolded module the same way run [path] / replay --pack do.`);
         error(`  ${err.message}`);
         error(`  Hint: ${err.hint}`);
@@ -430,7 +459,7 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
   if (contentRaw !== undefined) {
     const load = loadContentFromFile(contentRaw);
     if (!load.ok) {
-      error(`✗ [SIDECAR_CONTENT_INVALID] ${load.summary}`);
+      error(`${g.errorMark} [SIDECAR_CONTENT_INVALID] ${load.summary}`);
       for (const e of load.errors) error(`  ${e.path}: ${e.message}`);
       return 1;
     }
@@ -447,22 +476,22 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
     // against reality is what kills C0's phantom nine and what lets a pack ship its own
     // module without being wrongly refused.
     if (!manifest.present) {
-      error('✗ [SIDECAR_MANIFEST_REQUIRED] --content requires --manifest <manifest.json>.');
+      error(`${g.errorMark} [SIDECAR_MANIFEST_REQUIRED] --content requires --manifest <manifest.json>.`);
       error('  Hint: the four-check load gate cannot verify engine-version, module-ids, or content-hash without the exporter\'s sibling manifest.');
       return 1;
     }
 
     let gateManifest: GateContext['manifest'];
     try {
-      const parsed: unknown = JSON.parse(fs.readFileSync(manifest.raw!, 'utf-8'));
+      const parsed: unknown = JSON.parse(readBoundedRegularFileSync(manifest.raw!, MANIFEST_MAX_BYTES));
       if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        error(`✗ [SIDECAR_MANIFEST_INVALID] "${manifest.raw}" is not a JSON object.`);
+        error(`${g.errorMark} [SIDECAR_MANIFEST_INVALID] "${manifest.raw}" is not a JSON object.`);
         return 1;
       }
       gateManifest = parsed as GateContext['manifest'];
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
-      error(`✗ [SIDECAR_MANIFEST_INVALID] could not read "${manifest.raw}": ${reason}`);
+      error(`${g.errorMark} [SIDECAR_MANIFEST_INVALID] could not read "${manifest.raw}": ${reason}`);
       error('  Hint: point --manifest at the manifest.json the exporter wrote next to the content pack.');
       return 1;
     }
@@ -478,7 +507,7 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
       },
     });
     if (!applied.ok) {
-      error('✗ [SIDECAR_CONTENT_REFUSED] the content pack was refused.');
+      error(`${g.errorMark} [SIDECAR_CONTENT_REFUSED] the content pack was refused.`);
       // The gate's `report` is the diff-style "expected / actual / what to do" C1
       // built, and it is where the offending KEY, VERSION or MODULE ID is actually
       // named. `errors[]` keeps only message+hint — the conversion drops `expected`
@@ -497,7 +526,7 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
       .join(' ');
     error(`[sidecar] applied ${contentRaw}${counts ? ` (${counts})` : ''}`);
     // Dropped fields, advisories, and warn-mode profile warnings are all announced on stderr.
-    for (const d of applied.dropped) error(`[sidecar] dropped ${d.path}: ${d.reason} — ${d.detail}`);
+    for (const d of applied.dropped) error(`[sidecar] dropped ${d.path}: ${d.reason} ${g.emDash} ${d.detail}`);
     for (const a of applied.advisories) error(`[sidecar] advisory ${a.path}: ${a.message}`);
     for (const w of applied.warnings) error(`[sidecar] warning [${w.code}] ${w.path}: ${w.message}`);
 
@@ -529,7 +558,7 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
         : null))
       .filter((id): id is string => id !== null);
     if ((applied.applied.zones ?? 0) > 0 && !start.present) {
-      error('✗ [SIDECAR_START_REQUIRED] --content applied authored zones but --start was not given.');
+      error(`${g.errorMark} [SIDECAR_START_REQUIRED] --content applied authored zones but --start was not given.`);
       error(`  Zones: ${authoredZoneIds.join(', ')}`);
       error('  Hint: pass --start <zone-id> so the player stands in the authored world (the graphs are not connected).');
       return 1;
@@ -554,13 +583,13 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
   if (start.present) {
     const zoneId = start.raw;
     if (zoneId === undefined || zoneId === '') {
-      error('✗ [SIDECAR_START_MISSING_ZONE] --start requires a zone id.');
+      error(`${g.errorMark} [SIDECAR_START_MISSING_ZONE] --start requires a zone id.`);
       return 1;
     }
     // Checked against the world AFTER intake, so a typo names the zones that exist
     // rather than putting the player nowhere and letting the first move fail.
     if (engine.world.zones[zoneId] === undefined) {
-      error(`✗ [SIDECAR_START_UNKNOWN_ZONE] no zone "${zoneId}" in the booted world.`);
+      error(`${g.errorMark} [SIDECAR_START_UNKNOWN_ZONE] no zone "${zoneId}" in the booted world.`);
       error(`  Zones: ${Object.keys(engine.world.zones).sort().join(', ')}`);
       return 1;
     }

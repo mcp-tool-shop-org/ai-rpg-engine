@@ -444,32 +444,59 @@ async function cancelBody(response: Response): Promise<void> {
   }
 }
 
+export type ReadBodyWithByteCapOptions = {
+  /**
+   * Allow responses omitting Content-Length (e.g., Transfer-Encoding: chunked)
+   * by streaming incrementally up to `byteCap`. Default: `false` (strict for
+   * untrusted web fetches).
+   */
+  allowMissingContentLength?: boolean;
+  /**
+   * Cancel `response.body` when rejecting before reading (missing, invalid, or
+   * oversized Content-Length, or invalid byteCap). Default: `true`.
+   */
+  cancelOnReject?: boolean;
+};
+
 /**
  * Stream `response` up to `byteCap` bytes. Refuse before any read when
- * Content-Length is missing/invalid or declares a size above the cap.
- * Fail closed if the stream overruns the declared length or the cap so a
- * lying header cannot force a multi-GB buffer. Never calls response.text().
+ * Content-Length is invalid or declares a size above the cap (and when missing,
+ * unless `options.allowMissingContentLength` is true). Fail closed if the
+ * stream overruns the declared length or the cap so a lying header cannot
+ * force a multi-GB buffer. Never calls response.text().
  */
-export async function readBodyWithByteCap(response: Response, byteCap: number): Promise<string> {
+export async function readBodyWithByteCap(
+  response: Response,
+  byteCap: number,
+  options?: ReadBodyWithByteCapOptions,
+): Promise<string> {
+  const allowMissing = options?.allowMissingContentLength === true;
+  const cancelOnReject = options?.cancelOnReject !== false;
   if (!Number.isFinite(byteCap) || byteCap <= 0) {
+    if (cancelOnReject) await cancelBody(response);
     throw new Error('byte cap is not a finite positive number');
   }
   const rawLen = response.headers.get('content-length');
+  let declared: number | undefined;
   if (rawLen === null || rawLen.trim() === '') {
-    // Do not touch response.body here: accessing/cancelling a pull-based
-    // mock stream can enqueue a chunk. Refuse before any read (F-04d727a9).
-    throw new Error('Content-Length missing; refusing unbounded body');
-  }
-  const declared = Number(rawLen);
-  if (!Number.isFinite(declared) || declared < 0) {
-    throw new Error('Content-Length invalid; refusing body');
-  }
-  if (declared > byteCap) {
-    throw new Error(`Response too large (${declared} bytes; cap ${byteCap})`);
-  }
-  if (declared === 0) {
-    await cancelBody(response);
-    return '';
+    if (!allowMissing) {
+      if (cancelOnReject) await cancelBody(response);
+      throw new Error('Content-Length missing; refusing unbounded body');
+    }
+  } else {
+    declared = Number(rawLen);
+    if (!Number.isFinite(declared) || declared < 0) {
+      if (cancelOnReject) await cancelBody(response);
+      throw new Error('Content-Length invalid; refusing body');
+    }
+    if (declared > byteCap) {
+      if (cancelOnReject) await cancelBody(response);
+      throw new Error(`Response too large (${declared} bytes; cap ${byteCap})`);
+    }
+    if (declared === 0) {
+      await cancelBody(response);
+      return '';
+    }
   }
 
   const body = response.body;
@@ -480,14 +507,18 @@ export async function readBodyWithByteCap(response: Response, byteCap: number): 
   const reader = body.getReader();
   const chunks: Uint8Array[] = [];
   let received = 0;
+  let completed = false;
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) break;
+      if (done) {
+        completed = true;
+        break;
+      }
       if (!value || value.byteLength === 0) continue;
       received += value.byteLength;
-      if (received > byteCap || received > declared) {
-        await reader.cancel();
+      if (received > byteCap || (declared !== undefined && received > declared)) {
+        await reader.cancel().catch(() => {});
         throw new Error('Response body exceeded Content-Length or byte cap');
       }
       chunks.push(value);
@@ -495,6 +526,11 @@ export async function readBodyWithByteCap(response: Response, byteCap: number): 
   } catch (err) {
     try { await reader.cancel(); } catch { /* already cancelled */ }
     throw err;
+  } finally {
+    if (!completed) {
+      try { await reader.cancel(); } catch { /* already cancelled */ }
+    }
+    try { reader.releaseLock(); } catch { /* already released */ }
   }
 
   const merged = new Uint8Array(received);
@@ -619,6 +655,7 @@ export async function webfetch(url: string, options?: WebfetchOptions): Promise<
       try {
         raw = await readBodyWithByteCap(response, byteCap);
       } catch (err) {
+        await cancelBody(response);
         const msg = err instanceof Error ? err.message : String(err);
         return failClosed(msg);
       }

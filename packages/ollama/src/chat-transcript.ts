@@ -2,9 +2,9 @@
 // Transcripts are line-delimited JSON (one message per line).
 // Chat engine calls save() after each exchange. Reads are on demand.
 
-import { writeFile, readFile, mkdir } from 'node:fs/promises';
+import { readFile, mkdir } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
-import { withinRootReal, resolveUnderRoot } from './apply-preview.js';
+import { withinRootReal, resolveUnderRoot, writeFileNoFollow } from './apply-preview.js';
 import type { ChatMessage, ChatTranscript } from './chat-types.js';
 
 /** Sandboxed save: success returns the path written, failure never writes. */
@@ -48,8 +48,9 @@ export async function saveTranscript(
   transcript: ChatTranscript,
   projectRoot?: string,
 ): Promise<TranscriptSaveResult> {
-  const resolved = resolveUnderRoot(path, projectRoot);
-  if (!(await withinRootReal(resolved, projectRoot))) {
+  const root = projectRoot ?? process.cwd();
+  const resolved = resolveUnderRoot(path, root);
+  if (!(await withinRootReal(resolved, root))) {
     return { ok: false, error: `Error: target path escapes project root (${resolved})` };
   }
 
@@ -71,7 +72,12 @@ export async function saveTranscript(
   }
 
   await mkdir(dirname(resolved), { recursive: true });
-  await writeFile(resolved, lines.join('\n') + '\n', 'utf-8');
+  try {
+    await writeFileNoFollow(resolved, lines.join('\n') + '\n', root, 'transcript');
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { ok: false, error: message };
+  }
   return { ok: true, path: resolved };
 }
 

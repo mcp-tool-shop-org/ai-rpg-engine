@@ -20,18 +20,36 @@
  *
  * Usage:
  *   node scripts/verify-isolated-consumer.mjs
+ *   node scripts/verify-isolated-consumer.mjs --offline
+ *   ISOLATED_CONSUMER_OFFLINE=1 node scripts/verify-isolated-consumer.mjs
+ *
+ * Offline/local toolchain: pass `--offline` or set `ISOLATED_CONSUMER_OFFLINE=1`
+ * to link local `typescript` and `@types/node` from this repo's `node_modules/`
+ * instead of fetching them from live npm.
  *
  * Exit 0 = consumer artifact is proven
  * Exit 1 = broken consumer experience
  */
 
 import { execSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, rmSync, mkdirSync, readFileSync, readdirSync, existsSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync, mkdirSync, readFileSync, readdirSync, existsSync, cpSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const OFFLINE_TOOLCHAIN =
+  process.argv.includes('--offline') || process.env.ISOLATED_CONSUMER_OFFLINE === '1';
+
+function extractTypesTarget(target) {
+  if (typeof target === 'string') return /\.d\.[cm]?ts$/.test(target) ? target : null;
+  if (target && typeof target === 'object' && !Array.isArray(target)) {
+    const runtimeKeys = ['import', 'default', 'require', 'node', 'browser'];
+    if (runtimeKeys.some((k) => k in target)) return null;
+    if (typeof target.types === 'string') return target.types;
+  }
+  return null;
+}
 
 /** Every publishable workspace — private packages are skipped. */
 function publishableWorkspaces() {
@@ -110,17 +128,28 @@ try {
 
   // Discover all starter packages and subpath exports dynamically from packed workspaces
   const starterPkgs = toPack
-    .filter((p) => p.name.startsWith('@ai-rpg-engine/starter-'))
+    .filter((p) => p.name.startsWith('@ai-rpg-engine/starter-') && p.name !== '@ai-rpg-engine/starter-template')
     .map((p) => p.name)
     .sort();
   const subpathChecks = [];
+  const typesSubpathChecks = [];
   for (const p of toPack) {
     const pkg = JSON.parse(readFileSync(join(ROOT, p.rel, 'package.json'), 'utf8'));
     if (!pkg.exports || typeof pkg.exports !== 'object') continue;
-    for (const key of Object.keys(pkg.exports)) {
-      if (key.startsWith('./') && key !== './package.json') {
-        subpathChecks.push({ name: p.name, subpath: key.slice(2), specifier: `${p.name}/${key.slice(2)}`, isJson: key.endsWith('.json') });
+    for (const [key, target] of Object.entries(pkg.exports)) {
+      if (!key.startsWith('./') || key === './package.json') continue;
+      // Wildcard subpath patterns (e.g. "./*") cannot be imported literally.
+      if (key.includes('*')) continue;
+      const typesOnlyTarget = extractTypesTarget(target);
+      if (typesOnlyTarget) {
+        typesSubpathChecks.push({
+          name: p.name,
+          subpath: key.slice(2),
+          target: typesOnlyTarget.replace(/^\.\//, ''),
+        });
+        continue;
       }
+      subpathChecks.push({ name: p.name, subpath: key.slice(2), specifier: `${p.name}/${key.slice(2)}`, isJson: key.endsWith('.json') });
     }
   }
 
@@ -135,8 +164,20 @@ try {
   // 4. Install from tarballs
   console.log('[3/6] Installing from tarballs...');
   const tarballs = readdirSync(tarballDir).filter(f => f.endsWith('.tgz')).map(f => join(tarballDir, f));
-  run(`npm install ${tarballs.map(t => `"${t}"`).join(' ')}`, { cwd: appDir, timeout: 300_000 });
-  run('npm install -D typescript@~5.7 @types/node', { cwd: appDir });
+  run(`npm install ${OFFLINE_TOOLCHAIN ? '--offline ' : ''}${tarballs.map(t => `"${t}"`).join(' ')}`, { cwd: appDir, timeout: 300_000 });
+  if (OFFLINE_TOOLCHAIN) {
+    const localTs = join(ROOT, 'node_modules', 'typescript');
+    const localNodeTypes = join(ROOT, 'node_modules', '@types', 'node');
+    if (!existsSync(localTs) || !existsSync(localNodeTypes)) {
+      console.error('Offline toolchain requested, but local typescript or @types/node is missing under node_modules/');
+      process.exit(1);
+    }
+    cpSync(localTs, join(appDir, 'node_modules', 'typescript'), { recursive: true });
+    mkdirSync(join(appDir, 'node_modules', '@types'), { recursive: true });
+    cpSync(localNodeTypes, join(appDir, 'node_modules', '@types', 'node'), { recursive: true });
+  } else {
+    run('npm install -D --prefer-offline typescript@~5.7 @types/node', { cwd: appDir });
+  }
   console.log('      Done — installed from artifacts');
 
   // 5. Write tsconfig + proof file
@@ -158,10 +199,10 @@ try {
   mkdirSync(join(appDir, 'src'));
 
   const starterImports = starterPkgs
-    .map((name, i) => `import { createGame as createStarterGame_${i} } from '${name}';`)
+    .map((name, i) => `import { createGame as createStarterGame_${i}, pack as starterPack_${i}, toContentPack as starterToContentPack_${i} } from '${name}';`)
     .join('\n');
   const starterChecks = starterPkgs
-    .map((name, i) => `  { name: '${name}', createGame: createStarterGame_${i} },`)
+    .map((name, i) => `  { name: '${name}', createGame: createStarterGame_${i}, pack: starterPack_${i}, toContentPack: starterToContentPack_${i} },`)
     .join('\n');
   const jsSubpathChecks = subpathChecks
     .filter((s) => !s.isJson)
@@ -170,6 +211,9 @@ try {
   const jsonSubpathChecks = subpathChecks
     .filter((s) => s.isJson)
     .map((s) => `  { name: '${s.name}', subpath: '${s.subpath}' },`)
+    .join('\n');
+  const typesSubpathCheckLines = typesSubpathChecks
+    .map((s) => `  { name: '${s.name}', subpath: '${s.subpath}', target: '${s.target}' },`)
     .join('\n');
 
   writeFileSync(join(appDir, 'src', 'proof.ts'), `
@@ -333,7 +377,7 @@ if (!Array.isArray(ALL_METHODS) || ALL_METHODS.length === 0) {
   failures.push('sidecar ALL_METHODS missing from packed artifact');
 }
 
-const starters: Array<{ name: string; createGame: (seed?: number) => Engine }> = [
+const starters: Array<{ name: string; createGame: (seed?: number) => Engine; pack: unknown; toContentPack: () => unknown }> = [
 ${starterChecks}
 ];
 for (const s of starters) {
@@ -344,6 +388,17 @@ for (const s of starters) {
   const game = s.createGame(1);
   if (!game?.store?.state?.playerId) {
     failures.push(s.name + ' createGame(1) did not initialize playerId');
+  }
+  if (!s.pack || typeof s.pack !== 'object') {
+    failures.push(s.name + ' pack export missing or non-object in packed artifact');
+  }
+  if (typeof s.toContentPack !== 'function') {
+    failures.push(s.name + ' toContentPack export missing in packed artifact');
+  } else {
+    const builtPack = s.toContentPack();
+    if (!builtPack || typeof builtPack !== 'object') {
+      failures.push(s.name + ' toContentPack() did not return a pack object');
+    }
   }
 }
 
@@ -369,20 +424,31 @@ for (const s of jsonSubpaths) {
   }
 }
 
+const typesSubpaths: Array<{ name: string; subpath: string; target: string }> = [
+${typesSubpathCheckLines}
+];
+for (const s of typesSubpaths) {
+  const p = join(process.cwd(), 'node_modules', ...s.name.split('/'), s.target);
+  if (!existsSync(p)) {
+    failures.push('types-only subpath ' + s.name + '/' + s.subpath + ' target ' + s.target + ' missing from packed artifact');
+  }
+}
+
 if (failures.length > 0) {
   console.error('FAILED:', failures.join(', '));
   process.exit(1);
 }
-console.log('PASSED (' + starters.length + ' starters, ' + (jsSubpaths.length + jsonSubpaths.length) + ' subpaths)');
+console.log('PASSED (' + starters.length + ' starters, ' + (jsSubpaths.length + jsonSubpaths.length + typesSubpaths.length) + ' subpaths)');
 `);
 
   // 6. Compile (type-check)
   console.log('[5/6] Compiling and running Engine proof...');
-  run('npx tsc --noEmit', { cwd: appDir });
+  const tscBin = join(appDir, 'node_modules', 'typescript', 'bin', 'tsc');
+  run(`node "${tscBin}" --noEmit`, { cwd: appDir });
   console.log('      Type-check passed');
 
   // Build and run
-  run('npx tsc', { cwd: appDir });
+  run(`node "${tscBin}"`, { cwd: appDir });
   const output = run('node dist/proof.js', { cwd: appDir });
   if (!output.includes('PASSED')) {
     console.error('Proof did not output PASSED');

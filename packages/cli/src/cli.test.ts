@@ -1,9 +1,26 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { createRequire } from 'node:module';
+
+// Pin Unicode-capable TERM for e2e tests asserting default Unicode glyphs even
+// when the host runner invokes Vitest under TERM=dumb (mirrors renderer.test.ts).
+let origTerm: string | undefined;
+let origAscii: string | undefined;
+beforeAll(() => {
+  origTerm = process.env.TERM;
+  origAscii = process.env.ASCII_ONLY;
+  if (process.env.TERM === 'dumb') process.env.TERM = 'xterm-256color';
+  delete process.env.ASCII_ONLY;
+});
+afterAll(() => {
+  if (origTerm === undefined) delete process.env.TERM;
+  else process.env.TERM = origTerm;
+  if (origAscii === undefined) delete process.env.ASCII_ONLY;
+  else process.env.ASCII_ONLY = origAscii;
+});
 
 const require = createRequire(import.meta.url);
 const { version } = require('../package.json') as { version: string };

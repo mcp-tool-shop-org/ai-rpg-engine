@@ -6,8 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { applyConfirmed, withinRoot, withinRootReal, withinRootRealSync } from './apply-preview.js';
 import { resolveConfig } from './config.js';
-import { createClient } from './client.js';
-import { isAllowedUrl, pinnedHttpFetch } from './chat-webfetch.js';
+import { createClient, combineAbortSignals, formatModelsReport } from './client.js';
+import { isAllowedUrl, pinnedHttpFetch, readBodyWithByteCap } from './chat-webfetch.js';
+import { runCli, emit } from './cli.js';
 import { endSession, exportSession, loadSession, saveSession, createSession } from './session.js';
 import { resolveImportTarget } from './session-import.js';
 import { assembleContentPack } from './commands/emit-pack.js';
@@ -459,6 +460,337 @@ describe('external-io wave-6 regressions (ollama)', () => {
       await expect(endSession(root)).rejects.toThrow(/symlink|non-regular/i);
       expect(readFileSync(victim, 'utf-8')).toBe('UNTOUCHED');
       rmSync(activeLink, { force: true });
+    }
+  });
+});
+
+describe('external-io wave-9 regressions (ollama)', () => {
+  it('F-611a570d: supports chunked responses without Content-Length for listModels, version, and HTTP error bodies while rejecting invalid/oversized Content-Length', async () => {
+    const server = createServer((req, res) => {
+      if (req.url === '/api/tags') {
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Transfer-Encoding': 'chunked' });
+        res.write('{"models":[');
+        res.end('{"name":"qwen2.5-coder:latest"}]}');
+        return;
+      }
+      if (req.url === '/api/version') {
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Transfer-Encoding': 'chunked' });
+        res.write('{"ver');
+        res.end('sion":"0.9.5"}');
+        return;
+      }
+      if (req.url === '/api/generate') {
+        res.writeHead(404, { 'Content-Type': 'application/json', 'Transfer-Encoding': 'chunked' });
+        res.write('{"error":"model \\"missing-model\\" ');
+        res.end('not found, try pulling it first"}');
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as { port: number };
+    try {
+      const client = createClient(resolveConfig({
+        baseUrl: `http://127.0.0.1:${port}`,
+        model: 'missing-model',
+        maxAttempts: 1,
+      }));
+      const models = await client.listModels!();
+      expect(models.ok).toBe(true);
+      if (models.ok) expect(models.models.map((m) => m.name)).toEqual(['qwen2.5-coder:latest']);
+
+      const ver = await client.version!();
+      expect(ver.ok).toBe(true);
+      if (ver.ok) expect(ver.version).toBe('0.9.5');
+
+      const gen = await client.generate({ system: 's', prompt: 'p' });
+      expect(gen.ok).toBe(false);
+      if (!gen.ok) expect(gen.error).toContain('ollama pull missing-model');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+
+    // Streaming cap still enforced when Content-Length is missing
+    const oversizeStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(64).fill(65));
+        controller.close();
+      },
+    });
+    await expect(
+      readBodyWithByteCap(
+        { headers: new Headers(), body: oversizeStream } as unknown as Response,
+        32,
+        { allowMissingContentLength: true },
+      ),
+    ).rejects.toThrow(/exceeded/i);
+  });
+
+  it('F-dc5c9bdf: readBodyWithByteCap cancels response.body when rejecting missing, invalid, or oversized Content-Length', async () => {
+    for (const headers of [
+      new Headers(),
+      new Headers({ 'content-length': 'not-a-number' }),
+      new Headers({ 'content-length': '999999' }),
+    ]) {
+      const cancel = vi.fn().mockResolvedValue(undefined);
+      const fakeRes = { headers, body: { cancel } } as unknown as Response;
+      await expect(readBodyWithByteCap(fakeRes, 100)).rejects.toThrow();
+      expect(cancel).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('F-0de6c010 & F-612dd40c: writeFileNoFollow hardens exportSession, saveTranscript, /emit-pack, emit, and scaffoldAndCritique against symlinks and non-regular files', async () => {
+    const root = makeTemp();
+    await saveSession(root, createSession('wave9'));
+
+    // Non-regular target (directory) is refused on every platform without needing symlink privileges
+    const dirTarget = join(root, 'not-a-file');
+    mkdirSync(dirTarget);
+
+    await expect(exportSession(root, dirTarget)).rejects.toThrow(/symbolic link|non-regular/i);
+
+    const txRes = await saveTranscript(dirTarget, createTranscript('wave9'), root);
+    expect(txRes.ok).toBe(false);
+    if (!txRes.ok) expect(txRes.error).toMatch(/symbolic link|non-regular/i);
+
+    await expect(emit('payload', dirTarget, root)).rejects.toThrow(/symbolic link|non-regular/i);
+
+    const mockClient: OllamaTextClient = {
+      generate: async () => ({ ok: true, text: 'id: r1\nname: Room\n' }),
+      generateStream: async function* () { return { ok: true, text: 'id: r1\nname: Room\n' }; },
+      listModels: async () => ({ ok: true, models: [] }),
+      version: async () => ({ ok: true, version: '0.0.0' }),
+    };
+    const macroRes = await scaffoldAndCritique(mockClient, {
+      kind: 'room',
+      theme: 'crypt',
+      projectRoot: root,
+      scaffoldWritePath: 'not-a-file',
+    });
+    expect(macroRes.ok).toBe(false);
+
+    // /emit-pack in chat-shell also rejects non-regular targets cleanly
+    mkdirSync(join(root, 'rooms'), { recursive: true });
+    writeFileSync(join(root, 'rooms', 'r1.yaml'), 'id: r1\nname: Hall\n', 'utf-8');
+    const engine = createChatEngine({ client: mockClient, projectRoot: root });
+    const logs: string[] = [];
+    const logSpy = vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => {
+      logs.push(a.map(String).join(' '));
+    });
+    try {
+      await handleSlashCommand('/emit-pack not-a-file', engine, createTranscript('wave9'), root, false);
+    } finally {
+      logSpy.mockRestore();
+    }
+    expect(logs.join('\n')).toMatch(/symbolic link|non-regular/i);
+
+    // Also verify in-root symlink rejection when symlinks are permitted
+    const realInside = join(root, 'real.txt');
+    writeFileSync(realInside, 'KEEP', 'utf-8');
+    const symInside = join(root, 'link.txt');
+    if (trySymlink(realInside, symInside, 'file')) {
+      await expect(exportSession(root, symInside)).rejects.toThrow(/symbolic link|non-regular/i);
+      const symTx = await saveTranscript(symInside, createTranscript('wave9'), root);
+      expect(symTx.ok).toBe(false);
+      await expect(emit('OVERWRITE', symInside, root)).rejects.toThrow(/symbolic link|non-regular/i);
+      expect(readFileSync(realInside, 'utf-8')).toBe('KEEP');
+    }
+  });
+
+  it('F-a989dfd4: streamNdjsonBody cancels reader when caller exits generateStream early or done:true precedes EOF', async () => {
+    const realFetch = globalThis.fetch;
+    let cancelCount = 0;
+    const enc = new TextEncoder();
+    const makeStreamRes = () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/x-ndjson' }),
+      body: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(enc.encode(`${JSON.stringify({ response: 'first', done: false })}\n`));
+          controller.enqueue(enc.encode(`${JSON.stringify({ response: 'second', done: false })}\n`));
+          // Leave stream open (no close) to prove early break triggers cancel
+        },
+        cancel() {
+          cancelCount++;
+        },
+      }),
+    }) as unknown as Response;
+
+    globalThis.fetch = vi.fn(async () => makeStreamRes()) as unknown as typeof fetch;
+    try {
+      const client = createClient(resolveConfig({ maxAttempts: 1 }));
+      const stream = client.generateStream!({ system: 's', prompt: 'p' });
+      for await (const chunk of stream) {
+        expect(chunk.response).toBe('first');
+        break;
+      }
+      expect(cancelCount).toBe(1);
+
+      // Also verify done:true before EOF cancels reader
+      cancelCount = 0;
+      globalThis.fetch = vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'application/x-ndjson' }),
+        body: new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(enc.encode(`${JSON.stringify({ response: 'final', done: true })}\n`));
+            // Stream stays open after done:true
+          },
+          cancel() {
+            cancelCount++;
+          },
+        }),
+      }) as unknown as Response) as unknown as typeof fetch;
+      const gen = await client.generate({ system: 's', prompt: 'p' });
+      expect(gen.ok).toBe(true);
+      expect(cancelCount).toBe(1);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it('F-3b9eefa3: retry backoff wakes immediately on caller AbortSignal and listModels/version honor AbortSignal', async () => {
+    const realFetch = globalThis.fetch;
+    const fetchSpy = vi.fn(async () => {
+      throw new TypeError('fetch failed');
+    });
+    globalThis.fetch = fetchSpy as unknown as typeof fetch;
+    try {
+      const client = createClient(
+        resolveConfig({ maxAttempts: 3, retryDelayMs: 10_000 }),
+        { onRetry: () => {} },
+      );
+
+      const ctrl1 = new AbortController();
+      setTimeout(() => ctrl1.abort(), 30);
+      const t0 = Date.now();
+      const gen = await client.generate({ system: 's', prompt: 'p' }, { signal: ctrl1.signal });
+      const elapsed1 = Date.now() - t0;
+      expect(gen.ok).toBe(false);
+      if (!gen.ok) expect(gen.error).toMatch(/aborted/i);
+      expect(elapsed1).toBeLessThan(1000);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+      fetchSpy.mockClear();
+      const ctrl2 = new AbortController();
+      setTimeout(() => ctrl2.abort(), 30);
+      const t1 = Date.now();
+      const models = await client.listModels!({ signal: ctrl2.signal });
+      const elapsed2 = Date.now() - t1;
+      expect(models.ok).toBe(false);
+      if (!models.ok) expect(models.error).toMatch(/aborted/i);
+      expect(elapsed2).toBeLessThan(1000);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+      fetchSpy.mockClear();
+      const ctrl3 = new AbortController();
+      ctrl3.abort();
+      const ver = await client.version!({ signal: ctrl3.signal });
+      expect(ver.ok).toBe(false);
+      if (!ver.ok) expect(ver.error).toMatch(/aborted/i);
+      expect(fetchSpy).toHaveBeenCalledTimes(0);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it('F-a0f9ba87: combineAbortSignals fallback removes complementary abort listeners', async () => {
+    const origAny = (AbortSignal as unknown as { any?: unknown }).any;
+    Object.defineProperty(AbortSignal, 'any', { value: undefined, configurable: true, writable: true });
+    try {
+      const caller = new AbortController();
+      const addSpy = vi.spyOn(caller.signal, 'addEventListener');
+      const removeSpy = vi.spyOn(caller.signal, 'removeEventListener');
+
+      const combined = combineAbortSignals(20, caller.signal);
+      expect(addSpy).toHaveBeenCalledWith('abort', expect.any(Function), { once: true });
+      await new Promise((r) => setTimeout(r, 60));
+      expect(combined.aborted).toBe(true);
+      expect(removeSpy).toHaveBeenCalledWith('abort', expect.any(Function));
+    } finally {
+      Object.defineProperty(AbortSignal, 'any', { value: origAny, configurable: true, writable: true });
+    }
+  });
+
+  it('F-d790c6f9 & F-c9ce58be: ai models surfaces version() failure warning and unknown CLI commands exit non-zero', async () => {
+    const report = formatModelsReport({
+      configuredModel: 'qwen2.5-coder',
+      models: [{ name: 'qwen2.5-coder:latest' }],
+      versionError: 'HTTP 502: bad gateway',
+    });
+    expect(report).toContain('Warning: could not read Ollama version (HTTP 502: bad gateway)');
+
+    const realFetch = globalThis.fetch;
+    const realCwd = process.cwd();
+    const workDir = makeTemp();
+    process.chdir(workDir);
+    const logs: string[] = [];
+    const errs: string[] = [];
+    const logSpy = vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => {
+      logs.push(a.map(String).join(' '));
+    });
+    const errSpy = vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => {
+      errs.push(a.map(String).join(' '));
+    });
+
+    try {
+      // 1) `ai models` when /api/tags succeeds and /api/version fails
+      const enc = new TextEncoder();
+      globalThis.fetch = vi.fn(async (url: string | URL) => {
+        const s = String(url);
+        if (s.endsWith('/api/tags')) {
+          const body = JSON.stringify({ models: [{ name: 'qwen2.5-coder:latest' }] });
+          const bytes = enc.encode(body);
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({ 'content-length': String(bytes.byteLength) }),
+            body: new ReadableStream({ start(c) { c.enqueue(bytes); c.close(); } }),
+          } as unknown as Response;
+        }
+        const errBody = 'proxy blocked version';
+        const errBytes = enc.encode(errBody);
+        return {
+          ok: false,
+          status: 403,
+          headers: new Headers({ 'content-length': String(errBytes.byteLength) }),
+          body: new ReadableStream({ start(c) { c.enqueue(errBytes); c.close(); } }),
+        } as unknown as Response;
+      }) as unknown as typeof fetch;
+
+      process.exitCode = 0;
+      await runCli(['models']);
+      expect(process.exitCode).toBe(0);
+      expect(logs.join('\n')).toContain('Warning: could not read Ollama version');
+      expect(errs.join('\n')).toContain('Warning: could not read Ollama version');
+
+      // 2) Unknown CLI subcommand exits non-zero with UNKNOWN_COMMAND
+      logs.length = 0;
+      errs.length = 0;
+      process.exitCode = 0;
+      await runCli(['statis']);
+      expect(process.exitCode).toBe(1);
+      expect(errs.join('\n')).toContain('Error [UNKNOWN_COMMAND]');
+      expect(errs.join('\n')).toContain('statis');
+
+      // 3) Explicit help flags still print help and exit 0
+      for (const helpArgs of [[], ['help'], ['--help'], ['-h']]) {
+        logs.length = 0;
+        errs.length = 0;
+        process.exitCode = 0;
+        await runCli(helpArgs);
+        expect(process.exitCode).toBe(0);
+        expect(logs.join('\n')).toMatch(/usage|commands/i);
+      }
+    } finally {
+      process.exitCode = 0;
+      process.chdir(realCwd);
+      globalThis.fetch = realFetch;
+      logSpy.mockRestore();
+      errSpy.mockRestore();
     }
   });
 });

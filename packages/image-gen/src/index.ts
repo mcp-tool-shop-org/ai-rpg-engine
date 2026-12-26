@@ -10,6 +10,7 @@ export type {
   GenerationFailure,
   GenerationSuccess,
   GenerationOutcome,
+  AvailabilityCheck,
   ImageProvider,
   StylePreset,
 } from './types.js';

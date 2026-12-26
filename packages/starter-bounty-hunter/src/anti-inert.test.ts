@@ -203,6 +203,28 @@ describe('anti-inert: informant', () => {
     expect(res(engine, 'coin')).toBe(coin);
     expect(res(engine, 'infamy')).toBe(infamy);
   });
+
+  it('refuses a defeated mark without charging coin, infamy, or caching a stale word (F-2e3a6b9e)', () => {
+    const engine = boot();
+    engine.world.entities['nightman'].resources.hp = 0;
+    const coin = res(engine, 'coin');
+    const infamy = res(engine, 'infamy');
+    expect(rejection(submit(engine, 'informant', {}, ['nightman']))).toContain('already dead');
+    expect(res(engine, 'coin')).toBe(coin);
+    expect(res(engine, 'infamy')).toBe(infamy);
+    expect(getPursuitState(engine.world).words['nightman']).toBeUndefined();
+  });
+
+  it('refuses an unspawned wanted mark absent from world.entities without charging coin or caching stale text (F-2e3a6b9e)', () => {
+    const engine = boot();
+    delete engine.world.entities['nightman'];
+    const coin = res(engine, 'coin');
+    const infamy = res(engine, 'infamy');
+    expect(rejection(submit(engine, 'informant', {}, ['nightman']))).toContain('not been seen');
+    expect(res(engine, 'coin')).toBe(coin);
+    expect(res(engine, 'infamy')).toBe(infamy);
+    expect(getPursuitState(engine.world).words['nightman']).toBeUndefined();
+  });
 });
 
 describe('anti-inert: fence', () => {
@@ -248,6 +270,17 @@ describe('anti-inert: post-bounty', () => {
     const engine = boot();
     const warrant = res(engine, 'warrant');
     expect(rejection(submit(engine, 'post-bounty', {}, ['ghost-nobody']))).toContain('nobody knows');
+    expect(res(engine, 'warrant')).toBe(warrant);
+    expect(getPursuitState(engine.world).posted).toEqual([]);
+  });
+
+  it('refuses self-bounty without spending warrant or mutating posted (F-19ffdc09)', () => {
+    const engine = boot();
+    const warrant = res(engine, 'warrant');
+    const events = submit(engine, 'post-bounty', {}, [PLAYER]);
+    expect(rejection(events)).toContain('yourself');
+    const rejected = events.find((e) => e.type === 'action.rejected');
+    expect(String(rejected?.payload.hint)).toContain('your own name');
     expect(res(engine, 'warrant')).toBe(warrant);
     expect(getPursuitState(engine.world).posted).toEqual([]);
   });

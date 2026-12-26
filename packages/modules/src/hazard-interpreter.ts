@@ -811,6 +811,7 @@ export function rebaseTypedHazardCursor(
   world: WorldState,
   droppedCount: number,
   compactionEventId?: string,
+  compactionEvent?: ResolvedEvent,
 ): void {
   const existing = world.modules[HAZARD_STATE_KEY] as HazardStepState | undefined;
   if (!existing) return;
@@ -819,6 +820,7 @@ export function rebaseTypedHazardCursor(
     existing.lastCompactedEventId,
     droppedCount,
     compactionEventId,
+    compactionEvent ? { event: compactionEvent, log: world.eventLog } : { log: world.eventLog },
   );
   if (!next.applied) return;
   existing.cursor = next.cursor;

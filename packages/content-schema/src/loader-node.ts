@@ -35,6 +35,20 @@ export function loadContentFromFile(
   options: LoadFromFileOptions = {},
 ): LoadFromFileResult {
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_CONTENT_FILE_BYTES;
+  if (typeof maxBytes !== 'number' || !Number.isFinite(maxBytes) || maxBytes <= 0) {
+    return {
+      ok: false,
+      errors: [
+        {
+          path: 'options.maxBytes',
+          message: `options.maxBytes must be a positive finite number (got ${String(maxBytes)}) — pass a byte limit > 0 or omit maxBytes to use the default (${DEFAULT_MAX_CONTENT_FILE_BYTES})`,
+        },
+      ],
+      pack: {},
+      summary: `Content invalid (1 error): options.maxBytes must be a positive finite number (got ${String(maxBytes)}).`,
+      advisories: [],
+    };
+  }
 
   // Boundary 1: inspect metadata & read the file. Wrap fs calls so ENOENT/EACCES/EISDIR
   // and oversized / non-regular files surface as structured errors rather than raw throws.

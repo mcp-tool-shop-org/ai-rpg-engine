@@ -56,6 +56,19 @@ describe('loadJson / loadFile (F-2181892d)', () => {
     const pack = await loadFile(path);
     expect(pack.author).toBe('test');
   });
+
+  it('loadFile rejects non-regular files and files exceeding maxFileBytes (F-de374afd)', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'sp-auth-bounds-'));
+    await expect(loadFile(dir)).rejects.toThrow(/not a regular file/);
+
+    const path = join(dir, 'big-pack.json');
+    const json = JSON.stringify(validPack);
+    await writeFile(path, json, 'utf8');
+    await expect(loadFile(path, { maxFileBytes: 16 })).rejects.toThrow(/exceeds maximum size/);
+    // Succeeds when limit accommodates the file size
+    const pack = await loadFile(path, { maxFileBytes: Buffer.byteLength(json, 'utf8') });
+    expect(pack.name).toBe('medieval-tavern');
+  });
 });
 
 describe('scaffoldManifest (F-2181892d)', () => {

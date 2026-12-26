@@ -4,7 +4,8 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { basename, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ContentPack, GateContext } from '@ai-rpg-engine/content-schema';
-import { runLoadGate } from '@ai-rpg-engine/content-schema';
+import { runLoadGate, sanitizeDiagnosticText } from '@ai-rpg-engine/content-schema';
+import { getPack, unregisterPack } from './registry.js';
 import {
   VALID_DIFFICULTIES,
   VALID_GENRES,
@@ -33,6 +34,18 @@ import {
 
 export { packEntryFromModule, registerFromModule };
 
+const MAX_SPEC_DIAG_LEN = 256;
+
+function safeSpec(spec: unknown): string {
+  return sanitizeDiagnosticText(spec, MAX_SPEC_DIAG_LEN);
+}
+
+function safeReason(err: unknown): string {
+  return sanitizeDiagnosticText(err instanceof Error ? err.message : String(err), MAX_SPEC_DIAG_LEN);
+}
+
+let cachedDefaultEngineVersion: string | undefined;
+
 function readPackageVersion(): string {
   const pkgUrl = new URL('../package.json', import.meta.url);
   const parsed = JSON.parse(readFileSync(pkgUrl, 'utf8')) as { version?: unknown };
@@ -42,8 +55,12 @@ function readPackageVersion(): string {
   return parsed.version;
 }
 
-/** Default engine version used by the load gate when `options.gate` is omitted. */
-const DEFAULT_ENGINE_VERSION = readPackageVersion();
+/** Lazy-loaded default engine version used by the load gate when `options.gate.engineVersion` is omitted (F-80b2f811). */
+function getDefaultEngineVersion(): string {
+  if (cachedDefaultEngineVersion !== undefined) return cachedDefaultEngineVersion;
+  cachedDefaultEngineVersion = readPackageVersion();
+  return cachedDefaultEngineVersion;
+}
 
 /** Default package allowlist for `from.nodeResolution` (F-8c87b57f). */
 const DEFAULT_ALLOWED_PACKAGES: readonly string[] = ['@ai-rpg-engine/'];
@@ -105,14 +122,14 @@ function assertAllowedRoot(spec: string, filePath: string, allowedRoots: readonl
   if (!allowedRoots) return;
   if (allowedRoots.length === 0) {
     throw new Error(
-      `discoverInstalledPacks: specifier "${spec}" refused because allowedRoots is empty`,
+      `discoverInstalledPacks: specifier "${safeSpec(spec)}" refused because allowedRoots is empty`,
     );
   }
   const resolvedCandidate = canonicalizeIfExists(filePath);
   const ok = allowedRoots.some((root) => isInsideRoot(canonicalizeIfExists(root), resolvedCandidate));
   if (!ok) {
     throw new Error(
-      `discoverInstalledPacks: specifier "${spec}" resolves outside allowedRoots`,
+      `discoverInstalledPacks: specifier "${safeSpec(spec)}" resolves outside allowedRoots`,
     );
   }
 }
@@ -124,24 +141,24 @@ function validateNodeResolutionSpec(
   const schemeMatch = URL_SCHEME_RE.exec(spec);
   if (schemeMatch) {
     throw new Error(
-      `discoverInstalledPacks: nodeResolution specifier "${spec}" uses disallowed scheme "${schemeMatch[1]}:" — ` +
+      `discoverInstalledPacks: nodeResolution specifier "${safeSpec(spec)}" uses disallowed scheme "${sanitizeDiagnosticText(schemeMatch[1])}:" — ` +
         'pass bare package names only (e.g. "@ai-rpg-engine/starter-fantasy")',
     );
   }
   if (spec.startsWith('.') || spec.startsWith('/') || spec.includes('\\') || hasTraversalSegment(spec)) {
     throw new Error(
-      `discoverInstalledPacks: nodeResolution specifier "${spec}" must be a bare package name, not a filesystem or relative path`,
+      `discoverInstalledPacks: nodeResolution specifier "${safeSpec(spec)}" must be a bare package name, not a filesystem or relative path`,
     );
   }
   if (!SAFE_PACKAGE_SPEC_RE.test(spec)) {
     throw new Error(
-      `discoverInstalledPacks: nodeResolution specifier "${spec}" is not a valid package specifier`,
+      `discoverInstalledPacks: nodeResolution specifier "${safeSpec(spec)}" is not a valid package specifier`,
     );
   }
   const allowlist = allowedPackages ?? DEFAULT_ALLOWED_PACKAGES;
   if (!matchesPackageAllowlist(spec, allowlist)) {
     throw new Error(
-      `discoverInstalledPacks: nodeResolution specifier "${spec}" is not permitted by allowedPackages — ` +
+      `discoverInstalledPacks: nodeResolution specifier "${safeSpec(spec)}" is not permitted by allowedPackages — ` +
         'add it explicitly via DiscoverInstalledPacksOptions.allowedPackages if this package is trusted',
     );
   }
@@ -156,7 +173,7 @@ function validateModuleUrlSpec(
     const scheme = schemeMatch[1].toLowerCase();
     if (scheme !== 'file') {
       throw new Error(
-        `discoverInstalledPacks: moduleUrls specifier "${spec}" uses disallowed URL scheme "${scheme}:" — ` +
+        `discoverInstalledPacks: moduleUrls specifier "${safeSpec(spec)}" uses disallowed URL scheme "${sanitizeDiagnosticText(scheme)}:" — ` +
           'only file: URLs and absolute local paths are permitted',
       );
     }
@@ -164,12 +181,11 @@ function validateModuleUrlSpec(
     try {
       parsedUrl = new URL(spec);
     } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
-      throw new Error(`discoverInstalledPacks: malformed file URL "${spec}": ${reason}`);
+      throw new Error(`discoverInstalledPacks: malformed file URL "${safeSpec(spec)}": ${safeReason(err)}`);
     }
     if (parsedUrl.hostname !== '' && parsedUrl.hostname.toLowerCase() !== 'localhost') {
       throw new Error(
-        `discoverInstalledPacks: moduleUrls specifier "${spec}" uses disallowed remote file: host "${parsedUrl.hostname}" — ` +
+        `discoverInstalledPacks: moduleUrls specifier "${safeSpec(spec)}" uses disallowed remote file: host "${sanitizeDiagnosticText(parsedUrl.hostname)}" — ` +
           'only local paths and localhost file: URLs are permitted',
       );
     }
@@ -177,23 +193,23 @@ function validateModuleUrlSpec(
     try {
       decodedPath = decodeURIComponent(parsedUrl.pathname);
     } catch {
-      throw new Error(`discoverInstalledPacks: malformed percent-encoding in file URL "${spec}"`);
+      throw new Error(`discoverInstalledPacks: malformed percent-encoding in file URL "${safeSpec(spec)}"`);
     }
     if (UNC_PATH_RE.test(decodedPath)) {
       throw new Error(
-        `discoverInstalledPacks: moduleUrls specifier "${spec}" uses disallowed UNC / network-share path — ` +
+        `discoverInstalledPacks: moduleUrls specifier "${safeSpec(spec)}" uses disallowed UNC / network-share path — ` +
           'only local paths are permitted',
       );
     }
     if (hasTraversalSegment(spec) || hasTraversalSegment(decodedPath)) {
       throw new Error(
-        `discoverInstalledPacks: moduleUrls specifier "${spec}" contains disallowed path traversal ("..")`,
+        `discoverInstalledPacks: moduleUrls specifier "${safeSpec(spec)}" contains disallowed path traversal ("..")`,
       );
     }
     const filePath = jsonFilePath(spec);
     if (UNC_PATH_RE.test(filePath)) {
       throw new Error(
-        `discoverInstalledPacks: moduleUrls specifier "${spec}" resolves to disallowed UNC / network-share path — ` +
+        `discoverInstalledPacks: moduleUrls specifier "${safeSpec(spec)}" resolves to disallowed UNC / network-share path — ` +
           'only local paths are permitted',
       );
     }
@@ -203,13 +219,13 @@ function validateModuleUrlSpec(
 
   if (UNC_PATH_RE.test(spec)) {
     throw new Error(
-      `discoverInstalledPacks: moduleUrls specifier "${spec}" uses disallowed UNC / network-share path — ` +
+      `discoverInstalledPacks: moduleUrls specifier "${safeSpec(spec)}" uses disallowed UNC / network-share path — ` +
         'only local paths are permitted',
     );
   }
   if (hasTraversalSegment(spec) || !isAbsolute(spec)) {
     throw new Error(
-      `discoverInstalledPacks: moduleUrls specifier "${spec}" must be an absolute path or file: URL without ".." traversal`,
+      `discoverInstalledPacks: moduleUrls specifier "${safeSpec(spec)}" must be an absolute path or file: URL without ".." traversal`,
     );
   }
   assertAllowedRoot(spec, spec, allowedRoots);
@@ -257,8 +273,7 @@ function jsonFilePath(spec: string): string {
     try {
       return fileURLToPath(spec);
     } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
-      throw new Error(`discoverInstalledPacks: malformed file URL "${spec}": ${reason}`);
+      throw new Error(`discoverInstalledPacks: malformed file URL "${safeSpec(spec)}": ${safeReason(err)}`);
     }
   }
   return spec;
@@ -284,10 +299,15 @@ function metaFromJsonSpec(pack: PackContent, spec: string): PackMetadata {
 /**
  * Prefer authored ContentPack.meta / ContentPack.manifest over the filename
  * stub. Validates each field explicitly rather than spreading untrusted JSON
- * (F-61499f53).
+ * (F-61499f53), and records non-fatal warnings whenever authored fields are
+ * defaulted or dropped (F-b4ddae9f).
  */
-function metaFromJsonPack(pack: PackContent, spec: string): PackMetadata {
+function metaFromJsonPack(
+  pack: PackContent,
+  spec: string,
+): { meta: PackMetadata; warnings: string[] } {
   const stub = metaFromJsonSpec(pack, spec);
+  const warnings: string[] = [];
   const authored = pack.meta;
   if (
     isObj(authored) &&
@@ -295,57 +315,119 @@ function metaFromJsonPack(pack: PackContent, spec: string): PackMetadata {
     authored.id.length > 0 &&
     typeof authored.name === 'string'
   ) {
-    const difficulty: PackDifficulty =
-      typeof authored.difficulty === 'string' &&
-      (VALID_DIFFICULTIES as readonly string[]).includes(authored.difficulty)
-        ? (authored.difficulty as PackDifficulty)
-        : stub.difficulty;
+    let difficulty: PackDifficulty = stub.difficulty;
+    if (authored.difficulty !== undefined) {
+      if (
+        typeof authored.difficulty === 'string' &&
+        (VALID_DIFFICULTIES as readonly string[]).includes(authored.difficulty)
+      ) {
+        difficulty = authored.difficulty as PackDifficulty;
+      } else {
+        warnings.push(
+          `meta.difficulty (${sanitizeDiagnosticText(authored.difficulty)}) is not valid ` +
+            `(allowed: ${VALID_DIFFICULTIES.join(', ')}) — defaulted to "${stub.difficulty}"`,
+        );
+      }
+    }
 
-    const genres: PackGenre[] = Array.isArray(authored.genres)
-      ? authored.genres.filter(
-          (g): g is PackGenre =>
-            typeof g === 'string' && (VALID_GENRES as readonly string[]).includes(g),
-        )
-      : stub.genres;
+    let genres: PackGenre[] = stub.genres;
+    if (authored.genres !== undefined) {
+      if (Array.isArray(authored.genres)) {
+        genres = [];
+        for (let i = 0; i < authored.genres.length; i++) {
+          const g = authored.genres[i];
+          if (typeof g === 'string' && (VALID_GENRES as readonly string[]).includes(g)) {
+            genres.push(g as PackGenre);
+          } else {
+            warnings.push(
+              `meta.genres[${i}] (${sanitizeDiagnosticText(g)}) is not a valid genre ` +
+                `(allowed: ${VALID_GENRES.join(', ')}) — dropped`,
+            );
+          }
+        }
+      } else {
+        warnings.push(
+          `meta.genres must be an array (got ${describeValue(authored.genres)}) — defaulted to []`,
+        );
+      }
+    }
 
-    const tones: PackTone[] = Array.isArray(authored.tones)
-      ? authored.tones.filter(
-          (t): t is PackTone =>
-            typeof t === 'string' && (VALID_TONES as readonly string[]).includes(t),
-        )
-      : stub.tones;
+    let tones: PackTone[] = stub.tones;
+    if (authored.tones !== undefined) {
+      if (Array.isArray(authored.tones)) {
+        tones = [];
+        for (let i = 0; i < authored.tones.length; i++) {
+          const t = authored.tones[i];
+          if (typeof t === 'string' && (VALID_TONES as readonly string[]).includes(t)) {
+            tones.push(t as PackTone);
+          } else {
+            warnings.push(
+              `meta.tones[${i}] (${sanitizeDiagnosticText(t)}) is not a valid tone ` +
+                `(allowed: ${VALID_TONES.join(', ')}) — dropped`,
+            );
+          }
+        }
+      } else {
+        warnings.push(
+          `meta.tones must be an array (got ${describeValue(authored.tones)}) — defaulted to []`,
+        );
+      }
+    }
 
-    const tags: string[] = Array.isArray(authored.tags)
-      ? authored.tags.filter((t): t is string => typeof t === 'string')
-      : stub.tags;
+    let tags: string[] = stub.tags;
+    if (authored.tags !== undefined) {
+      if (Array.isArray(authored.tags)) {
+        tags = [];
+        for (let i = 0; i < authored.tags.length; i++) {
+          const t = authored.tags[i];
+          if (typeof t === 'string') {
+            tags.push(t);
+          } else {
+            warnings.push(
+              `meta.tags[${i}] (${describeValue(t)}) must be a string — dropped`,
+            );
+          }
+        }
+      } else {
+        warnings.push(
+          `meta.tags must be an array of strings (got ${describeValue(authored.tags)}) — defaulted to ["json"]`,
+        );
+      }
+    }
 
     return {
-      id: authored.id,
-      name: authored.name,
-      tagline: typeof authored.tagline === 'string' ? authored.tagline : stub.tagline,
-      genres,
-      difficulty,
-      tones,
-      tags,
-      engineVersion:
-        typeof authored.engineVersion === 'string' ? authored.engineVersion : stub.engineVersion,
-      version: typeof authored.version === 'string' ? authored.version : stub.version,
-      description: typeof authored.description === 'string' ? authored.description : stub.description,
-      narratorTone:
-        typeof authored.narratorTone === 'string' ? authored.narratorTone : stub.narratorTone,
+      meta: {
+        id: authored.id,
+        name: authored.name,
+        tagline: typeof authored.tagline === 'string' ? authored.tagline : stub.tagline,
+        genres,
+        difficulty,
+        tones,
+        tags,
+        engineVersion:
+          typeof authored.engineVersion === 'string' ? authored.engineVersion : stub.engineVersion,
+        version: typeof authored.version === 'string' ? authored.version : stub.version,
+        description: typeof authored.description === 'string' ? authored.description : stub.description,
+        narratorTone:
+          typeof authored.narratorTone === 'string' ? authored.narratorTone : stub.narratorTone,
+      },
+      warnings,
     };
   }
   if (isManifest(pack.manifest)) {
     const m = pack.manifest;
     return {
-      ...stub,
-      id: m.id,
-      name: m.title,
-      version: m.version,
-      engineVersion: m.engineVersion,
+      meta: {
+        ...stub,
+        id: m.id,
+        name: m.title,
+        version: m.version,
+        engineVersion: m.engineVersion,
+      },
+      warnings,
     };
   }
-  return stub;
+  return { meta: stub, warnings };
 }
 
 function enforceDiscoveryGate(
@@ -356,7 +438,7 @@ function enforceDiscoveryGate(
 ): void {
   if (options.skipGate === true) return;
   const gateCtx: GateContext = {
-    engineVersion: options.gate?.engineVersion ?? DEFAULT_ENGINE_VERSION,
+    engineVersion: options.gate?.engineVersion ?? getDefaultEngineVersion(),
     ...(options.gate?.registeredModuleIds !== undefined
       ? { registeredModuleIds: options.gate.registeredModuleIds }
       : {}),
@@ -369,7 +451,7 @@ function enforceDiscoveryGate(
   const gateResult = runLoadGate((content ?? {}) as ContentPack, gateCtx);
   if (!gateResult.ok) {
     throw new Error(
-      `discoverInstalledPacks: "${spec}" failed load gate:\n${gateResult.report}`,
+      `discoverInstalledPacks: "${safeSpec(spec)}" failed load gate:\n${gateResult.report}`,
     );
   }
 }
@@ -383,14 +465,14 @@ async function packEntryFromJsonFile(
   const loaded = loadContentFromFile(filePath);
   if (!loaded.ok) {
     throw new Error(
-      `discoverInstalledPacks: JSON "${spec}" failed loadContentFromFile: ${loaded.summary}`,
+      `discoverInstalledPacks: JSON "${safeSpec(spec)}" failed loadContentFromFile: ${loaded.summary}`,
     );
   }
   const content = loaded.pack as PackContent;
   const authoredManifest = isManifest(content.manifest) ? content.manifest : undefined;
   enforceDiscoveryGate(spec, content, authoredManifest, options);
 
-  const meta = metaFromJsonPack(content, spec);
+  const { meta, warnings } = metaFromJsonPack(content, spec);
   const ruleset = isRuleset(content.ruleset) ? content.ruleset : stubRuleset(meta);
   const entry: PackEntry = {
     meta,
@@ -398,6 +480,9 @@ async function packEntryFromJsonFile(
     ruleset,
     content,
   };
+  if (warnings.length > 0) {
+    entry.metadataWarnings = warnings;
+  }
   if (typeof options.createGame === 'function') {
     const host = options.createGame;
     entry.createGame = (seed?: number) => host(content, seed);
@@ -410,9 +495,10 @@ async function packEntryFromJsonFile(
 
 /**
  * Import packages that advertise packMeta + createGame (and/or pack /
- * toContentPack), gate each against {@link runLoadGate}, register each, and
- * return the resulting {@link PackEntry}[]. JSON specifiers in
- * `from.moduleUrls` go through `loadContentFromFile`.
+ * toContentPack), gate each against {@link runLoadGate}, register each
+ * atomically once all specifiers validate (F-fe7b4b86), and return the
+ * resulting {@link PackEntry}[]. JSON specifiers in `from.moduleUrls` go
+ * through `loadContentFromFile`.
  *
  * Already-registered ids are returned as-is (idempotent).
  */
@@ -420,7 +506,7 @@ export async function discoverInstalledPacks(
   options: DiscoverInstalledPacksOptions,
 ): Promise<PackEntry[]> {
   const specs = collectSpecs(options);
-  const found: PackEntry[] = [];
+  const staged: PackEntry[] = [];
   for (const { kind, spec } of specs) {
     if (kind === 'nodeResolution') {
       validateNodeResolutionSpec(spec, options.allowedPackages);
@@ -428,7 +514,7 @@ export async function discoverInstalledPacks(
       const { filePath } = validateModuleUrlSpec(spec, options.allowedRoots);
       if (isJsonSpecifier(spec)) {
         const jsonEntry = await packEntryFromJsonFile(spec, filePath, options);
-        found.push(registerEntryIdempotent(jsonEntry));
+        staged.push(jsonEntry);
         continue;
       }
     }
@@ -437,22 +523,52 @@ export async function discoverInstalledPacks(
     try {
       mod = await import(spec);
     } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
       throw new Error(
-        `discoverInstalledPacks: failed to import "${spec}": ${reason} — ` +
+        `discoverInstalledPacks: failed to import "${safeSpec(spec)}": ${safeReason(err)} — ` +
           'check the package is installed and exports packMeta + createGame (or pack / toContentPack)',
       );
     }
     const { entry, toContentPackError } = liftPackModule(mod);
     if (!entry) {
-      const extra = toContentPackError ? ` (toContentPack() threw: ${toContentPackError})` : '';
+      const extra = toContentPackError
+        ? ` (toContentPack() threw: ${sanitizeDiagnosticText(toContentPackError, MAX_SPEC_DIAG_LEN)})`
+        : '';
       throw new Error(
-        `discoverInstalledPacks: "${spec}" does not advertise packMeta + createGame ` +
+        `discoverInstalledPacks: "${safeSpec(spec)}" does not advertise packMeta + createGame ` +
           `(or pack / toContentPack)${extra} — export packMeta and either a playable factory or a ContentPack`,
       );
     }
     enforceDiscoveryGate(spec, entry.content, entry.manifest, options);
-    found.push(registerEntryIdempotent(entry));
+    staged.push(entry);
   }
+
+  // Atomic commit: only mutate global registry after every specifier succeeds.
+  // If registerPack rejects a staged entry, roll back any IDs registered by this call.
+  const found: PackEntry[] = [];
+  const newlyRegisteredIds: string[] = [];
+  try {
+    for (const entry of staged) {
+      const existed = getPack(entry.meta.id) !== undefined;
+      const registered = registerEntryIdempotent(entry);
+      if (!existed) newlyRegisteredIds.push(registered.meta.id);
+      found.push(registered);
+    }
+  } catch (err) {
+    for (const id of newlyRegisteredIds) {
+      unregisterPack(id);
+    }
+    throw err;
+  }
+
+  if (typeof options.onWarning === 'function') {
+    for (const entry of found) {
+      if (entry.metadataWarnings) {
+        for (const w of entry.metadataWarnings) {
+          options.onWarning(w);
+        }
+      }
+    }
+  }
+
   return found;
 }

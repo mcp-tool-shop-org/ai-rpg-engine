@@ -148,13 +148,15 @@ export function createDistrictCore(config: DistrictCoreConfig): EngineModule {
   const decayConfig: DistrictDecayConfig = { ...DEFAULT_DECAY, ...config.decay };
   const unbinders: Array<() => void> = [];
 
-  const initialState: ModuleState = {
-    districts: {},
-    zoneToDistrict: {},
-    definitions: {},
+  const buildInitialState = (): ModuleState => {
+    const state: ModuleState = {
+      districts: {},
+      zoneToDistrict: {},
+      definitions: {},
+    };
+    for (const def of config.districts) seedDistrict(state, structuredClone(def));
+    return state;
   };
-
-  for (const def of config.districts) seedDistrict(initialState, def);
 
   return {
     id: 'district-core',
@@ -165,7 +167,7 @@ export function createDistrictCore(config: DistrictCoreConfig): EngineModule {
       unbinders.push(decayConfigByWorld.bind(ctx, decayConfig));
       ctx.persistence.registerNamespace('district-core', (world: WorldState) => {
         decayConfigByWorld.setWorld(world, decayConfig);
-        return initialState;
+        return buildInitialState();
       });
 
       // Combat raises alert pressure in the district

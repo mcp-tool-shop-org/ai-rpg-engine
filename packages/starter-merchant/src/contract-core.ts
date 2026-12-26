@@ -554,12 +554,32 @@ function underwriteHandler(action: ActionIntent, world: WorldState): ResolvedEve
   if (badTarget) return badTarget;
   const counterparty = target!;
 
+  if (world.globals['seal-revoked']) {
+    return reject(
+      action,
+      'your guild seal has been revoked — nobody will accept your underwriting',
+      'The Assay Guild struck your name off the rolls.',
+    );
+  }
+
   if (resource(actor, 'lien') >= SEIZURE_THRESHOLD) {
     return reject(
       action,
       'nobody will accept your guarantee at this lien',
       'Pay down what you owe first.',
       { lien: resource(actor, 'lien') },
+    );
+  }
+
+  const existingPolicy = getContractState(world).underwritten.find(
+    (p) => !p.claimed && p.counterparty === counterparty.id,
+  );
+  if (existingPolicy) {
+    return reject(
+      action,
+      `already underwriting ${counterparty.name}`,
+      'Wait for the active policy to mature before underwriting this counterparty again.',
+      { counterparty: counterparty.id, policyId: existingPolicy.id },
     );
   }
 
@@ -908,7 +928,7 @@ export function createContractCore(config: ContractCoreConfig): EngineModule {
       // resolved event stream where replay reproduces it exactly.
       ctx.events.on('world.zone.entered', (event, world) => {
         for (const produced of tickObligations(world, event.tick, { termTicks, statuses: config.statuses })) {
-          world.eventLog.push(produced);
+          ctx.events.emit(produced);
         }
       });
 

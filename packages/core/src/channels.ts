@@ -64,11 +64,29 @@ export class PresentationChannels {
     // Fingerprint the SOURCE (eventLog entry / caller object) before any
     // filter runs. Each channel starts from its own clone so an in-place
     // redaction cannot write through to the log or to sibling channels
-    // (F-4bcdd095 / F-71ec5dcd alias class).
-    const sourceFingerprint = eventFingerprint(event);
+    // (F-4bcdd095 / F-71ec5dcd alias class). Guarded so a non-JSON source
+    // event (circular ref, BigInt) fails closed instead of aborting presentAll
+    // (F-10c5e956).
+    let sourceFingerprint: string;
+    try {
+      sourceFingerprint = eventFingerprint(event);
+    } catch (err) {
+      if (this.onFilterError) {
+        for (const channel of channels) {
+          this.onFilterError(err, event, channel);
+        }
+      }
+      return [];
+    }
 
     for (const channel of channels) {
-      let current: ResolvedEvent | null = cloneEvent(event);
+      let current: ResolvedEvent | null;
+      try {
+        current = cloneEvent(event);
+      } catch (err) {
+        if (this.onFilterError) this.onFilterError(err, event, channel);
+        continue;
+      }
       const filters = this.filters.get(channel) ?? [];
 
       for (const filter of filters) {
@@ -84,12 +102,21 @@ export class PresentationChannels {
       }
 
       if (current) {
+        let filtered: boolean;
+        try {
+          // Content, not identity: an in-place mutator returns the same
+          // reference it received (the clone) but still redacted the payload.
+          // Guarded so a filter mutating the event into a circular/BigInt
+          // structure fails closed on this channel rather than throwing (F-10c5e956).
+          filtered = eventFingerprint(current) !== sourceFingerprint;
+        } catch (err) {
+          if (this.onFilterError) this.onFilterError(err, current, channel);
+          continue;
+        }
         results.push({
           ...current,
           _channel: channel,
-          // Content, not identity: an in-place mutator returns the same
-          // reference it received (the clone) but still redacted the payload.
-          _filtered: eventFingerprint(current) !== sourceFingerprint,
+          _filtered: filtered,
         });
       }
     }

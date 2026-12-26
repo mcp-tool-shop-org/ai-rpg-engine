@@ -992,9 +992,110 @@ describe('Wave 2 validator hardening — F-8313eccc, F-973328f3, F-f1bf7597', ()
       progressionModels: [],
     });
     expect(res.ok).toBe(false);
-    expect(res.errors.some((e) => e.path.endsWith('.stats') && e.message.includes('duplicate stat id "might"'))).toBe(true);
-    expect(res.errors.some((e) => e.path.endsWith('.resources') && e.message.includes('duplicate resource id "mp"'))).toBe(true);
-    expect(res.errors.some((e) => e.path.endsWith('.verbs') && e.message.includes('duplicate verb id "strike"'))).toBe(true);
-    expect(res.errors.some((e) => e.path.endsWith('.formulas') && e.message.includes('duplicate formula id "dmg"'))).toBe(true);
+    expect(res.errors.some((e) => e.path.endsWith('.stats[1](might).id') && e.message.includes('duplicate stat id "might"') && e.message.includes('rename'))).toBe(true);
+    expect(res.errors.some((e) => e.path.endsWith('.resources[1](mp).id') && e.message.includes('duplicate resource id "mp"') && e.message.includes('rename'))).toBe(true);
+    expect(res.errors.some((e) => e.path.endsWith('.verbs[1](strike).id') && e.message.includes('duplicate verb id "strike"') && e.message.includes('rename'))).toBe(true);
+    expect(res.errors.some((e) => e.path.endsWith('.formulas[1](dmg).id') && e.message.includes('duplicate formula id "dmg"') && e.message.includes('rename'))).toBe(true);
+  });
+
+  it('F-52506364: reqStr, reqEnum, optEnum, and reqStrArr include sanitized received values while preserving leading phrases', () => {
+    const badEntity = validateEntityBlueprint({ id: '', type: 42, name: null });
+    expect(badEntity.ok).toBe(false);
+    expect(badEntity.errors.some((e) => e.path.endsWith('.id') && e.message.startsWith('required non-empty string') && e.message.includes('empty string'))).toBe(true);
+    expect(badEntity.errors.some((e) => e.path.endsWith('.type') && e.message.startsWith('required non-empty string') && e.message.includes('42'))).toBe(true);
+
+    const badStatus = validateStatusDefinition({
+      id: 's1',
+      name: 'S1',
+      tags: ['ok', 7],
+      stacking: 'bad\x1b[31m\nmode',
+    });
+    expect(badStatus.ok).toBe(false);
+    const enumErr = badStatus.errors.find((e) => e.path.endsWith('.stacking'));
+    expect(enumErr?.message).toContain('must be one of: replace, stack, refresh');
+    expect(enumErr?.message).toContain('bad\\x1b[31m\\nmode');
+    expect(enumErr?.message).not.toContain('\x1b');
+    const tagErr = badStatus.errors.find((e) => e.path.endsWith('.tags[1]'));
+    expect(tagErr?.message).toContain('must be a string');
+    expect(tagErr?.message).toContain('7');
+
+    const badCue = validateSoundCueDefinition({ id: 'c1', trigger: 't', channel: 'radio' });
+    expect(badCue.ok).toBe(false);
+    const optEnumErr = badCue.errors.find((e) => e.path.endsWith('.channel'));
+    expect(optEnumErr?.message).toContain('must be one of: ambient, stinger, voice, ui');
+    expect(optEnumErr?.message).toContain('"radio"');
+  });
+
+  it('F-fa0a3d9c: rejects negative progression cost & duplicate dialogue choice.id, advises on undeclared speaker id, and guards NaN in validateAbilityPack advisories', async () => {
+    const negTree = validateProgressionTreeDefinition({
+      id: 'tree',
+      name: 'Tree',
+      currency: 'xp',
+      nodes: [{ id: 'n1', name: 'N1', cost: -5, effects: [] }],
+    });
+    expect(negTree.ok).toBe(false);
+    expect(negTree.errors.some((e) => e.path.endsWith('.nodes[0].cost') && e.message.includes('non-negative'))).toBe(true);
+
+    const badDialogue = validateDialogueDefinition({
+      id: 'd1',
+      speakers: ['keeper'],
+      entryNodeId: 'start',
+      nodes: {
+        start: {
+          id: 'start',
+          speaker: 'ghost-npc',
+          text: 'Hi.',
+          choices: [
+            { id: 'dup', text: 'A', nextNodeId: 'end' },
+            { id: 'dup', text: 'B', nextNodeId: 'end' },
+          ],
+        },
+        end: { id: 'end', speaker: 'keeper', text: 'Bye.' },
+      },
+    });
+    expect(badDialogue.ok).toBe(false);
+    expect(badDialogue.errors.some((e) => e.path.endsWith('.choices[1].id') && e.message.includes('duplicate choice id "dup"'))).toBe(true);
+    expect(badDialogue.advisories.some((a) => a.path.endsWith('.nodes.start.speaker') && a.message.includes('ghost-npc'))).toBe(true);
+
+    // Invalid NaN cost/damage in one ability must not poison pack-wide avgCost/minDamage advisories
+    const { validateAbilityPack } = await import('./validate.js');
+    const ruleset = { stats: [{ id: 'might' }], resources: [{ id: 'stamina' }] };
+    const abRes = validateAbilityPack(
+      [
+        {
+          id: 'nan-ab',
+          name: 'NaN Ab',
+          verb: 'attack',
+          tags: [],
+          target: { type: 'single' },
+          costs: [{ resourceId: 'stamina', amount: Number.NaN }],
+          effects: [{ type: 'damage', params: { amount: Number.NaN } }],
+          cooldown: 1,
+        },
+        {
+          id: 'cheap-strong',
+          name: 'Cheap Strong',
+          verb: 'attack',
+          tags: [],
+          target: { type: 'single' },
+          costs: [{ resourceId: 'stamina', amount: 1 }],
+          effects: [{ type: 'damage', params: { amount: 20 } }],
+          cooldown: 1,
+        },
+        {
+          id: 'expensive-weak',
+          name: 'Expensive Weak',
+          verb: 'attack',
+          tags: [],
+          target: { type: 'single' },
+          costs: [{ resourceId: 'stamina', amount: 10 }],
+          effects: [{ type: 'damage', params: { amount: 2 } }],
+          cooldown: 1,
+        },
+      ],
+      ruleset,
+    );
+    expect(abRes.ok).toBe(false);
+    expect(abRes.advisories.some((a) => a.message.includes('Expensive Weak') && a.message.includes('lowest damage'))).toBe(true);
   });
 });

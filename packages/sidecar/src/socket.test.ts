@@ -849,5 +849,144 @@ describe('Security & transport hardening (F-a54b2d42, F-7817da65, F-0114f42c, F-
     handleSpy.mockRestore();
     queueWriteSpy.mockRestore();
   }, 12000);
+
+  it('validates maxConnections, handshakeTimeoutMs, idleTimeoutMs, and connectTimeoutMs (F-925c7d0e)', () => {
+    for (const badMax of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() =>
+        startSocketServer({
+          engine: stubEngine() as never,
+          engineVersion: '4.1.1-test',
+          port: 0,
+          maxConnections: badMax,
+        }),
+      ).toThrow(/maxConnections/);
+    }
+    for (const badTimeout of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() =>
+        startSocketServer({
+          engine: stubEngine() as never,
+          engineVersion: '4.1.1-test',
+          port: 0,
+          handshakeTimeoutMs: badTimeout,
+        }),
+      ).toThrow(/handshakeTimeoutMs/);
+      expect(() =>
+        startSocketServer({
+          engine: stubEngine() as never,
+          engineVersion: '4.1.1-test',
+          port: 0,
+          idleTimeoutMs: badTimeout,
+        }),
+      ).toThrow(/idleTimeoutMs/);
+      expect(() =>
+        connectSocketClient(1, '127.0.0.1', { connectTimeoutMs: badTimeout }),
+      ).toThrow(/connectTimeoutMs/);
+    }
+  });
+
+  it('writes sim/closing with reason and code before closing on handshake timeout, idle timeout, and fatal framing error (F-1005d4ae)', async () => {
+    // 1. Handshake timeout
+    const h1 = startSocketServer(
+      {
+        engine: stubEngine() as never,
+        engineVersion: '4.1.1-test',
+        port: 0,
+        handshakeTimeoutMs: 60,
+        idleTimeoutMs: 0,
+      },
+      { onError: () => undefined },
+    );
+    opened.push(h1);
+    const p1 = await ready(h1);
+    const c1 = await connect(p1);
+    await waitUntil(
+      () => c1.received.some((m) => m.method === 'sim/closing'),
+      'handshake timeout sim/closing frame',
+    );
+    expect(c1.received.find((m) => m.method === 'sim/closing')?.params).toMatchObject({
+      code: 'HANDSHAKE_TIMEOUT',
+      reason: expect.stringMatching(/handshake timed out/i),
+    });
+
+    // 2. Idle timeout
+    const h2 = startSocketServer(
+      {
+        engine: stubEngine() as never,
+        engineVersion: '4.1.1-test',
+        port: 0,
+        handshakeTimeoutMs: 5000,
+        idleTimeoutMs: 60,
+      },
+      { onError: () => undefined },
+    );
+    opened.push(h2);
+    const p2 = await ready(h2);
+    const c2 = await connect(p2);
+    await c2.request(METHODS.INITIALIZE, { clientName: 'idle-reason', clientVersion: '1', capabilities: {} });
+    await waitUntil(
+      () => c2.received.some((m) => m.method === 'sim/closing'),
+      'idle timeout sim/closing frame',
+    );
+    expect(c2.received.find((m) => m.method === 'sim/closing')?.params).toMatchObject({
+      code: 'IDLE_TIMEOUT',
+      reason: expect.stringMatching(/idle timeout/i),
+    });
+
+    // 3. Oversize framing fault
+    const h3 = startSocketServer(
+      { engine: stubEngine() as never, engineVersion: '4.1.1-test', port: 0 },
+      { onFramingError: () => undefined },
+    );
+    opened.push(h3);
+    const p3 = await ready(h3);
+    const c3 = await connect(p3);
+    c3.socket.write('Content-Length: 999999999999999\r\n\r\nx');
+    await waitUntil(
+      () => c3.received.some((m) => m.method === 'sim/closing'),
+      'framing fault sim/closing frame',
+    );
+    expect(c3.received.find((m) => m.method === 'sim/closing')?.params).toMatchObject({
+      code: 'FRAMING_ERROR',
+      reason: expect.stringMatching(/framing error/i),
+    });
+  }, 12000);
+
+  it('connectSocketClient disconnects on fatal oversize framing fault, removes connect error listener, and enforces connectTimeoutMs (F-b4ff61dc)', async () => {
+    // 1. Fatal oversize framing fault from server detaches reader, disconnects client, and destroys socket
+    const rawServer = net.createServer((sock) => {
+      sock.write('Content-Length: 999999999999999\r\n\r\n');
+    });
+    await new Promise<void>((resolve) => rawServer.listen(0, '127.0.0.1', resolve));
+    const port = (rawServer.address() as net.AddressInfo).port;
+    const closeReasons: Array<string | undefined> = [];
+    const framingErrors: string[] = [];
+    let conn: Awaited<ReturnType<typeof connectSocketClient>> | undefined;
+    try {
+      conn = await connectSocketClient(port, '127.0.0.1', {
+        onFramingError: (d) => framingErrors.push(d),
+        onClose: (reason) => closeReasons.push(reason),
+      });
+      // After connect resolves, only the post-connect error listener remains (not the initial reject listener)
+      expect(conn.socket.listenerCount('error')).toBe(1);
+      await waitUntil(() => conn!.client.isClosed && conn!.socket.destroyed, 'client closed on oversize frame');
+      expect(framingErrors.some((d) => d.includes('bad-length'))).toBe(true);
+      expect(closeReasons[0]).toMatch(/framing error/i);
+    } finally {
+      conn?.close();
+      await new Promise<void>((resolve) => rawServer.close(() => resolve()));
+    }
+
+    // 2. connectTimeoutMs rejects with TimeoutError when connection stalls
+    const connectSpy = vi.spyOn(net.Socket.prototype, 'connect').mockImplementation(function (this: net.Socket) {
+      return this;
+    });
+    try {
+      await expect(
+        connectSocketClient(43210, '127.0.0.1', { connectTimeoutMs: 40 }),
+      ).rejects.toMatchObject({ name: 'TimeoutError', message: expect.stringMatching(/timed out after 40ms/i) });
+    } finally {
+      connectSpy.mockRestore();
+    }
+  }, 12000);
 });
 

@@ -1,7 +1,7 @@
 // traversal-core — movement between zones
 
 import type { Engine, EngineModule, ActionIntent, WorldState, ResolvedEvent } from '@ai-rpg-engine/core';
-import { makeEvent } from './make-event.js';
+import { makeEvent, rejectAction } from './make-event.js';
 import { getDistrictForZone, getDistrictDefinition, getDistrictState } from './district-core.js';
 import { getDistrictEconomy, deriveEconomyDescriptor, formatEconomyForDirector } from './economy-core.js';
 import { computeDistrictMood, formatDistrictMoodForNarrator, type DistrictMood } from './district-mood.js';
@@ -43,7 +43,7 @@ function moveHandler(action: ActionIntent, world: WorldState, enforceHazards = f
 
   const targetZoneId = action.targetIds?.[0];
   if (!targetZoneId) {
-    return [makeEvent(action, 'action.rejected', { reason: 'no target zone specified' })];
+    return [rejectAction(action, 'no target zone specified')];
   }
 
   // Resolve the actor from action.actorId (falling back to playerId for
@@ -57,23 +57,23 @@ function moveHandler(action: ActionIntent, world: WorldState, enforceHazards = f
   const actorId = action.actorId || world.playerId;
   const actor = world.entities[actorId];
   if (!actor) {
-    return [makeEvent(action, 'action.rejected', { reason: `actor not found: ${actorId}` })];
+    return [rejectAction(action, `actor not found: ${actorId}`)];
   }
 
   const actorZoneId = actor.zoneId ?? world.locationId;
   const currentZone = world.zones[actorZoneId];
   if (!currentZone) {
-    return [makeEvent(action, 'action.rejected', { reason: 'current zone not found' })];
+    return [rejectAction(action, 'current zone not found')];
   }
 
   // Check adjacency from the ACTOR's own zone, not the player's.
   if (!currentZone.neighbors.includes(targetZoneId)) {
-    return [makeEvent(action, 'action.rejected', { reason: `cannot reach ${targetZoneId} from ${currentZone.id}` })];
+    return [rejectAction(action, `cannot reach ${targetZoneId} from ${currentZone.id}`)];
   }
 
   const targetZone = world.zones[targetZoneId];
   if (!targetZone) {
-    return [makeEvent(action, 'action.rejected', { reason: `zone ${targetZoneId} does not exist` })];
+    return [rejectAction(action, `zone ${targetZoneId} does not exist`)];
   }
 
   // --- C3/P2: the entry gate --------------------------------------------
@@ -206,7 +206,7 @@ function inspectHandler(action: ActionIntent, world: WorldState): ResolvedEvent[
     const actorZoneId = world.entities[actorId]?.zoneId ?? world.locationId;
     const zone = world.zones[actorZoneId];
     if (!zone) {
-      return [makeEvent(action, 'action.rejected', { reason: 'no zone to inspect' })];
+      return [rejectAction(action, 'no zone to inspect')];
     }
 
     const entities = Object.values(world.entities).filter(e => e.zoneId === zone.id);
@@ -261,7 +261,7 @@ function inspectHandler(action: ActionIntent, world: WorldState): ResolvedEvent[
   // Inspect a specific entity
   const entity = world.entities[targetId];
   if (!entity) {
-    return [makeEvent(action, 'action.rejected', { reason: `nothing to inspect: ${targetId}` })];
+    return [rejectAction(action, `nothing to inspect: ${targetId}`)];
   }
 
   return [makeEvent(action, 'world.entity.inspected', {

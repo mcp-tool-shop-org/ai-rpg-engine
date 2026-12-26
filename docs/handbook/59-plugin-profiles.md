@@ -185,9 +185,9 @@ Every scan sorts by a stable key, so the report is byte-identical across runs.
 
 ---
 
-## The 10 starter templates
+## Starter profile templates (10 combat bundles out of 12 shipped starters)
 
-Each of the 10 shipped starters already wires combat with a `buildCombatStack({ statMapping, biasTags })` config — a playstyle in disguise. `starterProfiles` (a `Record<string, Profile>`) and `starterProfileList` (the array form) extract those into named, importable `Profile` bundles you can spread and tweak, rather than starting from a blank mapping.
+The engine ships 12 starter packs under `packages/starter-*`. `starterProfiles` (a `Record<string, Profile>`) and `starterProfileList` (the array form) intentionally extract the **10 combat-focused starter packs** into named, importable `Profile` bundles you can spread and tweak, rather than starting from a blank mapping. The 2 non-combat/systemic starters — `starter-merchant` (`tongue` / `ledger` / `standing`) and `starter-bounty-hunter` (`grip` / `nose` / `authority`) — are intentionally omitted from `starterProfiles` because their combat stacks are secondary to their commerce and pursuit loops, though you can pass their stat mappings directly to `buildProfile`.
 
 ```typescript
 import { starterProfiles, roninProfile } from '@ai-rpg-engine/modules';

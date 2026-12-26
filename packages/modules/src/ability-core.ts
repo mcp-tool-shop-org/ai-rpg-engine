@@ -10,7 +10,7 @@ import type {
   EntityState,
   ScalarValue,
 } from '@ai-rpg-engine/core';
-import { makeEvent } from './make-event.js';
+import { makeEvent, rejectAction } from './make-event.js';
 import type {
   AbilityDefinition,
   ResourceCost,
@@ -483,7 +483,7 @@ function useAbilityHandler(
   // 1. Lookup ability
   const abilityId = action.parameters?.abilityId as string | undefined;
   if (!abilityId) {
-    return [makeEvent(action, 'action.rejected', { reason: 'no abilityId specified' })];
+    return [rejectAction(action, 'no abilityId specified')];
   }
 
   // The construction-frozen pack wins; a Profile-registered ability
@@ -493,16 +493,16 @@ function useAbilityHandler(
   // byte-identical. The new path only resolves ids the base pack lacks.
   const ability = abilityMap.get(abilityId) ?? getModuleState(world).registered?.[abilityId];
   if (!ability) {
-    return [makeEvent(action, 'action.rejected', { reason: `ability ${abilityId} not found` })];
+    return [rejectAction(action, `ability ${abilityId} not found`)];
   }
 
   // 2. Validate actor
   const actor = world.entities[action.actorId];
   if (!actor) {
-    return [makeEvent(action, 'action.rejected', { reason: 'actor not found' })];
+    return [rejectAction(action, 'actor not found')];
   }
   if ((actor.resources.hp ?? 0) <= 0) {
-    return [makeEvent(action, 'action.rejected', { reason: 'actor is defeated' })];
+    return [rejectAction(action, 'actor is defeated')];
   }
 
   // 3. Check requirements (tags)

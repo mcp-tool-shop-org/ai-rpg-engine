@@ -144,11 +144,11 @@ export function createEnvironmentCore(config?: EnvironmentCoreConfig): EngineMod
         };
       });
 
-      // F-01a0af2b / F-2606b318: rebase the typed-hazards eventLog cursor on log
-      // compaction and record event.id so fallback checks never double-subtract.
+      // F-01a0af2b / F-2606b318 / F-0ea3776a: rebase the typed-hazards eventLog cursor on log
+      // compaction and record event.id (or boundary fallback watermark) so fallback checks never double-subtract.
       ctx.events.on('event.log.compacted', (event, world) => {
         const dropped = typeof event.payload.droppedCount === 'number' ? event.payload.droppedCount : 0;
-        rebaseTypedHazardCursor(world, dropped, event.id);
+        rebaseTypedHazardCursor(world, dropped, event.id, event);
       });
 
       // Register environment rules
@@ -200,12 +200,18 @@ export function createEnvironmentCore(config?: EnvironmentCoreConfig): EngineMod
 
 // --- State Access ---
 
-function getEnvironmentState(world: WorldState): EnvironmentState {
-  return (world.modules['environment-core'] ?? {
+function getEnvironmentState(world: WorldState, attach = false): EnvironmentState {
+  const existing = world.modules['environment-core'] as EnvironmentState | undefined;
+  if (existing) return existing;
+  const fresh: EnvironmentState = {
     dynamics: {},
     decays: [],
     hazardLog: [],
-  }) as EnvironmentState;
+  };
+  if (attach) {
+    world.modules['environment-core'] = fresh;
+  }
+  return fresh;
 }
 
 // --- Zone Property Access ---
@@ -249,7 +255,7 @@ export function setZoneProperty(
   property: string,
   value: number,
 ): void {
-  const state = getEnvironmentState(world);
+  const state = getEnvironmentState(world, true);
   if (!state.dynamics[zoneId]) {
     state.dynamics[zoneId] = {};
   }
@@ -359,7 +365,7 @@ function applyEnvironmentRule(
 
   // Register decay if configured
   if (rule.decay) {
-    const state = getEnvironmentState(world);
+    const state = getEnvironmentState(world, true);
     // Only add decay if one doesn't already exist for this zone+property
     const existing = state.decays.find(
       (d) => d.zoneId === zoneId && d.property === rule.property,
@@ -398,7 +404,7 @@ function checkHazard(
           ctx.events.emit(ev);
         }
       }
-      const state = getEnvironmentState(world);
+      const state = getEnvironmentState(world, true);
       state.hazardLog.push({
         hazardId: hazard.id,
         zoneId,
@@ -413,12 +419,29 @@ function checkHazard(
 }
 
 function processDecays(world: WorldState): void {
-  const state = getEnvironmentState(world);
+  const existing = world.modules['environment-core'] as EnvironmentState | undefined;
+  if (!existing || existing.decays.length === 0) return;
+  const state = existing;
   const toRemove: number[] = [];
 
   for (let i = 0; i < state.decays.length; i++) {
     const decay = state.decays[i];
     const current = getZoneProperty(world, decay.zoneId, decay.property);
+
+    // Drop invalid or stalled decay timers (F-637d5f98): zero/negative or non-finite rate,
+    // or non-finite current/baseline values that would stall or diverge forever.
+    if (
+      !Number.isFinite(decay.rate) ||
+      decay.rate <= 0 ||
+      !Number.isFinite(decay.baseline) ||
+      !Number.isFinite(current)
+    ) {
+      if (Number.isFinite(decay.baseline) && !Number.isFinite(current)) {
+        setZoneProperty(world, decay.zoneId, decay.property, decay.baseline);
+      }
+      toRemove.push(i);
+      continue;
+    }
 
     if (Math.abs(current - decay.baseline) < 0.01) {
       // Close enough to baseline, remove the decay timer

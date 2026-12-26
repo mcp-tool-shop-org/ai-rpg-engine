@@ -311,7 +311,7 @@ async function atomicReplace(tmpPath: string, destPath: string): Promise<void> {
   }
 }
 
-async function assertSafeWritePath(path: string, root: string, label: string): Promise<void> {
+export async function assertSafeWritePath(path: string, root: string, label: string): Promise<void> {
   if (!(await withinRootReal(path, root))) {
     throw new Error(`Error: ${label} path escapes project root (${path})`);
   }
@@ -327,7 +327,7 @@ async function assertSafeWritePath(path: string, root: string, label: string): P
   }
 }
 
-async function writeFileNoFollow(path: string, contents: string, root: string, label: string): Promise<void> {
+export async function writeFileNoFollow(path: string, contents: string, root: string, label: string): Promise<void> {
   await assertSafeWritePath(path, root, label);
   try {
     await unlink(path);

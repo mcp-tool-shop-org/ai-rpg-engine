@@ -101,7 +101,15 @@ export async function resolveProvider(
   let available = false;
   let reason = 'isAvailable() returned false';
   try {
-    available = await preferred.isAvailable();
+    if (typeof preferred.checkAvailability === 'function') {
+      const check = await preferred.checkAvailability();
+      available = check.available;
+      if (!check.available) {
+        reason = check.hint ? `${check.reason} — ${check.hint}` : check.reason;
+      }
+    } else {
+      available = await preferred.isAvailable();
+    }
   } catch (err) {
     // A throwing availability probe (e.g. DNS failure) counts as unavailable;
     // never let provider selection itself crash the caller.

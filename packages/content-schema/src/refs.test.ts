@@ -834,4 +834,27 @@ describe('Wave 4 refs hardening', () => {
     );
     expect(okRes.ok).toBe(true);
   });
+
+  it('F-800e3ab5: ignores non-string quest stage hops in validateRefs and avoids duplicate itemPlacements errors in validateGameContent', () => {
+    const stageRef = validateRefs({
+      quests: [
+        {
+          id: 'q1',
+          name: 'Q1',
+          stages: [{ id: 's1', name: 'S1', nextStage: 123 as unknown as string, failStage: true as unknown as string }],
+        },
+      ],
+    });
+    expect(stageRef.errors.some((e) => e.message.includes('unknown stage'))).toBe(false);
+
+    const dupItemCheck = validateGameContent({
+      entities: [{ id: 'hero', type: 'player', name: 'Hero' }],
+      items: [{ id: 'sword', name: 'Sword' }],
+      itemPlacements: [{ itemId: 'ghost-blade', entityId: 'hero' }],
+    });
+    expect(dupItemCheck.ok).toBe(false);
+    expect(
+      dupItemCheck.errors.filter((e) => e.message.includes('ghost-blade')),
+    ).toHaveLength(1);
+  });
 });

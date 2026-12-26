@@ -28,6 +28,12 @@ describe('validateNarrationPlan', () => {
     expect(errors.some((e) => e.field === 'sceneText')).toBe(true);
   });
 
+  it('should reject whitespace-only sceneText (F-3542b7a7)', () => {
+    const errors = validateNarrationPlan({ ...validPlan, sceneText: '   \t\n  ' });
+    expect(errors.some((e) => e.field === 'sceneText')).toBe(true);
+    expect(isValidNarrationPlan({ ...validPlan, sceneText: '   ' })).toBe(false);
+  });
+
   it('should reject invalid tone', () => {
     const errors = validateNarrationPlan({ ...validPlan, tone: 'invalid' });
     expect(errors.some((e) => e.field === 'tone')).toBe(true);

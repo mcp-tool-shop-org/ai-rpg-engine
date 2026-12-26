@@ -13,7 +13,7 @@ import type {
   EventChannel,
 } from './types.js';
 import { WorldStore, SaveLoadError, migrateModuleStates, type EventQuery, type EventLogRetention } from './world.js';
-import { ActionDispatcher } from './actions.js';
+import { ActionDispatcher, type ActionExpanderErrorHook } from './actions.js';
 import { ModuleManager, type ModuleLifecycleErrorHook } from './modules.js';
 import type { FormulaRegistry } from './formulas.js';
 import { EventBus, type EventBusListenerErrorHook } from './events.js';
@@ -47,6 +47,12 @@ export type EngineOptions = {
    */
   onModuleError?: ModuleLifecycleErrorHook;
   /**
+   * Optional hook to observe isolated action-expander failures (throws or
+   * non-array returns). When omitted, {@link onListenerError} is used as a
+   * fallback so hosts still see broken expanders.
+   */
+  onExpanderError?: ActionExpanderErrorHook;
+  /**
    * Event-log retention. Default keep-all (byte-identical replay). Applied by
    * {@link Engine.advanceRound} (live) and on a cloned snapshot in
    * {@link Engine.serialize} (side-effect-free on live state), never by a
@@ -72,17 +78,37 @@ export type EngineDeserializeOptions = Pick<
   | 'ruleset'
   | 'onListenerError'
   | 'onModuleError'
+  | 'onExpanderError'
   | 'eventLogRetention'
   | 'actionLogRetention'
   | 'maxActionLog'
 >;
 
+function assertValidActionLogRetention(retention: ActionLogRetention): void {
+  const mode = (retention as { mode?: unknown })?.mode;
+  if (mode === 'keep-all' || mode === 'keep-last') return;
+  const hint =
+    mode === 'keep-last-ticks' || mode === 'checkpoint-compact'
+      ? ' Did you mean to pass this policy to eventLogRetention instead of actionLogRetention?'
+      : '';
+  throw new Error(
+    `Invalid actionLogRetention mode "${String(mode)}". Expected one of: keep-all, keep-last.${hint}`,
+  );
+}
+
 function resolveActionLogRetention(
   options: Pick<EngineOptions, 'actionLogRetention' | 'maxActionLog'>,
 ): ActionLogRetention {
-  if (options.actionLogRetention) return options.actionLogRetention;
-  if (typeof options.maxActionLog === 'number' && Number.isFinite(options.maxActionLog)) {
-    return { mode: 'keep-last', maxEntries: Math.max(0, Math.floor(options.maxActionLog)) };
+  if (options.actionLogRetention) {
+    assertValidActionLogRetention(options.actionLogRetention);
+    return options.actionLogRetention;
+  }
+  if (
+    typeof options.maxActionLog === 'number' &&
+    Number.isFinite(options.maxActionLog) &&
+    options.maxActionLog >= 0
+  ) {
+    return { mode: 'keep-last', maxEntries: Math.floor(options.maxActionLog) };
   }
   return { mode: 'keep-all' };
 }
@@ -145,7 +171,25 @@ export class Engine {
         : undefined,
     });
 
-    this.dispatcher = new ActionDispatcher();
+    const expanderErrorHook: ActionExpanderErrorHook | undefined =
+      options.onExpanderError ??
+      (options.onListenerError
+        ? (err, verb, actorId) => {
+            options.onListenerError!(err, {
+              id: '',
+              tick: this.store.tick,
+              type: 'action.rejected',
+              actorId,
+              payload: {
+                verb,
+                actorId,
+                phase: 'expand',
+                reason: err instanceof Error ? err.message : String(err),
+              },
+            });
+          }
+        : undefined);
+    this.dispatcher = new ActionDispatcher({ onExpanderError: expanderErrorHook });
     this.moduleManager = new ModuleManager(
       this.dispatcher,
       this.store.events,
@@ -154,9 +198,13 @@ export class Engine {
           ? (err, phase, moduleId) => {
               options.onListenerError!(err, {
                 id: '',
-                tick: 0,
+                tick: this.store.tick,
                 type: `module.${phase}.failed`,
-                payload: { moduleId },
+                payload: {
+                  moduleId,
+                  phase,
+                  reason: err instanceof Error ? err.message : String(err),
+                },
               });
             }
           : undefined),
@@ -181,12 +229,13 @@ export class Engine {
         for (const mod of options.modules) {
           moduleVersions[mod.id] = mod.version;
         }
-        this.moduleManager.initializeNamespaces(this.store);
         try {
+          this.moduleManager.initializeNamespaces(this.store);
           this.moduleManager.initAll();
         } catch (err) {
-          // A broken init must not leave a half-registered world: teardown
-          // already-inited modules (isolated) before the constructor throw.
+          // A broken namespace default factory or init must not leave a
+          // half-registered world: teardown already-registered modules
+          // (isolated) before the constructor throw (F-ae62e975).
           this.moduleManager.teardownAll();
           throw err;
         }
@@ -197,7 +246,10 @@ export class Engine {
     this.dispatcher.registerValidator((action, world) => {
       const result = this.moduleManager.checkRules(action, world);
       if (!result.pass) {
-        return { valid: false, reason: `rule check failed: ${result.failedCheck}` };
+        return {
+          valid: false,
+          reason: result.reason ?? `rule check failed: ${result.failedCheck}`,
+        };
       }
       return { valid: true };
     });
@@ -321,6 +373,29 @@ export class Engine {
   ): ResolvedEvent[] {
     if (this.closed) return [];
     const liveStore = this.store;
+    // Guard missing/removed playerId BEFORE cloning/deserializing so preview()
+    // returns a structured action.rejected matching submitAction() instead of
+    // throwing SaveLoadError out of WorldStore.deserialize (F-5ec2389f).
+    const playerId = liveStore.state.playerId;
+    if (!Object.hasOwn(liveStore.state.entities, playerId)) {
+      const nextIdCounter = liveStore.state.meta.idCounter + 1;
+      return [
+        {
+          id: `evt_${nextIdCounter.toString(36)}`,
+          tick: liveStore.tick,
+          type: 'action.rejected',
+          actorId: playerId,
+          payload: {
+            verb,
+            actorId: playerId,
+            reason:
+              playerId === ''
+                ? 'unknown actor: state.playerId is not set. Set world.playerId to the player entity\'s id (and add that entity) before submitting player actions.'
+                : `unknown actor: no entity "${playerId}" in world state for state.playerId. Add the player entity before acting, or check the id for a typo.`,
+          },
+        },
+      ];
+    }
     // Wire module-registered listeners onto an isolated preview EventBus so
     // reactive cascades run during preview without firing external host
     // listeners or mutating live subscriptions (F-551c7dc0).
@@ -519,6 +594,7 @@ export class Engine {
   }
 
   setActionLogRetention(retention: ActionLogRetention): void {
+    assertValidActionLogRetention(retention);
     this.actionLogRetention = retention;
     this.trimActionLog();
   }
@@ -529,7 +605,10 @@ export class Engine {
 
   private trimActionLog(): void {
     const policy = this.actionLogRetention;
-    if (!policy || policy.mode === 'keep-all') return;
+    if (!policy) return;
+    assertValidActionLogRetention(policy);
+    if (policy.mode === 'keep-all') return;
+    if (policy.mode !== 'keep-last') return;
     if (
       typeof policy.maxEntries !== 'number' ||
       !Number.isFinite(policy.maxEntries) ||
@@ -611,12 +690,32 @@ export class Engine {
       });
     }
 
-    if (data.actionLog !== undefined && data.actionLog !== null && !Array.isArray(data.actionLog)) {
-      throw new SaveLoadError({
-        code: 'SAVE_MALFORMED',
-        message: `Save actionLog must be an array, got ${typeof data.actionLog}.`,
-        hint: 'The save file is corrupt or was not produced by this engine. Restore from a backup.',
-      });
+    if (data.actionLog !== undefined) {
+      if (!Array.isArray(data.actionLog)) {
+        throw new SaveLoadError({
+          code: 'SAVE_MALFORMED',
+          message: `Save actionLog must be an array, got ${data.actionLog === null ? 'null' : typeof data.actionLog}.`,
+          hint: 'The save file is corrupt or was not produced by this engine. Restore from a backup.',
+        });
+      }
+      for (let i = 0; i < data.actionLog.length; i++) {
+        const entry = data.actionLog[i] as unknown;
+        if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+          throw new SaveLoadError({
+            code: 'SAVE_MALFORMED',
+            message: `Save actionLog[${i}] must be a plain object, got ${entry === null ? 'null' : Array.isArray(entry) ? 'an array' : typeof entry}.`,
+            hint: 'Each actionLog entry must be an ActionIntent object with string verb and actorId. Restore from a backup.',
+          });
+        }
+        const rec = entry as Record<string, unknown>;
+        if (typeof rec.verb !== 'string' || typeof rec.actorId !== 'string') {
+          throw new SaveLoadError({
+            code: 'SAVE_MALFORMED',
+            message: `Save actionLog[${i}] must have string verb and actorId (got verb: ${typeof rec.verb}, actorId: ${typeof rec.actorId}).`,
+            hint: 'Each actionLog entry must be a valid ActionIntent. Restore from a backup.',
+          });
+        }
+      }
     }
 
     // Restore the world FIRST with a live EventBus carrying onListenerError so
@@ -654,6 +753,7 @@ export class Engine {
         ruleset: options.ruleset,
         onListenerError: options.onListenerError,
         onModuleError: options.onModuleError,
+        onExpanderError: options.onExpanderError,
         eventLogRetention: options.eventLogRetention,
         actionLogRetention: options.actionLogRetention,
         maxActionLog: options.maxActionLog,
@@ -679,17 +779,18 @@ export class Engine {
 
     // Namespace-init guarantee (ENG-009): ABSENT namespaces get registered
     // defaults against the restored store; PRESENT (or migrated) slices are
-    // never clobbered.
-    engine.moduleManager.initializeNamespaces(restored);
-
-    // Run module init(ctx) ONCE against the restored WorldStore (F-68af2673).
-    if (options.modules && options.modules.length > 0) {
-      try {
+    // never clobbered. Run module init(ctx) ONCE against the restored
+    // WorldStore (F-68af2673). Both sit inside try/catch -> teardownAll() so a
+    // throwing or non-cloneable NamespaceDefaultsFactory cleans up registered
+    // modules (F-ae62e975).
+    try {
+      engine.moduleManager.initializeNamespaces(restored);
+      if (options.modules && options.modules.length > 0) {
         engine.moduleManager.initAll();
-      } catch (err) {
-        engine.moduleManager.teardownAll();
-        throw err;
       }
+    } catch (err) {
+      engine.moduleManager.teardownAll();
+      throw err;
     }
 
     engine.actionLog = Array.isArray(data.actionLog) ? [...data.actionLog] : [];

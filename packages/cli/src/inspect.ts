@@ -25,8 +25,10 @@ import {
   type WorldState,
   type EntityState,
 } from '@ai-rpg-engine/core';
+import { sanitizeDiagnosticText } from '@ai-rpg-engine/content-schema';
 import { hasWorldTickState, getActivePressures } from '@ai-rpg-engine/modules';
 import { renderEventLog, frameRule, clipToWidth, SCREEN_WIDTH, glyphsFor } from '@ai-rpg-engine/terminal-ui';
+import { SAVE_FILE_MAX_BYTES, readBoundedRegularFileSync } from './bounded-read.js';
 import { allPacks } from './packs.js';
 import { derivePlayerLevel } from './menu.js';
 import type { LoadedPack } from './external-pack.js';
@@ -217,14 +219,15 @@ export function renderSaveReport(state: WorldState, opts: SaveReportOptions = {}
   lines.push('');
 
   // --- Player line ---
+  const g = glyphsFor();
   const player = state.entities[state.playerId];
   if (player) {
     const zone = state.zones[player.zoneId ?? '']?.name ?? player.zoneId ?? state.locationId;
     lines.push(
-      `  Player: ${player.name} — ${formatHp(player)} — ${zone} — Level ${derivePlayerLevel(state)}`,
+      `  Player: ${player.name} ${g.emDash} ${formatHp(player)} ${g.emDash} ${zone} ${g.emDash} Level ${derivePlayerLevel(state)}`,
     );
   } else {
-    lines.push('  Player: (none — no player entity in this save)');
+    lines.push(`  Player: (none ${g.emDash} no player entity in this save)`);
   }
   lines.push('');
 
@@ -253,7 +256,7 @@ export function renderSaveReport(state: WorldState, opts: SaveReportOptions = {}
         : null;
   lines.push(
     actionCount === null
-      ? '  Actions Logged: (invalid — actionLog is not an array)'
+      ? `  Actions Logged: (invalid ${g.emDash} actionLog is not an array)`
       : `  Actions Logged: ${actionCount}`,
   );
   lines.push('');
@@ -369,6 +372,16 @@ function emitInspectJson(deps: InspectDeps, payload: unknown): void {
 export function runInspectSave(savePath?: string, deps: InspectDeps = defaultDeps): number {
   const file = savePath ?? DEFAULT_SAVE_FILE;
   const json = deps.json === true;
+  const error = (msg: string) => deps.error(sanitizeDiagnosticText(msg, 1024));
+  const log = json
+    ? deps.log
+    : (msg: string) =>
+        deps.log(
+          msg
+            .split('\n')
+            .map((line) => sanitizeDiagnosticText(line, 1024))
+            .join('\n'),
+        );
 
   if (!fs.existsSync(file)) {
     if (json) {
@@ -380,22 +393,19 @@ export function runInspectSave(savePath?: string, deps: InspectDeps = defaultDep
       });
       return 1;
     }
-    deps.error(`  No save file found at ${path.resolve(file)}.`);
-    deps.error(
+    error(`  No save file found at ${path.resolve(file)}.`);
+    error(
       '  Hint: play and use "save" in a running session first, or pass a path: ai-rpg-engine inspect-save <path>.',
     );
     return 1;
   }
 
-  // P8-SEC-002: the read itself can fail on a foreseeable input even after
-  // existsSync passed — a DIRECTORY at the path (EISDIR), a permission-denied
-  // file (EACCES), or a TOCTOU delete (ENOENT). Each previously raw-threw a
-  // bare Node fs error out of this function, breaking the docstring's promise
-  // that every failure renders as the structured `Cannot load save [CODE]` +
-  // `Hint:` frame. Same voice as the authority's verdicts below.
+  // P8-SEC-002 & F-1c1e48bb: stat-check regular file + size cap before read so
+  // directories (EISDIR), FIFOs/devices, oversized files, EACCES, or TOCTOU
+  // deletes render as the structured `Cannot load save [SAVE_UNREADABLE]` frame.
   let raw: string;
   try {
-    raw = fs.readFileSync(file, 'utf-8');
+    raw = readBoundedRegularFileSync(file, SAVE_FILE_MAX_BYTES);
   } catch (e) {
     const reason = e instanceof Error ? e.message : String(e);
     if (json) {
@@ -407,8 +417,8 @@ export function runInspectSave(savePath?: string, deps: InspectDeps = defaultDep
       });
       return 1;
     }
-    deps.error(`  Cannot load save [SAVE_UNREADABLE]: ${reason}`);
-    deps.error(
+    error(`  Cannot load save [SAVE_UNREADABLE]: ${reason}`);
+    error(
       '  Hint: the path must be a readable save FILE. Check that it is not a directory and that you have permission to read it.',
     );
     return 1;
@@ -453,8 +463,8 @@ export function runInspectSave(savePath?: string, deps: InspectDeps = defaultDep
         emitInspectJson(deps, { ok: false, code: e.code, message: e.message, hint: e.hint });
         return 1;
       }
-      deps.error(`  Cannot load save [${e.code}]: ${e.message}`);
-      deps.error(`  Hint: ${e.hint}`);
+      error(`  Cannot load save [${e.code}]: ${e.message}`);
+      error(`  Hint: ${e.hint}`);
       return 1;
     }
     throw e;
@@ -466,6 +476,7 @@ export function runInspectSave(savePath?: string, deps: InspectDeps = defaultDep
     packName: pack?.meta.name ?? null,
     actionLog: parsed ? (envelope as { actionLog?: unknown } | null)?.actionLog : undefined,
     savedAt: envelopeSavedAt ?? metaSavedAt,
+    color: false,
   };
 
   if (json) {
@@ -473,6 +484,6 @@ export function runInspectSave(savePath?: string, deps: InspectDeps = defaultDep
     return 0;
   }
 
-  deps.log(renderSaveReport(store.state, reportOpts));
+  log(renderSaveReport(store.state, reportOpts));
   return 0;
 }

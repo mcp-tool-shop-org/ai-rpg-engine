@@ -52,7 +52,7 @@
       "confidence": "low",
       "highWater": null,
       "name": "asset-registry",
-      "qualifyingSourceCommits": 6,
+      "qualifyingSourceCommits": 7,
       "rebaseline": null
     },
     {
@@ -71,7 +71,7 @@
       "confidence": "low",
       "highWater": null,
       "name": "audio-director",
-      "qualifyingSourceCommits": 7,
+      "qualifyingSourceCommits": 8,
       "rebaseline": null
     },
     {
@@ -89,7 +89,7 @@
       "confidence": "low",
       "highWater": null,
       "name": "campaign-memory",
-      "qualifyingSourceCommits": 13,
+      "qualifyingSourceCommits": 14,
       "rebaseline": null
     },
     {
@@ -157,7 +157,7 @@
       "confidence": "full",
       "highWater": 0.796067,
       "name": "cli",
-      "qualifyingSourceCommits": 121,
+      "qualifyingSourceCommits": 122,
       "rebaseline": null
     },
     {
@@ -235,7 +235,7 @@
       "confidence": "low",
       "highWater": null,
       "name": "core",
-      "qualifyingSourceCommits": 26,
+      "qualifyingSourceCommits": 27,
       "rebaseline": null
     },
     {
@@ -336,7 +336,7 @@
       "confidence": "low",
       "highWater": 1,
       "name": "image-gen",
-      "qualifyingSourceCommits": 18,
+      "qualifyingSourceCommits": 19,
       "rebaseline": null
     },
     {
@@ -352,7 +352,7 @@
       "confidence": "full",
       "highWater": 1,
       "name": "ledger-adapter",
-      "qualifyingSourceCommits": 43,
+      "qualifyingSourceCommits": 44,
       "rebaseline": null
     },
     {
@@ -390,7 +390,7 @@
       "confidence": "full",
       "highWater": 0.8125,
       "name": "modules",
-      "qualifyingSourceCommits": 115,
+      "qualifyingSourceCommits": 116,
       "rebaseline": null
     },
     {
@@ -406,7 +406,7 @@
       "confidence": "full",
       "highWater": 1,
       "name": "ollama",
-      "qualifyingSourceCommits": 49,
+      "qualifyingSourceCommits": 50,
       "rebaseline": null
     },
     {
@@ -437,7 +437,7 @@
       "confidence": "low",
       "highWater": null,
       "name": "pack-registry",
-      "qualifyingSourceCommits": 11,
+      "qualifyingSourceCommits": 12,
       "rebaseline": null
     },
     {
@@ -526,7 +526,7 @@
       "confidence": "full",
       "highWater": 1,
       "name": "sidecar",
-      "qualifyingSourceCommits": 30,
+      "qualifyingSourceCommits": 31,
       "rebaseline": null
     },
     {
@@ -1008,8 +1008,8 @@
         "path": "SHIP_GATE.md"
       },
       {
-        "commits": 19,
-        "lines": 778,
+        "commits": 20,
+        "lines": 794,
         "path": "atlas/README.md"
       },
       {
@@ -1018,18 +1018,18 @@
         "path": "atlas/boundaries.yaml"
       },
       {
-        "commits": 19,
-        "lines": 6007,
+        "commits": 20,
+        "lines": 6075,
         "path": "atlas/page.json"
       },
       {
-        "commits": 19,
-        "lines": 53203,
+        "commits": 20,
+        "lines": 53598,
         "path": "atlas/statistics.json"
       },
       {
-        "commits": 19,
-        "lines": 152101,
+        "commits": 20,
+        "lines": 152489,
         "path": "atlas/structure.json"
       },
       {
@@ -1443,13 +1443,13 @@
         "path": "packages/asset-registry/src/browser.ts"
       },
       {
-        "commits": 18,
-        "lines": 877,
+        "commits": 19,
+        "lines": 894,
         "path": "packages/asset-registry/src/file-store.test.ts"
       },
       {
-        "commits": 18,
-        "lines": 1202,
+        "commits": 19,
+        "lines": 1210,
         "path": "packages/asset-registry/src/file-store.ts"
       },
       {
@@ -1468,13 +1468,13 @@
         "path": "packages/asset-registry/src/index.ts"
       },
       {
-        "commits": 13,
-        "lines": 521,
+        "commits": 14,
+        "lines": 556,
         "path": "packages/asset-registry/src/memory-store.test.ts"
       },
       {
-        "commits": 13,
-        "lines": 331,
+        "commits": 14,
+        "lines": 412,
         "path": "packages/asset-registry/src/memory-store.ts"
       },
       {
@@ -1503,13 +1503,13 @@
         "path": "packages/audio-director/package.json"
       },
       {
-        "commits": 14,
-        "lines": 915,
+        "commits": 15,
+        "lines": 1021,
         "path": "packages/audio-director/src/director.test.ts"
       },
       {
-        "commits": 12,
-        "lines": 513,
+        "commits": 13,
+        "lines": 526,
         "path": "packages/audio-director/src/director.ts"
       },
       {
@@ -1538,13 +1538,13 @@
         "path": "packages/campaign-memory/package.json"
       },
       {
-        "commits": 8,
-        "lines": 304,
+        "commits": 9,
+        "lines": 331,
         "path": "packages/campaign-memory/src/finale.test.ts"
       },
       {
-        "commits": 11,
-        "lines": 355,
+        "commits": 12,
+        "lines": 358,
         "path": "packages/campaign-memory/src/finale.ts"
       },
       {
@@ -2183,8 +2183,8 @@
         "path": "packages/cli/src/session-narration.test.ts"
       },
       {
-        "commits": 24,
-        "lines": 1719,
+        "commits": 25,
+        "lines": 1734,
         "path": "packages/cli/src/sidecar-command.ts"
       },
       {
@@ -2223,8 +2223,8 @@
         "path": "packages/cli/src/wave2-cli-hardening.test.ts"
       },
       {
-        "commits": 1,
-        "lines": 121,
+        "commits": 2,
+        "lines": 178,
         "path": "packages/cli/src/wave4-cli-hardening.test.ts"
       },
       {
@@ -2508,8 +2508,8 @@
         "path": "packages/core/src/engine.test.ts"
       },
       {
-        "commits": 11,
-        "lines": 987,
+        "commits": 12,
+        "lines": 996,
         "path": "packages/core/src/engine.ts"
       },
       {
@@ -2628,8 +2628,8 @@
         "path": "packages/core/src/types.ts"
       },
       {
-        "commits": 4,
-        "lines": 805,
+        "commits": 5,
+        "lines": 829,
         "path": "packages/core/src/wave27-capabilities.test.ts"
       },
       {
@@ -2778,13 +2778,13 @@
         "path": "packages/image-gen/src/comfyui-provider.test.ts"
       },
       {
-        "commits": 25,
-        "lines": 1382,
+        "commits": 26,
+        "lines": 1386,
         "path": "packages/image-gen/src/comfyui-provider.ts"
       },
       {
-        "commits": 2,
-        "lines": 240,
+        "commits": 3,
+        "lines": 252,
         "path": "packages/image-gen/src/external-io-regression.test.ts"
       },
       {
@@ -2958,8 +2958,8 @@
         "path": "packages/ledger-adapter/src/engine/snapshot.ts"
       },
       {
-        "commits": 2,
-        "lines": 317,
+        "commits": 3,
+        "lines": 365,
         "path": "packages/ledger-adapter/src/external-io-regression.test.ts"
       },
       {
@@ -3013,8 +3013,8 @@
         "path": "packages/ledger-adapter/src/settle/nft.test.ts"
       },
       {
-        "commits": 16,
-        "lines": 2348,
+        "commits": 17,
+        "lines": 2355,
         "path": "packages/ledger-adapter/src/settle/nft.ts"
       },
       {
@@ -3428,8 +3428,8 @@
         "path": "packages/modules/src/environment-core.ts"
       },
       {
-        "commits": 1,
-        "lines": 153,
+        "commits": 2,
+        "lines": 220,
         "path": "packages/modules/src/event-cursor.ts"
       },
       {
@@ -3468,8 +3468,8 @@
         "path": "packages/modules/src/hazard-interpreter.test.ts"
       },
       {
-        "commits": 15,
-        "lines": 1678,
+        "commits": 16,
+        "lines": 1746,
         "path": "packages/modules/src/hazard-interpreter.ts"
       },
       {
@@ -3478,8 +3478,8 @@
         "path": "packages/modules/src/index.ts"
       },
       {
-        "commits": 7,
-        "lines": 1058,
+        "commits": 8,
+        "lines": 1064,
         "path": "packages/modules/src/intake-channels.ts"
       },
       {
@@ -3678,8 +3678,8 @@
         "path": "packages/modules/src/quest-core.test.ts"
       },
       {
-        "commits": 6,
-        "lines": 1450,
+        "commits": 7,
+        "lines": 1454,
         "path": "packages/modules/src/quest-core.ts"
       },
       {
@@ -3798,8 +3798,8 @@
         "path": "packages/modules/src/wave2-modules-amend.test.ts"
       },
       {
-        "commits": 1,
-        "lines": 560,
+        "commits": 2,
+        "lines": 756,
         "path": "packages/modules/src/wave4-modules-amend.test.ts"
       },
       {
@@ -3888,8 +3888,8 @@
         "path": "packages/ollama/src/apply-preview.test.ts"
       },
       {
-        "commits": 12,
-        "lines": 845,
+        "commits": 13,
+        "lines": 922,
         "path": "packages/ollama/src/apply-preview.ts"
       },
       {
@@ -4218,8 +4218,8 @@
         "path": "packages/ollama/src/config.test.ts"
       },
       {
-        "commits": 8,
-        "lines": 233,
+        "commits": 9,
+        "lines": 237,
         "path": "packages/ollama/src/config.ts"
       },
       {
@@ -4233,8 +4233,8 @@
         "path": "packages/ollama/src/emit-pack.test.ts"
       },
       {
-        "commits": 2,
-        "lines": 400,
+        "commits": 3,
+        "lines": 478,
         "path": "packages/ollama/src/external-io-regression.test.ts"
       },
       {
@@ -4413,8 +4413,8 @@
         "path": "packages/ollama/src/session.test.ts"
       },
       {
-        "commits": 21,
-        "lines": 2055,
+        "commits": 22,
+        "lines": 2134,
         "path": "packages/ollama/src/session.ts"
       },
       {
@@ -4483,13 +4483,13 @@
         "path": "packages/pack-registry/src/catalog.test.ts"
       },
       {
-        "commits": 10,
-        "lines": 736,
+        "commits": 11,
+        "lines": 767,
         "path": "packages/pack-registry/src/discover.test.ts"
       },
       {
-        "commits": 8,
-        "lines": 1459,
+        "commits": 9,
+        "lines": 1486,
         "path": "packages/pack-registry/src/discover.ts"
       },
       {
@@ -4738,13 +4738,13 @@
         "path": "packages/sidecar/src/server.ts"
       },
       {
-        "commits": 15,
-        "lines": 1435,
+        "commits": 16,
+        "lines": 1471,
         "path": "packages/sidecar/src/socket.test.ts"
       },
       {
-        "commits": 18,
-        "lines": 878,
+        "commits": 19,
+        "lines": 901,
         "path": "packages/sidecar/src/socket.ts"
       },
       {
@@ -6428,9 +6428,9 @@
     "level": "full",
     "reason": "at least 30 qualifying commits, and at least 20 source files reach 10 revisions"
   },
-  "generatedAt": "2026-12-26T01:52:48.886Z",
+  "generatedAt": "2026-12-26T02:24:54.951Z",
   "generatedFrom": {
-    "commit": "db99365fd703b61df741dcef5af8afee5c52d905"
+    "commit": "1441cd59ec4da44a6a7f82b0330823ce5d1238a2"
   },
   "packageImports": {
     "filesWithLeftOutImports": 0,
@@ -6801,43 +6801,43 @@
     {
       "a": "atlas/README.md",
       "b": "atlas/page.json",
-      "either": 10,
-      "shared": 10,
+      "either": 11,
+      "shared": 11,
       "strength": 1
     },
     {
       "a": "atlas/README.md",
       "b": "atlas/statistics.json",
-      "either": 10,
-      "shared": 10,
+      "either": 11,
+      "shared": 11,
       "strength": 1
     },
     {
       "a": "atlas/README.md",
       "b": "atlas/structure.json",
-      "either": 10,
-      "shared": 10,
+      "either": 11,
+      "shared": 11,
       "strength": 1
     },
     {
       "a": "atlas/page.json",
       "b": "atlas/statistics.json",
-      "either": 10,
-      "shared": 10,
+      "either": 11,
+      "shared": 11,
       "strength": 1
     },
     {
       "a": "atlas/page.json",
       "b": "atlas/structure.json",
-      "either": 10,
-      "shared": 10,
+      "either": 11,
+      "shared": 11,
       "strength": 1
     },
     {
       "a": "atlas/statistics.json",
       "b": "atlas/structure.json",
-      "either": 10,
-      "shared": 10,
+      "either": 11,
+      "shared": 11,
       "strength": 1
     },
     {
@@ -9854,16 +9854,16 @@
     "floor": "strong",
     "floorHeld": false,
     "floorTrigger": null,
-    "headDate": "2026-12-25T20:40:01-05:00",
-    "inScopeFiles": 1450,
+    "headDate": "2026-12-25T20:52:58-05:00",
+    "inScopeFiles": 1454,
     "pinnedStart": null,
     "priorFloor": "strong",
-    "qualifyingCommits": 448,
+    "qualifyingCommits": 449,
     "qualifyingMinimum": 30,
     "revisions": 5,
     "shared": 10,
     "sharedFloorUsed": 10,
-    "since": "2026-06-29T01:40:01.000Z",
+    "since": "2026-06-29T01:52:58.000Z",
     "sourceExtensions": [
       ".js",
       ".mjs",
@@ -9879,7 +9879,7 @@
     ],
     "sourceFileReach": 20,
     "sourceFileRise": 25,
-    "sourceFilesReachingStrongFloor": 60,
+    "sourceFilesReachingStrongFloor": 62,
     "strength": 0.5,
     "windowDays": 180
   },

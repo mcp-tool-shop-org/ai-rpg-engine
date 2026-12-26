@@ -19,6 +19,7 @@ import {
   getActiveCompanions,
 } from '@ai-rpg-engine/modules';
 import type { UnifiedActionSource } from '@ai-rpg-engine/modules';
+import { glyphsFor } from '@ai-rpg-engine/terminal-ui';
 import { runGuardedAction } from './guard.js';
 
 /**
@@ -152,7 +153,7 @@ export function runNpcTurns(
     try {
       selection = selectActionForEntity(engine.world, entityId, { profiles });
     } catch (err) {
-      log(`  (${entity.name} hesitates — its instincts failed: ${err instanceof Error ? err.message : String(err)})`);
+      log(`  (${entity.name} hesitates ${glyphsFor().emDash} its instincts failed: ${err instanceof Error ? err.message : String(err)})`);
       continue;
     }
     if (!selection) continue; // no ai state / downed / nothing to do
@@ -311,7 +312,7 @@ export function runCompanionTurns(
     try {
       decision = selectBestAction(entity, engine.world, abilities);
     } catch (err) {
-      log(`  (${entity.name} hesitates — its instincts failed: ${err instanceof Error ? err.message : String(err)})`);
+      log(`  (${entity.name} hesitates ${glyphsFor().emDash} its instincts failed: ${err instanceof Error ? err.message : String(err)})`);
       continue;
     }
 

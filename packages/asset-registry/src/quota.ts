@@ -2,6 +2,73 @@
 
 import type { AssetMetadata, QuotaPolicy, StoreQuota } from './types.js';
 
+export const VALID_QUOTA_POLICIES: readonly QuotaPolicy[] = [
+  'reject',
+  'evict-oldest',
+  'evict-lru',
+];
+
+function describeQuotaValue(v: unknown): string {
+  if (v === undefined) return 'undefined';
+  if (v === null) return 'null';
+  if (typeof v === 'number') {
+    if (Number.isNaN(v)) return 'NaN';
+    if (v === Infinity) return 'Infinity';
+    if (v === -Infinity) return '-Infinity';
+    return String(v);
+  }
+  if (typeof v === 'string') return JSON.stringify(v);
+  if (Array.isArray(v)) return 'array';
+  return typeof v;
+}
+
+/**
+ * Validate a {@link StoreQuota} before enforcing or configuring limits (F-4ec34fbc).
+ * Rejects NaN/Infinity/negative maxBytes, non-integer/negative/non-finite maxCount,
+ * and unknown policy strings instead of silently disabling quota enforcement.
+ */
+export function validateStoreQuota(quota: StoreQuota): void {
+  if (quota === null || typeof quota !== 'object' || Array.isArray(quota)) {
+    throw new TypeError(
+      `[asset-registry] StoreQuota must be an object (got ${describeQuotaValue(quota)})`,
+    );
+  }
+  if (
+    typeof quota.policy !== 'string' ||
+    !(VALID_QUOTA_POLICIES as readonly string[]).includes(quota.policy)
+  ) {
+    throw new RangeError(
+      `[asset-registry] StoreQuota.policy must be one of: ${VALID_QUOTA_POLICIES.join(', ')} ` +
+        `(got ${describeQuotaValue(quota.policy)})`,
+    );
+  }
+  if (quota.maxBytes !== undefined) {
+    if (
+      typeof quota.maxBytes !== 'number' ||
+      !Number.isFinite(quota.maxBytes) ||
+      quota.maxBytes < 0
+    ) {
+      throw new RangeError(
+        `[asset-registry] StoreQuota.maxBytes must be a finite non-negative number ` +
+          `(got ${describeQuotaValue(quota.maxBytes)})`,
+      );
+    }
+  }
+  if (quota.maxCount !== undefined) {
+    if (
+      typeof quota.maxCount !== 'number' ||
+      !Number.isFinite(quota.maxCount) ||
+      !Number.isInteger(quota.maxCount) ||
+      quota.maxCount < 0
+    ) {
+      throw new RangeError(
+        `[asset-registry] StoreQuota.maxCount must be a finite non-negative integer ` +
+          `(got ${describeQuotaValue(quota.maxCount)})`,
+      );
+    }
+  }
+}
+
 /**
  * Typed failure when a put would exceed StoreQuota under policy `'reject'`,
  * or when `'evict-oldest'` still cannot free enough room for the incoming blob.
@@ -39,6 +106,7 @@ export function wouldExceedQuota(
   extraBytes: number,
 ): boolean {
   if (!quota) return false;
+  validateStoreQuota(quota);
   if (quota.maxCount !== undefined && count + extraCount > quota.maxCount) return true;
   if (quota.maxBytes !== undefined && bytes + extraBytes > quota.maxBytes) return true;
   return false;
@@ -60,6 +128,7 @@ export function assertQuotaFeasible(
   incomingBytes: number,
   keepHashes?: readonly string[],
 ): void {
+  validateStoreQuota(quota);
   const totalCount = all.length;
   const totalBytes = all.reduce((s, m) => s + m.sizeBytes, 0);
 
@@ -119,6 +188,25 @@ function recencyKey(meta: AssetMetadata): string {
   return meta.accessedAt ?? meta.createdAt;
 }
 
+/** Deterministic UTF-16 code-unit ordering (locale-independent; F-4e83938e). */
+function compareCodeUnit(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * Chronological ISO 8601 comparison with deterministic code-unit fallback when
+ * either timestamp cannot be parsed (F-4e83938e).
+ */
+function compareTimestamp(a: string, b: string): number {
+  const ta = Date.parse(a);
+  const tb = Date.parse(b);
+  if (!Number.isNaN(ta) && !Number.isNaN(tb)) {
+    if (ta !== tb) return ta < tb ? -1 : 1;
+    return 0;
+  }
+  return compareCodeUnit(a, b);
+}
+
 /**
  * Oldest-first so evictUntil is deterministic across backends.
  * Pinned/keep assets and `keepHashes` are omitted so eviction cannot drop them.
@@ -136,10 +224,10 @@ export function sortOldestFirst(
     .filter((m) => !isProtectedAsset(m, keep))
     .sort((a, b) => {
       if (lru) {
-        const recency = recencyKey(a).localeCompare(recencyKey(b));
+        const recency = compareTimestamp(recencyKey(a), recencyKey(b));
         if (recency !== 0) return recency;
       }
-      return a.createdAt.localeCompare(b.createdAt) || a.hash.localeCompare(b.hash);
+      return compareTimestamp(a.createdAt, b.createdAt) || compareCodeUnit(a.hash, b.hash);
     });
 }
 

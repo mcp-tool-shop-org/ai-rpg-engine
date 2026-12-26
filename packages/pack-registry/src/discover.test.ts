@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   clearRegistry,
+  getAllPacks,
   getPack,
   getPackSummaries,
   registerFromModule,
@@ -521,6 +522,90 @@ describe('discoverInstalledPacks', () => {
     try {
       const [entry] = await discoverInstalledPacks({ from: { moduleUrls: [localhostUrl] } });
       expect(entry.meta.id).toBe('local-pack');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('F-b4ddae9f: attaches metadataWarnings and invokes onWarning when JSON pack supplies invalid difficulty/genres/tones/tags', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'w9-meta-warn-'));
+    const file = join(dir, 'warn-pack.json');
+    writeFileSync(file, JSON.stringify({
+      meta: {
+        id: 'warn-pack',
+        name: 'Warn Pack',
+        difficulty: 'extreme',
+        genres: ['fantasy', 'scifi'],
+        tones: ['dark', 'spooky'],
+        tags: ['ok', 123],
+      },
+      zones: [{ id: 'z', name: 'Z' }],
+    }));
+    const warnings: string[] = [];
+    try {
+      const [entry] = await discoverInstalledPacks({
+        from: { moduleUrls: [file] },
+        onWarning: (w) => warnings.push(w),
+      });
+      expect(entry.metadataWarnings).toBeDefined();
+      expect(entry.metadataWarnings!.some((w) => w.includes('meta.difficulty') && w.includes('extreme'))).toBe(true);
+      expect(entry.metadataWarnings!.some((w) => w.includes('meta.genres[1]') && w.includes('scifi'))).toBe(true);
+      expect(entry.metadataWarnings!.some((w) => w.includes('meta.tones[1]') && w.includes('spooky'))).toBe(true);
+      expect(entry.metadataWarnings!.some((w) => w.includes('meta.tags[1]'))).toBe(true);
+      expect(warnings).toEqual(entry.metadataWarnings);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('F-fe7b4b86: discoverInstalledPacks commits atomically (failed later specifier leaves registry untouched)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'w9-atomic-discover-'));
+    const goodFile = join(dir, 'good-pack.json');
+    const badFile = join(dir, 'bad-pack.json');
+    writeFileSync(goodFile, JSON.stringify({
+      meta: { id: 'atomic-good', name: 'Atomic Good' },
+      zones: [{ id: 'z', name: 'Z' }],
+    }));
+    writeFileSync(badFile, '{ invalid json');
+    try {
+      await expect(
+        discoverInstalledPacks({ from: { moduleUrls: [goodFile, badFile] } }),
+      ).rejects.toThrow(/failed loadContentFromFile/);
+      // Specifier 0 must NOT remain registered after specifier 1 failed
+      expect(getPack('atomic-good')).toBeUndefined();
+      expect(getAllPacks()).toHaveLength(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('F-fd807240: sanitizes control/ANSI characters in rejected discoverInstalledPacks specifiers', async () => {
+    const malicious = '@ai-rpg-engine/bad\x1b[31m\nfake-log';
+    let caught: Error | undefined;
+    try {
+      await discoverInstalledPacks({ from: { nodeResolution: [malicious] } });
+    } catch (err) {
+      caught = err as Error;
+    }
+    expect(caught).toBeInstanceOf(Error);
+    expect(caught!.message).not.toContain('\x1b');
+    expect(caught!.message).not.toContain('\n');
+    expect(caught!.message).toContain('\\x1b[31m\\nfake-log');
+  });
+
+  it('F-80b2f811: discoverInstalledPacks accepts explicit options.gate.engineVersion without reading package.json at import time', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'w9-lazy-ver-'));
+    const file = join(dir, 'gated-pack.json');
+    writeFileSync(file, JSON.stringify({
+      meta: { id: 'lazy-ver-pack', name: 'Lazy Ver Pack' },
+      zones: [{ id: 'z', name: 'Z' }],
+    }));
+    try {
+      const [entry] = await discoverInstalledPacks({
+        from: { moduleUrls: [file] },
+        gate: { engineVersion: '4.1.1' },
+      });
+      expect(entry.meta.id).toBe('lazy-ver-pack');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

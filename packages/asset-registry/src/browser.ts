@@ -15,6 +15,13 @@ export type {
 export { VALID_ASSET_KINDS } from './types.js';
 
 export { hashBytes, isValidHash } from './hash.js';
-export { matchesFilter } from './filter.js';
+export { matchesFilter, validateAssetInput } from './filter.js';
 export { MemoryAssetStore } from './memory-store.js';
-export { OverQuotaError, isProtectedAsset, sortOldestFirst, assertQuotaFeasible } from './quota.js';
+export {
+  OverQuotaError,
+  VALID_QUOTA_POLICIES,
+  validateStoreQuota,
+  isProtectedAsset,
+  sortOldestFirst,
+  assertQuotaFeasible,
+} from './quota.js';

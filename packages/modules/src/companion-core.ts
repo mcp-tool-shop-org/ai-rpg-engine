@@ -527,6 +527,9 @@ export function validateCompanionState(party: PartyState): string[] {
  * COPY when a warning fires — world.modules is left untouched, preserving
  * this function's existing non-attaching-read contract.
  */
+/** Per-world warning deduplication so repeated getPartyState reads do not spam stderr (F-fcc2ccfc). */
+const warnedPartyMessages = new WeakMap<WorldState, Set<string>>();
+
 export function getPartyState(world: WorldState): PartyState {
   const ns = world.modules[COMPANION_MODULE_ID];
   if (
@@ -536,8 +539,16 @@ export function getPartyState(world: WorldState): PartyState {
     const raw = ns as PartyState;
     const warnings = validateCompanionState(raw);
     if (warnings.length === 0) return raw;
+    let seen = warnedPartyMessages.get(world);
+    if (!seen) {
+      seen = new Set<string>();
+      warnedPartyMessages.set(world, seen);
+    }
     for (const w of warnings) {
-      console.warn(`[companion-core] ${w}`);
+      if (!seen.has(w)) {
+        seen.add(w);
+        console.warn(`[companion-core] ${w}`);
+      }
     }
     return {
       ...raw,

@@ -97,16 +97,10 @@ const merchantCombatProfile: CombatResourceProfile = {
   ],
 };
 
-// ─── Intent profiles ────────────────────────────────────────────────────────
-// Every hostile in content.ts declares an ai.profileId. The cognition config
-// must supply an IntentProfile for each declared id — with an empty profileMap
-// no enemy ever resolves an intent, so enemies never act. `territorial` and
-// `calculating` are newer built-ins; resolve them from the installed modules
-// build when present, otherwise back the same id with the closest established
-// behavior so every declared id still resolves.
-
 /**
- * Intent profiles wired into this pack's cognition config:
+ * All six built-in intent profiles from @ai-rpg-engine/modules (aggressive,
+ * cautious, territorial, calculating, passive, follower), spread from
+ * BUILTIN_INTENT_PROFILES. Authored entity assignments in content.ts:
  * - collections-enforcer / warren-cutpurse → aggressive
  * - bonded-clerk-thrall → territorial (the warehouse seals are his ground)
  * - the-standing-account → calculating (it does arithmetic, not violence)

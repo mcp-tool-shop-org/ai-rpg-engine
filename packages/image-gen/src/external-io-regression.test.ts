@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { ComfyUIProvider } from './comfyui-provider.js';
 import { PlaceholderProvider } from './placeholder-provider.js';
+import { resolveProvider } from './pipeline.js';
 
 type MockServer = { url: string; close: () => Promise<void> };
 const servers: MockServer[] = [];
@@ -246,5 +247,286 @@ describe('external-io wave-6 regressions (image-gen)', () => {
       expect((err as Error).message).not.toContain('secretpass');
       expect((err as Error).cause).toBeUndefined();
     }
+  });
+});
+
+describe('external-io wave-9 regressions (image-gen)', () => {
+  it('F-506175b8: encodes promptId in /history/<id> and rejects traversal/control promptIds', async () => {
+    const seenHistoryUrls: string[] = [];
+    const specialId = 'p1?injected=1#frag';
+    const encodeMock = await startMock((req, res) => {
+      if (req.method === 'POST' && req.url === '/prompt') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ prompt_id: specialId }));
+        return;
+      }
+      if (req.url?.startsWith('/history/')) {
+        seenHistoryUrls.push(req.url);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          [specialId]: { outputs: { '7': { images: [{ filename: 'a.png', subfolder: '', type: 'output' }] } } },
+        }));
+        return;
+      }
+      if (req.url?.startsWith('/view')) {
+        res.writeHead(200, { 'Content-Type': 'image/png' });
+        res.end(tinyPng());
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    const p1 = new ComfyUIProvider({ baseUrl: encodeMock.url, pollIntervalMs: 5, timeoutMs: 500 });
+    const r1 = await p1.generate('test');
+    expect(r1.ok).toBe(true);
+    expect(seenHistoryUrls[0]).toBe(`/history/${encodeURIComponent(specialId)}`);
+
+    for (const badId of ['../admin', 'a/b', 'a\\b', 'bad\nid']) {
+      const badMock = await startMock((req, res) => {
+        if (req.method === 'POST' && req.url === '/prompt') {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ prompt_id: badId }));
+          return;
+        }
+        res.writeHead(404);
+        res.end();
+      });
+      const pBad = new ComfyUIProvider({ baseUrl: badMock.url, pollIntervalMs: 5, timeoutMs: 500 });
+      const rBad = await pBad.generate('test');
+      expect(rBad.ok).toBe(false);
+      if (!rBad.ok) expect(rBad.code).toBe('invalid_response');
+    }
+  });
+
+  it('F-50719d7f: cancels non-OK response bodies on /history poll and drains/cancels on /view failure', async () => {
+    const historyCancel = vi.fn().mockResolvedValue(undefined);
+    let call = 0;
+    const enc = new TextEncoder();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      const s = String(url);
+      call++;
+      if (s.endsWith('/prompt')) {
+        const bytes = enc.encode(JSON.stringify({ prompt_id: 'p1' }));
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          body: new ReadableStream({ start(c) { c.enqueue(bytes); c.close(); } }),
+        } as unknown as Response;
+      }
+      if (s.includes('/history/')) {
+        if (call === 2) {
+          return {
+            ok: false,
+            status: 503,
+            headers: new Headers(),
+            body: { cancel: historyCancel },
+          } as unknown as Response;
+        }
+        const bytes = enc.encode(JSON.stringify({
+          p1: { outputs: { '7': { images: [{ filename: 'x.png', subfolder: '', type: 'output' }] } } },
+        }));
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          body: new ReadableStream({ start(c) { c.enqueue(bytes); c.close(); } }),
+        } as unknown as Response;
+      }
+      // /view returns 500 with a body exceeding ERROR_BODY_CAP to verify cancellation
+      let viewCancelled = false;
+      const chunk = new Uint8Array(32 * 1024).fill(65);
+      return {
+        ok: false,
+        status: 500,
+        headers: new Headers({ 'content-type': 'text/plain' }),
+        body: new ReadableStream({
+          pull(controller) {
+            controller.enqueue(chunk);
+          },
+          cancel() {
+            viewCancelled = true;
+          },
+        }),
+        get _cancelled() { return viewCancelled; },
+      } as unknown as Response;
+    });
+
+    try {
+      const p = new ComfyUIProvider({
+        baseUrl: 'http://127.0.0.1:8188',
+        pollIntervalMs: 5,
+        timeoutMs: 500,
+        onPollError: () => {},
+      });
+      const res = await p.generate('test');
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.code).toBe('http_error');
+        expect(res.error).toContain('HTTP 500');
+        expect(res.hint).toBeTruthy();
+      }
+      expect(historyCancel).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('F-b10aaa21: clamps invalid numeric options (NaN, -1, 0, Infinity) instead of throwing or spinning', async () => {
+    let historyPolls = 0;
+    const mock = await startMock((req, res) => {
+      if (req.method === 'POST' && req.url === '/prompt') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ prompt_id: 'p1' }));
+        return;
+      }
+      if (req.url?.startsWith('/history/p1')) {
+        historyPolls++;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          p1: { outputs: { '7': { images: [{ filename: 'a.png', subfolder: '', type: 'output' }] } } },
+        }));
+        return;
+      }
+      if (req.url?.startsWith('/view')) {
+        res.writeHead(200, { 'Content-Type': 'image/png' });
+        res.end(tinyPng(8, 8));
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    // timeoutMs: NaN / -1 must NOT make AbortSignal.timeout throw TypeError/RangeError
+    const pNaN = new ComfyUIProvider({
+      baseUrl: mock.url,
+      timeoutMs: Number.NaN,
+      pollIntervalMs: 5,
+      maxImageBytes: Number.NaN,
+      maxImageDimension: -1,
+      maxImagePixels: 0,
+    });
+    const r1 = await pNaN.generate('test');
+    expect(r1.ok).toBe(true);
+
+    // pollIntervalMs: 0 / -1 / NaN falls back to 1000ms default so a tight 150ms timeout only polls 0 times (never floods)
+    historyPolls = 0;
+    const slowMock = await startMock((req, res) => {
+      if (req.method === 'POST' && req.url === '/prompt') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ prompt_id: 'p1' }));
+        return;
+      }
+      if (req.url?.startsWith('/history/p1')) {
+        historyPolls++;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end('{}');
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    const pSpin = new ComfyUIProvider({
+      baseUrl: slowMock.url,
+      pollIntervalMs: 0,
+      timeoutMs: 120,
+    });
+    const rSpin = await pSpin.generate('test');
+    expect(rSpin.ok).toBe(false);
+    if (!rSpin.ok) expect(rSpin.code).toBe('timeout');
+    expect(historyPolls).toBeLessThanOrEqual(1);
+  });
+
+  it('F-c0f3133c: sanitizes ANSI/control chars and URL secrets in error excerpts and attaches remediation hints', async () => {
+    const queue400Mock = await startMock((req, res) => {
+      if (req.method === 'POST' && req.url === '/prompt') {
+        res.writeHead(400, { 'Content-Type': 'text/plain' });
+        res.end('\x1b[31mcheckpoint missing at https://alice:secret123@proxy.local/api?token=topsecret\x07');
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    const p1 = new ComfyUIProvider({
+      baseUrl: queue400Mock.url,
+      checkpoint: 'custom_ckpt.safetensors',
+      pollIntervalMs: 5,
+      timeoutMs: 500,
+    });
+    const r1 = await p1.generate('test');
+    expect(r1.ok).toBe(false);
+    if (!r1.ok) {
+      expect(r1.code).toBe('http_error');
+      expect(r1.error).not.toContain('\x1b[');
+      expect(r1.error).not.toContain('\x07');
+      expect(r1.error).not.toContain('secret123');
+      expect(r1.error).not.toContain('topsecret');
+      expect(r1.hint).toContain('custom_ckpt.safetensors');
+    }
+
+    const upload404Mock = await startMock((_req, res) => {
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      res.end('\x1b[33mNot found: http://u:pw@host/path?key=abc\x1b[0m');
+    });
+    const p2 = new ComfyUIProvider({ baseUrl: upload404Mock.url, pollIntervalMs: 5, timeoutMs: 500 });
+    const r2 = await p2.generate('test', { initImage: tinyPng() });
+    expect(r2.ok).toBe(false);
+    if (!r2.ok) {
+      expect(r2.error).not.toContain('\x1b[');
+      expect(r2.error).not.toContain('pw');
+      expect(r2.error).not.toContain('abc');
+      expect(r2.hint).toMatch(/baseUrl|port|proxy/i);
+    }
+  });
+
+  it('F-023e3423: checkAvailability() and getLastAvailabilityCheck() distinguish redirect, http_error, timeout, and network failures and feed resolveProvider()', async () => {
+    // 1) Redirect
+    const redirMock = await startMock((_req, res) => {
+      res.writeHead(302, { Location: 'http://127.0.0.1:9/elsewhere' });
+      res.end();
+    });
+    const pRedir = new ComfyUIProvider({ baseUrl: redirMock.url });
+    const cRedir = await pRedir.checkAvailability();
+    expect(cRedir.available).toBe(false);
+    if (!cRedir.available) {
+      expect(cRedir.code).toBe('redirect');
+      expect(cRedir.status).toBe(302);
+    }
+    expect(pRedir.getLastAvailabilityCheck()).toEqual(cRedir);
+
+    // 2) HTTP 404 (wrong port/path) + resolveProvider propagation
+    const notFoundMock = await startMock((_req, res) => {
+      res.writeHead(404);
+      res.end('nope');
+    });
+    const p404 = new ComfyUIProvider({ baseUrl: notFoundMock.url });
+    const events: Array<{ reason: string }> = [];
+    const resolved = await resolveProvider(p404, undefined, { onFallback: (info) => events.push(info) });
+    expect(resolved.name).toBe('placeholder');
+    expect(events).toHaveLength(1);
+    expect(events[0].reason).toContain('HTTP 404');
+    expect(events[0].reason).not.toBe('isAvailable() returned false');
+    expect(p404.getLastAvailabilityCheck()).toMatchObject({ available: false, code: 'http_error', status: 404 });
+
+    // 3) Timeout (configurable availabilityTimeoutMs)
+    const stallMock = await startMock((_req, _res) => {
+      // Intentionally never respond
+    });
+    const pTimeout = new ComfyUIProvider({ baseUrl: stallMock.url, availabilityTimeoutMs: 40 });
+    const cTimeout = await pTimeout.checkAvailability();
+    expect(cTimeout.available).toBe(false);
+    if (!cTimeout.available) {
+      expect(cTimeout.code).toBe('timeout');
+      expect(cTimeout.reason).toContain('40ms');
+    }
+
+    // 4) Network failure (connection refused)
+    const downMock = await startMock((_req, res) => { res.writeHead(200); res.end('{}'); });
+    const downUrl = downMock.url;
+    await downMock.close();
+    const pDown = new ComfyUIProvider({ baseUrl: downUrl });
+    expect(await pDown.isAvailable()).toBe(false);
+    expect(pDown.getLastAvailabilityCheck()).toMatchObject({ available: false, code: 'network' });
   });
 });

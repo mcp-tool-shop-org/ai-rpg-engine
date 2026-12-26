@@ -520,5 +520,45 @@ describe('SidecarClient resilience (F-304e8b20, F-7610d24e, F-a88a6267, F-3fdd4c
       });
     }
   });
+
+  it('preserves sim/closing params.reason in closeReason, pending rejection, and single onClose callback (F-aba2a72d)', async () => {
+    const closeCalls: Array<{ reason: string | undefined; err?: Error }> = [];
+    const sent: RpcMessage[] = [];
+    const client = new SidecarClient(
+      (msg) => {
+        sent.push(msg);
+        if (msg.method === METHODS.INITIALIZE) client.handle(initOk(msg));
+      },
+      {
+        onClose: (reason, err) => closeCalls.push({ reason, err }),
+      },
+    );
+
+    await client.initialize();
+    const pending = client.snapshot();
+    client.handle({
+      jsonrpc: '2.0',
+      method: NOTIFICATIONS.CLOSING,
+      params: { reason: 'refused: maxConnections reached', code: 'MAX_CONNECTIONS' },
+    });
+
+    await expect(pending).rejects.toMatchObject({
+      code: ERROR_CODES.SESSION_CLOSED,
+      message: expect.stringContaining('refused: maxConnections reached'),
+    });
+    expect(client.closeReason).toBe('refused: maxConnections reached');
+    expect(closeCalls).toEqual([{ reason: 'refused: maxConnections reached', err: undefined }]);
+
+    // Subsequent transport disconnect must not re-fire onClose or overwrite closeReason
+    client.disconnect(new Error('tcp close'));
+    expect(client.closeReason).toBe('refused: maxConnections reached');
+    expect(closeCalls).toHaveLength(1);
+
+    // Subsequent requests carry the preserved close reason
+    await expect(client.request(METHODS.SNAPSHOT)).rejects.toMatchObject({
+      code: ERROR_CODES.SESSION_CLOSED,
+      message: expect.stringContaining('refused: maxConnections reached'),
+    });
+  });
 });
 

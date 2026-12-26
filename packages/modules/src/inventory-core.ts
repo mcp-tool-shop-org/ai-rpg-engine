@@ -23,7 +23,7 @@ import type {
   WorldState,
   ResolvedEvent,
 } from '@ai-rpg-engine/core';
-import { makeEvent } from './make-event.js';
+import { makeEvent, rejectAction } from './make-event.js';
 
 export type ItemEffect = {
   itemId: string;
@@ -90,18 +90,18 @@ function useHandler(
 ): ResolvedEvent[] {
   const actor = world.entities[action.actorId];
   if (!actor) {
-    return [makeEvent(action, 'action.rejected', { reason: 'actor not found' })];
+    return [rejectAction(action, 'actor not found')];
   }
 
   const itemId = action.toolId ?? action.targetIds?.[0];
   if (!itemId) {
-    return [makeEvent(action, 'action.rejected', { reason: 'no item specified' })];
+    return [rejectAction(action, 'no item specified')];
   }
 
   const inventory = actor.inventory ?? [];
   const itemIndex = inventory.indexOf(itemId);
   if (itemIndex === -1) {
-    return [makeEvent(action, 'action.rejected', { reason: `you don't have ${itemId}` })];
+    return [rejectAction(action, `you don't have ${itemId}`)];
   }
 
   // An item with no registered effect is NOT a consumable — it is an item
@@ -149,8 +149,12 @@ function useHandler(
   }
   const effectEvents = effect(action, world);
 
-  // Remove from inventory (consumable)
-  inventory.splice(itemIndex, 1);
+  // Re-locate itemId after effect runs in case the effect mutated actor.inventory (F-afce90a5).
+  const currentInventory = actor.inventory ?? inventory;
+  const removeIdx = currentInventory.indexOf(itemId);
+  if (removeIdx !== -1) {
+    currentInventory.splice(removeIdx, 1);
+  }
 
   return [
     makeEvent(action, 'item.used', {

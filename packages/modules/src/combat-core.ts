@@ -9,7 +9,7 @@ import type {
   ZoneState,
 } from '@ai-rpg-engine/core';
 import { applyStatus, removeStatus, hasStatus } from './status-core.js';
-import { makeEvent } from './make-event.js';
+import { makeEvent, rejectAction } from './make-event.js';
 import { effectiveStat } from './status-effects.js';
 import { affiliationOf } from './targeting.js';
 import { evaluateConditions } from './condition-eval.js';
@@ -98,26 +98,26 @@ function attackHandler(
   const targetId = action.targetIds?.[0];
 
   if (!attacker) {
-    return [makeEvent(action, 'action.rejected', { reason: 'attacker not found' })];
+    return [rejectAction(action, 'attacker not found')];
   }
 
   if (!targetId) {
-    return [makeEvent(action, 'action.rejected', { reason: 'no target specified' })];
+    return [rejectAction(action, 'no target specified')];
   }
 
   const target = world.entities[targetId];
   if (!target) {
-    return [makeEvent(action, 'action.rejected', { reason: `target ${targetId} not found` })];
+    return [rejectAction(action, `target ${targetId} not found`)];
   }
 
   // Check same zone
   if (attacker.zoneId !== target.zoneId) {
-    return [makeEvent(action, 'action.rejected', { reason: 'target not in same zone' })];
+    return [rejectAction(action, 'target not in same zone')];
   }
 
   // Check target is alive
   if ((target.resources.hp ?? 0) <= 0) {
-    return [makeEvent(action, 'action.rejected', { reason: 'target is already defeated' })];
+    return [rejectAction(action, 'target is already defeated')];
   }
 
   // Stamina cost — only enforced when this entity actually authors a
@@ -134,7 +134,7 @@ function attackHandler(
     const staminaCost = 1;
     const currentStamina = attacker.resources.stamina;
     if (currentStamina < staminaCost) {
-      return [makeEvent(action, 'action.rejected', { reason: 'not enough stamina' })];
+      return [rejectAction(action, 'not enough stamina')];
     }
     attacker.resources.stamina = currentStamina - staminaCost;
     events.push(makeEvent(action, 'resource.changed', {
@@ -509,17 +509,17 @@ function guardHandler(
   const actor = world.entities[action.actorId];
 
   if (!actor) {
-    return [makeEvent(action, 'action.rejected', { reason: 'actor not found' })];
+    return [rejectAction(action, 'actor not found')];
   }
   if ((actor.resources.hp ?? 0) <= 0) {
-    return [makeEvent(action, 'action.rejected', { reason: 'actor is defeated' })];
+    return [rejectAction(action, 'actor is defeated')];
   }
 
   // Stamina cost — see attackHandler's comment (WO-resourceProfile-doc-vs-behavior):
   // only enforced when this entity actually authors a `stamina` resource.
   // Checked (and rejects) BEFORE any mutation below, same position as before.
   if (actor.resources.stamina !== undefined && actor.resources.stamina < 1) {
-    return [makeEvent(action, 'action.rejected', { reason: 'not enough stamina' })];
+    return [rejectAction(action, 'not enough stamina')];
   }
 
   // Clear existing guarded (no double-guard)
@@ -618,27 +618,27 @@ function disengageHandler(
   const actor = world.entities[action.actorId];
 
   if (!actor) {
-    return [makeEvent(action, 'action.rejected', { reason: 'actor not found' })];
+    return [rejectAction(action, 'actor not found')];
   }
   if ((actor.resources.hp ?? 0) <= 0) {
-    return [makeEvent(action, 'action.rejected', { reason: 'actor is defeated' })];
+    return [rejectAction(action, 'actor is defeated')];
   }
 
   const zoneState = world.zones[actor.zoneId ?? ''];
   if (!zoneState?.neighbors.length) {
-    return [makeEvent(action, 'action.rejected', { reason: 'no exit from current zone' })];
+    return [rejectAction(action, 'no exit from current zone')];
   }
 
   const bestExit = selectBestExit(zoneState, world, actor);
   if (!bestExit) {
-    return [makeEvent(action, 'action.rejected', { reason: 'no reachable exit' })];
+    return [rejectAction(action, 'no reachable exit')];
   }
 
   // Stamina cost — see attackHandler's comment (WO-resourceProfile-doc-vs-behavior):
   // only enforced when this entity actually authors a `stamina` resource.
   // Checked (and rejects) BEFORE any mutation below, same position as before.
   if (actor.resources.stamina !== undefined && actor.resources.stamina < 1) {
-    return [makeEvent(action, 'action.rejected', { reason: 'not enough stamina' })];
+    return [rejectAction(action, 'not enough stamina')];
   }
 
   // Clear guarded (taking an action clears guard)
