@@ -1152,6 +1152,10 @@ function formatEventLineRaw(event: ResolvedEvent, playerId?: string): string | n
       const effect = payloadString(p, 'effectType') ?? 'unknown';
       return `> Unknown dialogue effect: ${effect}.`;
     }
+    case 'progression.effect.unknown': {
+      const effect = payloadString(p, 'effectType') ?? 'unknown';
+      return `> Unknown progression effect: ${effect}.`;
+    }
     case 'combat.resource.trigger.unknown': {
       const trigger = payloadString(p, 'trigger') ?? 'unknown';
       return `> Unknown combat resource trigger: ${trigger}.`;

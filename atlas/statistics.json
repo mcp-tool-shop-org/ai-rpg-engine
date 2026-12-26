@@ -235,7 +235,7 @@
       "confidence": "low",
       "highWater": null,
       "name": "core",
-      "qualifyingSourceCommits": 27,
+      "qualifyingSourceCommits": 28,
       "rebaseline": null
     },
     {
@@ -1008,8 +1008,8 @@
         "path": "SHIP_GATE.md"
       },
       {
-        "commits": 21,
-        "lines": 857,
+        "commits": 22,
+        "lines": 875,
         "path": "atlas/README.md"
       },
       {
@@ -1018,18 +1018,18 @@
         "path": "atlas/boundaries.yaml"
       },
       {
-        "commits": 21,
-        "lines": 6339,
+        "commits": 22,
+        "lines": 6426,
         "path": "atlas/page.json"
       },
       {
-        "commits": 21,
-        "lines": 53790,
+        "commits": 22,
+        "lines": 54482,
         "path": "atlas/statistics.json"
       },
       {
-        "commits": 21,
-        "lines": 155644,
+        "commits": 22,
+        "lines": 155654,
         "path": "atlas/structure.json"
       },
       {
@@ -1318,8 +1318,8 @@
         "path": "docs/handbook/66-visual-clients.md"
       },
       {
-        "commits": 2,
-        "lines": 264,
+        "commits": 3,
+        "lines": 267,
         "path": "docs/handbook/appendix-a-event-vocabulary.md"
       },
       {
@@ -2533,13 +2533,13 @@
         "path": "packages/core/src/engine.ts"
       },
       {
-        "commits": 2,
-        "lines": 1425,
+        "commits": 3,
+        "lines": 1466,
         "path": "packages/core/src/event-vocabulary.test.ts"
       },
       {
-        "commits": 1,
-        "lines": 192,
+        "commits": 2,
+        "lines": 193,
         "path": "packages/core/src/event-vocabulary.ts"
       },
       {
@@ -6378,8 +6378,8 @@
         "path": "site/src/content/docs/handbook/66-visual-clients.md"
       },
       {
-        "commits": 2,
-        "lines": 264,
+        "commits": 3,
+        "lines": 267,
         "path": "site/src/content/docs/handbook/appendix-a-event-vocabulary.md"
       },
       {
@@ -6488,9 +6488,9 @@
     "level": "full",
     "reason": "at least 30 qualifying commits, and at least 20 source files reach 10 revisions"
   },
-  "generatedAt": "2026-12-26T02:28:53.082Z",
+  "generatedAt": "2026-12-26T02:32:13.128Z",
   "generatedFrom": {
-    "commit": "54f32818e319aa528d241b731e5f3b9de1875b8d"
+    "commit": "177cf5c0115ad99b0452bbf22d53a70fea29fb2e"
   },
   "packageImports": {
     "filesWithLeftOutImports": 0,
@@ -6861,43 +6861,43 @@
     {
       "a": "atlas/README.md",
       "b": "atlas/page.json",
-      "either": 11,
-      "shared": 11,
+      "either": 12,
+      "shared": 12,
       "strength": 1
     },
     {
       "a": "atlas/README.md",
       "b": "atlas/statistics.json",
-      "either": 11,
-      "shared": 11,
+      "either": 12,
+      "shared": 12,
       "strength": 1
     },
     {
       "a": "atlas/README.md",
       "b": "atlas/structure.json",
-      "either": 11,
-      "shared": 11,
+      "either": 12,
+      "shared": 12,
       "strength": 1
     },
     {
       "a": "atlas/page.json",
       "b": "atlas/statistics.json",
-      "either": 11,
-      "shared": 11,
+      "either": 12,
+      "shared": 12,
       "strength": 1
     },
     {
       "a": "atlas/page.json",
       "b": "atlas/structure.json",
-      "either": 11,
-      "shared": 11,
+      "either": 12,
+      "shared": 12,
       "strength": 1
     },
     {
       "a": "atlas/statistics.json",
       "b": "atlas/structure.json",
-      "either": 11,
-      "shared": 11,
+      "either": 12,
+      "shared": 12,
       "strength": 1
     },
     {
@@ -9914,16 +9914,16 @@
     "floor": "strong",
     "floorHeld": false,
     "floorTrigger": null,
-    "headDate": "2026-12-25T21:25:05-05:00",
+    "headDate": "2026-12-25T21:29:02-05:00",
     "inScopeFiles": 1454,
     "pinnedStart": null,
     "priorFloor": "strong",
-    "qualifyingCommits": 449,
+    "qualifyingCommits": 450,
     "qualifyingMinimum": 30,
     "revisions": 5,
     "shared": 10,
     "sharedFloorUsed": 10,
-    "since": "2026-06-29T02:25:05.000Z",
+    "since": "2026-06-29T02:29:02.000Z",
     "sourceExtensions": [
       ".js",
       ".mjs",
