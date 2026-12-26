@@ -1,24 +1,14 @@
 # ai-rpg-engine: how it works
 
-Mapped at 2026-12-26 from commit 1441cd5 by Atlas 1.29.0.
+Mapped at 2026-12-26 from commit 54f3281 by Atlas 1.29.0.
 
 ## What this is
 
 40 parts, mostly TypeScript (849 files), JavaScript (14), GDScript (3), CSS (2) and Astro (1). Work enters through 7 doors; CI and Release each reach 35 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.
 
-## What changed since 2026-12-26 (db99365)
+## What changed since 2026-12-26 (1441cd5)
 
-- CI runs 3 more files than before.
-- Release runs 3 more files than before.
-- .github/workflows/scorecard.yml is now read by scripts/gates.test.ts.
-- packages/ is now also read by scripts/topo-publish-order.mjs.
-- packages/core/ is now also read by scripts/gates.test.ts.
-- And 1 more new writer or reader of a place.
-- In packages/cli/src/bin.ts, `main` gained a step, `glyphsFor`, before `closeReadline`.
-- In packages/cli/src/bin.ts, `main` gained a step, `glyphsFor`, before `closeReadline`.
-- In packages/cli/src/bin.ts, `main` gained a step, `glyphsFor`, before `find`.
-- And 8 more changes to the order of work.
-- 4 files added and 161 changed content, across 31 parts.
+Nothing structural changed since 2026-12-26; 4 files changed content.
 
 ## What comes in
 

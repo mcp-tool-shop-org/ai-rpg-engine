@@ -5,7 +5,7 @@ sidebar:
   order: 26
 ---
 
-Complete catalog of all simulation event types emitted across the engine, built-in modules, and starters/templates (`165` event types across every event sink and `ResolvedEvent` / `PendingEffect` literal). Exported programmatically as `ENGINE_EVENT_TYPES` (and type `EngineEventType`) from `@ai-rpg-engine/core`.
+Complete catalog of all simulation event types emitted across the engine, built-in modules, and starters/templates (`166` event types across every event sink and `ResolvedEvent` / `PendingEffect` literal). Exported programmatically as `ENGINE_EVENT_TYPES` (and type `EngineEventType`) from `@ai-rpg-engine/core`.
 
 The source-scan and unregistered-sink guard tests in `packages/core/src/event-vocabulary.test.ts` enforce exact parity across all emitting sinks, `ENGINE_EVENT_TYPES`, and both appendix tables (including every row's `Source` emitter list).
 
@@ -131,6 +131,7 @@ Dynamic event types built from finite TypeScript union templates (`module.${phas
 | `dialogue.started` | dialogue-core | Actor initiated dialogue with an NPC (`dialogueId`, `speakerId`, `speakerName`) |
 | `leverage.adjusted` | dialogue-core | Dialogue `leverage-adjust` effect modified a leverage currency (`currency`, `delta`, `value`) |
 | `leverage.resolved` | player-leverage | Social, rumor, diplomacy, or sabotage leverage action resolved (`verb`, `subAction`, `effects`) |
+| `progression.effect.unknown` | progression-core | Progression node unlock referenced an unregistered effect type (`nodeId`, `treeId`, `effectType`) |
 | `progression.node.unlocked` | progression-core | Progression tree node unlocked for entity (`nodeId`, `treeId`, `currencySpent`) |
 | `progression.unlock.rejected` | progression-core | Progression tree unlock rejected due to missing prerequisites or insufficient currency |
 | `reputation.adjusted` | dialogue-core | Dialogue `reputation-adjust` effect updated accrued faction reputation (`factionId`, `delta`, `value`) |

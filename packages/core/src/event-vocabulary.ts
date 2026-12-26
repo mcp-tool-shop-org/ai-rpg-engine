@@ -110,6 +110,7 @@ export const ENGINE_EVENT_TYPES = [
   'dialogue.started',
   'leverage.adjusted',
   'leverage.resolved',
+  'progression.effect.unknown',
   'progression.node.unlocked',
   'progression.unlock.rejected',
   'reputation.adjusted',

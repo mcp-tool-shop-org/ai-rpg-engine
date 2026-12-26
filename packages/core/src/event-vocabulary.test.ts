@@ -20,6 +20,7 @@ interface EventSinkSpec {
   readonly fnName: string;
   readonly declFile: string;
   readonly typeArgIndex: number;
+  readonly fixedType?: string;
   readonly scope: 'global' | 'file';
 }
 
@@ -32,6 +33,7 @@ interface EventSinkSpec {
 const REGISTERED_EVENT_SINKS: readonly EventSinkSpec[] = [
   { fnName: 'emitEvent', declFile: 'packages/core/src/world.ts', typeArgIndex: 0, scope: 'global' },
   { fnName: 'makeEvent', declFile: 'packages/modules/src/make-event.ts', typeArgIndex: 1, scope: 'global' },
+  { fnName: 'rejectAction', declFile: 'packages/modules/src/make-event.ts', typeArgIndex: -1, fixedType: 'action.rejected', scope: 'global' },
   { fnName: 'makeEvent', declFile: 'packages/equipment/src/equipment-core.ts', typeArgIndex: 1, scope: 'file' },
   { fnName: 'makeEvent', declFile: 'packages/starter-merchant/src/contract-core.ts', typeArgIndex: 1, scope: 'file' },
   { fnName: 'base', declFile: 'packages/starter-merchant/src/contract-core.ts', typeArgIndex: 0, scope: 'file' },
@@ -514,6 +516,30 @@ function isEventObjectLiteral(
   return props.has('id') && (props.has('tick') || props.has('executeAtTick'));
 }
 
+function enclosingRegisteredSinkSpec(
+  node: ts.Node,
+  relPath: string,
+  registeredSinks: readonly EventSinkSpec[],
+): EventSinkSpec | undefined {
+  let cur: ts.Node | undefined = node.parent;
+  while (cur) {
+    if (
+      ts.isFunctionDeclaration(cur) ||
+      ts.isMethodDeclaration(cur) ||
+      ts.isFunctionExpression(cur) ||
+      ts.isArrowFunction(cur)
+    ) {
+      const sf = cur.getSourceFile();
+      const fnName = getFunctionName(cur, sf);
+      return fnName
+        ? registeredSinks.find((s) => s.declFile === relPath && s.fnName === fnName)
+        : undefined;
+    }
+    cur = cur.parent;
+  }
+  return undefined;
+}
+
 function enclosingFunctionTypeParamNames(
   node: ts.Node,
   relPath: string,
@@ -532,7 +558,7 @@ function enclosingFunctionTypeParamNames(
       const fnName = getFunctionName(cur, sf);
       if (fnName) {
         const spec = registeredSinks.find((s) => s.declFile === relPath && s.fnName === fnName);
-        if (spec) {
+        if (spec && spec.typeArgIndex >= 0) {
           const p = cur.parameters[spec.typeArgIndex];
           if (p && ts.isIdentifier(p.name)) {
             names.add(p.name.text);
@@ -894,10 +920,21 @@ function scanEmittedEventTypes(
               : sink.fnName === 'makeEvent'
                 ? `makeEvent (${sink.declFile.split('/')[1]})`
                 : sink.fnName;
+          const enclosingSink = enclosingRegisteredSinkSpec(node, relPath, registeredSinks);
           const forwardedParamNames = enclosingFunctionTypeParamNames(node, relPath, registeredSinks);
-          if (!typeArg) {
+          if (sink.fixedType) {
+            if (!enclosingSink?.fixedType) {
+              recordType(sinkLabel, relPath, sink.fixedType);
+            }
+          } else if (!typeArg) {
             const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
             unresolvedDynamicCalls.push(`${relPath}:${line} (${sink.fnName}): missing type arg`);
+          } else if (
+            enclosingSink?.fixedType &&
+            (ts.isStringLiteral(typeArg) || ts.isNoSubstitutionTemplateLiteral(typeArg)) &&
+            typeArg.text === enclosingSink.fixedType
+          ) {
+            // Internal forwarding of a fixed-type registered sink wrapper (e.g. rejectAction -> makeEvent)
           } else if (ts.isIdentifier(typeArg) && forwardedParamNames.has(typeArg.text)) {
             // Internal forwarding of a registered sink's own `type` parameter
           } else if (

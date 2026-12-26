@@ -16743,7 +16743,7 @@
           "path": "packages/core/src/engine.ts"
         },
         {
-          "hash": "3a1941a06d472835076f8ef635f3581eeebbdb08d539e0aa527ec31c74c89d26",
+          "hash": "9e5151103b4ae67f1f80ec3ffe756ea2518650dd7cf156569f8b17d928fbbc5b",
           "importNames": [
             {
               "form": "import",
@@ -16810,7 +16810,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "8d8c3b2423a063ab559e7f6544ae0467da3ad0dee17b4c737b79ad7bbe225921",
+          "hash": "94de6f1c1ee9d7d9516500da3563fbb9c470ca0a13b30b282615a1d0dec94049",
           "path": "packages/core/src/event-vocabulary.ts"
         },
         {
@@ -18939,7 +18939,7 @@
           "path": "docs/handbook/66-visual-clients.md"
         },
         {
-          "hash": "baa485555496078cdabd07d29881524c2a9387bf8160b37a9df616a933bf9a4f",
+          "hash": "04daca18c2ba296699c532d7e485998f679e5151a269204b695779aa92a71791",
           "path": "docs/handbook/appendix-a-event-vocabulary.md"
         },
         {
@@ -45660,7 +45660,7 @@
           "path": "site/src/content/docs/handbook/66-visual-clients.md"
         },
         {
-          "hash": "0b8c0ed8c7c2b504c5d33f48ecaae1a4505eb155eccffd36e4c8c8a7cc65c2e1",
+          "hash": "9411840ed0d2cb0877a0047eb705614a554901b58d5aa876eb519baa2a361d21",
           "path": "site/src/content/docs/handbook/appendix-a-event-vocabulary.md"
         },
         {
@@ -68520,7 +68520,7 @@
   ],
   "engine": "1.29.0",
   "generatedFrom": {
-    "commit": "1441cd59ec4da44a6a7f82b0330823ce5d1238a2",
+    "commit": "54f32818e319aa528d241b731e5f3b9de1875b8d",
     "tracked": 1449
   },
   "landings": [
