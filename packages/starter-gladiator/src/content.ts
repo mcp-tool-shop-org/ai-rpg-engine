@@ -2,16 +2,17 @@
 // 5 zones, 3 NPCs, 2 enemies, 1 dialogue, 2 districts
 
 import type { EntityState, ZoneState, GameManifest, ActionIntent, WorldState, ResolvedEvent } from '@ai-rpg-engine/core';
-import type { DialogueDefinition, ProgressionTreeDefinition, AbilityDefinition, StatusDefinition, QuestDefinition } from '@ai-rpg-engine/content-schema';
+import type { DialogueDefinition, ProgressionTreeDefinition, AbilityDefinition, StatusDefinition, QuestDefinition, ContentPack, EntityAiState, EntityBlueprint, ZoneDefinition } from '@ai-rpg-engine/content-schema';
 import type { PackMetadata } from '@ai-rpg-engine/pack-registry';
 import type { BuildCatalog } from '@ai-rpg-engine/character-creation';
 import type { ItemCatalog } from '@ai-rpg-engine/equipment';
 import type { DistrictDefinition, EncounterDefinition, BossDefinition, CurrencyReward } from '@ai-rpg-engine/modules';
+import { gladiatorMinimalRuleset } from './ruleset.js';
 
 export const manifest: GameManifest = {
   id: 'iron-colosseum',
   title: 'Iron Colosseum',
-  version: '4.1.1',
+  version: '4.2.0',
   engineVersion: '>=4.0.0 <5.0.0',
   ruleset: 'gladiator-minimal',
   modules: ['traversal-core', 'status-core', 'combat-core', 'inventory-core', 'dialogue-core'],
@@ -732,7 +733,7 @@ export const packMeta: PackMetadata = {
   tones: ['gritty', 'heroic'],
   tags: ['gladiator', 'arena', 'combat', 'freedom', 'spectacle', 'roman'],
   engineVersion: '>=4.0.0 <5.0.0',
-  version: '4.1.1',
+  version: '4.2.0',
   description: 'Fight for freedom in a crumbling arena. Earn crowd favor through spectacle, secure patrons, and survive long enough to challenge the undefeated champion.',
   narratorTone: 'roman arena, visceral, theatrical, defiant',
 };
@@ -943,3 +944,85 @@ export const itemCatalog: ItemCatalog = {
     },
   ],
 };
+
+// --- ContentPack (uniform data export, aligned with starter-fantasy) ---------
+
+const LIVE_ENTITIES: EntityState[] = [
+  player, lanistaBrutus, dominaValeria, nerva, arenaChampion, warBeast, arenaOverlord,
+];
+
+function toBlueprint(e: EntityState): EntityBlueprint {
+  const equipment = e.equipment
+    ? Object.fromEntries(
+      Object.entries(e.equipment).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
+    )
+    : undefined;
+  const bp: EntityBlueprint = {
+    id: e.id,
+    type: e.type,
+    name: e.name,
+    tags: [...e.tags],
+    baseStats: { ...e.stats },
+    baseResources: { ...e.resources },
+  };
+  if (e.inventory) bp.inventory = [...e.inventory];
+  if (equipment && Object.keys(equipment).length > 0) bp.equipment = equipment;
+  if (e.ai?.profileId) bp.aiProfile = e.ai.profileId;
+  if (e.relations) bp.relations = { ...e.relations };
+  if (e.custom) bp.custom = { ...e.custom };
+  if (e.resistances) bp.resistances = { ...e.resistances };
+  if (e.faction) bp.faction = e.faction;
+  if (e.ruleProfileId) bp.ruleProfileId = e.ruleProfileId;
+  return bp;
+}
+
+function toZoneDef(z: ZoneState): ZoneDefinition {
+  const def: ZoneDefinition = {
+    id: z.id,
+    name: z.name,
+    tags: [...z.tags],
+    neighbors: [...z.neighbors],
+  };
+  if (z.light !== undefined) def.light = z.light;
+  if (z.noise !== undefined) def.noise = z.noise;
+  if (z.hazards) def.hazards = [...z.hazards];
+  if (z.interactables) def.interactables = [...z.interactables];
+  return def;
+}
+
+export const entityAi: Record<string, EntityAiState> = Object.fromEntries(
+  LIVE_ENTITIES.filter((e) => e.ai).map((e) => [
+    e.id,
+    {
+      profileId: e.ai!.profileId,
+      goals: [...e.ai!.goals],
+      fears: [...e.ai!.fears],
+      alertLevel: e.ai!.alertLevel,
+      knowledge: { ...e.ai!.knowledge },
+    },
+  ]),
+);
+
+export const pack: ContentPack = {
+  meta: packMeta,
+  manifest,
+  entities: LIVE_ENTITIES.map(toBlueprint),
+  zones: zones.map(toZoneDef),
+  placements: LIVE_ENTITIES
+    .filter((e) => typeof e.zoneId === 'string')
+    .map((e) => ({ entityId: e.id, zoneId: e.zoneId as string })),
+  dialogues: [patronDialogue],
+  quests: gladiatorQuests,
+  districts,
+  buildCatalog: buildCatalog as ContentPack['buildCatalog'],
+  progressionTrees: [arenaGloryTree],
+  statuses: gladiatorStatusDefinitions,
+  abilities: gladiatorAbilities,
+  items: itemCatalog.items as ContentPack['items'],
+  entityAi,
+  ruleset: gladiatorMinimalRuleset,
+};
+
+export function toContentPack(): ContentPack {
+  return pack;
+}

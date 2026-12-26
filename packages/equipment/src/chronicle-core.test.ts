@@ -15,7 +15,7 @@
 // That is the replay gate at the bottom of this file, and it is the reason
 // this module is opt-in and registers no namespace default.
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { Engine } from '@ai-rpg-engine/core';
 import type { EntityState, GameManifest, ResolvedEvent, ZoneState } from '@ai-rpg-engine/core';
 import {
@@ -689,6 +689,32 @@ describe('chronicle-core — transformation (F-4c41cc2c)', () => {
 
         expect(getRelicSummary(engine.world, 'gladius')).toBeDefined();
     });
+
+    it('F-2f43e158: falls back to deterministic detail when chronicleDetail is missing or empty', () => {
+        const engine = makeEngine({ chronicle: true });
+        engine.store.recordEvent({
+            id: '',
+            tick: 3,
+            type: 'item.repaired',
+            actorId: 'player',
+            payload: { entityId: 'player', itemId: 'gladius' },
+        });
+        engine.store.recordEvent({
+            id: '',
+            tick: 4,
+            type: 'item.modified',
+            actorId: 'player',
+            payload: { entityId: 'player', itemId: 'gladius', chronicleDetail: '' },
+        });
+
+        const transformed = getItemHistory(getItemChronicle(engine.world), 'gladius').filter(
+            (e) => e.event === 'transformed',
+        );
+        expect(transformed.map((e) => e.detail)).toEqual([
+            'Transformed (item.repaired)',
+            'Transformed (item.modified)',
+        ]);
+    });
 });
 
 // ---------------------------------------------------------------------------
@@ -882,5 +908,132 @@ describe('chronicle-core — determinism', () => {
 
         expect(getItemKillCount(getItemChronicle(restored.world), 'gladius')).toBe(3);
         expect(getRelicSummary(restored.world, 'gladius')).toEqual(before);
+    });
+});
+
+describe('F-2b448882 & F-963704aa — recognition error isolation and prototype-safe summary lookup', () => {
+    it('isolates throwing recognition.evaluate so acquired still commits and invokes onRecognitionError', () => {
+        const errors: Array<{ holderId: string; npcId: string; tick: number; message: string }> = [];
+        let calls = 0;
+        const flakyRecognition: ItemRecognitionOps = {
+            evaluate: (_items, factionId) => {
+                calls += 1;
+                if (factionId === 'bad-faction') {
+                    throw new Error('recognition-boom');
+                }
+                return [{ itemId: 'gladius', itemName: 'Gladius', narratorHint: 'notorious steel' }];
+            },
+        };
+        const engine = new Engine({
+            manifest: {
+                id: 'chronicle-isolation-test',
+                title: 'Chronicle Isolation Test',
+                version: '0.1.0',
+                engineVersion: '0.1.0',
+                ruleset: 'minimal',
+                modules: ['status-core', 'equipment-core', 'item-chronicle-core'],
+                contentPacks: [],
+            },
+            seed: 7,
+            modules: [
+                statusCore,
+                createEquipmentCore({ catalog, statuses: statusOps }),
+                createItemChronicleCore({
+                    catalog,
+                    recognition: flakyRecognition,
+                    onRecognitionError: (err, ctx) => {
+                        errors.push({ ...ctx, message: (err as Error).message });
+                    },
+                }),
+            ],
+        });
+        engine.store.addZone({ id: 'arena', roomId: 'arena', name: 'Arena', tags: [], neighbors: [] });
+        engine.store.addEntity({
+            id: 'player',
+            blueprintId: 'player',
+            type: 'player',
+            name: 'Aldric',
+            tags: ['player'],
+            stats: { agility: 5, might: 5 },
+            resources: { hp: 20, maxHp: 20 },
+            statuses: [],
+            inventory: ['gladius'],
+            zoneId: 'arena',
+        });
+        engine.store.addEntity({
+            id: 'npc-bad',
+            blueprintId: 'npc',
+            type: 'npc',
+            name: 'Faulty Onlooker',
+            tags: [],
+            stats: {},
+            resources: { hp: 10, maxHp: 10 },
+            statuses: [],
+            zoneId: 'arena',
+            faction: 'bad-faction',
+        });
+        engine.store.addEntity({
+            id: 'npc-good',
+            blueprintId: 'npc',
+            type: 'npc',
+            name: 'Keen Onlooker',
+            tags: [],
+            stats: {},
+            resources: { hp: 10, maxHp: 10 },
+            statuses: [],
+            zoneId: 'arena',
+            faction: 'good-faction',
+        });
+        engine.store.state.playerId = 'player';
+        engine.store.state.locationId = 'arena';
+
+        engine.submitAction('equip', { parameters: { itemId: 'gladius' } });
+
+        expect(calls).toBe(2);
+        expect(errors).toEqual([
+            { holderId: 'player', npcId: 'npc-bad', tick: 0, message: 'recognition-boom' },
+        ]);
+        const history = getItemHistory(getItemChronicle(engine.world), 'gladius');
+        expect(history.map((e) => e.event)).toEqual(['acquired', 'recognized']);
+    });
+
+    it('getRelicSummary returns undefined for Object.prototype property names', () => {
+        const engine = makeEngine({ chronicle: true });
+        engine.submitAction('equip', { parameters: { itemId: 'gladius' } });
+        expect(getRelicSummary(engine.world, 'toString')).toBeUndefined();
+        expect(getRelicSummary(engine.world, 'constructor')).toBeUndefined();
+        expect(getRelicSummary(engine.world, '__proto__')).toBeUndefined();
+    });
+
+    it('F-dcc59c6b: warns via console.warn when recognition.evaluate throws and onRecognitionError is omitted', () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const flakyRecognition: ItemRecognitionOps = {
+                evaluate: (_items, factionId) => {
+                    if (factionId === 'bad-faction') {
+                        throw new Error('eval-crash');
+                    }
+                    return [{ itemId: 'gladius', itemName: 'Gladius', narratorHint: 'famous blade' }];
+                },
+            };
+            const engine = makeEngine({ chronicle: true, recognition: flakyRecognition });
+            addFoe(engine, 'npc-bad', 'Broken Witness', { faction: 'bad-faction' });
+            addFoe(engine, 'npc-ok', 'Good Witness', { faction: 'good-faction' });
+
+            engine.submitAction('equip', { parameters: { itemId: 'gladius' } });
+
+            expect(warn).toHaveBeenCalledTimes(1);
+            const msg = String(warn.mock.calls[0]);
+            expect(msg).toContain('item-chronicle-core');
+            expect(msg).toContain('player');
+            expect(msg).toContain('npc-bad');
+            expect(msg).toContain('tick 0');
+            expect(msg).toContain('eval-crash');
+
+            const history = getItemHistory(getItemChronicle(engine.world), 'gladius');
+            expect(history.map((e) => e.event)).toEqual(['acquired', 'recognized']);
+        } finally {
+            warn.mockRestore();
+        }
     });
 });

@@ -2,8 +2,9 @@
 // Active copy lives in .ai-session.json; named slots live under .ai-sessions/<slug>.json.
 // Commands read session state to enrich prompts but never require it.
 
-import { readFile, writeFile, unlink, stat, mkdir, readdir, rename } from 'node:fs/promises';
+import { readFile, unlink, lstat, mkdir, readdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { withinRootReal, writeFileNoFollow } from './apply-preview.js';
 import type { CritiqueIssue } from './parsers.js';
 import type { BuildState } from './chat-build-planner.js';
 import type { TuningState } from './chat-balance-analyzer.js';
@@ -514,8 +515,13 @@ function normalizeInFlightFields(session: DesignSession): void {
 async function readSessionFile(file: string): Promise<DesignSession> {
   let fileSize: number;
   try {
-    fileSize = (await stat(file)).size;
+    const st = await lstat(file);
+    if (st.isSymbolicLink() || !st.isFile()) {
+      throw new SessionLoadError(file, 'refusing symlink or non-regular session file');
+    }
+    fileSize = st.size;
   } catch (err) {
+    if (err instanceof SessionLoadError) throw err;
     if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') {
       throw new SessionLoadError(file, 'file does not exist', 'SESSION_NOT_FOUND');
     }
@@ -595,56 +601,23 @@ export async function tryLoadSession(projectRoot: string): Promise<DesignSession
 }
 
 /**
- * Write `contents` via sibling `.tmp` then rename so a crash mid-write cannot
- * replace a restorable session with truncated JSON (F-3f17cbc3).
- *
- * On EPERM/EEXIST/EACCES (Windows dest locked or exists), do **not** copyFile
- * over dest — that can truncate the crash copy. Stage dest.new, then
- * dest → dest.bak, then dest.new → dest so dest bytes stay intact until
- * replacement is complete (F-3eee19a1).
+ * Write `contents` atomically via `writeFileNoFollow()` (unique PID+random
+ * temp file with `O_EXCL|O_NOFOLLOW`, atomic rename, and restore-safe unique
+ * `.swapbak` replacement + cleanup on EEXIST/EPERM/EACCES), avoiding redundant
+ * fixed `.tmp` double-staging and stale `.bak` files (F-3f17cbc3, F-3eee19a1,
+ * F-5376a42f).
  */
-async function atomicWriteFile(file: string, contents: string): Promise<void> {
-  const tmpPath = `${file}.tmp`;
-  await writeFile(tmpPath, contents, 'utf-8');
-  try {
-    await rename(tmpPath, file);
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException | null)?.code;
-    if (code === 'EEXIST' || code === 'EPERM' || code === 'EACCES') {
-      await replaceExistingAtomic(file, tmpPath, contents);
-      return;
-    }
-    throw err;
-  }
-}
-
-/** Sibling-write replacement: dest is not touched until dest.new is complete. */
-async function replaceExistingAtomic(file: string, tmpPath: string, contents: string): Promise<void> {
-  const newPath = `${file}.new`;
-  const bakPath = `${file}.bak`;
-  try {
-    await rename(tmpPath, newPath);
-  } catch {
-    await writeFile(newPath, contents, 'utf-8');
-    try { await unlink(tmpPath); } catch { /* leftover tmp is not dest */ }
-  }
-  try { await unlink(bakPath); } catch { /* no prior bak */ }
-  await rename(file, bakPath);
-  try {
-    await rename(newPath, file);
-  } catch (replaceErr) {
-    try { await rename(bakPath, file); } catch { /* dest unrestorable */ }
-    throw replaceErr;
-  }
+async function atomicWriteFile(file: string, contents: string, root: string): Promise<void> {
+  await writeFileNoFollow(file, contents, root, 'session');
 }
 
 export async function saveSession(projectRoot: string, session: DesignSession): Promise<void> {
   session.updatedAt = new Date().toISOString();
   session.artifacts = normalizeArtifacts(session.artifacts);
   const json = JSON.stringify(session, null, 2) + '\n';
-  await atomicWriteFile(sessionPath(projectRoot), json);
+  await atomicWriteFile(sessionPath(projectRoot), json, projectRoot);
   await mkdir(sessionsDir(projectRoot), { recursive: true });
-  await atomicWriteFile(namedSessionPath(projectRoot, session.name), json);
+  await atomicWriteFile(namedSessionPath(projectRoot, session.name), json, projectRoot);
 }
 
 export type InFlightPersistInput = {
@@ -785,9 +758,17 @@ export async function endSession(
   const active = sessionPath(projectRoot);
   let raw: string;
   try {
+    const st = await lstat(active);
+    if (st.isSymbolicLink() || !st.isFile()) {
+      throw new SessionLoadError(active, 'refusing symlink or non-regular session file');
+    }
     raw = await readFile(active, 'utf-8');
-  } catch {
-    return { archived: false };
+  } catch (err) {
+    if (err instanceof SessionLoadError) throw err;
+    if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') {
+      return { archived: false };
+    }
+    throw err;
   }
   let slug = 'session';
   let name: string | undefined;
@@ -801,8 +782,11 @@ export async function endSession(
     // corrupt — still archive the raw bytes
   }
   const dest = join(archiveDir(projectRoot), `${slug}-${archiveStamp()}.json`);
+  if (!(await withinRootReal(dest, projectRoot))) {
+    throw new SessionLoadError(dest, 'archive path escapes project root');
+  }
   await mkdir(dirname(dest), { recursive: true });
-  await writeFile(dest, raw, 'utf-8');
+  await writeFileNoFollow(dest, raw, projectRoot, 'session archive');
   await unlink(active);
   return { archived: true, archivePath: dest, name };
 }
@@ -876,7 +860,7 @@ export async function switchSession(projectRoot: string, name: string): Promise<
     await saveSession(projectRoot, current);
   }
   const json = JSON.stringify(target, null, 2) + '\n';
-  await atomicWriteFile(sessionPath(projectRoot), json);
+  await atomicWriteFile(sessionPath(projectRoot), json, projectRoot);
   return target;
 }
 
@@ -891,7 +875,7 @@ export async function resumeNamedSession(
   const named = namedSessionPath(projectRoot, name);
   try {
     const target = await readSessionFile(named);
-    await atomicWriteFile(sessionPath(projectRoot), JSON.stringify(target, null, 2) + '\n');
+    await atomicWriteFile(sessionPath(projectRoot), JSON.stringify(target, null, 2) + '\n', projectRoot);
     return target;
   } catch (err) {
     if (err instanceof SessionLoadError && err.code === 'SESSION_NOT_FOUND') return null;
@@ -915,8 +899,11 @@ export async function exportSession(
   const json = JSON.stringify(session, null, 2) + '\n';
   if (!destPath) return { json };
   const resolved = resolve(projectRoot, destPath);
+  if (!(await withinRootReal(resolved, projectRoot))) {
+    throw new Error(`Error: export path escapes project root (${resolved})`);
+  }
   await mkdir(dirname(resolved), { recursive: true });
-  await writeFile(resolved, json, 'utf-8');
+  await writeFileNoFollow(resolved, json, projectRoot, 'session export');
   return { json, path: resolved };
 }
 

@@ -20,6 +20,23 @@ import {
 } from './encounter-spawn.js';
 import type { EncounterDefinition, EncounterComposition } from './combat-roles.js';
 import { registerTypedHazards, type HazardSpec } from './hazard-interpreter.js';
+import { getRegisteredStatusIds } from './status-semantics.js';
+import { COMPANION_HP_RECOVERY_STATUS } from './companion-core.js';
+import { COMBAT_STATES } from './combat-core.js';
+import { ENGAGEMENT_STATES } from './engagement-core.js';
+import { MORALE_AFTERMATH_STATUSES, WOUND_STATUSES } from './combat-recovery.js';
+
+const BUILTIN_ENGINE_STATUS_IDS: readonly string[] = [
+  ...Object.values(COMBAT_STATES),
+  ...Object.values(ENGAGEMENT_STATES),
+  ...Object.values(MORALE_AFTERMATH_STATUSES),
+  ...Object.values(WOUND_STATUSES),
+  COMPANION_HP_RECOVERY_STATUS,
+];
+
+function isInternalEngineStatusId(id: string): boolean {
+  return id === COMPANION_HP_RECOVERY_STATUS || id.startsWith('equipped-');
+}
 
 /**
  * Route exported `districts` into a booted world.
@@ -79,6 +96,9 @@ export function districtsChannel(): IntakeChannel {
           ...(typeof d.controllingFaction === 'string' ? { controllingFaction: d.controllingFaction } : {}),
           ...(d.baseMetrics !== null && typeof d.baseMetrics === 'object' && !Array.isArray(d.baseMetrics)
             ? { baseMetrics: d.baseMetrics as DistrictDefinition['baseMetrics'] }
+            : {}),
+          ...(d.stabilityScale === 1 || d.stabilityScale === 10
+            ? { stabilityScale: d.stabilityScale }
             : {}),
         });
       }
@@ -150,6 +170,8 @@ export function encounterAnchorsChannel(): IntakeChannel {
       const zoneTables: Record<string, string[]> = {};
       const zoneChance: Record<string, number> = {};
       const zoneCooldown: Record<string, number> = {};
+      const zoneChanceOwner: Record<string, { anchorId: string; value: number }> = {};
+      const zoneCooldownOwner: Record<string, { anchorId: string; value: number }> = {};
       const seenTemplateIds = new Set<string>();
       let applied = 0;
 
@@ -215,8 +237,75 @@ export function encounterAnchorsChannel(): IntakeChannel {
         }
         if (!resolvable) continue;
 
-        const probability = typeof a.probability === 'number' ? a.probability : undefined;
-        const cooldownTurns = typeof a.cooldownTurns === 'number' ? a.cooldownTurns : undefined;
+        let probability: number | undefined;
+        let cooldownTurns: number | undefined;
+        let anchorValid = true;
+
+        if (a.probability !== undefined) {
+          if (
+            typeof a.probability !== 'number' ||
+            !Number.isFinite(a.probability) ||
+            a.probability < 0 ||
+            a.probability > 1
+          ) {
+            errors.push({
+              path: `${at}.probability`,
+              message: `must be a finite number in [0, 1] (got ${String(a.probability)}).`,
+            });
+            anchorValid = false;
+          } else {
+            probability = a.probability;
+          }
+        }
+
+        if (a.cooldownTurns !== undefined) {
+          if (
+            typeof a.cooldownTurns !== 'number' ||
+            !Number.isFinite(a.cooldownTurns) ||
+            !Number.isInteger(a.cooldownTurns) ||
+            a.cooldownTurns < 0
+          ) {
+            errors.push({
+              path: `${at}.cooldownTurns`,
+              message: `must be a finite non-negative integer (got ${String(a.cooldownTurns)}).`,
+            });
+            anchorValid = false;
+          } else {
+            cooldownTurns = a.cooldownTurns;
+          }
+        }
+
+        if (!anchorValid) continue;
+
+        if (
+          probability !== undefined &&
+          zoneChanceOwner[zoneId] !== undefined &&
+          zoneChanceOwner[zoneId].value !== probability
+        ) {
+          errors.push({
+            path: `${at}.probability`,
+            message:
+              `conflicts with earlier anchor "${zoneChanceOwner[zoneId].anchorId}" on zone "${zoneId}" ` +
+              `(probability ${zoneChanceOwner[zoneId].value} vs ${probability}) — zone probability is shared per zone.`,
+          });
+          anchorValid = false;
+        }
+
+        if (
+          cooldownTurns !== undefined &&
+          zoneCooldownOwner[zoneId] !== undefined &&
+          zoneCooldownOwner[zoneId].value !== cooldownTurns
+        ) {
+          errors.push({
+            path: `${at}.cooldownTurns`,
+            message:
+              `conflicts with earlier anchor "${zoneCooldownOwner[zoneId].anchorId}" on zone "${zoneId}" ` +
+              `(cooldownTurns ${zoneCooldownOwner[zoneId].value} vs ${cooldownTurns}) — zone cooldown is shared per zone.`,
+          });
+          anchorValid = false;
+        }
+
+        if (!anchorValid) continue;
 
         encounters.push({
           id,
@@ -233,8 +322,14 @@ export function encounterAnchorsChannel(): IntakeChannel {
         // encounter keeps the authored table readable; authors wanting 2:1 add
         // two anchors, which is the idiom the string[] table already affords.
         (zoneTables[zoneId] ??= []).push(id);
-        if (probability !== undefined) zoneChance[zoneId] = probability;
-        if (cooldownTurns !== undefined && cooldownTurns > 0) zoneCooldown[zoneId] = cooldownTurns;
+        if (probability !== undefined) {
+          zoneChanceOwner[zoneId] ??= { anchorId: id, value: probability };
+          zoneChance[zoneId] = probability;
+        }
+        if (cooldownTurns !== undefined) {
+          zoneCooldownOwner[zoneId] ??= { anchorId: id, value: cooldownTurns };
+          if (cooldownTurns > 0) zoneCooldown[zoneId] = cooldownTurns;
+        }
         applied++;
       }
 
@@ -277,7 +372,7 @@ export function encounterAnchorsChannel(): IntakeChannel {
         }
       }
 
-      const merged = mergeEncounterSpawnContent(world.meta.gameId, {
+      const merged = mergeEncounterSpawnContent(world, {
         encounters,
         entityTemplates: templates,
         zoneTables,
@@ -318,7 +413,7 @@ export function encounterAnchorsChannel(): IntakeChannel {
  * converter carries, so this channel reads the world it is writing into rather
  * than requiring the pack to repeat the mapping.
  */
-export function hazardDefinitionsChannel(): IntakeChannel {
+export function hazardDefinitionsChannel(opts?: { knownStatusIds?: readonly string[] }): IntakeChannel {
   return {
     key: 'hazardDefinitions',
     apply(engine: Engine, data: unknown): ChannelReport {
@@ -336,6 +431,9 @@ export function hazardDefinitionsChannel(): IntakeChannel {
 
       const TRIGGERS = ['on-enter', 'per-turn', 'on-exit', 'timed'];
       const KINDS = ['damage', 'status', 'instakill', 'ignite'];
+      const PASSABLE_VALUES = ['yes', 'flying-only', 'never'];
+      const TICK_ON_VALUES = ['turn-start', 'turn-end'];
+      const STACKING_VALUES = ['refresh', 'stack', 'ignore'];
 
       for (let i = 0; i < data.length; i++) {
         const h = data[i] as Record<string, unknown> | null;
@@ -361,18 +459,161 @@ export function hazardDefinitionsChannel(): IntakeChannel {
           errors.push({ path: `${at}.effects`, message: 'must be an array (empty is legal for a terrain-only hazard).' });
           continue;
         }
+
+        let hazardOk = true;
+        if (h.passable !== undefined && (typeof h.passable !== 'string' || !PASSABLE_VALUES.includes(h.passable))) {
+          errors.push({
+            path: `${at}.passable`,
+            message: `must be one of ${PASSABLE_VALUES.join(', ')} (got ${String(h.passable)}).`,
+          });
+          hazardOk = false;
+        }
+        if (h.moveCostDelta !== undefined && (typeof h.moveCostDelta !== 'number' || !Number.isFinite(h.moveCostDelta))) {
+          errors.push({
+            path: `${at}.moveCostDelta`,
+            message: `must be a finite number (got ${String(h.moveCostDelta)}).`,
+          });
+          hazardOk = false;
+        }
+        if (h.tags !== undefined) {
+          if (!Array.isArray(h.tags) || !h.tags.every((t) => typeof t === 'string')) {
+            errors.push({
+              path: `${at}.tags`,
+              message: 'tags must be an array of strings when provided.',
+            });
+            hazardOk = false;
+          } else if (
+            h.tags.some((t) => t.startsWith('burn:') && t.slice('burn:'.length).trim().length === 0)
+          ) {
+            errors.push({
+              path: `${at}.tags`,
+              message: 'burn:<statusId> tag must include a non-empty status id after "burn:".',
+            });
+            hazardOk = false;
+          }
+        }
+        if (h.weatherConditions !== undefined) {
+          if (!Array.isArray(h.weatherConditions) || !h.weatherConditions.every((w) => typeof w === 'string')) {
+            errors.push({
+              path: `${at}.weatherConditions`,
+              message: 'weatherConditions must be an array of strings when provided.',
+            });
+            hazardOk = false;
+          }
+        }
+        if (h.immuneTags !== undefined) {
+          if (!Array.isArray(h.immuneTags) || !h.immuneTags.every((t) => typeof t === 'string')) {
+            errors.push({
+              path: `${at}.immuneTags`,
+              message: 'immuneTags must be an array of strings when provided.',
+            });
+            hazardOk = false;
+          }
+        }
+
         let effectsOk = true;
         for (const [j, e] of (h.effects as unknown[]).entries()) {
-          const kind = (e as { kind?: unknown } | null)?.kind;
+          if (e === null || typeof e !== 'object' || Array.isArray(e)) {
+            errors.push({ path: `${at}.effects[${j}]`, message: 'must be an object.' });
+            effectsOk = false;
+            continue;
+          }
+          const eff = e as Record<string, unknown>;
+          const kind = eff.kind;
           if (typeof kind !== 'string' || !KINDS.includes(kind)) {
             errors.push({
               path: `${at}.effects[${j}].kind`,
               message: `must be one of ${KINDS.join(', ')} — the effect union is CLOSED, so content selects a kind rather than defining one.`,
             });
             effectsOk = false;
+            continue;
+          }
+
+          if (kind === 'damage') {
+            if (typeof eff.amount !== 'number' || !Number.isFinite(eff.amount) || eff.amount < 0) {
+              errors.push({
+                path: `${at}.effects[${j}].amount`,
+                message: `damage amount must be a finite non-negative number (got ${String(eff.amount)}).`,
+              });
+              effectsOk = false;
+            }
+            if (typeof eff.tickOn !== 'string' || !TICK_ON_VALUES.includes(eff.tickOn)) {
+              errors.push({
+                path: `${at}.effects[${j}].tickOn`,
+                message: `damage tickOn must be one of ${TICK_ON_VALUES.join(', ')} (got ${String(eff.tickOn)}).`,
+              });
+              effectsOk = false;
+            }
+            if (eff.amountIsPercentMaxHp !== undefined && typeof eff.amountIsPercentMaxHp !== 'boolean') {
+              errors.push({
+                path: `${at}.effects[${j}].amountIsPercentMaxHp`,
+                message: 'must be a boolean when provided.',
+              });
+              effectsOk = false;
+            }
+            if (
+              eff.durationTicks !== undefined &&
+              (typeof eff.durationTicks !== 'number' ||
+                !Number.isFinite(eff.durationTicks) ||
+                !Number.isInteger(eff.durationTicks) ||
+                eff.durationTicks <= 0)
+            ) {
+              errors.push({
+                path: `${at}.effects[${j}].durationTicks`,
+                message: `must be a positive integer when provided (got ${String(eff.durationTicks)}).`,
+              });
+              effectsOk = false;
+            }
+          } else if (kind === 'status') {
+            if (typeof eff.statusId !== 'string' || eff.statusId.trim().length === 0) {
+              errors.push({
+                path: `${at}.effects[${j}].statusId`,
+                message: 'status effect requires a non-empty string statusId.',
+              });
+              effectsOk = false;
+            }
+            if (
+              typeof eff.chance !== 'number' ||
+              !Number.isFinite(eff.chance) ||
+              eff.chance < 0 ||
+              eff.chance > 1
+            ) {
+              errors.push({
+                path: `${at}.effects[${j}].chance`,
+                message: `status chance must be a finite number in [0, 1] (got ${String(eff.chance)}).`,
+              });
+              effectsOk = false;
+            }
+            if (typeof eff.stacking !== 'string' || !STACKING_VALUES.includes(eff.stacking)) {
+              errors.push({
+                path: `${at}.effects[${j}].stacking`,
+                message: `status stacking must be one of ${STACKING_VALUES.join(', ')} (got ${String(eff.stacking)}).`,
+              });
+              effectsOk = false;
+            }
+          } else if (kind === 'ignite') {
+            if (
+              typeof eff.igniteChance !== 'number' ||
+              !Number.isFinite(eff.igniteChance) ||
+              eff.igniteChance < 0 ||
+              eff.igniteChance > 1
+            ) {
+              errors.push({
+                path: `${at}.effects[${j}].igniteChance`,
+                message: `igniteChance must be a finite number in [0, 1] (got ${String(eff.igniteChance)}).`,
+              });
+              effectsOk = false;
+            }
+            if (eff.tag !== undefined && (typeof eff.tag !== 'string' || eff.tag.trim().length === 0)) {
+              errors.push({
+                path: `${at}.effects[${j}].tag`,
+                message: 'ignite tag must be a non-empty string when provided.',
+              });
+              effectsOk = false;
+            }
           }
         }
-        if (!effectsOk) continue;
+        if (!hazardOk || !effectsOk) continue;
 
         specs.push({
           id,
@@ -416,24 +657,28 @@ export function hazardDefinitionsChannel(): IntakeChannel {
         if (resolved.length > 0) byZone[zone.id] = resolved;
       }
 
-      // ⚠ `statusId` LIVE RESOLUTION IS BUILT AND NOT WIRED — stated rather than
-      // implied, because the interpreter's check is fail-OPEN when the known set is
-      // empty, and an unwired check that LOOKS wired is worse than no check at all.
-      //
-      // The interpreter resolves `statusId` against a registered set, exactly as
-      // C1's gate resolves module ids against a booted `ModuleManager`. The set is
-      // empty here because `IntakeChannel.apply(engine, data)` receives only its own
-      // slice of the pack, not the pack — so this channel cannot see
-      // `pack.statuses`. Widening that signature touches `districtsChannel` and
-      // `encounterAnchorsChannel` too, and that is a contract change this phase
-      // does not authorise on the way past.
-      //
-      // Consequence, recorded: a hazard naming a status no pack declares applies an
-      // unknown id rather than being refused. `registerTypedHazards` already accepts
-      // the set, so wiring it is one argument once the channel can see the pack.
-      const knownStatusIds: string[] = [];
+      // F-2d82e760 / F-c626d1de: only turn on fail-closed status-ID validation
+      // when explicit `opts.knownStatusIds` were supplied OR when non-internal
+      // pack status definitions were registered via `registerStatusDefinitions`
+      // (excluding internal `companion-hp-recovery` / `equipped-*` statuses
+      // automatically registered by engine modules like companion-core in
+      // `buildWorldStack()`). When validation IS active, include built-in
+      // engine status IDs alongside pack/explicit IDs so combat/engagement/
+      // morale statuses stay valid while typos are refused.
+      const packRegisteredIds = getRegisteredStatusIds().filter((id) => !isInternalEngineStatusId(id));
+      const explicitIds = opts?.knownStatusIds ?? [];
+      const enforceKnownStatuses = explicitIds.length > 0 || packRegisteredIds.length > 0;
+      const knownStatusIds = enforceKnownStatuses
+        ? [
+            ...new Set([
+              ...BUILTIN_ENGINE_STATUS_IDS,
+              ...packRegisteredIds,
+              ...explicitIds,
+            ]),
+          ]
+        : [];
 
-      const { skippedIds } = registerTypedHazards(world.meta.gameId, specs, byZone, knownStatusIds);
+      const { skippedIds } = registerTypedHazards(engine, specs, byZone, knownStatusIds);
       for (const id of skippedIds) {
         dropped.push({
           path: `pack.hazardDefinitions(${id})`,
@@ -470,6 +715,6 @@ export function hazardDefinitionsChannel(): IntakeChannel {
  * gates follow — and a caller that already spreads a list does not change when
  * it does.
  */
-export function createStandardChannels(): IntakeChannel[] {
-  return [districtsChannel(), encounterAnchorsChannel(), hazardDefinitionsChannel()];
+export function createStandardChannels(opts?: { knownStatusIds?: readonly string[] }): IntakeChannel[] {
+  return [districtsChannel(), encounterAnchorsChannel(), hazardDefinitionsChannel(opts)];
 }

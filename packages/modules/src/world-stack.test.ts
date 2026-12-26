@@ -101,6 +101,7 @@ const WORLD_STACK_PRE_WORLD_TICK = [
 const WORLD_STACK_DEFAULT = [
   ...WORLD_STACK_PRE_WORLD_TICK.slice(0, 4), // environment-core, faction-cognition, rumor-propagation, district-core
   'economy-core',
+  'zone-state-core',
   'trade-core',
   'companion-core',
   // F-v3-npc-agency (v3.0): named-NPC individual agency — the write-wire for
@@ -717,7 +718,7 @@ describe('world-stack refactor — per-starter module registration pins', () => 
     ];
     const ids = registeredIds(createGladiatorGame(42));
     expect([...ids].sort()).toEqual(
-      [...preRefactorOrder, 'world-tick', 'economy-core', 'trade-core', 'companion-core', 'npc-agency', 'faction-agency', 'player-leverage', 'crafting-core', 'opportunity-core', 'quest-core', 'item-chronicle-core'].sort(),
+      [...preRefactorOrder, 'world-tick', 'economy-core', 'zone-state-core', 'trade-core', 'companion-core', 'npc-agency', 'faction-agency', 'player-leverage', 'crafting-core', 'opportunity-core', 'quest-core', 'item-chronicle-core'].sort(),
     );
   });
 

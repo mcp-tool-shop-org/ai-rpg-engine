@@ -1,6 +1,6 @@
 {
   "name": "@ai-rpg-engine/equipment",
-  "version": "4.1.1",
+  "version": "4.2.0",
   "description": "Equipment slots, item definitions, and loadout management for AI RPG Engine",
   "type": "module",
   "main": "./dist/index.js",
@@ -18,8 +18,10 @@
     "build": "tsc",
     "test": "vitest run"
   },
+  "dependencies": {
+    "@ai-rpg-engine/core": "^4.0.0"
+  },
   "devDependencies": {
-    "@ai-rpg-engine/core": "*",
     "@ai-rpg-engine/modules": "*"
   },
   "license": "MIT",

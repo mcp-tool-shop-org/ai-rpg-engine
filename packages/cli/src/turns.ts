@@ -9,7 +9,7 @@
 // crashing the whole interactive session.
 
 import type { Engine, EntityState, WorldState } from '@ai-rpg-engine/core';
-import type { AbilityDefinition } from '@ai-rpg-engine/content-schema';
+import { sanitizeDiagnosticText, type AbilityDefinition } from '@ai-rpg-engine/content-schema';
 import {
   selectActionForEntity,
   getRegisteredIntentProfiles,
@@ -19,6 +19,7 @@ import {
   getActiveCompanions,
 } from '@ai-rpg-engine/modules';
 import type { UnifiedActionSource } from '@ai-rpg-engine/modules';
+import { glyphsFor } from '@ai-rpg-engine/terminal-ui';
 import { runGuardedAction } from './guard.js';
 
 /**
@@ -152,7 +153,9 @@ export function runNpcTurns(
     try {
       selection = selectActionForEntity(engine.world, entityId, { profiles });
     } catch (err) {
-      log(`  (${entity.name} hesitates — its instincts failed: ${err instanceof Error ? err.message : String(err)})`);
+      const safeName = sanitizeDiagnosticText(entity.name);
+      const safeReason = sanitizeDiagnosticText(err instanceof Error ? err.message : String(err), 240);
+      log(`  (${safeName} hesitates ${glyphsFor().emDash} its instincts failed: ${safeReason})`);
       continue;
     }
     if (!selection) continue; // no ai state / downed / nothing to do
@@ -311,7 +314,9 @@ export function runCompanionTurns(
     try {
       decision = selectBestAction(entity, engine.world, abilities);
     } catch (err) {
-      log(`  (${entity.name} hesitates — its instincts failed: ${err instanceof Error ? err.message : String(err)})`);
+      const safeName = sanitizeDiagnosticText(entity.name);
+      const safeReason = sanitizeDiagnosticText(err instanceof Error ? err.message : String(err), 240);
+      log(`  (${safeName} hesitates ${glyphsFor().emDash} its instincts failed: ${safeReason})`);
       continue;
     }
 

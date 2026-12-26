@@ -4,13 +4,16 @@
 
 import type {
   EngineModule,
+  ModuleRegistrationContext,
   WorldState,
   ZoneState,
   EntityState,
   ResolvedEvent,
   ScalarValue,
 } from '@ai-rpg-engine/core';
-import { TYPED_HAZARD_STATE_KEY } from './hazard-interpreter.js';
+import { TYPED_HAZARD_STATE_KEY, rebaseTypedHazardCursor } from './hazard-interpreter.js';
+import { latestCompactedEventId } from './event-cursor.js';
+import { WorldBindingRegistry } from './world-binding.js';
 
 // --- Types ---
 
@@ -54,7 +57,14 @@ export type EnvironmentCoreConfig = {
   hazards?: HazardDefinition[];
   /** Passive zone tick effects */
   tickEffects?: ZoneTickEffect[];
+  /** Ring-buffer cap for persisted hazardLog entries (default: 200). */
+  maxHazardLog?: number;
 };
+
+const DEFAULT_MAX_HAZARD_LOG = 200;
+
+/** Per-world tickEffects registry so world-tick can drive environment tickEffects too. */
+const tickEffectsByWorld = new WorldBindingRegistry<ZoneTickEffect[]>();
 
 export type EnvironmentState = {
   /** Zone property overrides/dynamic values: zoneId → property → value */
@@ -85,6 +95,8 @@ export function createEnvironmentCore(config?: EnvironmentCoreConfig): EngineMod
   const rules = config?.rules ?? [];
   const hazards = config?.hazards ?? [];
   const tickEffects = config?.tickEffects ?? [];
+  const maxHazardLog = config?.maxHazardLog ?? DEFAULT_MAX_HAZARD_LOG;
+  const unbinders: Array<() => void> = [];
 
   // Add built-in rules
   const allRules: EnvironmentRule[] = [
@@ -97,11 +109,17 @@ export function createEnvironmentCore(config?: EnvironmentCoreConfig): EngineMod
     version: '0.1.0',
 
     register(ctx) {
-      ctx.persistence.registerNamespace('environment-core', {
-        dynamics: {},
-        decays: [],
-        hazardLog: [],
-      } as EnvironmentState);
+      if (tickEffects.length > 0) {
+        unbinders.push(tickEffectsByWorld.bind(ctx, tickEffects));
+      }
+      ctx.persistence.registerNamespace('environment-core', (world: WorldState) => {
+        if (tickEffects.length > 0) tickEffectsByWorld.setWorld(world, tickEffects);
+        return {
+          dynamics: {},
+          decays: [],
+          hazardLog: [],
+        } as EnvironmentState;
+      });
 
       // ⚠ C3/P3 — the TYPED-HAZARD cursor namespace, registered HERE at boot.
       //
@@ -117,10 +135,21 @@ export function createEnvironmentCore(config?: EnvironmentCoreConfig): EngineMod
       // A factory default, not a static object, for exactly the reason
       // `freshEncounterSpawnState` is one: the baseline depends on the world the
       // namespace joins (0 for a fresh world, the full length for a legacy save).
-      ctx.persistence.registerNamespace(TYPED_HAZARD_STATE_KEY, (world: WorldState) => ({
-        cursor: world.eventLog.length,
-        lastTimedTick: world.meta.tick,
-      }));
+      ctx.persistence.registerNamespace(TYPED_HAZARD_STATE_KEY, (world: WorldState) => {
+        const latestCompaction = latestCompactedEventId(world.eventLog);
+        return {
+          cursor: world.eventLog.length,
+          lastTimedTick: world.meta.tick,
+          ...(latestCompaction ? { lastCompactedEventId: latestCompaction } : {}),
+        };
+      });
+
+      // F-01a0af2b / F-2606b318 / F-0ea3776a: rebase the typed-hazards eventLog cursor on log
+      // compaction and record event.id (or boundary fallback watermark) so fallback checks never double-subtract.
+      ctx.events.on('event.log.compacted', (event, world) => {
+        const dropped = typeof event.payload.droppedCount === 'number' ? event.payload.droppedCount : 0;
+        rebaseTypedHazardCursor(world, dropped, event.id, event);
+      });
 
       // Register environment rules
       for (const rule of allRules) {
@@ -132,7 +161,7 @@ export function createEnvironmentCore(config?: EnvironmentCoreConfig): EngineMod
       // Register hazard checks
       for (const hazard of hazards) {
         ctx.events.on(hazard.triggerOn, (event, world) => {
-          checkHazard(hazard, event, world);
+          checkHazard(hazard, event, world, ctx, maxHazardLog);
         });
       }
 
@@ -157,35 +186,66 @@ export function createEnvironmentCore(config?: EnvironmentCoreConfig): EngineMod
         return processEnvironmentTick(world, tickEffects, action.issuedAtTick);
       });
     },
+
+    init(ctx) {
+      const world = ctx.getWorld?.();
+      if (tickEffects.length > 0 && world) tickEffectsByWorld.setWorld(world, tickEffects);
+    },
+
+    teardown() {
+      for (const unbind of unbinders.splice(0)) unbind();
+    },
   };
 }
 
 // --- State Access ---
 
-function getEnvironmentState(world: WorldState): EnvironmentState {
-  return (world.modules['environment-core'] ?? {
+function getEnvironmentState(world: WorldState, attach = false): EnvironmentState {
+  const existing = world.modules['environment-core'] as EnvironmentState | undefined;
+  if (existing) return existing;
+  const fresh: EnvironmentState = {
     dynamics: {},
     decays: [],
     hazardLog: [],
-  }) as EnvironmentState;
+  };
+  if (attach) {
+    world.modules['environment-core'] = fresh;
+  }
+  return fresh;
 }
 
 // --- Zone Property Access ---
 
-/** Get effective zone property value (base + dynamic override) */
-export function getZoneProperty(world: WorldState, zoneId: string, property: string): number {
+/** Check whether a zone carries an explicit or dynamic property (distinguishing 0 from unset). */
+export function hasZoneProperty(world: WorldState, zoneId: string, property: string): boolean {
   const zone = world.zones[zoneId];
-  if (!zone) return 0;
+  if (!zone) return false;
+  const state = getEnvironmentState(world);
+  if (state.dynamics[zoneId]?.[property] !== undefined) return true;
+  return (zone as Record<string, unknown>)[property] !== undefined;
+}
 
-  // Check dynamic override first
+/** Get effective zone property value, preserving explicit 0 and falling back only when undefined. */
+export function getZonePropertyOrDefault(
+  world: WorldState,
+  zoneId: string,
+  property: string,
+  defaultValue: number,
+): number {
+  const zone = world.zones[zoneId];
+  if (!zone) return defaultValue;
+
   const state = getEnvironmentState(world);
   const dynamic = state.dynamics[zoneId]?.[property];
-
-  // Base value from zone definition
-  const base = (zone as Record<string, unknown>)[property] as number | undefined;
-
   if (dynamic !== undefined) return dynamic;
-  return base ?? 0;
+
+  const base = (zone as Record<string, unknown>)[property] as number | undefined;
+  return base ?? defaultValue;
+}
+
+/** Get effective zone property value (base + dynamic override) */
+export function getZoneProperty(world: WorldState, zoneId: string, property: string): number {
+  return getZonePropertyOrDefault(world, zoneId, property, 0);
 }
 
 /** Set a dynamic zone property (overrides base) */
@@ -195,7 +255,7 @@ export function setZoneProperty(
   property: string,
   value: number,
 ): void {
-  const state = getEnvironmentState(world);
+  const state = getEnvironmentState(world, true);
   if (!state.dynamics[zoneId]) {
     state.dynamics[zoneId] = {};
   }
@@ -218,6 +278,14 @@ export function modifyZoneProperty(
 /** Process environmental decay (call between actions or on tick) */
 export function processEnvironmentDecays(world: WorldState): void {
   processDecays(world);
+}
+
+/** Run environmental decay + any configured passive zone tickEffects for a round. */
+export function runEnvironmentTickStep(world: WorldState, tick: number): ResolvedEvent[] {
+  processDecays(world);
+  const effects = tickEffectsByWorld.get(world);
+  if (!effects || effects.length === 0) return [];
+  return processEnvironmentTick(world, effects, tick);
 }
 
 /** Get all active hazard events for a zone */
@@ -297,7 +365,7 @@ function applyEnvironmentRule(
 
   // Register decay if configured
   if (rule.decay) {
-    const state = getEnvironmentState(world);
+    const state = getEnvironmentState(world, true);
     // Only add decay if one doesn't already exist for this zone+property
     const existing = state.decays.find(
       (d) => d.zoneId === zoneId && d.property === rule.property,
@@ -317,6 +385,8 @@ function checkHazard(
   hazard: HazardDefinition,
   event: ResolvedEvent,
   world: WorldState,
+  ctx: ModuleRegistrationContext,
+  maxHazardLog: number,
 ): void {
   const zoneId = getEventZoneId(event, world);
   if (!zoneId) return;
@@ -328,25 +398,50 @@ function checkHazard(
   for (const entity of Object.values(world.entities)) {
     if (entity.zoneId !== zoneId) continue;
     if (hazard.condition(zone, entity, world)) {
-      hazard.effect(zone, entity, world, event.tick);
-      const state = getEnvironmentState(world);
+      const produced = hazard.effect(zone, entity, world, event.tick);
+      if (Array.isArray(produced)) {
+        for (const ev of produced) {
+          ctx.events.emit(ev);
+        }
+      }
+      const state = getEnvironmentState(world, true);
       state.hazardLog.push({
         hazardId: hazard.id,
         zoneId,
         entityId: entity.id,
         tick: event.tick,
       });
+      while (state.hazardLog.length > maxHazardLog) {
+        state.hazardLog.shift();
+      }
     }
   }
 }
 
 function processDecays(world: WorldState): void {
-  const state = getEnvironmentState(world);
+  const existing = world.modules['environment-core'] as EnvironmentState | undefined;
+  if (!existing || existing.decays.length === 0) return;
+  const state = existing;
   const toRemove: number[] = [];
 
   for (let i = 0; i < state.decays.length; i++) {
     const decay = state.decays[i];
     const current = getZoneProperty(world, decay.zoneId, decay.property);
+
+    // Drop invalid or stalled decay timers (F-637d5f98): zero/negative or non-finite rate,
+    // or non-finite current/baseline values that would stall or diverge forever.
+    if (
+      !Number.isFinite(decay.rate) ||
+      decay.rate <= 0 ||
+      !Number.isFinite(decay.baseline) ||
+      !Number.isFinite(current)
+    ) {
+      if (Number.isFinite(decay.baseline) && !Number.isFinite(current)) {
+        setZoneProperty(world, decay.zoneId, decay.property, decay.baseline);
+      }
+      toRemove.push(i);
+      continue;
+    }
 
     if (Math.abs(current - decay.baseline) < 0.01) {
       // Close enough to baseline, remove the decay timer

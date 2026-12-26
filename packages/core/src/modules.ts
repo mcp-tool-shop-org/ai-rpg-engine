@@ -64,6 +64,15 @@ function describeInvalidEventElement(value: unknown, index: number): string {
   return `element at index ${index} with missing, empty, or non-string type`;
 }
 
+const MAX_LISTED_MODULE_IDS = 12;
+
+function formatRegisteredModules(ids: readonly string[]): string {
+  if (ids.length === 0) return 'No modules are currently registered.';
+  const shown = ids.slice(0, MAX_LISTED_MODULE_IDS).join(', ');
+  const suffix = ids.length > MAX_LISTED_MODULE_IDS ? `, ... (+${ids.length - MAX_LISTED_MODULE_IDS} more)` : '';
+  return `Registered modules: ${shown}${suffix}.`;
+}
+
 /** Host hook for isolated module init/teardown/round failures (F-64f9ad98). */
 export type ModuleLifecycleErrorHook = (
   err: unknown,
@@ -81,6 +90,13 @@ export class ModuleManager {
   private panels: PanelDefinition[] = [];
   private inspectors: DebugInspector[] = [];
   private namespaceDefaults: Map<string, unknown> = new Map();
+  /** Persistence namespace key(s) registered by each module id (F-ff2f7c01). */
+  private moduleNamespaces: Map<string, string[]> = new Map();
+  /** Module-registered event listeners (isolated from external host listeners for Engine.preview). */
+  private moduleListeners: Array<{ eventType: string; handler: EventHandler }> = [];
+  private moduleWildcardListeners: EventHandler[] = [];
+  /** The engine's live EventBus (distinguished from temporary preview EventBus). */
+  private readonly liveEventBus: EventBus;
   private roundHooks: Array<{
     moduleId: string;
     handler: (ctx: ModuleRegistrationContext) => void;
@@ -100,7 +116,9 @@ export class ModuleManager {
     private eventBus: EventBus,
     private onModuleError?: ModuleLifecycleErrorHook,
     private presentation?: PresentationChannels,
-  ) {}
+  ) {
+    this.liveEventBus = eventBus;
+  }
 
   /**
    * Claim every module id in a constructor list before {@link register} so
@@ -139,7 +157,12 @@ export class ModuleManager {
     if (module.dependsOn) {
       for (const dep of module.dependsOn) {
         if (!this.modules.has(dep) && !this.claimedIds.has(dep)) {
-          throw new Error(`Module "${module.id}" depends on "${dep}" which is not registered`);
+          const available = [...new Set([...this.modules.keys(), ...this.claimedIds])];
+          throw new Error(
+            `Module "${module.id}" depends on "${dep}" which is not registered. ` +
+              `${formatRegisteredModules(available)} ` +
+              `Register "${dep}" in options.modules or check dependsOn for a typo.`,
+          );
         }
       }
     }
@@ -163,6 +186,44 @@ export class ModuleManager {
    */
   rebindStore(store: WorldStore): void {
     this.activeStore = store;
+  }
+
+  /**
+   * Build an isolated EventBus populated solely with module-registered
+   * listeners (excluding external host subscribers on `store.events`) so
+   * `Engine.preview()` runs reactive module cascades without leaking side
+   * effects to host listeners (F-551c7dc0).
+   */
+  createPreviewEventBus(): EventBus {
+    const previewBus = new EventBus({
+      onListenerError: this.liveEventBus.getListenerErrorHook(),
+    });
+    for (const { eventType, handler } of this.moduleListeners) {
+      previewBus.on(eventType, handler);
+    }
+    for (const handler of this.moduleWildcardListeners) {
+      previewBus.onAny(handler);
+    }
+    return previewBus;
+  }
+
+  /** Temporarily redirect module event subscriptions (used by Engine.preview). */
+  rebindEventBus(bus: EventBus): EventBus {
+    const previous = this.eventBus;
+    this.eventBus = bus;
+    return previous;
+  }
+
+  /**
+   * Map of registered `moduleId -> persistence namespace key(s)` collected
+   * via `ctx.persistence.registerNamespace` (F-ff2f7c01). Read-only snapshot.
+   */
+  getModuleNamespaces(): ReadonlyMap<string, readonly string[]> {
+    const out = new Map<string, readonly string[]>();
+    for (const [modId, keys] of this.moduleNamespaces) {
+      out.set(modId, [...keys]);
+    }
+    return out;
   }
 
   /** Check if a module is registered */
@@ -197,11 +258,23 @@ export class ModuleManager {
     return this.inspectors;
   }
 
-  /** Run all rule checks against an action */
-  checkRules(action: import('./types.js').ActionIntent, world: WorldState): { pass: boolean; failedCheck?: string } {
+  /** Run all rule checks against an action (isolates throwing checks — F-f4a7eb18). */
+  checkRules(
+    action: import('./types.js').ActionIntent,
+    world: WorldState,
+  ): { pass: boolean; failedCheck?: string; reason?: string } {
     for (const check of this.ruleChecks) {
-      if (!check.check(action, world)) {
-        return { pass: false, failedCheck: check.id };
+      try {
+        if (!check.check(action, world)) {
+          return { pass: false, failedCheck: check.id };
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        return {
+          pass: false,
+          failedCheck: check.id,
+          reason: `rule check failed: ${check.id} (threw: ${message})`,
+        };
       }
     }
     return { pass: true };
@@ -413,19 +486,39 @@ export class ModuleManager {
       on(eventType: string, handler: EventHandler): void {
         if (eventType === '*') {
           self.eventBus.onAny(handler);
+          if (self.eventBus === self.liveEventBus) {
+            self.moduleWildcardListeners.push(handler);
+          }
         } else {
           self.eventBus.on(eventType, handler);
+          if (self.eventBus === self.liveEventBus) {
+            self.moduleListeners.push({ eventType, handler });
+          }
         }
       },
       off(eventType: string, handler: EventHandler): void {
         if (eventType === '*') {
           self.eventBus.offAny(handler);
+          if (self.eventBus === self.liveEventBus) {
+            const idx = self.moduleWildcardListeners.indexOf(handler);
+            if (idx !== -1) self.moduleWildcardListeners.splice(idx, 1);
+          }
         } else {
           self.eventBus.off(eventType, handler);
+          if (self.eventBus === self.liveEventBus) {
+            const idx = self.moduleListeners.findIndex(
+              (entry) => entry.eventType === eventType && entry.handler === handler,
+            );
+            if (idx !== -1) self.moduleListeners.splice(idx, 1);
+          }
         }
       },
       offAny(handler: EventHandler): void {
         self.eventBus.offAny(handler);
+        if (self.eventBus === self.liveEventBus) {
+          const idx = self.moduleWildcardListeners.indexOf(handler);
+          if (idx !== -1) self.moduleWildcardListeners.splice(idx, 1);
+        }
       },
       emit(event: ResolvedEvent): void {
         // Record into the CURRENT active store, not one captured at register
@@ -455,6 +548,14 @@ export class ModuleManager {
           );
         }
         self.namespaceDefaults.set(modId, defaults);
+        let keys = self.moduleNamespaces.get(moduleId);
+        if (!keys) {
+          keys = [];
+          self.moduleNamespaces.set(moduleId, keys);
+        }
+        if (!keys.includes(modId)) {
+          keys.push(modId);
+        }
       },
     };
 
@@ -485,6 +586,8 @@ export class ModuleManager {
       has: (id) => self.formulas.has(id),
     };
 
-    return { actions, rules, events, content, persistence, ui, debug, formulas, lifecycle };
+    const getWorld = (): WorldState => self.activeStore!.state;
+
+    return { actions, rules, events, content, persistence, ui, debug, formulas, lifecycle, getWorld };
   }
 }

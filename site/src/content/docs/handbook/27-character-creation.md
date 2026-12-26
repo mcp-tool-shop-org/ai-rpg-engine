@@ -5,7 +5,7 @@ sidebar:
   order: 27
 ---
 
-> Part VII — Systems
+> Part VII — Character Systems
 
 How the engine handles player identity through archetypes, backgrounds, traits, and multiclassing.
 

@@ -68,6 +68,27 @@ describe('starter template', () => {
         // setup.ts turns this RED — nothing else writes the tension resource.
         expect(engine.world.entities['player']?.resources.tension).toBeGreaterThan(0);
     });
+
+    it('F-299d76d6: tension-pressure resolves world.playerId when the player entity is renamed', () => {
+        const engine = createGame(1);
+        const renamed = { ...engine.world.entities['player'], id: 'hero-1' };
+        delete engine.world.entities['player'];
+        engine.world.entities['hero-1'] = renamed;
+        engine.world.playerId = 'hero-1';
+
+        engine.submitAction('move', { targetIds: ['danger-zone'] });
+        for (let i = 0; i < 8; i++) {
+            engine.submitAction('attack', { targetIds: ['grunt'] });
+            if ((engine.world.entities['hero-1']?.resources.tension ?? 0) > 0) break;
+        }
+        expect(engine.world.entities['hero-1']?.resources.tension).toBeGreaterThan(0);
+    });
+
+    it('F-299d76d6: manifest.modules aligns with myRuleset.defaultModules including status-core and tension-pressure', () => {
+        expect(pack.manifest?.modules).toEqual(myRuleset.defaultModules);
+        expect(pack.manifest?.modules).toContain('status-core');
+        expect(pack.manifest?.modules).toContain('tension-pressure');
+    });
 });
 
 // ═══════════════════════════════════════════════════════════════════

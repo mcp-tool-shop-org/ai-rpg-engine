@@ -34,7 +34,7 @@ Progression is currency-based, not level-based.
 
 **Fantasy — Combat Mastery**
 
-```
+```text
 toughened (5 XP)
 ├── keen-eye (8 XP, requires: toughened)
 └── battle-fury (10 XP, requires: toughened)
@@ -42,7 +42,7 @@ toughened (5 XP)
 
 **Cyberpunk — Netrunning**
 
-```
+```text
 packet-sniffer (5 street-cred)
 ├── neural-boost (8 street-cred, requires: packet-sniffer)
 └── ice-hardening (10 street-cred, requires: packet-sniffer)

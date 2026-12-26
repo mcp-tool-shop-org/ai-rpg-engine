@@ -20,7 +20,7 @@ World structure.
 
 ## Example Zone
 
-```
+```text
 id: crypt_entry
 name: Crypt Entrance
 light: low

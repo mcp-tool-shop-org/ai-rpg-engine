@@ -134,7 +134,7 @@ describe('loadContent', () => {
       zones: [{ id: 'a', name: 'A', neighbors: ['nowhere'] }],
     });
     expect(r.ok).toBe(false);
-    expect(r.summary).toContain('errors');
+    expect(r.summary).toContain('1 error');
     expect(r.summary).toContain('nowhere');
   });
 
@@ -366,5 +366,241 @@ describe('loadContent', () => {
     } as unknown as ContentPack);
     expect(r.ok).toBe(false);
     expect(r.errors.some((e) => e.path.includes('precision') || e.path.includes('statMapping'))).toBe(true);
+  });
+
+  it('F-4432e397: validates progressionTrees, buildCatalog, factions, and full entityAi subfields', () => {
+    // Malformed shapes caught at boundary
+    expect(loadContent({ progressionTrees: 'nope' } as any).ok).toBe(false);
+    expect(loadContent({ buildCatalog: 'nope' } as any).ok).toBe(false);
+    expect(loadContent({ factions: 'nope' } as any).ok).toBe(false);
+
+    // Invalid buildCatalog (unsatisfiable)
+    const badCatalog = loadContent({
+      buildCatalog: { requiredFlaws: 2, maxTraits: 1, traits: [] },
+    });
+    expect(badCatalog.ok).toBe(false);
+    expect(badCatalog.errors.some((e) => e.path.includes('buildCatalog'))).toBe(true);
+
+    // Invalid progressionTrees (cycle + duplicate tree id)
+    const badTree = loadContent({
+      progressionTrees: [
+        {
+          id: 't1',
+          name: 'T1',
+          currency: 'xp',
+          nodes: [
+            { id: 'a', name: 'A', cost: 1, requires: ['b'], effects: [] },
+            { id: 'b', name: 'B', cost: 1, requires: ['a'], effects: [] },
+          ],
+        },
+        { id: 't1', name: 'Dup', currency: 'xp', nodes: [] },
+      ],
+    });
+    expect(badTree.ok).toBe(false);
+    expect(badTree.errors.some((e) => e.message.includes('circular'))).toBe(true);
+    expect(badTree.errors.some((e) => e.message.includes('duplicate progression tree id'))).toBe(true);
+
+    // Non-finite faction reputation
+    const badFaction = loadContent({
+      factions: {
+        guild: { id: 'guild', name: 'Guild', reputation: Number.NaN, disposition: 'neutral' },
+      },
+    });
+    expect(badFaction.ok).toBe(false);
+    expect(badFaction.errors.some((e) => e.path.includes('factions.guild.reputation'))).toBe(true);
+
+    // Malformed entityAi subfields
+    const badAi = loadContent({
+      entityAi: {
+        guard: {
+          profileId: 'aggressive',
+          goals: 'not-an-array' as any,
+          fears: [42 as any],
+          alertLevel: Number.POSITIVE_INFINITY,
+          knowledge: [] as any,
+        },
+      },
+    });
+    expect(badAi.ok).toBe(false);
+    expect(badAi.errors.some((e) => e.path.includes('entityAi.guard.goals'))).toBe(true);
+    expect(badAi.errors.some((e) => e.path.includes('entityAi.guard.fears'))).toBe(true);
+    expect(badAi.errors.some((e) => e.path.includes('entityAi.guard.alertLevel'))).toBe(true);
+    expect(badAi.errors.some((e) => e.path.includes('entityAi.guard.knowledge'))).toBe(true);
+  });
+
+  it('F-8213f39e: surfaces dialogue and ability-pack advisories on LoadResult', () => {
+    const r = loadContent({
+      entities: [{ id: 'npc', type: 'npc', name: 'NPC' }],
+      dialogues: [
+        {
+          id: 'd1',
+          speakers: ['npc'],
+          entryNodeId: 'start',
+          nodes: {
+            start: { id: 'start', text: 'Hello.' },
+            orphan: { id: 'orphan', text: 'Unreachable.' },
+          },
+        },
+      ],
+      ruleset: {
+        id: 'r',
+        name: 'R',
+        version: '1.0.0',
+        stats: [{ id: 'might', name: 'Might', default: 5 }],
+        resources: [],
+        verbs: [{ id: 'attack', name: 'Attack' }],
+        formulas: [],
+        defaultModules: [],
+        progressionModels: [],
+      },
+      abilities: [
+        {
+          id: 'free-hit',
+          name: 'Free Hit',
+          verb: 'attack',
+          tags: [],
+          target: { type: 'single' },
+          effects: [{ type: 'damage', params: { amount: 5 } }],
+          cooldown: 0,
+        },
+      ],
+    });
+    expect(r.ok).toBe(true);
+    expect(r.advisories.some((a) => a.message.includes('unreachable'))).toBe(true);
+    expect(r.advisories.some((a) => a.message.includes('zero cost and zero cooldown'))).toBe(true);
+  });
+
+  it('F-ca5ec220: rejects faction records whose rec.id does not match the map key', () => {
+    const r = loadContent({
+      factions: {
+        guild: { id: 'other', name: 'Guild', reputation: 0, disposition: 'neutral' },
+      },
+    });
+    expect(r.ok).toBe(false);
+    expect(r.errors.some((e) => e.path === 'factions.guild.id' && e.message.includes('does not match map key'))).toBe(true);
+  });
+
+  it('F-a8d37af0: does not duplicate ability/status structural or duplicate-ID errors when pack.ruleset is valid', () => {
+    const r = loadContent({
+      ruleset: {
+        id: 'test-rs',
+        name: 'Test',
+        version: '1.0.0',
+        stats: [{ id: 'might', name: 'Might', default: 5 }],
+        resources: [{ id: 'mana', name: 'Mana', default: 10 }],
+        verbs: [{ id: 'cast', name: 'Cast' }],
+        formulas: [],
+        defaultModules: [],
+        progressionModels: [],
+      },
+      abilities: [
+        {
+          id: 'bolt',
+          name: 'Bolt',
+          verb: 'cast',
+          tags: [],
+          target: { type: 'single' },
+          effects: [{ type: 'damage', params: { amount: 5 } }],
+        },
+        {
+          id: 'bolt',
+          name: 'Bolt 2',
+          verb: 'cast',
+          tags: [],
+          target: { type: 'single' },
+          effects: 'not-an-array' as unknown as [],
+        },
+      ],
+      statuses: [
+        { id: 'burn', name: 'Burn', tags: [], stacking: 'stack' },
+        { id: 'burn', name: 'Burn 2', tags: [], stacking: 'bogus' as unknown as 'stack' },
+      ],
+    });
+    expect(r.ok).toBe(false);
+    expect(r.errors.filter((e) => e.message.includes('duplicate ability id "bolt"'))).toHaveLength(1);
+    expect(r.errors.filter((e) => e.message.includes('duplicate status id "burn"'))).toHaveLength(1);
+    expect(r.errors.filter((e) => e.path.endsWith('.effects'))).toHaveLength(1);
+    expect(r.errors.filter((e) => e.path.endsWith('.stacking'))).toHaveLength(1);
+  });
+
+  it('F-fd807240: sanitizes untrusted entityAi/ruleProfiles map keys and element IDs in loadContent diagnostics', () => {
+    const r = loadContent({
+      entities: [{ id: 'bad\x1b[31m\nhero', type: 'player' } as unknown as { id: string; type: string; name: string }],
+      entityAi: { 'ai\x1b[32m\nkey': 'not-object' as unknown as { profileId: string } },
+      ruleProfiles: { 'rp\x1b[33m\nkey': { statMapping: 'nope' } as unknown as { statMapping: { attack: string; precision: string; resolve: string } } },
+    });
+    expect(r.ok).toBe(false);
+    for (const err of r.errors) {
+      expect(err.path).not.toContain('\x1b');
+      expect(err.path).not.toContain('\n');
+      expect(err.message).not.toContain('\x1b');
+      expect(err.message).not.toContain('\n');
+    }
+    expect(r.errors.some((e) => e.path.includes('bad\\x1b[31m\\nhero'))).toBe(true);
+    expect(r.errors.some((e) => e.path.includes('entityAi.ai\\x1b[32m\\nkey'))).toBe(true);
+    expect(r.errors.some((e) => e.path.includes('ruleProfiles.rp\\x1b[33m\\nkey'))).toBe(true);
+  });
+
+  it('F-2307294c: forwards validateRefs() advisories (one-way zone neighbors and entryGate) from loadContent()', () => {
+    const r = loadContent({
+      zones: [
+        { id: 'ledge', name: 'Ledge', neighbors: ['pit'] },
+        {
+          id: 'pit',
+          name: 'Pit',
+          neighbors: [],
+          entryGate: {
+            mode: 'hard',
+            conditions: [{ type: 'has-item', params: { id: 'missing-rope' } }],
+          },
+        },
+      ],
+      items: [{ id: 'real-rope', name: 'Real Rope' }],
+    });
+    expect(r.ok).toBe(true);
+    expect(r.errors).toHaveLength(0);
+    expect(r.advisories.some((a) => a.message.includes('one-way passage') && a.path.includes('zone(ledge).neighbors'))).toBe(true);
+    expect(r.advisories.some((a) => a.message.includes('missing-rope') && a.path.includes('zone(pit).entryGate'))).toBe(true);
+  });
+
+  it('F-a9f0be65: loadContent rejects duplicate verb IDs in pack.verbs', () => {
+    const r = loadContent({
+      verbs: [{ id: 'slash' }, { id: 'slash' }],
+    });
+    expect(r.ok).toBe(false);
+    expect(r.errors.some((e) => e.path === 'verbs[1](slash).id' && e.message.includes('duplicate verb id "slash"'))).toBe(true);
+  });
+
+  it('F-8ee9498e: notes skipped validateRefs in summary on structural failure and includes fix hint on faction key mismatch', () => {
+    const r = loadContent({
+      factions: {
+        guild: { id: 'other', name: 'Guild', reputation: 0, disposition: 'neutral' },
+      },
+    });
+    expect(r.ok).toBe(false);
+    const mismatch = r.errors.find((e) => e.path === 'factions.guild.id');
+    expect(mismatch?.message).toContain('does not match map key');
+    expect(mismatch?.message).toContain('applyContentPack will drop it');
+    expect(r.summary).toContain('cross-reference validation (validateRefs) was skipped');
+  });
+
+  it('F-d738389c: singularizes "(1 error)" vs plural "(N errors)" in loadContent summary', () => {
+    const shapeSingle = loadContent('not-an-object' as unknown as ContentPack);
+    expect(shapeSingle.ok).toBe(false);
+    expect(shapeSingle.summary).toContain('Content invalid (1 error):');
+
+    const structuralSingle = loadContent({
+      verbs: [{ id: 'slash' }, { id: 'slash' }],
+    });
+    expect(structuralSingle.ok).toBe(false);
+    expect(structuralSingle.errors).toHaveLength(1);
+    expect(structuralSingle.summary).toContain('Content invalid (1 error):');
+
+    const structuralPlural = loadContent({
+      verbs: [{ id: 'slash' }, { id: 'slash' }, { id: 'slash' }],
+    });
+    expect(structuralPlural.ok).toBe(false);
+    expect(structuralPlural.errors).toHaveLength(2);
+    expect(structuralPlural.summary).toContain('Content invalid (2 errors):');
   });
 });

@@ -7,7 +7,7 @@ sidebar:
 
 # Chapter 46 — Jade Veil (Feudal Mystery Demo)
 
-> Part VI — Starter Worlds
+> Part VI — Starter Examples
 
 A walkthrough of the feudal mystery starter.
 

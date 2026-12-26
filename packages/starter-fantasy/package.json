@@ -1,6 +1,6 @@
 {
   "name": "@ai-rpg-engine/starter-fantasy",
-  "version": "4.1.1",
+  "version": "4.2.0",
   "description": "AI RPG Engine fantasy starter: The Chapel Threshold",
   "type": "module",
   "main": "./dist/index.js",
@@ -9,11 +9,11 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    }
+    },
+    "./content.json": "./src/content.json"
   },
   "files": [
     "dist",
-    "content",
     "src/content.json"
   ],
   "scripts": {
@@ -24,7 +24,9 @@
     "@ai-rpg-engine/core": "^4.0.0",
     "@ai-rpg-engine/content-schema": "^4.0.0",
     "@ai-rpg-engine/modules": "^4.0.0",
-    "@ai-rpg-engine/equipment": "^4.0.0"
+    "@ai-rpg-engine/equipment": "^4.0.0",
+    "@ai-rpg-engine/character-creation": "^4.0.0",
+    "@ai-rpg-engine/pack-registry": "^4.0.0"
   },
   "devDependencies": {
     "@ai-rpg-engine/presentation": "*",

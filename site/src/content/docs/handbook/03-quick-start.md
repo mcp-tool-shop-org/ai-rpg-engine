@@ -36,7 +36,7 @@ To run an AI RPG Engine game, use the CLI:
 node packages/cli/dist/bin.js run
 ```
 
-This starts the terminal interface and loads the default starter world.
+This starts the terminal interface and prompts you to choose a starter world and create a character.
 
 You will see a scene panel describing the current location, an event log, and a command prompt.
 
@@ -48,7 +48,7 @@ Players interact with the world through commands.
 
 Commands can be typed directly:
 
-```
+```text
 move crypt
 inspect altar
 speak pilgrim
@@ -98,27 +98,33 @@ These events are recorded in the event log and presented to the player.
 
 The engine can serialize the entire world state.
 
-Save files are generated automatically during play and can be inspected using the CLI.
+When you type `save` during play, the CLI writes `.ai-rpg-engine/save.json` relative to the current working directory. You can inspect a summary of that save file from the CLI:
 
 ```bash
-ai-rpg-engine inspect-save
+node packages/cli/dist/bin.js inspect-save
 ```
 
-This command prints the saved state in a readable format.
+If `@ai-rpg-engine/cli` is installed (or via `npx @ai-rpg-engine/cli`), run `ai-rpg-engine inspect-save` instead.
+
+This prints summary metadata and counts (`Game`, `Tick`, `Seed`, `Location`, entity/event/action counts, and `Globals`) without loading a full engine.
 
 ---
 
 ## Replay
 
-AI RPG Engine supports deterministic replay.
+AI RPG Engine supports deterministic replay from `.ai-rpg-engine/save.json`.
 
-Every player action is recorded, and the engine can replay those actions using the same random seed to reproduce the exact same sequence of events.
-
-Run a replay using:
+Every player action is recorded in the save's action log alongside the random seed. Use `replay --replay` to re-simulate every recorded action from the saved seed, or bare `replay` to restore the saved world state directly without re-simulating:
 
 ```bash
-ai-rpg-engine replay
+# Re-simulate the recorded action log from the saved seed
+node packages/cli/dist/bin.js replay --replay
+
+# Restore the saved world state directly (no re-simulation)
+node packages/cli/dist/bin.js replay
 ```
+
+(With an installed CLI or `npx`, replace `node packages/cli/dist/bin.js` with `ai-rpg-engine` or `npx @ai-rpg-engine/cli`.)
 
 Replay is extremely useful for debugging and automated testing.
 
@@ -136,4 +142,4 @@ You will learn how to:
 - create new modules
 - design new rulesets
 
-Once you understand these pieces, you can build entirely new RPG worlds using the AI RPG Engine engine.
+Once you understand these pieces, you can build entirely new RPG worlds using the AI RPG Engine.

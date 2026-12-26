@@ -3,8 +3,10 @@
 // OVERWRITE previews a unified diff against the existing file.
 // Writes only with explicit --confirm: sibling .bak then atomic tmp+rename.
 
-import { readFile, writeFile, mkdir, rename, copyFile, unlink, access, stat } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { readFile, mkdir, rename, unlink, lstat, open, realpath } from 'node:fs/promises';
+import { constants as fsConstants, lstatSync, realpathSync } from 'node:fs';
+import { dirname, isAbsolute, relative, resolve, join } from 'node:path';
 
 export type ApplyPreviewInput = {
   content: string;
@@ -34,15 +36,119 @@ export type ApplyWriteResult =
 
 const PREVIEW_LINE_CAP = 40;
 
+function normalizeForCompare(p: string): string {
+  const normalized = resolve(p);
+  return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
+}
+
 /**
- * True when `resolved` is the project root or a descendant of it.
+ * True when `resolved` is the project root or a descendant of it (lexical check).
+ * Handles Windows drive roots (e.g. `E:\`) and case-insensitive drive/path comparisons.
  * Exported as THE sandbox predicate for every path that lands AI output on
- * disk (applyConfirmed, generatePreview, and the CLI's emit --write branch) —
- * one guard, one behavior.
+ * disk (applyConfirmed, generatePreview, and the CLI's emit --write branch).
+ * Prefer {@link withinRootReal} / {@link withinRootRealSync} for filesystem I/O
+ * so symlinks and Windows junctions cannot escape the sandbox.
  */
 export function withinRoot(resolved: string, projectRoot?: string): boolean {
-  const root = resolve(projectRoot ?? process.cwd());
-  return resolved === root || resolved.startsWith(root + '/') || resolved.startsWith(root + '\\');
+  const root = normalizeForCompare(projectRoot ?? process.cwd());
+  const target = normalizeForCompare(resolved);
+  const rel = relative(root, target);
+  if (rel === '') return true;
+  if (rel === '..' || rel.startsWith('..\\') || rel.startsWith('../')) return false;
+  return !isAbsolute(rel);
+}
+
+/**
+ * Symlink- and junction-safe containment check (async).
+ * Canonicalizes `projectRoot` and the deepest existing ancestor of `targetPath`
+ * via `realpath()`, then checks containment with {@link withinRoot}.
+ * Also rejects leaf symlinks whose resolved target escapes `projectRoot`.
+ */
+export async function withinRootReal(targetPath: string, projectRoot?: string): Promise<boolean> {
+  const rawRoot = resolve(projectRoot ?? process.cwd());
+  const resolvedTarget = resolve(rawRoot, targetPath);
+  if (!withinRoot(resolvedTarget, rawRoot)) return false;
+
+  let realRoot: string;
+  try {
+    realRoot = await realpath(rawRoot);
+  } catch {
+    realRoot = rawRoot;
+  }
+
+  // Walk upward from target until an existing ancestor is found so newly
+  // created subpaths under a symlinked/junctioned directory are caught.
+  // Before ascending past any component, inspect it with lstat() so dangling
+  // symlinks / broken junctions (where realpath throws ENOENT) are refused.
+  let probe = resolvedTarget;
+  const tail: string[] = [];
+  for (;;) {
+    try {
+      const realProbe = await realpath(probe);
+      const canonical = tail.length > 0 ? join(realProbe, ...tail.slice().reverse()) : realProbe;
+      return withinRoot(canonical, realRoot);
+    } catch (err) {
+      try {
+        const li = await lstat(probe);
+        if (li.isSymbolicLink()) return false;
+      } catch (lstatErr) {
+        const lstatCode = (lstatErr as NodeJS.ErrnoException | null)?.code;
+        if (lstatCode !== 'ENOENT' && lstatCode !== 'ENOTDIR') {
+          return false;
+        }
+      }
+      const code = (err as NodeJS.ErrnoException | null)?.code;
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') {
+        return false;
+      }
+      const parent = dirname(probe);
+      if (parent === probe) return withinRoot(resolvedTarget, realRoot);
+      tail.push(probe.slice(parent.length).replace(/^[/\\]+/, ''));
+      probe = parent;
+    }
+  }
+}
+
+/** Sync variant of {@link withinRootReal} for synchronous boundaries (e.g., loadProjectPack). */
+export function withinRootRealSync(targetPath: string, projectRoot?: string): boolean {
+  const rawRoot = resolve(projectRoot ?? process.cwd());
+  const resolvedTarget = resolve(rawRoot, targetPath);
+  if (!withinRoot(resolvedTarget, rawRoot)) return false;
+
+  let realRoot: string;
+  try {
+    realRoot = realpathSync(rawRoot);
+  } catch {
+    realRoot = rawRoot;
+  }
+
+  let probe = resolvedTarget;
+  const tail: string[] = [];
+  for (;;) {
+    try {
+      const realProbe = realpathSync(probe);
+      const canonical = tail.length > 0 ? join(realProbe, ...tail.slice().reverse()) : realProbe;
+      return withinRoot(canonical, realRoot);
+    } catch (err) {
+      try {
+        const li = lstatSync(probe);
+        if (li.isSymbolicLink()) return false;
+      } catch (lstatErr) {
+        const lstatCode = (lstatErr as NodeJS.ErrnoException | null)?.code;
+        if (lstatCode !== 'ENOENT' && lstatCode !== 'ENOTDIR') {
+          return false;
+        }
+      }
+      const code = (err as NodeJS.ErrnoException | null)?.code;
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') {
+        return false;
+      }
+      const parent = dirname(probe);
+      if (parent === probe) return withinRoot(resolvedTarget, realRoot);
+      tail.push(probe.slice(parent.length).replace(/^[/\\]+/, ''));
+      probe = parent;
+    }
+  }
 }
 
 /**
@@ -128,7 +234,7 @@ export async function generatePreview(input: ApplyPreviewInput): Promise<ApplyPr
   // model/user-supplied targetPath that escapes the project root must NOT be
   // read here — otherwise preview becomes a file-existence/size oracle for
   // arbitrary on-disk paths outside the project. Block BEFORE any readFile.
-  if (!withinRoot(resolved, input.projectRoot)) {
+  if (!(await withinRootReal(resolved, input.projectRoot))) {
     return {
       targetPath: resolved,
       contentLength: input.content.length,
@@ -191,44 +297,128 @@ export async function generatePreview(input: ApplyPreviewInput): Promise<ApplyPr
   };
 }
 
-async function atomicReplace(tmpPath: string, destPath: string): Promise<void> {
+async function atomicReplace(
+  tmpPath: string,
+  destPath: string,
+  root: string,
+  label: string,
+): Promise<void> {
   try {
     await rename(tmpPath, destPath);
   } catch (err) {
     const code = (err as NodeJS.ErrnoException | null)?.code;
-    // Windows cannot rename over an existing dest (EPERM/EEXIST).
-    if (code === 'EEXIST' || code === 'EPERM' || code === 'EACCES') {
-      await copyFile(tmpPath, destPath);
-      await unlink(tmpPath);
-      return;
+    // Windows/locked filesystems may fail rename over an existing dest (EEXIST/EPERM/EACCES).
+    // Mirror session.ts replaceExistingAtomic(): move dest aside to a unique swap backup,
+    // move tmp into place, and restore dest from swap backup on failure — never copyFile
+    // over dest and never unlink dest before tmp is in place.
+    if (code !== 'EEXIST' && code !== 'EPERM' && code !== 'EACCES') {
+      throw err;
+    }
+    await assertSafeWritePath(destPath, root, label);
+    try {
+      await lstat(destPath);
+    } catch (statErr) {
+      if ((statErr as NodeJS.ErrnoException | null)?.code === 'ENOENT') {
+        throw err;
+      }
+      throw statErr;
+    }
+    const swapBak = `${destPath}.${process.pid}.${randomBytes(8).toString('hex')}.swapbak`;
+    await assertSafeWritePath(swapBak, root, `${label} swap backup`);
+    await rename(destPath, swapBak);
+    try {
+      await rename(tmpPath, destPath);
+    } catch (replaceErr) {
+      try { await rename(swapBak, destPath); } catch { /* dest unrestorable */ }
+      throw replaceErr;
+    }
+    try { await unlink(swapBak); } catch { /* best-effort swap backup cleanup */ }
+  }
+}
+
+export async function assertSafeWritePath(path: string, root: string, label: string): Promise<void> {
+  if (!(await withinRootReal(path, root))) {
+    throw new Error(`Error: ${label} path escapes project root (${path})`);
+  }
+  try {
+    const info = await lstat(path);
+    if (info.isSymbolicLink() || !info.isFile()) {
+      throw new Error(`Error: refusing to write through symbolic link or non-regular file (${path})`);
+    }
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | null)?.code;
+    if (code === 'ENOENT') return;
+    throw err;
+  }
+}
+
+export async function writeFileNoFollow(path: string, contents: string, root: string, label: string): Promise<void> {
+  await assertSafeWritePath(path, root, label);
+  const tmpPath = `${path}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`;
+  await assertSafeWritePath(tmpPath, root, `${label} temp`);
+  const flags =
+    fsConstants.O_WRONLY |
+    fsConstants.O_CREAT |
+    fsConstants.O_EXCL |
+    (fsConstants.O_NOFOLLOW ?? 0);
+  let tmpCreated = false;
+  try {
+    const fh = await open(tmpPath, flags);
+    tmpCreated = true;
+    try {
+      await fh.writeFile(contents, 'utf-8');
+    } finally {
+      await fh.close();
+    }
+    await assertSafeWritePath(path, root, label);
+    await atomicReplace(tmpPath, path, root, label);
+    tmpCreated = false;
+  } catch (err) {
+    if (tmpCreated) {
+      try { await unlink(tmpPath); } catch { /* best-effort temp cleanup */ }
     }
     throw err;
   }
 }
 
 export async function applyConfirmed(input: ApplyPreviewInput): Promise<ApplyWriteResult> {
+  const root = input.projectRoot ?? process.cwd();
   const resolved = resolveUnderRoot(input.targetPath, input.projectRoot);
-  if (!withinRoot(resolved, input.projectRoot)) {
+  if (!(await withinRootReal(resolved, input.projectRoot))) {
     return { ok: false, error: `Error: target path escapes project root (${resolved})` };
   }
   await mkdir(dirname(resolved), { recursive: true });
 
-  let backupPath: string | undefined;
+  let existing: string | undefined;
   try {
-    await access(resolved);
-    const existing = await readFile(resolved, 'utf-8');
-    backupPath = `${resolved}.bak`;
-    await writeFile(backupPath, existing, 'utf-8');
-  } catch {
-    // no existing file — CREATE, no backup
+    const info = await lstat(resolved);
+    if (info.isSymbolicLink() || !info.isFile()) {
+      return { ok: false, error: `Error: refusing to overwrite symbolic link or non-regular file (${resolved})` };
+    }
+    existing = await readFile(resolved, 'utf-8');
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | null)?.code;
+    if (code !== 'ENOENT') {
+      return { ok: false, error: `Error: cannot read existing target (${resolved})` };
+    }
   }
 
-  const tmpPath = `${resolved}.tmp`;
-  await writeFile(tmpPath, input.content, 'utf-8');
-  if (backupPath) {
-    try { await unlink(resolved); } catch { /* dest already gone */ }
+  let backupPath: string | undefined;
+  if (existing !== undefined) {
+    const candidateBackup = `${resolved}.bak`;
+    try {
+      await writeFileNoFollow(candidateBackup, existing, root, 'backup');
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+    backupPath = candidateBackup;
   }
-  await atomicReplace(tmpPath, resolved);
+
+  try {
+    await writeFileNoFollow(resolved, input.content, root, 'target');
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
   return { ok: true, path: resolved, bytes: input.content.length, backupPath };
 }
 
@@ -254,14 +444,18 @@ export async function restoreFromBackup(input: {
   wasCreate?: boolean;
 }): Promise<ApplyWriteResult> {
   const resolved = resolveUnderRoot(input.targetPath, input.projectRoot);
-  if (!withinRoot(resolved, input.projectRoot)) {
+  if (!(await withinRootReal(resolved, input.projectRoot))) {
     return { ok: false, error: `Error: target path escapes project root (${resolved})` };
   }
 
   if (input.wasCreate) {
     let bytes: number;
     try {
-      bytes = (await stat(resolved)).size;
+      const info = await lstat(resolved);
+      if (info.isSymbolicLink()) {
+        return { ok: false, error: `Error: refusing to remove symbolic link (${resolved})` };
+      }
+      bytes = info.size;
     } catch {
       return { ok: false, error: `Error: nothing to undo -- ${resolved} does not exist` };
     }
@@ -272,7 +466,7 @@ export async function restoreFromBackup(input: {
   const bak = input.backupPath
     ? resolveUnderRoot(input.backupPath, input.projectRoot)
     : `${resolved}.bak`;
-  if (!withinRoot(bak, input.projectRoot)) {
+  if (!(await withinRootReal(bak, input.projectRoot))) {
     return { ok: false, error: `Error: backup path escapes project root (${bak})` };
   }
   let body: string;

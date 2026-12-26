@@ -46,16 +46,22 @@ export function buildPortraitPrompt(request: PortraitRequest): string {
   }
 
   // Class identity
-  const classDesc: string[] = [archetype];
+  const classDesc: string[] = [];
+  if (archetype) classDesc.push(archetype);
   if (discipline) classDesc.push(discipline);
-  parts.push(classDesc.join(' and '));
+  if (classDesc.length > 0) {
+    parts.push(classDesc.join(' and '));
+  }
 
   // Background origin
-  parts.push(`${background} origin`);
+  if (background) {
+    parts.push(`${background} origin`);
+  }
 
   // Traits (flavor only, pick the interesting ones)
-  if (traits.length > 0) {
-    parts.push(`known for being ${traits.join(' and ')}`);
+  const cleanTraits = traits.filter(Boolean);
+  if (cleanTraits.length > 0) {
+    parts.push(`known for being ${cleanTraits.join(' and ')}`);
   }
 
   // Style — request.style is the same open string type as the sanitized
@@ -66,7 +72,7 @@ export function buildPortraitPrompt(request: PortraitRequest): string {
   // Identity keys this same resolved string (F-5cafb6fc).
   parts.push(resolvedPortraitStyle(request));
 
-  return parts.join(', ');
+  return parts.filter(Boolean).join(', ');
 }
 
 /** Build a negative prompt for the given genre. */

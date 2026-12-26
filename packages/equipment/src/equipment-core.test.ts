@@ -13,6 +13,9 @@
 // devDependencies of this package — runtime source stays dependency-free.
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Engine } from '@ai-rpg-engine/core';
 import type { EntityState, GameManifest, ResolvedEvent, ZoneState } from '@ai-rpg-engine/core';
 import {
@@ -826,5 +829,205 @@ describe('F-5164895e: starting kits auto-wear on first loadout snapshot', () => 
     ensureStartingLoadouts(engine.store.state);
     expect(getEntityLoadout(engine.world, 'player')?.equipped.tool).toBe('chapel-lantern');
     expect(engine.world.entities['player'].inventory).toEqual([]);
+  });
+
+  it('F-a5528497: ensureStartingLoadouts works after Engine.deserialize and persists autoWornIds', () => {
+    const engine = makeEngine((p) => {
+      p.inventory = ['chapel-lantern'];
+    });
+    ensureStartingLoadouts(engine.store.state);
+    engine.submitAction('unequip', { parameters: { itemId: 'chapel-lantern' } });
+    expect(getEntityLoadout(engine.world, 'player')?.equipped.tool).toBeNull();
+
+    const saved = engine.serialize();
+    clearStatusRegistry();
+    const restored = Engine.deserialize(saved, {
+      modules: [statusCore, createEquipmentCore({ catalog, statuses: statusOps })],
+    });
+
+    // Add a new entity after deserialize — ensureStartingLoadouts must still work
+    const newcomer: EntityState = {
+      ...makePlayer(),
+      id: 'newcomer',
+      name: 'Newcomer',
+      inventory: ['trident-and-net'],
+    };
+    restored.store.addEntity(newcomer);
+
+    ensureStartingLoadouts(restored.store.state);
+
+    // Newcomer got auto-worn after deserialize
+    expect(getEntityLoadout(restored.world, 'newcomer')?.equipped.weapon).toBe('trident-and-net');
+    // Player's explicitly unequipped lantern was NOT re-equipped
+    expect(getEntityLoadout(restored.world, 'player')?.equipped.tool).toBeNull();
+  });
+
+  it('F-9d9eabe8: swap restores displaced item status atomically if statuses.apply throws', () => {
+    let failSecondApply = false;
+    let applyCount = 0;
+    const flakyApply: EquipmentStatusOps = {
+      registerDefinitions: registerStatusDefinitions,
+      apply: (entity, statusId, tick, opts, world) => {
+        applyCount += 1;
+        if (failSecondApply && applyCount >= 2) {
+          throw new Error('apply-boom');
+        }
+        return applyStatus(entity, statusId, tick, opts, world);
+      },
+      remove: removeStatus,
+    };
+    const engine = makeEngine((p) => {
+      p.inventory = ['trident-and-net', 'gladius'];
+    }, flakyApply);
+    engine.submitAction('equip', { parameters: { itemId: 'trident-and-net' } });
+    expect(hasStatus(engine.world.entities['player'], equipStatusId('trident-and-net'))).toBe(true);
+
+    failSecondApply = true;
+    engine.submitAction('equip', { parameters: { itemId: 'gladius' } });
+
+    const player = engine.world.entities['player'];
+    expect(getEntityLoadout(engine.world, 'player')?.equipped.weapon).toBe('trident-and-net');
+    expect(hasStatus(player, equipStatusId('trident-and-net'))).toBe(true);
+    expect(hasStatus(player, equipStatusId('gladius'))).toBe(false);
+  });
+
+  it('F-e0bb7505: swap restores actor.statuses atomically if statuses.remove partially mutates and throws', () => {
+    let failRemove = false;
+    const flakyRemove: EquipmentStatusOps = {
+      registerDefinitions: registerStatusDefinitions,
+      apply: applyStatus,
+      remove: (entity, statusId, tick) => {
+        if (failRemove) {
+          entity.statuses = entity.statuses.filter((s) => s.statusId !== statusId);
+          throw new Error('remove-boom');
+        }
+        return removeStatus(entity, statusId, tick);
+      },
+    };
+    const engine = makeEngine((p) => {
+      p.inventory = ['trident-and-net', 'gladius'];
+    }, flakyRemove);
+    engine.submitAction('equip', { parameters: { itemId: 'trident-and-net' } });
+    expect(hasStatus(engine.world.entities['player'], equipStatusId('trident-and-net'))).toBe(true);
+
+    failRemove = true;
+    engine.submitAction('equip', { parameters: { itemId: 'gladius' } });
+
+    const player = engine.world.entities['player'];
+    expect(getEntityLoadout(engine.world, 'player')?.equipped.weapon).toBe('trident-and-net');
+    expect(hasStatus(player, equipStatusId('trident-and-net'))).toBe(true);
+    expect(hasStatus(player, equipStatusId('gladius'))).toBe(false);
+  });
+
+  it('F-2d4c607b: rejected equip and empty-slot unequip persist autoWornIds across save/load', () => {
+    for (const verb of ['equip', 'unequip'] as const) {
+      const engine = makeEngine((p) => {
+        p.inventory = ['chapel-lantern'];
+      });
+      if (verb === 'equip') {
+        engine.submitAction('equip', { parameters: { itemId: 'missing-item' } });
+      } else {
+        engine.submitAction('unequip');
+      }
+
+      const eqState = engine.world.modules[EQUIPMENT_STATE_KEY] as EquipmentModuleState;
+      expect(eqState.loadouts['player']).toBeUndefined();
+      expect(eqState.autoWornIds).toContain('player');
+
+      const restored = Engine.deserialize(engine.serialize(), {
+        modules: [statusCore, createEquipmentCore({ catalog, statuses: statusOps })],
+      });
+      ensureStartingLoadouts(restored.store.state);
+
+      expect(getEntityLoadout(restored.world, 'player')).toBeUndefined();
+      expect(restored.world.entities['player'].inventory).toEqual(['chapel-lantern']);
+    }
+  });
+
+  it('F-6911e471: package.json declares @ai-rpg-engine/core in dependencies', () => {
+    const pkgPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json');
+    const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as {
+      dependencies?: Record<string, string>;
+    };
+    expect(pkg.dependencies?.['@ai-rpg-engine/core']).toBe('^4.0.0');
+  });
+
+  it('F-89112cd9: guards prototype lookups, non-finite resources, and reports auto-wear status apply errors', () => {
+    const hookErrors: Array<{ hook: string; entityId: string; itemId: string }> = [];
+    let failFirst = true;
+    const flakyApply: EquipmentStatusOps = {
+      registerDefinitions: registerStatusDefinitions,
+      apply: (entity, statusId, tick, opts, world) => {
+        if (failFirst) {
+          failFirst = false;
+          throw new Error('auto-wear-apply-boom');
+        }
+        return applyStatus(entity, statusId, tick, opts, world);
+      },
+      remove: removeStatus,
+    };
+
+    const engine = new Engine({
+      manifest,
+      seed: 7,
+      modules: [
+        statusCore,
+        createEquipmentCore({
+          catalog,
+          statuses: flakyApply,
+          onHookError: (info) =>
+            hookErrors.push({ hook: info.hook, entityId: info.entityId, itemId: info.itemId }),
+        }),
+      ],
+    });
+    engine.store.addZone({ id: 'arena', roomId: 'arena', name: 'Arena', tags: [], neighbors: [] });
+    engine.store.addEntity({
+      ...makePlayer(),
+      inventory: ['chapel-lantern', 'trident-and-net'],
+      resources: { hp: 20, maxHp: 20, stamina: Number.NaN },
+    });
+    engine.store.state.playerId = 'player';
+    engine.store.state.locationId = 'arena';
+
+    // Prototype property names do not match Object.prototype methods.
+    expect(getEntityLoadout(engine.world, 'toString')).toBeUndefined();
+    expect(getEntityLoadout(engine.world, 'constructor')).toBeUndefined();
+
+    ensureStartingLoadouts(engine.store.state);
+
+    // First sorted item ('chapel-lantern') failed apply and surfaced via onHookError;
+    // second item ('trident-and-net') still auto-wore cleanly.
+    expect(hookErrors).toEqual([
+      { hook: 'statuses.apply', entityId: 'player', itemId: 'chapel-lantern' },
+    ]);
+    expect(getEntityLoadout(engine.world, 'player')?.equipped.tool).toBeNull();
+    expect(getEntityLoadout(engine.world, 'player')?.equipped.weapon).toBe('trident-and-net');
+  });
+
+  it('F-45a5678e: unequipHandler restores actor.statuses if statuses.remove throws after partial mutation', () => {
+    const partialThrowStatuses: EquipmentStatusOps = {
+      registerDefinitions: registerStatusDefinitions,
+      apply: applyStatus,
+      remove: (entity, statusId, tick) => {
+        // Partially mutate actor.statuses before throwing.
+        entity.statuses.length = 0;
+        void statusId;
+        void tick;
+        throw new Error('remove-boom');
+      },
+    };
+    const engine = makeEngine(undefined, partialThrowStatuses);
+    engine.submitAction('equip', { parameters: { itemId: 'trident-and-net' } });
+    const player = engine.world.entities['player'];
+    expect(hasStatus(player, equipStatusId('trident-and-net'))).toBe(true);
+    const statusesBefore = structuredClone(player.statuses);
+
+    engine.submitAction('unequip', { parameters: { itemId: 'trident-and-net' } });
+
+    // Action was rejected and statuses + loadout rolled back atomically.
+    expect(lastRejection(engine)).toBeDefined();
+    expect(player.statuses).toEqual(statusesBefore);
+    expect(hasStatus(player, equipStatusId('trident-and-net'))).toBe(true);
+    expect(getEntityLoadout(engine.world, 'player')?.equipped.weapon).toBe('trident-and-net');
   });
 });

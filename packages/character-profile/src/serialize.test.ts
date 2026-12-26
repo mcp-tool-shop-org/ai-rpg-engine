@@ -78,13 +78,14 @@ describe('deserializeProfile', () => {
   it('rejects invalid JSON', () => {
     const result = deserializeProfile('not json');
     expect(result.profile).toBeNull();
-    expect(result.errors).toContain('Invalid JSON');
+    expect(result.errors.some((e) => e.includes('Invalid JSON'))).toBe(true);
+    expect(result.errors[0]).toMatch(/backup|serializeProfile/i);
   });
 
   it('rejects non-object', () => {
     const result = deserializeProfile('"hello"');
     expect(result.profile).toBeNull();
-    expect(result.errors).toContain('Expected an object');
+    expect(result.errors.some((e) => e.includes('Expected an object') && e.includes('got string'))).toBe(true);
   });
 
   it('rejects missing required fields', () => {
@@ -444,5 +445,106 @@ describe('validateSerializedProfile', () => {
     const result = validateSerializedProfile('{}');
     expect(result.ok).toBe(false);
     expect(result.errors.length).toBeGreaterThan(0);
+  });
+});
+
+describe('deserializeProfile — deep subfield & element validation (F-1c5a381c)', () => {
+  it('rejects empty/malformed build and loadout subfields', () => {
+    const badBuild = JSON.parse(serializeProfile(makeProfile()));
+    badBuild.build = {};
+    const r1 = deserializeProfile(JSON.stringify(badBuild));
+    expect(r1.profile).toBeNull();
+    expect(r1.errors.some((e) => e.includes('build.name'))).toBe(true);
+
+    const badLoadout = JSON.parse(serializeProfile(makeProfile()));
+    badLoadout.loadout = {};
+    const r2 = deserializeProfile(JSON.stringify(badLoadout));
+    expect(r2.profile).toBeNull();
+    expect(r2.errors.some((e) => e.includes('loadout.equipped'))).toBe(true);
+    expect(r2.errors.some((e) => e.includes('loadout.inventory'))).toBe(true);
+  });
+
+  it('rejects non-finite stats/resources and non-string tags', () => {
+    const badStats = serializeProfile(makeProfile()).replace('"vigor": 6', '"vigor": 1e400');
+    const r1 = deserializeProfile(badStats);
+    expect(r1.profile).toBeNull();
+    expect(r1.errors.some((e) => e.includes('stats.vigor'))).toBe(true);
+
+    const badRes = JSON.parse(serializeProfile(makeProfile()));
+    badRes.resources.hp = 'twenty';
+    const r2 = deserializeProfile(JSON.stringify(badRes));
+    expect(r2.profile).toBeNull();
+    expect(r2.errors.some((e) => e.includes('resources.hp'))).toBe(true);
+
+    const badTags = JSON.parse(serializeProfile(makeProfile()));
+    badTags.tags = ['martial', 42];
+    const r3 = deserializeProfile(JSON.stringify(badTags));
+    expect(r3.profile).toBeNull();
+    expect(r3.errors.some((e) => e.includes('tags[1]'))).toBe(true);
+  });
+
+  it('rejects malformed elements in injuries, milestones, reputation, and traitEvolutions', () => {
+    for (const [field, value, expectedError] of [
+      ['injuries', [null], 'injuries[0]'],
+      ['milestones', [null], 'milestones[0]'],
+      ['reputation', [null], 'reputation[0]'],
+    ] as const) {
+      const obj = JSON.parse(serializeProfile(makeProfile()));
+      obj[field] = value;
+      const res = deserializeProfile(JSON.stringify(obj));
+      expect(res.profile).toBeNull();
+      expect(res.errors.some((e) => e.includes(expectedError))).toBe(true);
+    }
+
+    const badEvo = JSON.parse(serializeProfile(makeProfile()));
+    badEvo.progression.traitEvolutions = [null];
+    const res = deserializeProfile(JSON.stringify(badEvo));
+    expect(res.profile).toBeNull();
+    expect(res.errors.some((e) => e.includes('progression.traitEvolutions[0]'))).toBe(true);
+  });
+
+  it('F-bbd56e56: rejects non-finite numbers, invalid value types, and forbidden prototype keys in custom', () => {
+    const baseJson = serializeProfile(makeProfile());
+
+    const nonFiniteCustom = baseJson.replace('"custom": {}', '"custom": { "score": 1e400 }');
+    const r1 = deserializeProfile(nonFiniteCustom);
+    expect(r1.profile).toBeNull();
+    expect(r1.errors.some((e) => e.includes('custom.score') && /non-finite/i.test(e))).toBe(true);
+
+    const badTypeCustom = baseJson.replace('"custom": {}', '"custom": { "nested": { "a": 1 } }');
+    const r2 = deserializeProfile(badTypeCustom);
+    expect(r2.profile).toBeNull();
+    expect(r2.errors.some((e) => e.includes('custom.nested'))).toBe(true);
+
+    for (const key of ['__proto__', 'constructor', 'prototype']) {
+      const protoCustom = baseJson.replace('"custom": {}', `"custom": { "${key}": "bad" }`);
+      const r = deserializeProfile(protoCustom);
+      expect(r.profile).toBeNull();
+      expect(r.errors.some((e) => e.includes(`Forbidden key in custom: ${key}`))).toBe(true);
+    }
+
+    const validCustom = baseJson.replace(
+      '"custom": {}',
+      '"custom": { "title": "Vanguard", "rank": 3, "ironman": true }',
+    );
+    const rOk = deserializeProfile(validCustom);
+    expect(rOk.errors).toEqual([]);
+    expect(rOk.profile?.custom).toEqual({ title: 'Vanguard', rank: 3, ironman: true });
+  });
+
+  it('F-e3caec1c: reports expected vs actual value kinds and avoids duplicate errors on canonical EQUIPMENT_SLOTS', () => {
+    const obj = JSON.parse(serializeProfile(makeProfile()));
+    obj.loadout.equipped.weapon = 42;
+    obj.stats = ['not-an-object'];
+    const result = deserializeProfile(JSON.stringify(obj));
+    expect(result.profile).toBeNull();
+
+    const weaponErrors = result.errors.filter((e) => e.includes('loadout.equipped.weapon'));
+    expect(weaponErrors).toHaveLength(1);
+    expect(weaponErrors[0]).toContain('got number');
+
+    const statsErrors = result.errors.filter((e) => e.includes('stats'));
+    expect(statsErrors).toHaveLength(1);
+    expect(statsErrors[0]).toContain('got an array');
   });
 });

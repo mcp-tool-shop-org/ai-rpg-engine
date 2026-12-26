@@ -1,6 +1,7 @@
 // Game setup — wire content into engine
 
-import { Engine } from '@ai-rpg-engine/core';
+import {
+  Engine } from '@ai-rpg-engine/core';
 import {
   traversalCore,
   statusCore,
@@ -19,21 +20,16 @@ import {
   registerStatusDefinitions,
   applyStatus,
   removeStatus,
-  aggressiveProfile,
-} from '@ai-rpg-engine/modules';
+  BUILTIN_INTENT_PROFILES,
+  getRegisteredIntentProfiles,
+  } from '@ai-rpg-engine/modules';
 import { createEquipmentCore } from '@ai-rpg-engine/equipment';
-import * as engineModules from '@ai-rpg-engine/modules';
-import type { PresentationRule, CombatResourceProfile, IntentProfile } from '@ai-rpg-engine/modules';
+import type { PresentationRule,
+  CombatResourceProfile,
+  IntentProfile } from '@ai-rpg-engine/modules';
 import {
   manifest,
-  player,
-  scientist,
-  security,
-  drone,
-  resonance,
-  swarmLarva,
   resonanceBoss,
-  zones,
   districts,
   scientistDialogue,
   emergencyCellEffect,
@@ -44,9 +40,12 @@ import {
   encounterSpawnContent,
   itemCatalog,
   colonyQuests,
+  pack,
 } from './content.js';
 import { colonyMinimalRuleset } from './ruleset.js';
-import { seedWorldFactionsFromMembership } from '@ai-rpg-engine/content-schema';
+import { seedWorldFactionsFromMembership,
+  applyContentPack,
+} from '@ai-rpg-engine/content-schema';
 
 // Alien presence perceives colonists as disruptive resonance patterns
 const alienPerception: PresentationRule = {
@@ -93,36 +92,15 @@ const colonyCombatProfile: CombatResourceProfile = {
   ],
 };
 
-// ─── Intent profiles (F1-cs-a) ──────────────────────────────────────────────
-// Every hostile entity in content.ts declares an ai.profileId. The cognition
-// config must supply an IntentProfile for each declared id — with an empty
-// profileMap no enemy ever resolves an intent, so enemies never act.
-// `territorial` is a newer built-in; resolve it from the installed modules
-// build when present, otherwise back the same id with the closest established
-// behavior so every declared id still resolves.
-function resolveBuiltinProfile(
-  id: 'territorial' | 'calculating',
-  fallbackEvaluate: IntentProfile['evaluate'],
-): IntentProfile {
-  const candidate = (engineModules as unknown as Record<string, unknown>)[`${id}Profile`] as
-    | IntentProfile
-    | undefined;
-  if (candidate && candidate.id === id && typeof candidate.evaluate === 'function') {
-    return candidate;
-  }
-  return { id, evaluate: fallbackEvaluate };
-}
-
 /**
- * Intent profiles wired into this pack's cognition config:
+ * All six built-in intent profiles from @ai-rpg-engine/modules (aggressive,
+ * cautious, territorial, calculating, passive, follower), spread from
+ * BUILTIN_INTENT_PROFILES. Authored entity assignments in content.ts:
  * - breached-drone / swarm-larva → aggressive (malfunctioning security and
  *   swarming larvae attack whatever crosses them)
  * - resonance-entity → territorial (guards the signal in its cavern)
  */
-export const colonyIntentProfiles: IntentProfile[] = [
-  aggressiveProfile,
-  resolveBuiltinProfile('territorial', aggressiveProfile.evaluate),
-];
+export const colonyIntentProfiles: IntentProfile[] = [...BUILTIN_INTENT_PROFILES];
 
 export function createGame(seed?: number): Engine {
   registerStatusDefinitions(colonyStatusDefinitions);
@@ -231,23 +209,12 @@ export function createGame(seed?: number): Engine {
     ],
   });
 
-  // Add zones
-  for (const zone of zones) {
-    engine.store.addZone(zone);
+    const applied = applyContentPack(engine, pack, { profiles: getRegisteredIntentProfiles(engine), unresolvedAiProfile: 'fail' });
+  if (!applied.ok) {
+    const detail = applied.errors.map((e) => `${e.path}: ${e.message}`).join('\n');
+    throw new Error(`applyContentPack failed:\n${detail}`);
   }
-
-  // Add entities
-  engine.store.addEntity(player);
-  engine.store.addEntity(scientist);
-  engine.store.addEntity(security);
-  engine.store.addEntity(drone);
-  engine.store.addEntity(resonance);
-  engine.store.addEntity(swarmLarva);
-
-  // Set player
-  engine.store.state.playerId = 'commander';
-  engine.store.state.locationId = 'command-module';
-  seedWorldFactionsFromMembership(engine.store.state, factions);
+    seedWorldFactionsFromMembership(engine.store.state, factions);
 
   // Give emergency cell after accepting cavern mission
   engine.store.events.on('dialogue.ended', (event) => {

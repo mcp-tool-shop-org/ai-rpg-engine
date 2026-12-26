@@ -858,30 +858,42 @@ export function getVisiblePressures(pressures: WorldPressure[]): WorldPressure[]
 // --- Formatting ---
 
 /** Format a single pressure for the director /pressures view. */
-export function formatPressureForDirector(pressure: WorldPressure): string {
+export function formatPressureForDirector(
+  pressure: WorldPressure,
+  opts?: { ascii?: boolean },
+): string {
+  const norm = (s: string) => (opts?.ascii ? s.replace(/\u2014/g, '--') : s);
   const urgencyPct = Math.round(pressure.urgency * 100);
   const turns = pressure.turnsRemaining !== null ? `${pressure.turnsRemaining} turns` : 'permanent';
   const parts = [
-    `  [${pressure.kind}] ${pressure.description}`,
+    `  [${pressure.kind}] ${norm(pressure.description)}`,
     `    Source: ${pressure.sourceFactionId}${pressure.sourceNpcId ? ` (via ${pressure.sourceNpcId})` : ''} | Urgency: ${urgencyPct}% | Visibility: ${pressure.visibility}`,
     `    Expires: ${turns} | Triggered by: ${pressure.triggeredBy}`,
     `    Tags: ${pressure.tags.join(', ')}`,
     `    Outcomes:`,
-    ...pressure.potentialOutcomes.map((o) => `      - ${o}`),
+    ...pressure.potentialOutcomes.map((o) => `      - ${norm(o)}`),
   ];
   return parts.join('\n');
 }
 
 /** Compact summary for narrator prompt injection (~15 tokens). */
-export function formatPressureForNarrator(pressure: WorldPressure): string {
+export function formatPressureForNarrator(
+  pressure: WorldPressure,
+  opts?: { ascii?: boolean },
+): string {
   const urgency = pressure.urgency >= 0.7 ? 'urgent' : pressure.urgency >= 0.4 ? 'growing' : 'distant';
-  return `${pressure.kind}: ${pressure.description} (${urgency})`;
+  const description = opts?.ascii ? pressure.description.replace(/\u2014/g, '--') : pressure.description;
+  return `${pressure.kind}: ${description} (${urgency})`;
 }
 
 /** NPC-facing description for dialogue context. */
-export function formatPressureForDialogue(pressure: WorldPressure): string {
+export function formatPressureForDialogue(
+  pressure: WorldPressure,
+  opts?: { ascii?: boolean },
+): string {
   const urgency = pressure.urgency >= 0.7 ? 'imminent' : pressure.urgency >= 0.4 ? 'developing' : 'emerging';
-  return `${pressure.kind} (${urgency}): ${pressure.description}`;
+  const description = opts?.ascii ? pressure.description.replace(/\u2014/g, '--') : pressure.description;
+  return `${pressure.kind} (${urgency}): ${description}`;
 }
 
 // --- Helpers ---

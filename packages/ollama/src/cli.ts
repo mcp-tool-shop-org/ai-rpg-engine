@@ -1,6 +1,6 @@
 // CLI wiring — parses argv for `ai` subcommands and dispatches
 
-import { writeFile, mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { resolveConfig } from './config.js';
 import type { OllamaConfig } from './config.js';
@@ -51,8 +51,8 @@ import {
   type MacroProgress, type ScaffoldKind,
 } from './macros.js';
 import {
-  generatePreview, applyConfirmed, undoLastApply, withinRoot, resolveUnderRoot,
-  formatContentAppliedDetail, formatUndoResultDetail,
+  generatePreview, applyConfirmed, undoLastApply, withinRoot, withinRootReal, resolveUnderRoot,
+  writeFileNoFollow, formatContentAppliedDetail, formatUndoResultDetail,
 } from './apply-preview.js';
 import {
   loadSession, saveSession, createSession,
@@ -106,6 +106,24 @@ type CliFlags = {
   item?: string;
 };
 
+function requireFlagValue(flag: string, next: string | undefined): string {
+  if (next === undefined || next.length === 0) {
+    throw new CliError(
+      'INVALID_FLAG',
+      `Flag "${flag}" requires a value`,
+      'Run "ai --help" to see flag usage.',
+    );
+  }
+  if (next.startsWith('--')) {
+    throw new CliError(
+      'INVALID_FLAG',
+      `Flag "${flag}" requires a value (got flag "${next}")`,
+      'Run "ai --help" to see flag usage.',
+    );
+  }
+  return next;
+}
+
 function parseFlags(args: string[]): { command: string; flags: CliFlags } {
   const command = args[0] ?? '';
   const flags: CliFlags = {};
@@ -115,23 +133,23 @@ function parseFlags(args: string[]): { command: string; flags: CliFlags } {
     const next = args[i + 1];
 
     switch (arg) {
-      case '--model': flags.model = next; i++; break;
-      case '--url': flags.url = next; i++; break;
-      case '--format': flags.format = next; i++; break;
-      case '--theme': flags.theme = next; i++; break;
-      case '--ruleset': flags.ruleset = next; i++; break;
-      case '--district': flags.district = next; i++; break;
-      case '--factions': flags.factions = next?.split(','); i++; break;
-      case '--districts': flags.districts = next?.split(','); i++; break;
-      case '--zones': flags.zones = next?.split(','); i++; break;
-      case '--difficulty': flags.difficulty = next; i++; break;
-      case '--goal': flags.goal = next; i++; break;
-      case '--content-type': flags.contentType = next; i++; break;
-      case '--focus': flags.focus = next; i++; break;
-      case '--label-before': flags.labelBefore = next; i++; break;
-      case '--label-after': flags.labelAfter = next; i++; break;
-      case '--constraints': flags.constraints = next?.split(','); i++; break;
-      case '--themes': flags.themes = next?.split(','); i++; break;
+      case '--model': flags.model = requireFlagValue(arg, next); i++; break;
+      case '--url': flags.url = requireFlagValue(arg, next); i++; break;
+      case '--format': flags.format = requireFlagValue(arg, next); i++; break;
+      case '--theme': flags.theme = requireFlagValue(arg, next); i++; break;
+      case '--ruleset': flags.ruleset = requireFlagValue(arg, next); i++; break;
+      case '--district': flags.district = requireFlagValue(arg, next); i++; break;
+      case '--factions': flags.factions = requireFlagValue(arg, next).split(','); i++; break;
+      case '--districts': flags.districts = requireFlagValue(arg, next).split(','); i++; break;
+      case '--zones': flags.zones = requireFlagValue(arg, next).split(','); i++; break;
+      case '--difficulty': flags.difficulty = requireFlagValue(arg, next); i++; break;
+      case '--goal': flags.goal = requireFlagValue(arg, next); i++; break;
+      case '--content-type': flags.contentType = requireFlagValue(arg, next); i++; break;
+      case '--focus': flags.focus = requireFlagValue(arg, next); i++; break;
+      case '--label-before': flags.labelBefore = requireFlagValue(arg, next); i++; break;
+      case '--label-after': flags.labelAfter = requireFlagValue(arg, next); i++; break;
+      case '--constraints': flags.constraints = requireFlagValue(arg, next).split(','); i++; break;
+      case '--themes': flags.themes = requireFlagValue(arg, next).split(','); i++; break;
       case '--write': {
         // Bare `--write` (end of argv, or followed by another flag) is the
         // boolean enable used by `ai chat --write`. A path is still consumed
@@ -144,11 +162,11 @@ function parseFlags(args: string[]): { command: string; flags: CliFlags } {
         }
         break;
       }
-      case '--session': flags.session = next; i++; break;
-      case '--question': flags.question = next; i++; break;
-      case '--target-type': flags.targetType = next; i++; break;
-      case '--target-id': flags.targetId = next; i++; break;
-      case '--tick-range': flags.tickRange = next; i++; break;
+      case '--session': flags.session = requireFlagValue(arg, next); i++; break;
+      case '--question': flags.question = requireFlagValue(arg, next); i++; break;
+      case '--target-type': flags.targetType = requireFlagValue(arg, next); i++; break;
+      case '--target-id': flags.targetId = requireFlagValue(arg, next); i++; break;
+      case '--tick-range': flags.tickRange = requireFlagValue(arg, next); i++; break;
       case '--repair': flags.repair = true; break;
       case '--confirm': flags.confirm = true; break;
       case '--undo': flags.undo = true; break;
@@ -161,11 +179,12 @@ function parseFlags(args: string[]): { command: string; flags: CliFlags } {
         // in plan-only mode with ZERO auto-executed steps and no signal
         // that the flag was rejected rather than intentionally 0. Reject
         // it here instead, matching the CLI's structured error contract.
-        const parsed = parseInt(next ?? '1', 10);
+        const val = requireFlagValue(arg, next);
+        const parsed = parseInt(val, 10);
         if (Number.isNaN(parsed)) {
           throw new CliError(
             'INVALID_FLAG',
-            `--auto-execute expects a number, got "${next}"`,
+            `--auto-execute expects a number, got "${val}"`,
             'Use a whole number between 0 and 3, e.g. --auto-execute 2.',
           );
         }
@@ -173,15 +192,25 @@ function parseFlags(args: string[]): { command: string; flags: CliFlags } {
         i++;
         break;
       }
-      case '--kind': flags.kind = next; i++; break;
+      case '--kind': flags.kind = requireFlagValue(arg, next); i++; break;
       case '--stdin': flags.stdin = true; break;
-      case '--place-in': flags.placeIn = next; i++; break;
-      case '--entity-id': flags.entityId = next; i++; break;
-      case '--zone': flags.zone = next; i++; break;
-      case '--enemies': flags.enemies = next?.split(','); i++; break;
-      case '--id': flags.id = next; i++; break;
-      case '--name': flags.name = next; i++; break;
-      case '--item': flags.item = next; i++; break;
+      case '--place-in': flags.placeIn = requireFlagValue(arg, next); i++; break;
+      case '--entity-id': flags.entityId = requireFlagValue(arg, next); i++; break;
+      case '--zone': flags.zone = requireFlagValue(arg, next); i++; break;
+      case '--enemies': flags.enemies = requireFlagValue(arg, next).split(','); i++; break;
+      case '--id': flags.id = requireFlagValue(arg, next); i++; break;
+      case '--name': flags.name = requireFlagValue(arg, next); i++; break;
+      case '--item': flags.item = requireFlagValue(arg, next); i++; break;
+      default: {
+        if (arg.startsWith('--') || /^-[a-zA-Z]/.test(arg)) {
+          throw new CliError(
+            'INVALID_FLAG',
+            `Unknown flag "${arg}"`,
+            'Run "ai --help" to list valid flags and commands.',
+          );
+        }
+        break;
+      }
     }
   }
 
@@ -210,13 +239,13 @@ export async function emit(
 ): Promise<void> {
   if (writePath) {
     const resolved = resolveUnderRoot(writePath, projectRoot);
-    if (!withinRoot(resolved, projectRoot)) {
+    if (!(await withinRootReal(resolved, projectRoot))) {
       console.error(`Error: --write target escapes the project root (${resolved})`);
       console.error(`Writes are sandboxed to ${resolve(projectRoot)}. Choose a path inside the project.`);
       process.exit(1);
     }
     await mkdir(dirname(resolved), { recursive: true });
-    await writeFile(resolved, text, 'utf-8');
+    await writeFileNoFollow(resolved, text, projectRoot, '--write target');
     console.error(`Wrote ${resolved}`);
   } else {
     console.log(text);
@@ -299,9 +328,9 @@ async function packageVersion(): Promise<string> {
   }
 }
 
-/** Description column starts at index 30 (`  ` + padEnd(28)). Shared by the
- *  main banner and `ai session` so signatures/copy cannot drift (F-ef949bc5). */
-const HELP_SIG_WIDTH = 28;
+/** Description column starts at index 34 (`  ` + padEnd(32)). Shared by the
+ *  main banner and `ai session` so signatures/copy cannot drift (F-ef949bc5, F-64d4f4b0). */
+const HELP_SIG_WIDTH = 32;
 
 const SESSION_COMMANDS: ReadonlyArray<{ signature: string; description: string }> = [
   { signature: 'session start <name>', description: 'Start a named design session' },
@@ -312,7 +341,7 @@ const SESSION_COMMANDS: ReadonlyArray<{ signature: string; description: string }
   { signature: 'session import [path]', description: 'Import pack JSON / YAML ids' },
   { signature: 'session end', description: 'Archive and end the session' },
   { signature: 'session add-theme <text>', description: 'Add a theme to the active session' },
-  { signature: 'session add-constraint <t>', description: 'Add a constraint to the active session' },
+  { signature: 'session add-constraint <text>', description: 'Add a constraint to the active session' },
   { signature: 'session doctor', description: 'Health check the session file' },
   { signature: 'session resolve <code>', description: 'Resolve an open issue by code' },
   { signature: 'session history [limit]', description: 'Show session event timeline' },
@@ -331,8 +360,32 @@ export function formatSessionCommandList(heading: string): string {
   return lines.join('\n');
 }
 
+const FLAG_SIG_WIDTH = 22;
+const FLAG_DESC_COL = 4 + FLAG_SIG_WIDTH;
+const FLAG_MAX_COL = 80;
+
 function flagRow(flag: string, description: string): string {
-  return `    ${flag.padEnd(22)}${description}`;
+  const prefix = `    ${flag.padEnd(FLAG_SIG_WIDTH)}`;
+  const maxDescWidth = FLAG_MAX_COL - FLAG_DESC_COL;
+  if (description.length <= maxDescWidth) {
+    return `${prefix}${description}`;
+  }
+  const indent = ' '.repeat(FLAG_DESC_COL);
+  const words = description.split(/\s+/);
+  const wrapped: string[] = [];
+  let line = '';
+  for (const word of words) {
+    if (!line) {
+      line = word;
+    } else if (line.length + 1 + word.length <= maxDescWidth) {
+      line += ` ${word}`;
+    } else {
+      wrapped.push(line);
+      line = word;
+    }
+  }
+  if (line) wrapped.push(line);
+  return wrapped.map((chunk, idx) => `${idx === 0 ? prefix : indent}${chunk}`).join('\n');
 }
 
 /** Exported for tests (F-ef949bc5). */
@@ -405,10 +458,10 @@ export function formatCliHelp(version: string): string {
     '',
     'Chat:',
     helpRow('chat [--write]', 'Interactive conversational design assistant'),
-    helpRow('models', 'List installed Ollama models'),
     helpRow('', '--write enables transcript save (JSONL)'),
     helpRow('', 'Default: .ai-transcripts/<session>-<date>.jsonl'),
     helpRow('', '--write <path> saves to that path (sandboxed to the project root)'),
+    helpRow('models', 'List installed Ollama models'),
     '',
     'Flags (global):',
     flagRow('--model <name>', 'Ollama model (default: qwen2.5-coder)'),
@@ -637,16 +690,34 @@ async function runCliInner(args: string[]): Promise<void> {
         return;
       }
       case 'history': {
+        let limit = 20;
+        const rawLimit = args[2];
+        if (rawLimit !== undefined && !rawLimit.startsWith('--') && !/^-[a-zA-Z]/.test(rawLimit)) {
+          const parsed = Number(rawLimit);
+          if (!/^\d+$/.test(rawLimit) || !Number.isSafeInteger(parsed) || parsed <= 0) {
+            throw new CliError(
+              'INVALID_FLAG',
+              `session history expects a positive integer limit, got "${rawLimit}"`,
+              'Example: ai session history 20',
+            );
+          }
+          limit = parsed;
+        }
         const session = await loadSession(projectRoot);
         if (!session) { console.error('No active session.'); process.exit(1); }
-        const limitArg = args[2] ? parseInt(args[2], 10) : 20;
-        const limit = isNaN(limitArg) ? 20 : limitArg;
         console.log(formatSessionHistory(session, limit));
         return;
       }
-      default:
+      case '':
+      case 'help':
         console.log(formatSessionCommandList('Session commands:'));
         return;
+      default:
+        throw new CliError(
+          'UNKNOWN_COMMAND',
+          `Unknown session subcommand "${sub}"`,
+          'Run "ai session help" to list session subcommands.',
+        );
     }
   }
 
@@ -728,7 +799,7 @@ async function runCliInner(args: string[]): Promise<void> {
         console.error(result.error);
         process.exit(1);
       }
-      await emit(result.text, flags.write);
+      await emit(result.text, flags.write, projectRoot);
       break;
     }
 
@@ -761,7 +832,7 @@ async function runCliInner(args: string[]): Promise<void> {
         console.error(result.error);
         process.exit(1);
       }
-      await emit(result.text, flags.write);
+      await emit(result.text, flags.write, projectRoot);
       break;
     }
 
@@ -787,7 +858,7 @@ async function runCliInner(args: string[]): Promise<void> {
 
       printGenerationNotes(result);
       enforceValidationGate('room', result.validation, flags.validate);
-      await emit(result.yaml, flags.write);
+      await emit(result.yaml, flags.write, projectRoot);
       printValidationWarnings(result.validation);
       if (session) {
         const idMatch = result.yaml.match(/^id:\s*(\S+)/m);
@@ -820,7 +891,7 @@ async function runCliInner(args: string[]): Promise<void> {
 
       printGenerationNotes(result);
       enforceValidationGate('faction', result.validation, flags.validate);
-      await emit(result.yaml, flags.write);
+      await emit(result.yaml, flags.write, projectRoot);
       printValidationWarnings(result.validation);
       if (session) {
         const idMatch = result.yaml.match(/^id:\s*(\S+)/m);
@@ -853,7 +924,7 @@ async function runCliInner(args: string[]): Promise<void> {
 
       printGenerationNotes(result);
       enforceValidationGate('quest', result.validation, flags.validate);
-      await emit(result.yaml, flags.write);
+      await emit(result.yaml, flags.write, projectRoot);
       printValidationWarnings(result.validation);
       if (session) {
         const idMatch = result.yaml.match(/^id:\s*(\S+)/m);
@@ -886,7 +957,7 @@ async function runCliInner(args: string[]): Promise<void> {
         console.error(result.error);
         process.exit(1);
       }
-      await emit(result.text, flags.write);
+      await emit(result.text, flags.write, projectRoot);
       break;
     }
 
@@ -914,7 +985,7 @@ async function runCliInner(args: string[]): Promise<void> {
 
       printGenerationNotes(result);
       enforceValidationGate('district', result.validation, flags.validate);
-      await emit(result.yaml, flags.write);
+      await emit(result.yaml, flags.write, projectRoot);
       printValidationWarnings(result.validation);
       if (session) {
         const idMatch = result.yaml.match(/^id:\s*(\S+)/m);
@@ -953,7 +1024,7 @@ async function runCliInner(args: string[]): Promise<void> {
         console.error(result.error);
         process.exit(1);
       }
-      await emit(result.text, flags.write);
+      await emit(result.text, flags.write, projectRoot);
       break;
     }
 
@@ -980,7 +1051,7 @@ async function runCliInner(args: string[]): Promise<void> {
 
       printGenerationNotes(result);
       enforceValidationGate('location pack', result.validation, flags.validate);
-      await emit(result.yaml, flags.write);
+      await emit(result.yaml, flags.write, projectRoot);
       printValidationWarnings(result.validation);
       if (session) {
         const idMatch = result.yaml.match(/^id:\s*(\S+)/m);
@@ -1015,7 +1086,7 @@ async function runCliInner(args: string[]): Promise<void> {
 
       printGenerationNotes(result);
       enforceValidationGate('encounter pack', result.validation, flags.validate);
-      await emit(result.yaml, flags.write);
+      await emit(result.yaml, flags.write, projectRoot);
       printValidationWarnings(result.validation);
       if (session) {
         const idMatch = result.yaml.match(/^id:\s*(\S+)/m);
@@ -1083,7 +1154,7 @@ async function runCliInner(args: string[]): Promise<void> {
       }
       printGenerationNotes(result);
       enforceValidationGate(kind, result.validation, flags.validate);
-      await emit(result.yaml, flags.write);
+      await emit(result.yaml, flags.write, projectRoot);
       printValidationWarnings(result.validation);
       if (session) {
         const entityIdMatch = result.yaml.match(/^entityId:\s*(\S+)/m);
@@ -1105,7 +1176,7 @@ async function runCliInner(args: string[]): Promise<void> {
           addArtifact(session, 'placements', recId);
           if (flags.write) {
             const placePath = flags.write.replace(/(\.ya?ml)?$/i, '.placement.yaml');
-            await emit(placementYaml(idMatch[1], flags.placeIn), placePath);
+            await emit(placementYaml(idMatch[1], flags.placeIn), placePath, projectRoot);
           } else {
             console.error(`Placement: entityId=${idMatch[1]} zoneId=${flags.placeIn}`);
           }
@@ -1143,7 +1214,7 @@ async function runCliInner(args: string[]): Promise<void> {
         console.error(result.error);
         process.exit(1);
       }
-      await emit(result.text, flags.write);
+      await emit(result.text, flags.write, projectRoot);
       break;
     }
 
@@ -1170,7 +1241,7 @@ async function runCliInner(args: string[]): Promise<void> {
         console.error(result.error);
         process.exit(1);
       }
-      await emit(result.text, flags.write);
+      await emit(result.text, flags.write, projectRoot);
       break;
     }
 
@@ -1199,7 +1270,7 @@ async function runCliInner(args: string[]): Promise<void> {
         console.error(result.error);
         process.exit(1);
       }
-      await emit(result.yaml, flags.write);
+      await emit(result.yaml, flags.write, projectRoot);
       break;
     }
 
@@ -1228,7 +1299,7 @@ async function runCliInner(args: string[]): Promise<void> {
         console.error(result.error);
         process.exit(1);
       }
-      await emit(result.yaml, flags.write);
+      await emit(result.yaml, flags.write, projectRoot);
       break;
     }
 
@@ -1253,7 +1324,7 @@ async function runCliInner(args: string[]): Promise<void> {
       }
 
       // Prose critique to stdout/write
-      await emit(result.text, flags.write);
+      await emit(result.text, flags.write, projectRoot);
 
       // Structured findings to stderr for visibility
       if (result.issues.length > 0) {
@@ -1295,7 +1366,7 @@ async function runCliInner(args: string[]): Promise<void> {
         console.error(result.error);
         process.exit(1);
       }
-      await emit(result.yaml, flags.write);
+      await emit(result.yaml, flags.write, projectRoot);
       break;
     }
 
@@ -1330,7 +1401,7 @@ async function runCliInner(args: string[]): Promise<void> {
         console.error(result.error);
         process.exit(1);
       }
-      await emit(result.text, flags.write);
+      await emit(result.text, flags.write, projectRoot);
       break;
     }
 
@@ -1355,7 +1426,7 @@ async function runCliInner(args: string[]): Promise<void> {
       }
 
       // Prose analysis to stdout/write
-      await emit(result.text, flags.write);
+      await emit(result.text, flags.write, projectRoot);
 
       // Structured findings to stderr
       if (result.issues.length > 0) {
@@ -1408,7 +1479,7 @@ async function runCliInner(args: string[]): Promise<void> {
         console.error(result.error);
         process.exit(1);
       }
-      await emit(result.text, flags.write);
+      await emit(result.text, flags.write, projectRoot);
       break;
     }
 
@@ -1427,7 +1498,7 @@ async function runCliInner(args: string[]): Promise<void> {
         process.exit(1);
       }
 
-      await emit(result.text, flags.write);
+      await emit(result.text, flags.write, projectRoot);
 
       if (result.actions.length > 0) {
         console.error(`\n--- ${result.actions.length} recommendation(s) ---`);
@@ -1463,7 +1534,7 @@ async function runCliInner(args: string[]): Promise<void> {
         process.exit(1);
       }
 
-      await emit(result.text, flags.write);
+      await emit(result.text, flags.write, projectRoot);
 
       if (result.steps.length > 0) {
         console.error(`\n--- ${result.steps.length}-step design plan ---`);
@@ -1513,7 +1584,7 @@ async function runCliInner(args: string[]): Promise<void> {
         process.exit(1);
       }
 
-      await emit(result.text, flags.write);
+      await emit(result.text, flags.write, projectRoot);
 
       if (result.improvements.length > 0) {
         console.error(`\n--- ${result.improvements.length} improvement(s) ---`);
@@ -1561,7 +1632,7 @@ async function runCliInner(args: string[]): Promise<void> {
       let scaffoldWritePath: string | undefined;
       if (flags.write) {
         const resolved = resolveUnderRoot(flags.write, projectRoot);
-        if (!withinRoot(resolved, projectRoot)) {
+        if (!(await withinRootReal(resolved, projectRoot))) {
           console.error(`Error: --write target escapes the project root (${resolved})`);
           console.error(`Writes are sandboxed to ${resolve(projectRoot)}. Choose a path inside the project.`);
           process.exit(1);
@@ -1682,7 +1753,7 @@ async function runCliInner(args: string[]): Promise<void> {
           console.error(`\n--- ${step.label} ---`);
           // Only emit YAML-looking output to stdout (from scaffold steps)
           if (step.output.includes('id:') && step.label.startsWith('Execute')) {
-            await emit(step.output, flags.write);
+            await emit(step.output, flags.write, projectRoot);
           } else {
             console.error(step.output);
           }
@@ -1773,9 +1844,13 @@ async function runCliInner(args: string[]): Promise<void> {
         configuredModel: config.model,
         models: models.ok ? models.models : undefined,
         version: version.ok ? version.version : undefined,
+        versionError: !version.ok && models.ok ? version.error : undefined,
         error: models.ok ? undefined : models.error,
       });
-      await emit(report, flags.write);
+      if (!version.ok && models.ok) {
+        console.error(`Warning: could not read Ollama version (${version.error})`);
+      }
+      await emit(report, flags.write, projectRoot);
       if (!models.ok) process.exit(1);
       break;
     }
@@ -1785,6 +1860,7 @@ async function runCliInner(args: string[]): Promise<void> {
       await runChatShell({
         client,
         projectRoot,
+        configuredModel: config.model,
         maxMemory: 50,
         saveTranscripts: flags.write !== undefined,
         transcriptPath: flags.write || undefined,
@@ -1792,8 +1868,18 @@ async function runCliInner(args: string[]): Promise<void> {
       break;
     }
 
-    default:
+    case '':
+    case 'help':
+    case '--help':
+    case '-h':
       console.log(formatCliHelp(await packageVersion()));
       break;
+
+    default:
+      throw new CliError(
+        'UNKNOWN_COMMAND',
+        `Unknown command "${command}"`,
+        'Run "ai --help" to list available commands.',
+      );
   }
 }

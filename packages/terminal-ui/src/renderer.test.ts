@@ -4,8 +4,8 @@
 // smoke coverage for the render* functions and parseActionSelection so the
 // package has a real regression net going forward.
 
-import { describe, it, expect, afterEach } from 'vitest';
-import { createTestEngine } from '@ai-rpg-engine/core';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
+import { createTestEngine, ENGINE_EVENT_TYPES } from '@ai-rpg-engine/core';
 import type { EntityState, ResolvedEvent, ZoneState } from '@ai-rpg-engine/core';
 import {
   parseTextInput,
@@ -18,9 +18,12 @@ import {
   buildActionList,
   visibleDialogueChoices,
   formatEventLine,
+  SILENT_EVENT_TYPES,
   textBar,
   DIALOGUE_LOOKBACK,
   SCREEN_WIDTH,
+  MIN_RENDER_WIDTH,
+  resolveRenderWidth,
   wrapToWidth,
   clipToWidth,
   frameRule,
@@ -29,6 +32,24 @@ import {
 } from './renderer.js';
 import { detectColorEnabled, makePalette, stripAnsi } from './styles.js';
 import { detectAsciiOnly, glyphsFor, ASCII_GLYPHS, UNICODE_GLYPHS } from './glyphs.js';
+
+// Pin Unicode-capable TERM for tests that assert default Unicode glyphs even when
+// the host runner invokes Vitest under TERM=dumb (F-b17f8e6d removed env.VITEST
+// short-circuiting from production detection).
+let origTerm: string | undefined;
+let origAscii: string | undefined;
+beforeAll(() => {
+  origTerm = process.env.TERM;
+  origAscii = process.env.ASCII_ONLY;
+  if (process.env.TERM === 'dumb') process.env.TERM = 'xterm-256color';
+  delete process.env.ASCII_ONLY;
+});
+afterAll(() => {
+  if (origTerm === undefined) delete process.env.TERM;
+  else process.env.TERM = origTerm;
+  if (origAscii === undefined) delete process.env.ASCII_ONLY;
+  else process.env.ASCII_ONLY = origAscii;
+});
 
 function makeWorld() {
   const zones: ZoneState[] = [
@@ -302,7 +323,6 @@ describe('render functions — smoke coverage', () => {
   });
 
   it('renderEventLog renders known event types and returns "" for none', () => {
-    const world = makeWorld();
     expect(renderEventLog([])).toBe('');
     const text = renderEventLog([
       { id: 'e1', tick: 0, type: 'combat.contact.hit', payload: {} },
@@ -1809,8 +1829,10 @@ describe('Stage D — color layer detection (NO_COLOR / TTY contract)', () => {
     expect(detectColorEnabled({}, { isTTY: true })).toBe(true);
   });
 
-  it('disables color under a test runner even with a TTY', () => {
-    expect(detectColorEnabled({ VITEST: 'true' }, { isTTY: true })).toBe(false);
+  it('does not short-circuit TTY/TERM detection when VITEST is set in env (F-b17f8e6d)', () => {
+    expect(detectColorEnabled({ VITEST: 'true' }, { isTTY: true })).toBe(true);
+    expect(detectColorEnabled({ VITEST: 'true', TERM: 'dumb' }, { isTTY: true })).toBe(false);
+    expect(detectColorEnabled({ VITEST: 'true' }, { isTTY: false })).toBe(false);
   });
 
   it('a disabled palette is pure identity; an enabled one wraps and empty strings pass through', () => {
@@ -1929,8 +1951,13 @@ describe('wrapToWidth / clipToWidth / frameRule (F-9916b83c, F-fe70f1bf)', () =>
 });
 
 describe('ASCII glyph layer (F-99681db1)', () => {
-  const prevAscii = process.env.ASCII_ONLY;
-  const prevTerm = process.env.TERM;
+  let prevAscii: string | undefined;
+  let prevTerm: string | undefined;
+
+  beforeEach(() => {
+    prevAscii = process.env.ASCII_ONLY;
+    prevTerm = process.env.TERM;
+  });
 
   afterEach(() => {
     if (prevAscii === undefined) delete process.env.ASCII_ONLY;
@@ -1939,12 +1966,12 @@ describe('ASCII glyph layer (F-99681db1)', () => {
     else process.env.TERM = prevTerm;
   });
 
-  it('detectAsciiOnly: ASCII_ONLY=1 and TERM=dumb; NO_COLOR does not flip glyphs', () => {
+  it('detectAsciiOnly: ASCII_ONLY=1 and TERM=dumb; NO_COLOR does not flip glyphs; VITEST does not mask TERM=dumb (F-b17f8e6d)', () => {
     expect(detectAsciiOnly({ ASCII_ONLY: '1' })).toBe(true);
     expect(detectAsciiOnly({ ASCII_ONLY: '0' })).toBe(false);
     expect(detectAsciiOnly({ TERM: 'dumb' })).toBe(true);
     expect(detectAsciiOnly({ NO_COLOR: '1' })).toBe(false);
-    expect(detectAsciiOnly({ VITEST: 'true', TERM: 'dumb' })).toBe(false);
+    expect(detectAsciiOnly({ VITEST: 'true', TERM: 'dumb' })).toBe(true);
     expect(detectAsciiOnly({ VITEST: 'true', ASCII_ONLY: '1' })).toBe(true);
   });
 
@@ -2086,5 +2113,614 @@ describe('dialogue choice padStart (F-da435841)', () => {
     const actions = renderActions(world, PLAIN);
     expect(actions).toContain('[ 1] Move to Back Alley');
     expect(actions).toContain('[10]');
+  });
+});
+
+describe('Wave 2 hardening regressions (F-1fb2ff49, F-5a5bf5f9, F-a1ae86a9, F-a8272e28, F-d9b7579e, F-db8f1527)', () => {
+  it('F-1fb2ff49: textBar, HUD vitals/stats, and world.entity.inspected guard non-finite numbers', () => {
+    expect(textBar(NaN, 10, 10)).toBe('');
+    expect(textBar(Infinity, 10, 10)).toBe('');
+    expect(textBar(5, NaN, 10)).toBe('');
+    expect(textBar(5, Infinity, 10)).toBe('');
+
+    const world = makeWorld();
+    world.entities['hero'].resources = { hp: NaN, maxHp: 20, stamina: NaN };
+    world.entities['hero'].stats = { might: NaN, instinct: 4 };
+    const scene = renderScene(world, PLAIN);
+    expect(scene).not.toContain('NaN');
+    expect(scene).toContain('HP 0/20');
+    expect(scene).toContain('Instinct 4');
+    expect(scene).not.toContain('Might');
+
+    const inspected = formatEventLine({
+      id: 'e1',
+      tick: 1,
+      type: 'world.entity.inspected',
+      payload: { name: 'Wolf', resources: { hp: NaN, maxHp: NaN } },
+    });
+    expect(inspected).toBe('> Wolf');
+    expect(inspected).not.toContain('NaN');
+  });
+
+  it('F-5a5bf5f9: speaker names containing $ replacement tokens render literally in dialogue', () => {
+    const world = makeWorld();
+    world.modules['dialogue-core'] = { activeDialogue: 'dollar-talk' };
+    (world as { eventLog: ResolvedEvent[] }).eventLog = [
+      {
+        id: 'e1',
+        tick: 1,
+        type: 'dialogue.node.entered',
+        payload: { speaker: 'Boss $& $$ $1', text: 'Pay up.', choices: [] },
+      },
+    ];
+    const colored = renderDialogue(world, COLORED)!;
+    expect(stripAnsi(colored)).toContain('Boss $& $$ $1: "Pay up."');
+  });
+
+  it('F-d9b7579e: sparse/empty event and dialogue payloads never emit "undefined" or NaN menu widths', () => {
+    const emptyEvents: ResolvedEvent[] = [
+      { id: 'e1', tick: 1, type: 'world.zone.entered', payload: {} },
+      { id: 'e2', tick: 1, type: 'world.zone.gate.refused', payload: {} },
+      { id: 'e3', tick: 1, type: 'world.zone.gate.warned', payload: {} },
+      { id: 'e4', tick: 1, type: 'combat.damage.applied', payload: {} },
+      { id: 'e5', tick: 1, type: 'combat.entity.defeated', payload: {} },
+      { id: 'e6', tick: 1, type: 'combat.guard.start', payload: {} },
+      { id: 'e7', tick: 1, type: 'combat.guard.absorbed', payload: {} },
+      { id: 'e8', tick: 1, type: 'combat.guard.broken', payload: {} },
+      { id: 'e9', tick: 1, type: 'combat.counter.off_balance', payload: {} },
+      { id: 'e10', tick: 1, type: 'combat.companion.intercepted', payload: {} },
+      { id: 'e11', tick: 1, type: 'combat.disengage.success', payload: {} },
+      { id: 'e12', tick: 1, type: 'combat.disengage.fail', payload: {} },
+      { id: 'e13', tick: 1, type: 'status.periodic.damage', payload: {} },
+      { id: 'e14', tick: 1, type: 'status.periodic.heal', payload: {} },
+      { id: 'e15', tick: 1, type: 'item.used', payload: {} },
+      { id: 'e16', tick: 1, type: 'item.acquired', payload: {} },
+      { id: 'e17', tick: 1, type: 'resource.changed', payload: {} },
+      { id: 'e18', tick: 1, type: 'dialogue.started', payload: {} },
+      { id: 'e19', tick: 1, type: 'dialogue.choice.selected', payload: {} },
+    ];
+    for (const ev of emptyEvents) {
+      const line = formatEventLine(ev);
+      expect(line).not.toBeNull();
+      expect(line).not.toContain('undefined');
+      expect(line).not.toContain('NaN');
+    }
+
+    const world = makeWorld();
+    world.modules['dialogue-core'] = { activeDialogue: 'sparse' };
+    (world as { eventLog: ResolvedEvent[] }).eventLog = [
+      {
+        id: 'd1',
+        tick: 1,
+        type: 'dialogue.node.entered',
+        payload: { choices: [{ id: 'c1', text: 'Continue' }] },
+      },
+    ];
+    const rendered = renderDialogue(world, PLAIN)!;
+    expect(rendered).not.toContain('undefined');
+    expect(rendered).not.toContain('NaN');
+    expect(rendered).toContain('[1] Continue');
+  });
+
+  it('F-db8f1527 & F-a8272e28: formatEventLine honors ascii:true and Identity separator uses glyphsFor().midDot', () => {
+    const line = formatEventLine(
+      { id: 'e1', tick: 1, type: 'resource.changed', payload: { resource: 'hp', previous: 10, current: 7 } },
+      { ascii: true },
+    );
+    expect(line).toBe('> hp: 10 -> 7');
+
+    const world = makeWorld();
+    world.entities['hero'].custom = { title: 'Ash Knight', archetypeId: 'grave-walker' };
+    const asciiScene = renderScene(world, { color: false, ascii: true });
+    expect(asciiScene).toContain('Identity: Ash Knight - Grave Walker');
+    for (const ch of asciiScene) {
+      expect(ch.codePointAt(0)!).toBeLessThanOrEqual(127);
+    }
+  });
+
+  it('F-a1ae86a9: every ENGINE_EVENT_TYPES entry either renders a player line or is pinned in SILENT_EVENT_TYPES', () => {
+    const uncategorized: string[] = [];
+    for (const type of ENGINE_EVENT_TYPES) {
+      const payload = type === 'combat.encounter.cleared' ? { outcome: 'retreat' } : {};
+      const rendered = formatEventLine({ id: 'e1', tick: 1, type, payload });
+      const silent = SILENT_EVENT_TYPES.has(type);
+      if (rendered === null && !silent) uncategorized.push(type);
+      if (rendered !== null && silent) {
+        throw new Error(`Event "${type}" both renders ("${rendered}") and is listed in SILENT_EVENT_TYPES`);
+      }
+      if (rendered !== null) {
+        expect(rendered).not.toContain('undefined');
+        expect(rendered).not.toContain('NaN');
+      }
+    }
+    expect(uncategorized).toEqual([]);
+
+    expect(
+      formatEventLine({
+        id: 'h1',
+        tick: 1,
+        type: 'hazard.damage.applied',
+        payload: { hazardName: 'Poison Mist', amount: 3, currentHp: 7 },
+      }),
+    ).toBe('> Poison Mist deals 3 damage (HP: 7)');
+    expect(
+      formatEventLine({
+        id: 'm1',
+        tick: 1,
+        type: 'module.round.failed',
+        payload: { moduleId: 'ai', reason: 'boom' },
+      }),
+    ).toBe('> Module error (ai): boom');
+    expect(
+      formatEventLine({
+        id: 'z1',
+        tick: 1,
+        type: 'world.zone.state.changed',
+        payload: { zoneName: 'Dockward', from: 'calm', to: 'locked_down' },
+      }),
+    ).toBe('> Dockward shifts from Calm to Locked Down.');
+  });
+});
+
+describe('F-03fb5549: RenderOptions.width and narrow-TTY width clamping', () => {
+  it('defaults to deterministic SCREEN_WIDTH (60) in non-TTY contexts', () => {
+    const origIsTTY = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
+    const origColumns = Object.getOwnPropertyDescriptor(process.stdout, 'columns');
+    try {
+      Object.defineProperty(process.stdout, 'isTTY', { value: false, configurable: true });
+      Object.defineProperty(process.stdout, 'columns', { value: 40, configurable: true });
+      expect(resolveRenderWidth()).toBe(SCREEN_WIDTH);
+      expect(frameRule().length).toBe(SCREEN_WIDTH);
+    } finally {
+      if (origIsTTY) Object.defineProperty(process.stdout, 'isTTY', origIsTTY);
+      else delete (process.stdout as { isTTY?: unknown }).isTTY;
+      if (origColumns) Object.defineProperty(process.stdout, 'columns', origColumns);
+      else delete (process.stdout as { columns?: unknown }).columns;
+    }
+  });
+
+  it('clamps to [MIN_RENDER_WIDTH, SCREEN_WIDTH] when stdout is a narrow or wide TTY', () => {
+    const origIsTTY = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
+    const origColumns = Object.getOwnPropertyDescriptor(process.stdout, 'columns');
+    try {
+      Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true });
+      Object.defineProperty(process.stdout, 'columns', { value: 44, configurable: true });
+      expect(resolveRenderWidth()).toBe(44);
+      expect(frameRule().length).toBe(44);
+
+      Object.defineProperty(process.stdout, 'columns', { value: 20, configurable: true });
+      expect(resolveRenderWidth()).toBe(MIN_RENDER_WIDTH);
+
+      Object.defineProperty(process.stdout, 'columns', { value: 120, configurable: true });
+      expect(resolveRenderWidth()).toBe(SCREEN_WIDTH);
+    } finally {
+      if (origIsTTY) Object.defineProperty(process.stdout, 'isTTY', origIsTTY);
+      else delete (process.stdout as { isTTY?: unknown }).isTTY;
+      if (origColumns) Object.defineProperty(process.stdout, 'columns', origColumns);
+      else delete (process.stdout as { columns?: unknown }).columns;
+    }
+  });
+
+  it('honors explicit RenderOptions.width across renderScene, renderEventLog, renderDialogue, and renderFullScreen', () => {
+    const world = makeWorld();
+    world.zones['town-square'].name = 'The Grand Market Square of the Outer Harbor';
+    world.zones['town-square'].tags = ['safe', 'crowded', 'lantern-lit', 'cobblestone'];
+    const player = world.entities['hero'];
+    player.resources.hp = 5;
+    player.resources.maxHp = 20;
+    const events: ResolvedEvent[] = [
+      {
+        id: 'e1',
+        tick: 1,
+        type: 'world.zone.entered',
+        actorId: 'hero',
+        payload: { zoneName: 'The Grand Market Square of the Outer Harbor' },
+      },
+    ];
+    world.eventLog.push(...events);
+    const width = 40;
+    const screen = renderFullScreen(world, events, { color: false, ascii: true, width });
+    const lines = screen.split('\n');
+    // Closing rule and labeled section headers obey the requested width.
+    expect(lines[lines.length - 1]).toBe('-'.repeat(width));
+    expect(lines[0].length).toBe(width);
+    // Every scene/status/log/rule line respects the narrow width (no hard-wrap overflow).
+    for (const line of lines) {
+      expect(stripAnsi(line).length).toBeLessThanOrEqual(width);
+    }
+  });
+
+  it('F-3f4adee2: wraps renderActions and ended-dialogue echo to narrow RenderOptions.width', () => {
+    const world = makeWorld();
+    world.zones['back-alley'].name = 'The Narrow Cobblestone Smugglers Alleyway Behind the Old Wharf';
+    world.meta.tick = 5;
+    world.modules['dialogue-core'] = { activeDialogue: null };
+    (world as { eventLog: ResolvedEvent[] }).eventLog = [
+      {
+        id: 'd-node',
+        tick: 4,
+        type: 'dialogue.node.entered',
+        payload: {
+          speaker: 'Quartermaster Veren',
+          text: 'Keep your lantern hooded past the cistern, or the watch will take your papers and your boots.',
+        },
+      },
+      {
+        id: 'd-end',
+        tick: 4,
+        type: 'dialogue.ended',
+        payload: {},
+      },
+    ];
+    const width = 36;
+
+    const actions = renderActions(world, {
+      color: false,
+      ascii: true,
+      width,
+      extras: [{ label: "Director's Ledger - inspect every faction, district, and active pressure", group: 'director' }],
+    });
+    expect(actions).toContain('Smugglers');
+    for (const line of actions.split('\n')) {
+      expect(stripAnsi(line).length).toBeLessThanOrEqual(width);
+    }
+
+    const endedDialogue = renderDialogue(world, { color: false, ascii: true, width });
+    expect(endedDialogue).not.toBeNull();
+    expect(endedDialogue!).toContain('Quartermaster Veren:');
+    for (const line of endedDialogue!.split('\n')) {
+      expect(stripAnsi(line).length).toBeLessThanOrEqual(width);
+    }
+
+    // Color mode preserves bold speaker prefix on line 0 while still wrapping.
+    const endedDialogueColored = renderDialogue(world, { color: true, ascii: true, width });
+    expect(endedDialogueColored).not.toBeNull();
+    expect(endedDialogueColored!).toContain('\x1b[1m');
+    for (const line of endedDialogueColored!.split('\n')) {
+      expect(stripAnsi(line).length).toBeLessThanOrEqual(width);
+    }
+
+    const full = renderFullScreen(world, [], { color: false, ascii: true, width });
+    for (const line of full.split('\n')) {
+      expect(stripAnsi(line).length).toBeLessThanOrEqual(width);
+    }
+  });
+});
+
+describe('F-a9a497b3: progression.effect.unknown renders as a yellow REJECT_EVENTS warning', () => {
+  it('styles progression.effect.unknown with ANSI yellow when color is enabled', () => {
+    const events: ResolvedEvent[] = [
+      {
+        id: 'p1',
+        tick: 1,
+        type: 'progression.effect.unknown',
+        payload: { treeId: 'combat', nodeId: 'n1', effectType: 'mystery-effect' },
+      },
+    ];
+    const colored = renderEventLog(events, 8, { color: true, ascii: true });
+    const plain = renderEventLog(events, 8, { color: false, ascii: true });
+    expect(colored).toContain('\x1b[33m');
+    expect(stripAnsi(colored)).toBe(plain);
+  });
+});
+
+describe('F-be9fa7e5: hpVitalsLine never slices through ANSI SGR escapes on ultra-narrow widths', () => {
+  it('clips plain text without emitting raw or unclosed ESC sequences at width 14 and width 10', () => {
+    const world = makeWorld();
+    world.entities['hero'].resources = { hp: 1, maxHp: 20 };
+
+    const cases: Array<{ width: number; expected: string }> = [
+      { width: 14, expected: '  HP 1/20 (...' },
+      { width: 10, expected: '  HP 1/...' },
+    ];
+
+    for (const { width, expected } of cases) {
+      const colored = renderScene(world, { color: true, ascii: true, width });
+      const plain = renderScene(world, { color: false, ascii: true, width });
+
+      const coloredLines = colored.split('\n');
+      const plainLines = plain.split('\n');
+      const statusIdx = plainLines.findIndex((l) => l.includes('Status'));
+      expect(statusIdx).toBeGreaterThanOrEqual(0);
+      const coloredHpLine = coloredLines[statusIdx + 1];
+      const plainHpLine = plainLines[statusIdx + 1];
+
+      expect(coloredHpLine).toBe(expected);
+      expect(coloredHpLine).toBe(plainHpLine);
+      expect(coloredHpLine).not.toContain('\x1b');
+      expect(coloredHpLine.length).toBeLessThanOrEqual(width);
+      expect(stripAnsi(colored)).toBe(plain);
+    }
+  });
+});
+
+describe('Wave 17 visual polish (F-b0106395, F-a1ed99c5)', () => {
+  it('F-b0106395: wrapToWidth preserves ANSI SGR across wrapped lines and closes each line cleanly', () => {
+    const pal = makePalette(true);
+    const tagged = `  ${pal.dim('[safe, crowded, lantern-lit, cobblestone, ancient-stone]')}`;
+    const wrapped = wrapToWidth(tagged, 36);
+    const plain = wrapToWidth(stripAnsi(tagged), 36);
+
+    expect(wrapped.length).toBeGreaterThan(1);
+    expect(wrapped.map(stripAnsi)).toEqual(plain);
+    for (const line of wrapped) {
+      expect(line).toContain('\u001b[2m');
+      expect(stripAnsi(line).length).toBeLessThanOrEqual(36);
+    }
+    expect(wrapped[0].endsWith('\u001b[0m')).toBe(true);
+    expect(wrapped[wrapped.length - 1].endsWith('\u001b[22m')).toBe(true);
+  });
+
+  it('F-b0106395: renderScene preserves dim on wrapped tags and color on wrapped entities while stripAnsi matches plain', () => {
+    const world = makeWorld();
+    world.zones['town-square'].tags = ['safe', 'crowded', 'lantern-lit', 'cobblestone', 'ancient'];
+    world.entities['wolf'].name = 'Venerable Crypt Warden of the Sunken Catacombs';
+    world.entities['wolf'].resources = { hp: 40, maxHp: 40 };
+
+    const colored = renderScene(world, { color: true, ascii: false, width: 36 });
+    const plain = renderScene(world, { color: false, ascii: false, width: 36 });
+
+    expect(stripAnsi(colored)).toBe(plain);
+
+    const coloredLines = colored.split('\n');
+    const tagLines = coloredLines.filter((l) => stripAnsi(l).includes('safe,') || stripAnsi(l).includes('ancient]'));
+    expect(tagLines.length).toBeGreaterThanOrEqual(2);
+    for (const line of tagLines) {
+      expect(line).toContain('\u001b[2m');
+    }
+
+    const wardenLines = coloredLines.filter(
+      (l) => stripAnsi(l).includes('Venerable') || stripAnsi(l).includes('Catacombs'),
+    );
+    expect(wardenLines.length).toBeGreaterThanOrEqual(2);
+    for (const line of wardenLines) {
+      expect(line).toContain('\u001b[31m');
+    }
+  });
+
+  it('F-b0106395 & F-a1ed99c5: renderActions and renderDialogue preserve cyan [N] and hanging-indent wrapped continuations', () => {
+    const world = makeWorld();
+    world.zones['back-alley'].name = 'Perform a very long tactical maneuver across the shadowed nave';
+    const width = 36;
+
+    const actionsColored = renderActions(world, { color: true, ascii: true, width });
+    const actionsPlain = renderActions(world, { color: false, ascii: true, width });
+    expect(stripAnsi(actionsColored)).toBe(actionsPlain);
+
+    const actionLines = actionsColored.split('\n');
+    const firstIdx = actionLines.findIndex((l) => stripAnsi(l).includes('[1] Move to'));
+    expect(firstIdx).toBeGreaterThanOrEqual(0);
+    expect(actionLines[firstIdx]).toContain('\u001b[36m[1]\u001b[39m');
+    // Continuation aligns under "Move" (col 6: "  [1] ")
+    expect(stripAnsi(actionLines[firstIdx + 1])).toMatch(/^ {6}\S/);
+    for (const line of actionLines) {
+      expect(stripAnsi(line).length).toBeLessThanOrEqual(width);
+    }
+
+    // Double-digit menu: "[ 1] " -> 7-space hanging indent
+    const tenChoiceWorld = makeWorld();
+    tenChoiceWorld.modules['dialogue-core'] = { activeDialogue: 'long-talk' };
+    const choices = Array.from({ length: 10 }, (_, i) => ({
+      id: `c${i}`,
+      text: i === 0
+        ? 'Ask the archivist about every forgotten ledger in the drowned cellar'
+        : `Short choice ${i + 1}`,
+      index: i,
+    }));
+    (tenChoiceWorld as { eventLog: ResolvedEvent[] }).eventLog = [
+      {
+        id: 'd1',
+        tick: 1,
+        type: 'dialogue.node.entered',
+        payload: { speaker: 'Archivist', text: 'Choose.', choices },
+      },
+    ];
+
+    const dlgColored = renderDialogue(tenChoiceWorld, { color: true, ascii: true, width })!;
+    const dlgPlain = renderDialogue(tenChoiceWorld, { color: false, ascii: true, width })!;
+    expect(stripAnsi(dlgColored)).toBe(dlgPlain);
+
+    const dlgLines = dlgColored.split('\n');
+    const c1Idx = dlgLines.findIndex((l) => stripAnsi(l).includes('[ 1] Ask'));
+    expect(c1Idx).toBeGreaterThanOrEqual(0);
+    expect(dlgLines[c1Idx]).toContain('\u001b[36m[ 1]\u001b[39m');
+    // Continuation aligns under "Ask" (col 7: "  [ 1] ")
+    expect(stripAnsi(dlgLines[c1Idx + 1])).toMatch(/^ {7}\S/);
+    // Short unwrapped choice stays byte-identical
+    expect(stripAnsi(dlgLines.find((l) => stripAnsi(l).includes('Short choice 2'))!)).toBe('  [ 2] Short choice 2');
+    for (const line of dlgLines) {
+      expect(stripAnsi(line).length).toBeLessThanOrEqual(width);
+    }
+  });
+});
+
+describe('v4.2.0 C2 tactical combat & conditional spawn rendering (F-9b28a455, F-e946f2b7)', () => {
+  const V420_EVENTS: Array<{ type: string; payload: Record<string, unknown>; expectedSubstr: string }> = [
+    {
+      type: 'world.entity.spawned',
+      payload: { entityId: 'ambusher_1', entityName: 'Dockside Raider', zoneId: 'back-alley', spawnId: 'sp-1' },
+      expectedSubstr: 'Dockside Raider appears in Back Alley.',
+    },
+    {
+      type: 'world.item.revealed',
+      payload: { itemId: 'brass-key', itemName: 'Brass Key', zoneId: 'town-square', quantity: 2, spawnId: 'sp-2' },
+      expectedSubstr: 'Revealed Brass Key x2 in Town Square.',
+    },
+    {
+      type: 'combat.intent.telegraphed',
+      payload: {
+        actorId: 'wolf',
+        actorName: 'Wolf',
+        intentId: 'feral-lunge',
+        label: 'Feral Lunge',
+        targetIds: ['hero'],
+        countdown: 2,
+        interruptTags: ['stagger', 'shield-bash'],
+      },
+      expectedSubstr: 'Wolf telegraphs Feral Lunge (2 turns)',
+    },
+    {
+      type: 'combat.intent.interrupted',
+      payload: {
+        targetId: 'wolf',
+        targetName: 'Wolf',
+        byActorId: 'hero',
+        byActorName: 'Hero',
+        intentId: 'feral-lunge',
+        label: 'Feral Lunge',
+        matchedTag: 'stagger',
+      },
+      expectedSubstr: "Hero interrupts Wolf's Feral Lunge (Stagger)!",
+    },
+    {
+      type: 'combat.shield.damaged',
+      payload: {
+        targetId: 'wolf',
+        targetName: 'Wolf',
+        attackerId: 'hero',
+        damageType: 'pierce',
+        shieldBefore: 3,
+        shieldAfter: 1,
+        maxShield: 3,
+      },
+      expectedSubstr: "Wolf's shield takes damage (Pierce): 3",
+    },
+    {
+      type: 'combat.entity.broken',
+      payload: {
+        targetId: 'wolf',
+        targetName: 'Wolf',
+        attackerId: 'hero',
+        damageType: 'pierce',
+        stunTurns: 2,
+      },
+      expectedSubstr: "Wolf's guard is broken",
+    },
+    {
+      type: 'combat.entity.break_recovered',
+      payload: {
+        entityId: 'wolf',
+        entityName: 'Wolf',
+        restoredShield: 3,
+      },
+      expectedSubstr: 'Wolf recovers from break (shield 3).',
+    },
+  ];
+
+  it('formats all 7 v4.2.0 events cleanly for full and sparse {} payloads without undefined or NaN', () => {
+    for (const { type, payload, expectedSubstr } of V420_EVENTS) {
+      const full = formatEventLine({ id: `full-${type}`, tick: 1, type, payload });
+      expect(full).not.toBeNull();
+      expect(full!).toContain(expectedSubstr);
+      expect(full!).not.toContain('undefined');
+      expect(full!).not.toContain('NaN');
+
+      const sparse = formatEventLine({ id: `sparse-${type}`, tick: 1, type, payload: {} });
+      expect(sparse).not.toBeNull();
+      expect(sparse!).not.toContain('undefined');
+      expect(sparse!).not.toContain('NaN');
+      expect(SILENT_EVENT_TYPES.has(type)).toBe(false);
+    }
+  });
+
+  it('classifies C2 and spawn events semantically with ANSI color and preserves stripAnsi(colored) === plain', () => {
+    const events: ResolvedEvent[] = V420_EVENTS.map((e, i) => ({
+      id: `v420-${i}`,
+      tick: 1,
+      type: e.type,
+      payload: e.payload,
+    }));
+
+    const colored = renderEventLog(events, 20, { color: true, ascii: false, width: 60 });
+    const plain = renderEventLog(events, 20, { color: false, ascii: false, width: 60 });
+    expect(stripAnsi(colored)).toBe(plain);
+
+    const lineFor = (needle: string) =>
+      colored.split('\n').find((l) => stripAnsi(l).includes(needle)) ?? '';
+    expect(lineFor('Dockside Raider appears')).toContain('\u001b[1m');
+    expect(lineFor('telegraphs Feral Lunge')).toContain('\u001b[1m');
+    expect(lineFor("Hero interrupts Wolf's Feral Lunge")).toContain('\u001b[33m');
+    expect(lineFor("Wolf's shield takes damage")).toContain('\u001b[31m');
+    expect(lineFor("Wolf's guard is broken")).toContain('\u001b[1m');
+    expect(lineFor('Wolf recovers from break')).toContain('\u001b[2m');
+  });
+
+  it('renders pure 7-bit ASCII under { ascii: true } and wraps to <= 36 visible columns at width 36', () => {
+    const events: ResolvedEvent[] = V420_EVENTS.map((e, i) => ({
+      id: `v420-ascii-${i}`,
+      tick: 1,
+      type: e.type,
+      payload: e.payload,
+    }));
+
+    const asciiPlain = renderEventLog(events, 30, { color: false, ascii: true, width: 36 });
+    const asciiColored = renderEventLog(events, 30, { color: true, ascii: true, width: 36 });
+    expect(stripAnsi(asciiColored)).toBe(asciiPlain);
+
+    for (const ch of asciiPlain) {
+      expect(ch.codePointAt(0)!).toBeLessThanOrEqual(127);
+    }
+    expect(asciiPlain).toContain('3 -> 1/3');
+    for (const line of asciiColored.split('\n')) {
+      expect(stripAnsi(line).length).toBeLessThanOrEqual(36);
+    }
+  });
+
+  it('surfaces compact C2 telegraph/shield/break HUD chips in renderScene only when combat-c2 state is active', () => {
+    const baselineWorld = makeWorld();
+    const baselineScene = renderScene(baselineWorld, { color: false, ascii: false, width: 60 });
+
+    // Empty combat-c2 slice stays byte-identical to absent slice.
+    const emptyC2World = makeWorld();
+    emptyC2World.modules['combat-c2'] = {
+      activeTelegraphs: {},
+      interruptedTelegraphs: [],
+      shieldStates: {},
+      brokenEntities: {},
+    };
+    expect(renderScene(emptyC2World, { color: false, ascii: false, width: 60 })).toBe(baselineScene);
+
+    // Populated combat-c2 slice renders shield, broken, and telegraph chips on enemy + player.
+    const activeWorld = makeWorld();
+    activeWorld.entities['wolf'].resources = { hp: 8, maxHp: 10 };
+    activeWorld.modules['combat-c2'] = {
+      activeTelegraphs: {
+        'intent-1': {
+          intentId: 'intent-1',
+          actorId: 'wolf',
+          label: 'Crushing Bite',
+          targetIds: ['hero'],
+          countdown: 1,
+          interruptTags: ['stagger'],
+        },
+      },
+      interruptedTelegraphs: [],
+      shieldStates: {
+        wolf: { current: 2, max: 3, weaknesses: ['pierce'] },
+        hero: { current: 1, max: 2, weaknesses: ['shock'] },
+      },
+      brokenEntities: {
+        hero: { stunTurnsRemaining: 1, brokenAtTick: 1, restoreShieldTo: 2 },
+      },
+    };
+
+    const colored = renderScene(activeWorld, { color: true, ascii: false, width: 36 });
+    const plain = renderScene(activeWorld, { color: false, ascii: false, width: 36 });
+    expect(stripAnsi(colored)).toBe(plain);
+    expect(plain).toContain('Shield 2/3');
+    expect(plain).toContain('Telegraph: Crushing Bite (1)');
+    expect(plain).toContain('Shield 1/2');
+    expect(plain).toContain('Broken (1)');
+    for (const line of colored.split('\n')) {
+      expect(stripAnsi(line).length).toBeLessThanOrEqual(36);
+    }
+
+    const ascii = renderScene(activeWorld, { color: false, ascii: true, width: 36 });
+    for (const ch of ascii) {
+      expect(ch.codePointAt(0)!).toBeLessThanOrEqual(127);
+    }
+    for (const line of ascii.split('\n')) {
+      expect(line.length).toBeLessThanOrEqual(36);
+    }
   });
 });

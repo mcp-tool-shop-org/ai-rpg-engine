@@ -38,12 +38,12 @@
 - [ ] `[cli]` SKIP: library, not a standalone CLI tool
 - [ ] `[cli|mcp|desktop]` SKIP: library, no logging levels
 - [ ] `[mcp]` SKIP: not an MCP server
-- [x] `[complex]` HANDBOOK.md: comprehensive handbook at docs/handbook/ with 68 chapters + 4 appendices (2026-09-20; ch.66 visual clients)
+- [x] `[complex]` HANDBOOK.md: comprehensive handbook at docs/handbook/ with 69 chapters + 4 appendices (2026-12-26; ch.66 visual clients, ch.67 Hue and Cry)
 
 ## D. Shipping Hygiene
 
 - [x] `[all]` `verify` script exists (test + build in one command) (2026-03-06)
-- [x] `[all]` Version in manifest matches git tag — v4.1.1 (2026-12-16)
+- [x] `[all]` Version in manifest matches git tag — v4.2.0 (2026-12-26)
 - [x] `[all]` Dependency scanning runs in CI (npm audit in ci.yml) (2026-03-06)
 - [x] `[all]` Dependabot configured (`.github/dependabot.yml` with `open-pull-requests-limit: 0`) (2026-12-08)
 - [x] `[npm]` `npm pack --dry-run` includes: dist/, README.md, CHANGELOG.md, LICENSE (2026-03-06)

@@ -126,6 +126,18 @@ into logging.
 reject every in-flight Promise with `SESSION_CLOSED`, so a dead peer cannot hang
 the renderer.
 
+### TCP attach security boundaries
+
+`startSocketServer` (`--listen`) speaks **plaintext, unauthenticated JSON-RPC**
+over TCP. It binds loopback (`127.0.0.1`) by default and refuses non-loopback
+hosts (`0.0.0.0`, `::`, LAN IPs) unless `allowRemote: true` is explicitly
+passed. When binding remotely, terminate TLS and client authentication
+externally (reverse proxy, SSH tunnel, or VPN) — never expose an unguarded port
+directly to a shared network. By default `maxConnections` is `1`, and accepted
+sockets enforce handshake (`handshakeTimeoutMs`, default 30s) and idle
+(`idleTimeoutMs`, default 5m) deadlines so an uninitialized or half-open peer
+cannot squat on the sole connection slot indefinitely.
+
 ## Methods
 
 | Method | Purpose |

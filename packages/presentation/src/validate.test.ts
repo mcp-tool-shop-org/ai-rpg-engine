@@ -28,6 +28,12 @@ describe('validateNarrationPlan', () => {
     expect(errors.some((e) => e.field === 'sceneText')).toBe(true);
   });
 
+  it('should reject whitespace-only sceneText (F-3542b7a7)', () => {
+    const errors = validateNarrationPlan({ ...validPlan, sceneText: '   \t\n  ' });
+    expect(errors.some((e) => e.field === 'sceneText')).toBe(true);
+    expect(isValidNarrationPlan({ ...validPlan, sceneText: '   ' })).toBe(false);
+  });
+
   it('should reject invalid tone', () => {
     const errors = validateNarrationPlan({ ...validPlan, tone: 'invalid' });
     expect(errors.some((e) => e.field === 'tone')).toBe(true);
@@ -238,6 +244,74 @@ describe('validateNarrationPlan', () => {
         ...validPlan,
         ambientLayers: [{ layerId: 'drone', action: 'start', volume: -1, fadeMs: 500 }],
       })).toBe(false);
+    });
+  });
+
+  describe('null/primitive sfx elements and array rejection (F-0a1719f3)', () => {
+    it('rejects null, primitive, and array elements in sfx[] without throwing', () => {
+      let errors: ReturnType<typeof validateNarrationPlan> = [];
+      expect(() => {
+        errors = validateNarrationPlan({
+          ...validPlan,
+          sfx: [null, 'boom', []],
+        });
+      }).not.toThrow();
+      expect(errors.some((e) => e.field === 'sfx[0]')).toBe(true);
+      expect(errors.some((e) => e.field === 'sfx[1]')).toBe(true);
+      expect(errors.some((e) => e.field === 'sfx[2]')).toBe(true);
+      expect(isValidNarrationPlan({ ...validPlan, sfx: [null] })).toBe(false);
+    });
+
+    it('rejects arrays at root, ambientLayers[i], uiEffects[i], speaker, musicCue, and voiceProfile', () => {
+      expect(validateNarrationPlan([])).toEqual([
+        { field: 'root', message: 'NarrationPlan must be an object' },
+      ]);
+      const errs = validateNarrationPlan({
+        ...validPlan,
+        ambientLayers: [[]],
+        uiEffects: [[]],
+        speaker: [],
+        musicCue: [],
+        voiceProfile: [],
+      });
+      expect(errs.some((e) => e.field === 'ambientLayers[0]')).toBe(true);
+      expect(errs.some((e) => e.field === 'uiEffects[0]')).toBe(true);
+      expect(errs.some((e) => e.field === 'speaker')).toBe(true);
+      expect(errs.some((e) => e.field === 'musicCue')).toBe(true);
+      expect(errs.some((e) => e.field === 'voiceProfile')).toBe(true);
+    });
+  });
+
+  describe('positive finite speed validation (F-d0fa9732)', () => {
+    it('rejects 0, negative, and non-finite speaker.speed and voiceProfile.speed', () => {
+      for (const badSpeed of [0, -0.5, -1, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+        const speakerErrs = validateNarrationPlan({
+          ...validPlan,
+          speaker: { entityId: 'npc', voiceId: 'v1', emotion: 'calm', speed: badSpeed, text: 'Hi.' },
+        });
+        expect(speakerErrs).toContainEqual({
+          field: 'speaker.speed',
+          message: 'speed must be a positive finite number',
+        });
+
+        const profileErrs = validateNarrationPlan({
+          ...validPlan,
+          voiceProfile: { voiceId: 'v1', preset: 'narrator', emotion: 'calm', speed: badSpeed },
+        });
+        expect(profileErrs).toContainEqual({
+          field: 'voiceProfile.speed',
+          message: 'speed must be a positive finite number',
+        });
+      }
+
+      // Positive finite speeds remain valid
+      expect(
+        validateNarrationPlan({
+          ...validPlan,
+          speaker: { entityId: 'npc', voiceId: 'v1', emotion: 'calm', speed: 0.25, text: 'Slow.' },
+          voiceProfile: { voiceId: 'v1', preset: 'narrator', emotion: 'calm', speed: 1.5 },
+        }),
+      ).toEqual([]);
     });
   });
 });

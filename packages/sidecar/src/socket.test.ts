@@ -587,3 +587,479 @@ describe('empty or whitespace host falls back to 127.0.0.1 loopback', () => {
   });
 });
 
+describe('Security & transport hardening (F-a54b2d42, F-7817da65, F-0114f42c, F-96705ff4, F-cce0d8c9, F-4090b55c)', () => {
+  it('refuses non-loopback binds by default unless allowRemote: true is passed (F-7817da65)', () => {
+    expect(() =>
+      startSocketServer({
+        engine: stubEngine() as never,
+        engineVersion: '4.1.1-test',
+        port: 0,
+        host: '0.0.0.0',
+      }),
+    ).toThrow(/allowRemote/i);
+
+    expect(() =>
+      startSocketServer({
+        engine: stubEngine() as never,
+        engineVersion: '4.1.1-test',
+        port: 0,
+        host: '192.0.2.10',
+      }),
+    ).toThrow(/allowRemote/i);
+  });
+
+  it('attaches socket error handler before maxConnections refusal so TCP RST never crashes the server (F-a54b2d42)', async () => {
+    const errors: Error[] = [];
+    const h = startSocketServer(
+      { engine: stubEngine() as never, engineVersion: '4.1.1-test', port: 0, maxConnections: 1 },
+      { onError: (err) => errors.push(err) },
+    );
+    opened.push(h);
+    const port = await ready(h);
+    const liveConn = await connect(port);
+    await liveConn.request(METHODS.INITIALIZE, { clientName: 'live', clientVersion: '1', capabilities: {} });
+
+    // Trigger an abrupt RST on a refused connection
+    await new Promise<void>((resolve) => {
+      const s = net.createConnection({ port, host: '127.0.0.1' }, () => {
+        if (typeof s.resetAndDestroy === 'function') s.resetAndDestroy();
+        else s.destroy();
+      });
+      s.on('error', () => undefined);
+      s.on('close', () => resolve());
+      setTimeout(resolve, 1000);
+    });
+
+    // Live session and server remain healthy
+    const snap = await liveConn.request<{ hash: string }>(METHODS.SNAPSHOT);
+    expect(snap.hash).toBeTruthy();
+  }, 12000);
+
+  it('preserves Content-Length byte framing on invalid/split raw UTF-8 bytes without desynchronizing (F-0114f42c)', async () => {
+    const framingErrors: string[] = [];
+    const h = startSocketServer(
+      { engine: stubEngine() as never, engineVersion: '4.1.1-test', port: 0 },
+      { onFramingError: (d) => framingErrors.push(d) },
+    );
+    opened.push(h);
+    const port = await ready(h);
+    const c = await connect(port);
+    await c.request(METHODS.INITIALIZE, { clientName: 'utf8', clientVersion: '1', capabilities: {} });
+
+    // Send a frame containing raw invalid UTF-8 byte 0xFF with exact wire Content-Length=1.
+    // Under socket.setEncoding('utf-8'), 0xFF expanded to 3 bytes (EF BF BD) and shifted
+    // framing by 2 bytes, permanently desynchronizing all subsequent requests.
+    const badFrame = Buffer.concat([Buffer.from('Content-Length: 1\r\n\r\n', 'ascii'), Buffer.from([0xff])]);
+    c.socket.write(badFrame);
+    await waitUntil(() => framingErrors.some((e) => e.includes('parse-error')), 'parse-error on invalid byte frame');
+
+    // Follow with a split multi-byte UTF-8 valid request — framing must still be aligned!
+    const validMsg = Buffer.from(
+      encodeMessage({ jsonrpc: '2.0', id: 500, method: METHODS.SNAPSHOT, params: {} }),
+      'utf-8',
+    );
+    c.socket.write(validMsg.subarray(0, 12));
+    await new Promise((r) => setTimeout(r, 20));
+    c.socket.write(validMsg.subarray(12));
+
+    await waitUntil(
+      () => c.received.some((m) => m.id === 500 && m.result !== undefined),
+      'aligned snapshot response after invalid byte frame',
+    );
+  }, 12000);
+
+  it('enforces handshake timeout and frees the connection slot (F-96705ff4)', async () => {
+    const errors: Error[] = [];
+    const disconnects: number[] = [];
+    const h = startSocketServer(
+      {
+        engine: stubEngine() as never,
+        engineVersion: '4.1.1-test',
+        port: 0,
+        maxConnections: 1,
+        handshakeTimeoutMs: 80,
+        idleTimeoutMs: 0,
+      },
+      {
+        onError: (err) => errors.push(err),
+        onDisconnect: (idx) => disconnects.push(idx),
+      },
+    );
+    opened.push(h);
+    const port = await ready(h);
+
+    // Squatter opens a socket and never sends initialize
+    const squatter = await connect(port);
+    void squatter;
+    await waitUntil(() => disconnects.includes(1), 'handshake timeout disconnect');
+    expect(errors.some((e) => /handshake timed out/i.test(e.message))).toBe(true);
+
+    // Legitimate client can now connect and initialize
+    const good = await connect(port);
+    const init = await good.request<{ serverName: string }>(METHODS.INITIALIZE, {
+      clientName: 'good',
+      clientVersion: '1',
+      capabilities: {},
+    });
+    expect(init.serverName).toBeTruthy();
+  }, 12000);
+
+  it('enforces idle timeout on inactive initialized sockets (F-96705ff4)', async () => {
+    const errors: Error[] = [];
+    const disconnects: number[] = [];
+    const h = startSocketServer(
+      {
+        engine: stubEngine() as never,
+        engineVersion: '4.1.1-test',
+        port: 0,
+        handshakeTimeoutMs: 5000,
+        idleTimeoutMs: 80,
+      },
+      {
+        onError: (err) => errors.push(err),
+        onDisconnect: (idx) => disconnects.push(idx),
+      },
+    );
+    opened.push(h);
+    const port = await ready(h);
+    const c = await connect(port);
+    await c.request(METHODS.INITIALIZE, { clientName: 'idle-test', clientVersion: '1', capabilities: {} });
+
+    await waitUntil(() => disconnects.includes(1), 'idle timeout disconnect');
+    expect(errors.some((e) => /idle timeout/i.test(e.message))).toBe(true);
+  }, 12000);
+
+  it('connectSocketClient enables TCP_NODELAY and surfaces framing errors via onFramingError (F-cce0d8c9)', async () => {
+    const rawServer = net.createServer((sock) => {
+      sock.end('Content-Type: garbage\r\n\r\n');
+    });
+    await new Promise<void>((resolve) => rawServer.listen(0, '127.0.0.1', resolve));
+    const port = (rawServer.address() as net.AddressInfo).port;
+    const noDelaySpy = vi.spyOn(net.Socket.prototype, 'setNoDelay');
+    const framingErrors: string[] = [];
+    let conn: Awaited<ReturnType<typeof connectSocketClient>> | undefined;
+    try {
+      conn = await connectSocketClient(port, '127.0.0.1', {
+        onFramingError: (detail) => framingErrors.push(detail),
+      });
+      expect(noDelaySpy).toHaveBeenCalledWith(true);
+      await waitUntil(() => framingErrors.some((d) => d.includes('malformed-header')), 'client framing error');
+    } finally {
+      conn?.close();
+      noDelaySpy.mockRestore();
+      await new Promise<void>((resolve) => rawServer.close(() => resolve()));
+    }
+  }, 12000);
+
+  it('destroys accepted TCP socket on oversized declared Content-Length and frees maxConnections slot (F-d4ca3561)', async () => {
+    const framingErrors: string[] = [];
+    const disconnects: number[] = [];
+    const h = startSocketServer(
+      { engine: stubEngine() as never, engineVersion: '4.1.1-test', port: 0, maxConnections: 1 },
+      {
+        onFramingError: (d) => framingErrors.push(d),
+        onDisconnect: (idx) => disconnects.push(idx),
+      },
+    );
+    opened.push(h);
+    const port = await ready(h);
+
+    const hostile = await connect(port);
+    hostile.socket.write('Content-Length: 999999999999999\r\n\r\nx');
+    await waitUntil(() => disconnects.includes(1), 'hostile socket destroyed');
+    expect(framingErrors.some((d) => d.includes('bad-length'))).toBe(true);
+
+    // Slot is immediately reusable by a legitimate client
+    const good = await connect(port);
+    const init = await good.request<{ serverName: string }>(METHODS.INITIALIZE, {
+      clientName: 'good',
+      clientVersion: '1',
+      capabilities: {},
+    });
+    expect(init.serverName).toBeTruthy();
+  }, 12000);
+
+  it('registers at most one drain listener while backpressured across burst writes (F-2aebec71)', async () => {
+    const h = serve({ maxConnections: 1 });
+    const port = await ready(h);
+    const c = await connect(port);
+    await c.request(METHODS.INITIALIZE, { clientName: 'bp', clientVersion: '1', capabilities: {} });
+
+    const origOnce = net.Socket.prototype.once as (
+      this: net.Socket,
+      event: string | symbol,
+      listener: (...args: unknown[]) => void,
+    ) => net.Socket;
+    let drainListeners = 0;
+    const writeSpy = vi.spyOn(net.Socket.prototype, 'write').mockReturnValue(false);
+    const onceSpy = vi.spyOn(net.Socket.prototype, 'once').mockImplementation(function (
+      this: net.Socket,
+      event: string | symbol,
+      listener: (...args: unknown[]) => void,
+    ) {
+      if (event === 'drain') drainListeners += 1;
+      return origOnce.call(this, event, listener);
+    });
+    try {
+      const session = h.sessions[0] as unknown as {
+        outbound: (m: RpcMessage) => void;
+      };
+      for (let i = 0; i < 15; i++) {
+        session.outbound({ jsonrpc: '2.0', method: 'sim/tick', params: { i } });
+      }
+      expect(drainListeners).toBe(1);
+    } finally {
+      onceSpy.mockRestore();
+      writeSpy.mockRestore();
+    }
+  }, 12000);
+
+  it('does not dispatch trailing frames in the same TCP chunk after an oversize Content-Length header destroys the socket (F-0c32debc)', async () => {
+    const framingErrors: string[] = [];
+    const disconnects: number[] = [];
+    const h = startSocketServer(
+      { engine: stubEngine() as never, engineVersion: '4.1.1-test', port: 0, maxConnections: 1 },
+      {
+        onFramingError: (d) => framingErrors.push(d),
+        onDisconnect: (idx) => disconnects.push(idx),
+      },
+    );
+    opened.push(h);
+    const port = await ready(h);
+
+    const c = await connect(port);
+    await c.request(METHODS.INITIALIZE, { clientName: 'hostile', clientVersion: '1', capabilities: {} });
+
+    const session = h.sessions[0] as unknown as {
+      handle: (msg: RpcMessage) => void;
+      queueWrite: (id: unknown, fn: () => void) => void;
+    };
+    const handleSpy = vi.spyOn(session, 'handle');
+    const queueWriteSpy = vi.spyOn(session, 'queueWrite');
+
+    const trailingRead = encodeMessage({ jsonrpc: '2.0', id: 777, method: METHODS.SNAPSHOT, params: {} });
+    const trailingWrite = encodeMessage({ jsonrpc: '2.0', id: 778, method: METHODS.ADVANCE, params: {} });
+    c.socket.write(`Content-Length: 999999999999999\r\n\r\n${trailingRead}${trailingWrite}`);
+
+    await waitUntil(() => disconnects.includes(1), 'socket destroyed after oversize header');
+    expect(framingErrors.some((d) => d.includes('bad-length'))).toBe(true);
+    expect(handleSpy).not.toHaveBeenCalled();
+    expect(queueWriteSpy).not.toHaveBeenCalled();
+
+    handleSpy.mockRestore();
+    queueWriteSpy.mockRestore();
+  }, 12000);
+
+  it('validates maxConnections, handshakeTimeoutMs, idleTimeoutMs, and connectTimeoutMs (F-925c7d0e)', () => {
+    for (const badMax of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() =>
+        startSocketServer({
+          engine: stubEngine() as never,
+          engineVersion: '4.1.1-test',
+          port: 0,
+          maxConnections: badMax,
+        }),
+      ).toThrow(/maxConnections/);
+    }
+    for (const badTimeout of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() =>
+        startSocketServer({
+          engine: stubEngine() as never,
+          engineVersion: '4.1.1-test',
+          port: 0,
+          handshakeTimeoutMs: badTimeout,
+        }),
+      ).toThrow(/handshakeTimeoutMs/);
+      expect(() =>
+        startSocketServer({
+          engine: stubEngine() as never,
+          engineVersion: '4.1.1-test',
+          port: 0,
+          idleTimeoutMs: badTimeout,
+        }),
+      ).toThrow(/idleTimeoutMs/);
+      expect(() =>
+        connectSocketClient(1, '127.0.0.1', { connectTimeoutMs: badTimeout }),
+      ).toThrow(/connectTimeoutMs/);
+    }
+  });
+
+  it('writes sim/closing with reason and code before closing on handshake timeout, idle timeout, and fatal framing error (F-1005d4ae)', async () => {
+    // 1. Handshake timeout
+    const h1 = startSocketServer(
+      {
+        engine: stubEngine() as never,
+        engineVersion: '4.1.1-test',
+        port: 0,
+        handshakeTimeoutMs: 60,
+        idleTimeoutMs: 0,
+      },
+      { onError: () => undefined },
+    );
+    opened.push(h1);
+    const p1 = await ready(h1);
+    const c1 = await connect(p1);
+    await waitUntil(
+      () => c1.received.some((m) => m.method === 'sim/closing'),
+      'handshake timeout sim/closing frame',
+    );
+    expect(c1.received.find((m) => m.method === 'sim/closing')?.params).toMatchObject({
+      code: 'HANDSHAKE_TIMEOUT',
+      reason: expect.stringMatching(/handshake timed out/i),
+    });
+
+    // 2. Idle timeout
+    const h2 = startSocketServer(
+      {
+        engine: stubEngine() as never,
+        engineVersion: '4.1.1-test',
+        port: 0,
+        handshakeTimeoutMs: 5000,
+        idleTimeoutMs: 60,
+      },
+      { onError: () => undefined },
+    );
+    opened.push(h2);
+    const p2 = await ready(h2);
+    const c2 = await connect(p2);
+    await c2.request(METHODS.INITIALIZE, { clientName: 'idle-reason', clientVersion: '1', capabilities: {} });
+    await waitUntil(
+      () => c2.received.some((m) => m.method === 'sim/closing'),
+      'idle timeout sim/closing frame',
+    );
+    expect(c2.received.find((m) => m.method === 'sim/closing')?.params).toMatchObject({
+      code: 'IDLE_TIMEOUT',
+      reason: expect.stringMatching(/idle timeout/i),
+    });
+
+    // 3. Oversize framing fault
+    const h3 = startSocketServer(
+      { engine: stubEngine() as never, engineVersion: '4.1.1-test', port: 0 },
+      { onFramingError: () => undefined },
+    );
+    opened.push(h3);
+    const p3 = await ready(h3);
+    const c3 = await connect(p3);
+    c3.socket.write('Content-Length: 999999999999999\r\n\r\nx');
+    await waitUntil(
+      () => c3.received.some((m) => m.method === 'sim/closing'),
+      'framing fault sim/closing frame',
+    );
+    expect(c3.received.find((m) => m.method === 'sim/closing')?.params).toMatchObject({
+      code: 'FRAMING_ERROR',
+      reason: expect.stringMatching(/framing error/i),
+    });
+  }, 12000);
+
+  it('connectSocketClient disconnects on fatal oversize framing fault, removes connect error listener, and enforces connectTimeoutMs (F-b4ff61dc)', async () => {
+    // 1. Fatal oversize framing fault from server detaches reader, disconnects client, and destroys socket
+    const rawServer = net.createServer((sock) => {
+      sock.write('Content-Length: 999999999999999\r\n\r\n');
+    });
+    await new Promise<void>((resolve) => rawServer.listen(0, '127.0.0.1', resolve));
+    const port = (rawServer.address() as net.AddressInfo).port;
+    const closeReasons: Array<string | undefined> = [];
+    const framingErrors: string[] = [];
+    let conn: Awaited<ReturnType<typeof connectSocketClient>> | undefined;
+    try {
+      conn = await connectSocketClient(port, '127.0.0.1', {
+        onFramingError: (d) => framingErrors.push(d),
+        onClose: (reason) => closeReasons.push(reason),
+      });
+      // After connect resolves, only the post-connect error listener remains (not the initial reject listener)
+      expect(conn.socket.listenerCount('error')).toBe(1);
+      await waitUntil(() => conn!.client.isClosed && conn!.socket.destroyed, 'client closed on oversize frame');
+      expect(framingErrors.some((d) => d.includes('bad-length'))).toBe(true);
+      expect(closeReasons[0]).toMatch(/framing error/i);
+    } finally {
+      conn?.close();
+      await new Promise<void>((resolve) => rawServer.close(() => resolve()));
+    }
+
+    // 2. connectTimeoutMs rejects with TimeoutError when connection stalls
+    const connectSpy = vi.spyOn(net.Socket.prototype, 'connect').mockImplementation(function (this: net.Socket) {
+      return this;
+    });
+    try {
+      await expect(
+        connectSocketClient(43210, '127.0.0.1', { connectTimeoutMs: 40 }),
+      ).rejects.toMatchObject({ name: 'TimeoutError', message: expect.stringMatching(/timed out after 40ms/i) });
+    } finally {
+      connectSpy.mockRestore();
+    }
+  }, 12000);
+
+  it('drops TCP socket immediately on 16+ digit Content-Length header on both server and client (F-efbbeb4c)', async () => {
+    // 1. Server drops hostile client sending 16-digit Content-Length
+    const serverErrors: string[] = [];
+    const disconnects: number[] = [];
+    const h = startSocketServer(
+      { engine: stubEngine() as never, engineVersion: '4.1.1-test', port: 0, maxConnections: 1 },
+      {
+        onFramingError: (d) => serverErrors.push(d),
+        onDisconnect: (idx) => disconnects.push(idx),
+      },
+    );
+    opened.push(h);
+    const port = await ready(h);
+    const hostile = await connect(port);
+    hostile.socket.write('Content-Length: 9999999999999999\r\n\r\nbody-bytes');
+    await waitUntil(() => disconnects.includes(1), 'server disconnected on 16-digit Content-Length');
+    expect(serverErrors.some((d) => d.includes('bad-length'))).toBe(true);
+
+    // 2. Client drops hostile server sending 16-digit Content-Length
+    const rawServer = net.createServer((sock) => {
+      sock.write('Content-Length: 9999999999999999\r\n\r\nbody-bytes');
+    });
+    await new Promise<void>((resolve) => rawServer.listen(0, '127.0.0.1', resolve));
+    const rawPort = (rawServer.address() as net.AddressInfo).port;
+    const clientErrors: string[] = [];
+    let conn: Awaited<ReturnType<typeof connectSocketClient>> | undefined;
+    try {
+      conn = await connectSocketClient(rawPort, '127.0.0.1', {
+        onFramingError: (d) => clientErrors.push(d),
+      });
+      await waitUntil(() => conn!.client.isClosed && conn!.socket.destroyed, 'client closed on 16-digit header');
+      expect(clientErrors.some((d) => d.includes('bad-length'))).toBe(true);
+    } finally {
+      conn?.close();
+      await new Promise<void>((resolve) => rawServer.close(() => resolve()));
+    }
+  }, 12000);
+
+  it('connectSocketClient rejects immediately with SESSION_CLOSED on ended socket and sets peer closed reason on abrupt drop (F-82f5d3e7)', async () => {
+    // 1. Writing after socket.end() before 'close' event fires rejects immediately with SESSION_CLOSED
+    const h = serve();
+    const port = await ready(h);
+    const conn = await connectSocketClient(port, '127.0.0.1', { requestTimeoutMs: 5000 });
+    sockets.push(conn.socket);
+    await conn.client.initialize();
+
+    conn.socket.end();
+    await expect(conn.client.snapshot()).rejects.toMatchObject({
+      code: ERROR_CODES.SESSION_CLOSED,
+      message: expect.stringMatching(/not writable|closed/i),
+    });
+
+    // 2. Abrupt peer drop without sim/closing populates closeReason with 'peer closed'
+    const rawServer = net.createServer((sock) => {
+      setTimeout(() => sock.destroy(), 30);
+    });
+    await new Promise<void>((resolve) => rawServer.listen(0, '127.0.0.1', resolve));
+    const rawPort = (rawServer.address() as net.AddressInfo).port;
+    const closeReasons: Array<string | undefined> = [];
+    let conn2: Awaited<ReturnType<typeof connectSocketClient>> | undefined;
+    try {
+      conn2 = await connectSocketClient(rawPort, '127.0.0.1', {
+        onClose: (reason) => closeReasons.push(reason),
+      });
+      await waitUntil(() => conn2!.client.isClosed, 'client closed on abrupt drop');
+      expect(conn2.client.closeReason).toBe('peer closed');
+      expect(closeReasons[0]).toBe('peer closed');
+    } finally {
+      conn2?.close();
+      await new Promise<void>((resolve) => rawServer.close(() => resolve()));
+    }
+  }, 12000);
+});
+

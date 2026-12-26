@@ -25,7 +25,7 @@ All 8 kinds work in every genre. Genre flavor comes from tags, not separate kind
 
 ## Opportunity Lifecycle
 
-```
+```text
 [available] → accept → [accepted] → complete/fail/abandon/betray → [resolved]
      ↓                       ↓
   decline              timer expires
@@ -81,7 +81,7 @@ Every 3 ticks, the engine evaluates whether a new opportunity should spawn. Seve
 
 Each candidate is scored:
 
-```
+```text
 score = (urgency × 0.3 + feasibility × 0.25 + reward × 0.25 + relevance × 0.2) × 100
 ```
 
@@ -235,7 +235,7 @@ When opportunities are active, the narrator receives `opportunityContext` — a 
 
 The OPPORTUNITIES & CONTRACTS section appears in the session summary when opportunity activity occurred:
 
-```
+```text
   ──────────────────────────────────────────────────────────────
   OPPORTUNITIES & CONTRACTS
   ──────────────────────────────────────────────────────────────

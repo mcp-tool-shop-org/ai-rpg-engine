@@ -10,7 +10,7 @@ import type {
   EntityState,
   ScalarValue,
 } from '@ai-rpg-engine/core';
-import { makeEvent } from './make-event.js';
+import { makeEvent, rejectAction } from './make-event.js';
 import type {
   AbilityDefinition,
   ResourceCost,
@@ -126,6 +126,20 @@ function checkCondition(cond: ConditionSpec, entityTags: string[]): boolean {
   }
 }
 
+function formatRequirement(req: ConditionSpec): string {
+  const tag = typeof req.params?.tag === 'string' && req.params.tag.length > 0
+    ? req.params.tag
+    : undefined;
+  switch (req.type) {
+    case 'has-tag':
+      return tag ? `requires tag "${tag}"` : 'requires tag';
+    case 'not-tag':
+      return tag ? `must not have tag "${tag}"` : 'must not have tag';
+    default:
+      return `${req.type} ${JSON.stringify(req.params)}`;
+  }
+}
+
 function checkRequirements(
   ability: AbilityDefinition,
   entity: EntityState,
@@ -137,7 +151,7 @@ function checkRequirements(
     if (!checkCondition(req, entity.tags)) {
       return {
         valid: false,
-        reason: `missing requirement: ${req.type} ${JSON.stringify(req.params)}`,
+        reason: `missing requirement: ${formatRequirement(req)}`,
       };
     }
   }
@@ -192,8 +206,14 @@ function deductResources(
 // Cooldown helpers
 // ---------------------------------------------------------------------------
 
-function getModuleState(world: WorldState): AbilityModuleState {
-  return (world.modules['ability-core'] ?? { cooldowns: {}, useCounts: {} }) as AbilityModuleState;
+function getModuleState(world: WorldState, attach = false): AbilityModuleState {
+  const existing = world.modules['ability-core'] as AbilityModuleState | undefined;
+  if (existing) return existing;
+  const fresh: AbilityModuleState = { cooldowns: {}, useCounts: {} };
+  if (attach) {
+    world.modules['ability-core'] = fresh;
+  }
+  return fresh;
 }
 
 /** Check if an ability is on cooldown */
@@ -260,7 +280,7 @@ function setCooldown(
   abilityId: string,
   cooldownTicks: number,
 ): void {
-  const state = getModuleState(world);
+  const state = getModuleState(world, true);
   if (!state.cooldowns[entityId]) {
     state.cooldowns[entityId] = {};
   }
@@ -272,7 +292,7 @@ function incrementUseCount(
   entityId: string,
   abilityId: string,
 ): void {
-  const state = getModuleState(world);
+  const state = getModuleState(world, true);
   if (!state.useCounts[entityId]) {
     state.useCounts[entityId] = {};
   }
@@ -309,16 +329,12 @@ export function registerProfileAbilities(
   abilities: AbilityDefinition[],
 ): void {
   if (abilities.length === 0) return;
-  const state = getModuleState(world);
+  const state = getModuleState(world, true);
   const registered = state.registered ?? {};
   for (const ability of abilities) {
     registered[ability.id] = ability;
   }
   state.registered = registered;
-  // getModuleState() synthesizes a fresh default when the ability-core namespace
-  // was never initialized (e.g. a pure-WorldState harness with no engine); write
-  // it back so the registry actually lands on the world instead of the throwaway.
-  world.modules['ability-core'] = state;
 }
 
 // ---------------------------------------------------------------------------
@@ -483,7 +499,7 @@ function useAbilityHandler(
   // 1. Lookup ability
   const abilityId = action.parameters?.abilityId as string | undefined;
   if (!abilityId) {
-    return [makeEvent(action, 'action.rejected', { reason: 'no abilityId specified' })];
+    return [rejectAction(action, 'no abilityId specified')];
   }
 
   // The construction-frozen pack wins; a Profile-registered ability
@@ -493,16 +509,16 @@ function useAbilityHandler(
   // byte-identical. The new path only resolves ids the base pack lacks.
   const ability = abilityMap.get(abilityId) ?? getModuleState(world).registered?.[abilityId];
   if (!ability) {
-    return [makeEvent(action, 'action.rejected', { reason: `ability ${abilityId} not found` })];
+    return [rejectAction(action, `ability ${abilityId} not found`)];
   }
 
   // 2. Validate actor
   const actor = world.entities[action.actorId];
   if (!actor) {
-    return [makeEvent(action, 'action.rejected', { reason: 'actor not found' })];
+    return [rejectAction(action, 'actor not found')];
   }
   if ((actor.resources.hp ?? 0) <= 0) {
-    return [makeEvent(action, 'action.rejected', { reason: 'actor is defeated' })];
+    return [rejectAction(action, 'actor is defeated')];
   }
 
   // 3. Check requirements (tags)

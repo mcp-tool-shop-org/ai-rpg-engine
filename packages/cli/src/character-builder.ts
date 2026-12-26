@@ -12,18 +12,19 @@ import {
   resolveTitle,
 } from '@ai-rpg-engine/character-creation';
 import { validateBuildCatalog } from '@ai-rpg-engine/content-schema';
-import { clipToWidth, frameRule, SCREEN_WIDTH, wrapToWidth } from '@ai-rpg-engine/terminal-ui';
+import { clipToWidth, frameRule, glyphsFor, resolveRenderWidth, wrapToWidth } from '@ai-rpg-engine/terminal-ui';
 import { promptText, promptMenu, promptMultiSelect, promptOptionalMenu, promptConfirm } from './prompts.js';
 
-const TITLE_WIDTH = SCREEN_WIDTH - 2;
-
 function printFrame(title: string, extraLines: string[] = []): void {
-  console.log(`\n${frameRule()}`);
-  console.log(`  ${clipToWidth(title, TITLE_WIDTH)}`);
+  const width = resolveRenderWidth();
+  const titleWidth = Math.max(1, width - 2);
+  const rule = frameRule({ width });
+  console.log(`\n${rule}`);
+  console.log(`  ${clipToWidth(title, titleWidth)}`);
   for (const line of extraLines) {
-    for (const wrapped of wrapToWidth(`  ${line}`)) console.log(wrapped);
+    for (const wrapped of wrapToWidth(`  ${line}`, width)) console.log(wrapped);
   }
-  console.log(frameRule());
+  console.log(rule);
 }
 
 function formatStatPriorities(stats: Record<string, number>): string {
@@ -53,10 +54,11 @@ function traitSelectionProblems(pickedIds: string[], catalog: BuildCatalog): str
     .filter((t): t is BuildCatalog['traits'][number] => t !== undefined);
 
   const flawCount = picked.filter((t) => t.category === 'flaw').length;
+  const emDash = glyphsFor().emDash;
   if (flawCount < catalog.requiredFlaws) {
     const noun = catalog.requiredFlaws === 1 ? 'flaw' : 'flaws';
     problems.push(
-      `Pick at least ${catalog.requiredFlaws} ${noun} — the items marked "(flaw)". This selection has ${flawCount}.`,
+      `Pick at least ${catalog.requiredFlaws} ${noun} ${emDash} the items marked "(flaw)". This selection has ${flawCount}.`,
     );
   }
 
@@ -65,7 +67,7 @@ function traitSelectionProblems(pickedIds: string[], catalog: BuildCatalog): str
       const a = picked[i];
       const b = picked[j];
       if (a.incompatibleWith?.includes(b.id) || b.incompatibleWith?.includes(a.id)) {
-        problems.push(`${a.name} and ${b.name} are incompatible — pick one or the other.`);
+        problems.push(`${a.name} and ${b.name} are incompatible ${emDash} pick one or the other.`);
       }
     }
   }
@@ -86,9 +88,10 @@ export async function buildCharacter(
   const catalogCheck = validateBuildCatalog(catalog);
   if (!catalogCheck.ok) {
     const detail = catalogCheck.errors.map((e) => `${e.path}: ${e.message}`).join('; ');
+    const emDash = glyphsFor().emDash;
     throw new Error(
-      `[CATALOG_UNSATISFIABLE] Character creation cannot start — the build catalog is not self-consistent: ${detail}. ` +
-      'Hint: fix the pack (add compatible flaw traits, lower requiredFlaws, or raise maxTraits) — no possible selection can satisfy it as authored.',
+      `[CATALOG_UNSATISFIABLE] Character creation cannot start ${emDash} the build catalog is not self-consistent: ${detail}. ` +
+      `Hint: fix the pack (add compatible flaw traits, lower requiredFlaws, or raise maxTraits) ${emDash} no possible selection can satisfy it as authored.`,
     );
   }
 
@@ -104,9 +107,10 @@ export async function buildCharacter(
   if (catalog.archetypes.length === 0) emptyCatalogFields.push('archetypes');
   if (catalog.backgrounds.length === 0) emptyCatalogFields.push('backgrounds');
   if (emptyCatalogFields.length > 0) {
+    const emDash = glyphsFor().emDash;
     throw new Error(
-      `[CATALOG_UNSATISFIABLE] Character creation cannot start — the build catalog defines no ${emptyCatalogFields.join(' and no ')}. ` +
-      'Hint: fix the pack — every build catalog needs at least one archetype and one background to offer.',
+      `[CATALOG_UNSATISFIABLE] Character creation cannot start ${emDash} the build catalog defines no ${emptyCatalogFields.join(' and no ')}. ` +
+      `Hint: fix the pack ${emDash} every build catalog needs at least one archetype and one background to offer.`,
     );
   }
 
@@ -182,8 +186,9 @@ export async function buildCharacter(
         const pickedIds = selected.map((idx) => items[idx].id);
         const problems = traitSelectionProblems([...selectedTraitIds, ...pickedIds], catalog);
         if (problems.length > 0) {
+          const errMark = glyphsFor().errorMark;
           console.log('');
-          for (const p of problems) console.log(`  ✗ ${p}`);
+          for (const p of problems) console.log(`  ${errMark} ${p}`);
           console.log("\n  Let's choose traits again:\n");
           continue; // re-prompt just this trait batch — nothing else is lost
         }
@@ -262,12 +267,14 @@ export async function buildCharacter(
       // from the TRAIT step — name, archetype, and background are preserved —
       // instead of restarting the whole wizard from name entry.
       if (!validation.ok) {
-        printFrame('This build is not valid:', validation.errors.map((err) => `✗ ${err}`));
-        console.log("\n  Let's fix that — back to trait selection (your name, archetype, and background are kept)...\n");
+        const g = glyphsFor();
+        printFrame('This build is not valid:', validation.errors.map((err) => `${g.errorMark} ${err}`));
+        console.log(`\n  Let's fix that ${g.emDash} back to trait selection (your name, archetype, and background are kept)...\n`);
         continue;
       }
 
       const title = disciplineId ? resolveTitle(archetype.id, disciplineId, catalog) : undefined;
+      const g = glyphsFor();
 
       const summaryLines: string[] = [
         `${archetype.name}${disciplineId ? ` / ${disciplines.find((d) => d.id === disciplineId)?.name}` : ''} / ${background.name}`,
@@ -281,8 +288,8 @@ export async function buildCharacter(
         const displayTags = validation.resolvedTags.filter((t) => t !== 'player');
         if (displayTags.length > 0) summaryLines.push(`Tags: ${displayTags.join(', ')}`);
       }
-      for (const w of validation.warnings) summaryLines.push(`⚠ ${w}`);
-      printFrame(`${name.toUpperCase()}${title ? ` — ${title}` : ''}`, summaryLines);
+      for (const w of validation.warnings) summaryLines.push(`${g.warningMark} ${w}`);
+      printFrame(`${name.toUpperCase()}${title ? ` ${g.emDash} ${title}` : ''}`, summaryLines);
       console.log('');
 
       const confirmed = await promptConfirm('Begin your journey?');

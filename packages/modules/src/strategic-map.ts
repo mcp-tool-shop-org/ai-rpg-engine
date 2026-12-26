@@ -40,6 +40,7 @@ export type DistrictStrategicView = {
 
 export type FactionStrategicView = {
   factionId: string;
+  factionName?: string;
   playerReputation: number;
   stance: string;
   alertLevel: number;
@@ -148,8 +149,12 @@ export function buildStrategicMap(
     if (cog.cohesion < 0.4) vulnerability = 'low cohesion — internal fractures';
     else if (cog.alertLevel > 70) vulnerability = 'overextended — alert fatigue';
 
+    const factionDef = world.factions[factionId] as { name?: string } | undefined;
+    const factionName = factionDef?.name && factionDef.name !== factionId ? factionDef.name : undefined;
+
     factions.push({
       factionId,
+      ...(factionName ? { factionName } : {}),
       playerReputation: rep,
       stance,
       alertLevel: cog.alertLevel,
@@ -220,12 +225,18 @@ export function buildStrategicMap(
 
 const DIVIDER = '─'.repeat(60);
 
-export function formatStrategicMapForDirector(map: StrategicMap): string {
+export function formatStrategicMapForDirector(
+  map: StrategicMap,
+  opts?: { ascii?: boolean },
+): string {
+  const divider = opts?.ascii ? '-'.repeat(60) : DIVIDER;
+  const dash = opts?.ascii ? '--' : '—';
+  const norm = (s: string) => (opts?.ascii ? s.replace(/\u2014/g, '--') : s);
   const lines: string[] = [];
   lines.push('');
-  lines.push(DIVIDER);
+  lines.push(divider);
   lines.push('  STRATEGIC MAP');
-  lines.push(DIVIDER);
+  lines.push(divider);
 
   // Districts
   if (map.districts.length > 0) {
@@ -233,7 +244,7 @@ export function formatStrategicMapForDirector(map: StrategicMap): string {
     lines.push('  DISTRICTS');
     for (const d of map.districts) {
       const tags = d.hotspotTags.length > 0 ? ` [${d.hotspotTags.join(', ')}]` : '';
-      lines.push(`    ${d.name} (${d.districtId}) — "${d.moodDescriptor}"`);
+      lines.push(`    ${d.name} (${d.districtId}) ${dash} "${norm(d.moodDescriptor)}"`);
       lines.push(`      Threat: ${d.threatLevel} | Stability: ${d.stability} | Surveillance: ${d.surveillance}${tags}`);
       if (d.controllingFaction) {
         lines.push(`      Controlled by: ${d.controllingFaction}`);
@@ -259,10 +270,10 @@ export function formatStrategicMapForDirector(map: StrategicMap): string {
       lines.push(`    ${f.factionId}`);
       lines.push(`      Stance: ${f.stance} | Rep: ${f.playerReputation} | Alert: ${f.alertLevel} | Cohesion: ${(f.cohesion * 100).toFixed(0)}%`);
       if (f.vulnerability) {
-        lines.push(`      Vulnerability: ${f.vulnerability}`);
+        lines.push(`      Vulnerability: ${norm(f.vulnerability)}`);
       }
       if (f.recentActions.length > 0) {
-        lines.push(`      Recent: ${f.recentActions[0]}`);
+        lines.push(`      Recent: ${norm(f.recentActions[0])}`);
       }
     }
   }
@@ -272,7 +283,7 @@ export function formatStrategicMapForDirector(map: StrategicMap): string {
     lines.push('');
     lines.push('  HOT RUMORS');
     for (const r of map.hotRumors) {
-      lines.push(`    "${r.claim}" (${r.valence}, spread: ${r.spreadCount})`);
+      lines.push(`    "${norm(r.claim)}" (${r.valence}, spread: ${r.spreadCount})`);
     }
   }
 
@@ -281,7 +292,7 @@ export function formatStrategicMapForDirector(map: StrategicMap): string {
     lines.push('');
     lines.push('  HOT GOODS');
     for (const g of map.hotGoods) {
-      lines.push(`    ${g.category}: ${g.reason}`);
+      lines.push(`    ${g.category}: ${norm(g.reason)}`);
     }
   }
 
@@ -290,7 +301,7 @@ export function formatStrategicMapForDirector(map: StrategicMap): string {
     lines.push('');
     lines.push('  ACTIVE PRESSURES');
     for (const p of map.activePressureSummary) {
-      lines.push(`    ${p}`);
+      lines.push(`    ${norm(p)}`);
     }
   }
 
@@ -299,14 +310,34 @@ export function formatStrategicMapForDirector(map: StrategicMap): string {
     lines.push('');
     lines.push('  OPPORTUNITIES');
     for (const o of map.activeOpportunitySummary) {
-      lines.push(`    ${o}`);
+      lines.push(`    ${norm(o)}`);
     }
   }
 
   lines.push('');
-  lines.push(DIVIDER);
+  lines.push(divider);
   lines.push('');
   return lines.join('\n');
+}
+
+const HOTSPOT_TAG_LABELS: Record<string, string> = {
+  'rumor-hot': 'buzzing with rumors',
+  unstable: 'unstable',
+  'high-alert': 'on high alert',
+  'heavily-watched': 'heavily watched',
+};
+
+function formatHotspotTag(tag: string): string {
+  return HOTSPOT_TAG_LABELS[tag] ?? tag.replace(/[-_]+/g, ' ');
+}
+
+function formatFactionDisplayName(faction: FactionStrategicView): string {
+  if (faction.factionName) return faction.factionName;
+  return faction.factionId
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
 }
 
 export function formatStrategicMapForPlayer(map: StrategicMap): string {
@@ -315,13 +346,15 @@ export function formatStrategicMapForPlayer(map: StrategicMap): string {
   // Most dangerous district
   const hotDistrict = map.districts.find((d) => d.hotspotTags.length > 0);
   if (hotDistrict) {
-    parts.push(`${hotDistrict.name} feels ${hotDistrict.hotspotTags.join(' and ')}`);
+    parts.push(`${hotDistrict.name} feels ${hotDistrict.hotspotTags.map(formatHotspotTag).join(' and ')}`);
   }
 
   // Most hostile faction
   const hostile = map.factions.find((f) => f.stance === 'hostile' || f.alertLevel > 60);
   if (hostile) {
-    parts.push(`The ${hostile.factionId} are on high alert`);
+    const label = formatFactionDisplayName(hostile);
+    const prefixed = /^the\s+/i.test(label) ? label : `The ${label}`;
+    parts.push(`${prefixed} are on high alert`);
   }
 
   return parts.slice(0, 2).join('. ');

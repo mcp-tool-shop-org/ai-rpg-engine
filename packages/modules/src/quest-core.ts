@@ -89,6 +89,7 @@ import {
 import { addCurrency } from './progression-core.js';
 import { giveItem } from './inventory-core.js';
 import { evaluateCondition as evaluateCompiledCondition } from './condition-eval.js';
+import { WorldBindingRegistry } from './world-binding.js';
 
 // ---------------------------------------------------------------------------
 // Vocabulary (exported so tests and content tooling pin names, not strings)
@@ -132,19 +133,27 @@ export type QuestCoreConfig = {
 };
 
 const registry = new Map<string, Map<string, QuestDefinition>>();
+const worldBindings = new WorldBindingRegistry<Map<string, QuestDefinition>>();
 
-/** Exposed for tests: drop a pack's registered quest definitions. */
-export function unregisterQuestContent(gameId: string): void {
-  registry.delete(gameId);
+/** Exposed for tests: drop a pack's or world's registered quest definitions. */
+export function unregisterQuestContent(target: WorldState | string): void {
+  if (typeof target === 'object' && target !== null) {
+    worldBindings.deleteWorld(target);
+  } else {
+    registry.delete(target);
+  }
 }
 
 /**
- * The authored quest definitions for THIS world's pack (world.meta.gameId),
- * in authored order. [] when the pack registered no quest content — journal
- * consumers degrade to the ids QuestState itself carries.
+ * The authored quest definitions for THIS world (per-world isolated via
+ * WorldBindingRegistry, falling back to `world.meta.gameId` only for legacy
+ * unbound callers), in authored order.
+ * [] when the pack registered no quest content — journal consumers degrade
+ * to the ids QuestState itself carries.
  */
 export function getQuestDefinitions(world: WorldState): QuestDefinition[] {
-  const byId = registry.get(world.meta.gameId);
+  if (worldBindings.isDeleted(world)) return [];
+  const byId = worldBindings.get(world) ?? registry.get(world.meta.gameId);
   return byId ? [...byId.values()] : [];
 }
 
@@ -695,17 +704,31 @@ export function createQuestCore(config: QuestCoreConfig): EngineModule {
   }
 
   const questsById = new Map(config.quests.map((q) => [q.id, q]));
+  const unbinders: Array<() => void> = [];
 
   return {
     id: 'quest-core',
     version: '1.0.0',
 
     register(ctx) {
-      registry.set(config.gameId, questsById);
+      // Bind per-world quest definitions across boot, deserialize, rebindStore,
+      // and preview so sibling engines sharing a gameId never cross-contaminate
+      // (F-f4c55572 / F-f6f19bc8).
+      unbinders.push(worldBindings.bind(ctx, questsById));
+      ctx.persistence.registerNamespace('quest-core', (world: WorldState) => {
+        worldBindings.setWorld(world, questsById);
+        return {};
+      });
+      if (!ctx.getWorld) {
+        registry.set(config.gameId, questsById);
+      }
 
       const pending: Array<{ event: ResolvedEvent; world: WorldState }> = [];
       let draining = false;
       ctx.events.on('*', (event, world) => {
+        if (!worldBindings.isDeleted(world) && !worldBindings.has(world)) {
+          worldBindings.setWorld(world, questsById);
+        }
         pending.push({ event, world });
         if (draining) return;
         draining = true;
@@ -718,6 +741,15 @@ export function createQuestCore(config: QuestCoreConfig): EngineModule {
           draining = false;
         }
       });
+    },
+
+    init(ctx) {
+      const world = ctx.getWorld?.();
+      if (world) worldBindings.setWorld(world, questsById);
+    },
+
+    teardown() {
+      for (const unbind of unbinders.splice(0)) unbind();
     },
   };
 }

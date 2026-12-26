@@ -21,7 +21,27 @@ export type StdioServerHandles = {
   server: SidecarServer;
   /** Push a message out of band (tests; a real host rarely needs this). */
   send: (msg: RpcMessage) => void;
+  /** Detach listeners from stdin/stdout and unregister the session from the sim gate. */
+  detach: () => void;
 };
+
+type EventStreamLike = {
+  on?: (event: string, listener: (...args: unknown[]) => void) => unknown;
+  off?: (event: string, listener: (...args: unknown[]) => void) => unknown;
+  removeListener?: (event: string, listener: (...args: unknown[]) => void) => unknown;
+};
+
+function removeEventListener(
+  stream: EventStreamLike,
+  event: string,
+  listener: (...args: unknown[]) => void,
+): void {
+  if (typeof stream.off === 'function') {
+    stream.off(event, listener);
+  } else if (typeof stream.removeListener === 'function') {
+    stream.removeListener(event, listener);
+  }
+}
 
 /**
  * Bind a {@link SidecarServer} to a duplex byte pair.
@@ -40,17 +60,74 @@ export function startStdioServer(
   // needs nothing, the server needs the writer, the reader needs the server.
   // `attachFraming` would invert that and force a `let server!` the linter is
   // right to dislike.
+  let detached = false;
+  let outputFailed = false;
+  const inputEvents = input as unknown as EventStreamLike;
+  const outputEvents = output as unknown as EventStreamLike;
+
   const send = (msg: RpcMessage): void => {
-    output.write(encodeMessage(msg));
+    if (outputFailed) return;
+    // encodeMessage runs outside the write catch so MessageTooLargeError still
+    // reaches SidecarServer.outbound() for SNAPSHOT_TOO_LARGE / sim/resyncRequired.
+    const frame = encodeMessage(msg);
+    try {
+      output.write(frame);
+    } catch (err) {
+      outputFailed = true;
+      const detail = err instanceof Error ? err.message : String(err);
+      process.stderr.write(`[sidecar] stdout write error: ${detail}\n`);
+      detach();
+    }
   };
   const server = new SidecarServer(options, send);
   const reader = new MessageReader(
     (msg) => {
+      if (detached || server.isClosed) return;
       server.handle(msg);
-      if (server.isClosed) input.pause?.();
+      if (server.isClosed) {
+        input.pause?.();
+        detach();
+      }
     },
-    (err) => onFramingError(`${err.kind}: ${err.detail}`),
+    (err) => {
+      if (detached || server.isClosed) return;
+      onFramingError(`${err.kind}: ${err.detail}`);
+    },
   );
-  input.on('data', (chunk) => reader.push(chunk));
-  return { server, send };
+  const onData = (chunk: Buffer | string): void => {
+    if (detached || server.isClosed) return;
+    reader.push(chunk);
+  };
+  const onInputEndOrClose = (): void => {
+    detach();
+  };
+  const onInputError = (err: unknown): void => {
+    const detail = err instanceof Error ? err.message : String(err);
+    process.stderr.write(`[sidecar] stdin error: ${detail}\n`);
+    detach();
+  };
+  const onOutputError = (err: unknown): void => {
+    outputFailed = true;
+    const detail = err instanceof Error ? err.message : String(err);
+    process.stderr.write(`[sidecar] stdout error: ${detail}\n`);
+    detach();
+  };
+
+  function detach(): void {
+    if (detached) return;
+    detached = true;
+    removeEventListener(inputEvents, 'data', onData as (...args: unknown[]) => void);
+    removeEventListener(inputEvents, 'end', onInputEndOrClose);
+    removeEventListener(inputEvents, 'close', onInputEndOrClose);
+    removeEventListener(inputEvents, 'error', onInputError);
+    removeEventListener(outputEvents, 'error', onOutputError);
+    server.detach();
+  }
+
+  input.on('data', onData);
+  input.on('end', onInputEndOrClose);
+  inputEvents.on?.('close', onInputEndOrClose);
+  inputEvents.on?.('error', onInputError);
+  outputEvents.on?.('error', onOutputError);
+  return { server, send, detach };
 }

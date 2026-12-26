@@ -15,8 +15,9 @@ import { resolveEntityFaction, getFactionCognition } from './faction-cognition.j
 import type { FactionCognitionState } from './faction-cognition.js';
 import { getPerceptionLog } from './perception-filter.js';
 import type { PerceivedEvent } from './perception-filter.js';
-import { getZoneProperty } from './environment-core.js';
+import { getZonePropertyOrDefault } from './environment-core.js';
 import { affiliationOf } from './targeting.js';
+import { WorldBindingRegistry } from './world-binding.js';
 
 // --- Types ---
 
@@ -64,7 +65,11 @@ export type ObserverPresentedEvent = ResolvedEvent & {
 export type ObserverPresentationConfig = {
   /** Custom presentation rules (added to built-ins) */
   rules?: PresentationRule[];
+  /** Ring-buffer cap for persisted divergence records (default: 200). */
+  maxDivergences?: number;
 };
+
+const DEFAULT_MAX_DIVERGENCES = 200;
 
 type ModuleState = {
   /** Log of subjective presentations: eventId → observerId → presented payload */
@@ -89,6 +94,14 @@ export type DivergenceRecord = {
 // and persist only the ID in the world state.
 
 const ruleRegistry = new Map<string, PresentationRule[]>();
+const worldRuleRegistry = new WorldBindingRegistry<PresentationRule[]>();
+const maxDivergencesByWorld = new WorldBindingRegistry<number>();
+
+/** Explicitly drop observer-presentation bindings for a disposed WorldState. */
+export function unregisterObserverPresentation(world: WorldState): void {
+  worldRuleRegistry.deleteWorld(world);
+  maxDivergencesByWorld.deleteWorld(world);
+}
 
 /**
  * Deterministic registry key from rule CONTENT — not just ids (F-d16bd990).
@@ -123,6 +136,7 @@ function hashRuleContent(rule: PresentationRule): string {
 
 export function createObserverPresentation(config?: ObserverPresentationConfig): EngineModule {
   const customRules = config?.rules ?? [];
+  const maxDivergences = config?.maxDivergences ?? DEFAULT_MAX_DIVERGENCES;
   const allRules: PresentationRule[] = [
     ...getBuiltinRules(),
     ...customRules,
@@ -130,6 +144,7 @@ export function createObserverPresentation(config?: ObserverPresentationConfig):
 
   const registryId = makeRegistryId(customRules);
   ruleRegistry.set(registryId, allRules);
+  const unbinders: Array<() => void> = [];
 
   return {
     id: 'observer-presentation',
@@ -137,10 +152,17 @@ export function createObserverPresentation(config?: ObserverPresentationConfig):
     dependsOn: ['cognition-core', 'perception-filter'],
 
     register(ctx) {
-      ctx.persistence.registerNamespace('observer-presentation', {
-        divergences: [],
-        _registryId: registryId,
-      } as ModuleState);
+      unbinders.push(worldRuleRegistry.bind(ctx, allRules));
+      unbinders.push(maxDivergencesByWorld.bind(ctx, maxDivergences));
+
+      ctx.persistence.registerNamespace('observer-presentation', (world: WorldState) => {
+        worldRuleRegistry.setWorld(world, allRules);
+        maxDivergencesByWorld.setWorld(world, maxDivergences);
+        return {
+          divergences: [],
+          _registryId: registryId,
+        } as ModuleState;
+      });
 
       ctx.debug.registerInspector({
         id: 'presentation-divergences',
@@ -148,15 +170,31 @@ export function createObserverPresentation(config?: ObserverPresentationConfig):
         inspect: (world) => getModuleState(world).divergences,
       });
     },
+
+    init(ctx) {
+      const world = ctx.getWorld?.();
+      if (world) {
+        worldRuleRegistry.setWorld(world, allRules);
+        maxDivergencesByWorld.setWorld(world, maxDivergences);
+      }
+    },
+
+    teardown() {
+      for (const unbind of unbinders.splice(0)) unbind();
+    },
   };
 }
 
 // --- State Access ---
 
-function getModuleState(world: WorldState): ModuleState {
-  return (world.modules['observer-presentation'] ?? {
-    divergences: [],
-  }) as ModuleState;
+function getModuleState(world: WorldState, attach = false): ModuleState {
+  const existing = world.modules['observer-presentation'] as ModuleState | undefined;
+  if (existing) return existing;
+  const fresh: ModuleState = { divergences: [] };
+  if (attach) {
+    world.modules['observer-presentation'] = fresh;
+  }
+  return fresh;
 }
 
 // --- Presentation API ---
@@ -193,7 +231,7 @@ export function presentForObserver(
 
   // Record divergence if any rules were applied
   if (appliedRules.length > 0) {
-    const state = getModuleState(world);
+    const state = getModuleState(world, true);
     const description = (transformed.payload._subjectiveDescription as string)
       ?? transformed.type;
     state.divergences.push({
@@ -205,6 +243,10 @@ export function presentForObserver(
       appliedRules,
       clarity: ctx.clarity,
     });
+    const cap = maxDivergencesByWorld.get(world) ?? DEFAULT_MAX_DIVERGENCES;
+    while (state.divergences.length > cap) {
+      state.divergences.shift();
+    }
   }
 
   return {
@@ -345,7 +387,10 @@ function getBuiltinRules(): PresentationRule[] {
 // --- Internal ---
 
 function getAllRules(world: WorldState): PresentationRule[] {
-  // Look up rules from registry using the ID stored in module state
+  // Prefer per-world rules (strict instance isolation, F-f4c55572)
+  const perWorld = worldRuleRegistry.get(world);
+  if (perWorld) return perWorld;
+  // Fallback: look up rules from content-hashed registry using persisted ID
   const state = getModuleState(world);
   if (state._registryId && ruleRegistry.has(state._registryId)) {
     return ruleRegistry.get(state._registryId)!;
@@ -397,9 +442,9 @@ function buildObserverContext(
     }
   }
 
-  // Zone stability
+  // Zone stability (preserve explicit 0; default to 5 only when unset — F-091e92a7)
   const zoneStability = observer.zoneId
-    ? getZoneProperty(world, observer.zoneId, 'stability') || 5
+    ? getZonePropertyOrDefault(world, observer.zoneId, 'stability', 5)
     : 5;
 
   // Suspicion

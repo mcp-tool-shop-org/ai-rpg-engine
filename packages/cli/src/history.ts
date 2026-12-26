@@ -10,7 +10,25 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { sanitizeDiagnosticText } from '@ai-rpg-engine/content-schema';
 import { glyphsFor } from '@ai-rpg-engine/terminal-ui';
+
+let historyAtomicWriteSeq = 0;
+
+function writeFileAtomicSync(dest: string, content: string): void {
+  const tmpPath = `${dest}.tmp-${process.pid}-${++historyAtomicWriteSeq}`;
+  try {
+    fs.writeFileSync(tmpPath, content, 'utf-8');
+    fs.renameSync(tmpPath, dest);
+  } catch (err) {
+    try {
+      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+    } catch {
+      // best-effort cleanup of temp file
+    }
+    throw err;
+  }
+}
 
 /** One completed session, as recorded in runs.jsonl. */
 export type RunRecord = {
@@ -59,15 +77,24 @@ export function appendRunRecord(
     // Over-budget files are rotated (rewrite as this one record) rather than
     // appended-then-fully-read: the read of a multi-MB jsonl is the OOM the
     // header promises never to take inside the interactive loop.
-    if (fs.existsSync(filePath) && fs.statSync(filePath).size > HISTORY_MAX_BYTES) {
-      fs.writeFileSync(filePath, line, 'utf-8');
-      return true;
+    if (fs.existsSync(filePath)) {
+      const stat = fs.statSync(filePath);
+      if (!stat.isFile()) {
+        throw new Error('runs.jsonl is not a regular file');
+      }
+      if (stat.size > HISTORY_MAX_BYTES) {
+        writeFileAtomicSync(filePath, line);
+        return true;
+      }
+      fs.appendFileSync(filePath, line, 'utf-8');
+      pruneRunHistory(filePath);
+    } else {
+      writeFileAtomicSync(filePath, line);
     }
-    fs.appendFileSync(filePath, line, 'utf-8');
-    pruneRunHistory(filePath);
   } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
-    log(`  [HISTORY_WRITE_FAILED] Could not record this run in ${path.resolve(filePath)}: ${reason}`);
+    const reason = sanitizeDiagnosticText(err instanceof Error ? err.message : String(err), 240);
+    const displayPath = sanitizeDiagnosticText(path.resolve(filePath), 240);
+    log(`  [HISTORY_WRITE_FAILED] Could not record this run in ${displayPath}: ${reason}`);
     return false;
   }
   return true;
@@ -76,10 +103,12 @@ export function appendRunRecord(
 /** Keep the last HISTORY_KEEP_LINES non-empty records. Best-effort — a prune
  *  failure leaves the extra lines in place rather than losing the append. */
 function pruneRunHistory(filePath: string): void {
+  const stat = fs.statSync(filePath);
+  if (!stat.isFile()) return;
   const raw = fs.readFileSync(filePath, 'utf-8');
   const lines = raw.split('\n').filter((l) => l.trim().length > 0);
   if (lines.length <= HISTORY_KEEP_LINES) return;
-  fs.writeFileSync(filePath, lines.slice(-HISTORY_KEEP_LINES).join('\n') + '\n', 'utf-8');
+  writeFileAtomicSync(filePath, lines.slice(-HISTORY_KEEP_LINES).join('\n') + '\n');
 }
 
 /** Shape guard for one parsed history line — foreign/corrupt lines are skipped. */
@@ -91,8 +120,11 @@ function isRunRecord(value: unknown): value is RunRecord {
     typeof r.packId === 'string' &&
     (r.outcome === 'victory' || r.outcome === 'defeat') &&
     typeof r.rounds === 'number' &&
+    Number.isFinite(r.rounds) &&
     typeof r.kills === 'number' &&
-    typeof r.xp === 'number'
+    Number.isFinite(r.kills) &&
+    typeof r.xp === 'number' &&
+    Number.isFinite(r.xp)
   );
 }
 
@@ -110,9 +142,11 @@ export function readRunHistory(
   let raw: string;
   try {
     if (!fs.existsSync(filePath)) return [];
-    const size = fs.statSync(filePath).size;
-    if (size > HISTORY_MAX_BYTES) {
-      log(`  [HISTORY_TOO_LARGE] ${path.resolve(filePath)} is ${size} bytes (limit ${HISTORY_MAX_BYTES}); skipping history rather than loading it.`);
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile()) return [];
+    if (stat.size > HISTORY_MAX_BYTES) {
+      const displayPath = sanitizeDiagnosticText(path.resolve(filePath), 240);
+      log(`  [HISTORY_TOO_LARGE] ${displayPath} is ${stat.size} bytes (limit ${HISTORY_MAX_BYTES}); skipping history rather than loading it.`);
       return [];
     }
     raw = fs.readFileSync(filePath, 'utf-8');
@@ -149,10 +183,10 @@ export function formatRecentRuns(
   const lines: string[] = ['  Recent runs:'];
   for (const r of records) {
     const mark = r.outcome === 'victory' ? g.victory : g.defeat;
-    const name = packNames.get(r.packId) ?? r.packId;
+    const name = sanitizeDiagnosticText(packNames.get(r.packId) ?? r.packId, 120);
     const rounds = `${r.rounds} round${r.rounds === 1 ? '' : 's'}`;
     const kills = `${r.kills} kill${r.kills === 1 ? '' : 's'}`;
-    const day = r.ts.slice(0, 10);
+    const day = sanitizeDiagnosticText(r.ts.slice(0, 10), 32);
     lines.push(`    ${mark} ${g.emDash} ${name} ${g.midDot} ${rounds}, ${kills} ${g.midDot} ${day}`);
   }
   return lines.join('\n');

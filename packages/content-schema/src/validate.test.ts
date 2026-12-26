@@ -861,3 +861,361 @@ describe('formatErrors', () => {
     expect(out).toContain('foo.name');
   });
 });
+
+describe('Wave 2 validator hardening — F-8313eccc, F-973328f3, F-f1bf7597', () => {
+  it('F-8313eccc: validateAbilityPack uses Map for statusTagCounts (prototype keys do not corrupt counts)', async () => {
+    const { validateAbilityPack } = await import('./validate.js');
+    const ruleset = { stats: [{ id: 'might' }], resources: [{ id: 'stamina' }] };
+    const abilities = [
+      {
+        id: 'a1',
+        name: 'A1',
+        verb: 'attack',
+        tags: [],
+        target: { type: 'single' as const },
+        costs: [{ resourceId: 'stamina', amount: 1 }],
+        effects: [{ type: 'apply-status', params: { statusId: 'toString' } }],
+        cooldown: 1,
+      },
+      {
+        id: 'a2',
+        name: 'A2',
+        verb: 'attack',
+        tags: [],
+        target: { type: 'single' as const },
+        costs: [{ resourceId: 'stamina', amount: 1 }],
+        effects: [{ type: 'apply-status', params: { statusId: 'toString' } }],
+        cooldown: 1,
+      },
+    ];
+    const r = validateAbilityPack(abilities, ruleset);
+    expect(r.ok).toBe(true);
+    expect(r.advisories.some((a) => a.message.includes('"toString"') && a.message.includes('>50%'))).toBe(true);
+  });
+
+  it('F-973328f3: enforces non-negative costs/cooldown, positive integer maxStacks/tick duration, and finite ScalarValue params', () => {
+    const badAbility = validateAbilityDefinition({
+      id: 'neg',
+      name: 'Neg',
+      verb: 'attack',
+      tags: [],
+      target: { type: 'single' },
+      costs: [{ resourceId: 'stamina', amount: -3 }],
+      cooldown: -1,
+      effects: [{ type: 'damage', params: { amount: Number.NaN } }],
+      requirements: [{ type: 'has-stat', params: { min: Number.POSITIVE_INFINITY } }],
+    });
+    expect(badAbility.ok).toBe(false);
+    expect(badAbility.errors.some((e) => e.path.includes('costs[0].amount'))).toBe(true);
+    expect(badAbility.errors.some((e) => e.path.includes('cooldown'))).toBe(true);
+    expect(badAbility.errors.some((e) => e.path.includes('effects[0].params.amount'))).toBe(true);
+    expect(badAbility.errors.some((e) => e.path.includes('requirements[0].params.min'))).toBe(true);
+
+    const badStatus = validateStatusDefinition({
+      id: 's1',
+      name: 'S1',
+      tags: [],
+      stacking: 'stack',
+      maxStacks: 0,
+      duration: { type: 'ticks', value: 1.5 },
+    });
+    expect(badStatus.ok).toBe(false);
+    expect(badStatus.errors.some((e) => e.path.includes('maxStacks'))).toBe(true);
+    expect(badStatus.errors.some((e) => e.path.includes('duration.value'))).toBe(true);
+  });
+
+  it('F-f1bf7597: validates quest rewards + duplicate stage ids, and progression duplicate node ids + dependency cycles', () => {
+    const badQuest = validateQuestDefinition({
+      id: 'q1',
+      name: 'Q1',
+      stages: [
+        { id: 's1', name: 'S1', nextStage: 's1' },
+        { id: 's1', name: 'Dup S1' },
+      ],
+      rewards: [{ type: '', params: 'nope' }, { type: 'gold', params: { amount: Number.NaN } }],
+    });
+    expect(badQuest.ok).toBe(false);
+    expect(badQuest.errors.some((e) => e.message.includes('duplicate stage id "s1"'))).toBe(true);
+    expect(badQuest.errors.some((e) => e.path.includes('rewards[0].type'))).toBe(true);
+    expect(badQuest.errors.some((e) => e.path.includes('rewards[0].params'))).toBe(true);
+    expect(badQuest.errors.some((e) => e.path.includes('rewards[1].params.amount'))).toBe(true);
+
+    const badTree = validateProgressionTreeDefinition({
+      id: 'tree',
+      name: 'Tree',
+      currency: 'xp',
+      nodes: [
+        { id: 'a', name: 'A', cost: 1, requires: ['b'], effects: [] },
+        { id: 'b', name: 'B', cost: 1, requires: ['a'], effects: [] },
+        { id: 'a', name: 'Dup A', cost: 1, effects: [] },
+      ],
+    });
+    expect(badTree.ok).toBe(false);
+    expect(badTree.errors.some((e) => e.message.includes('duplicate node id "a"'))).toBe(true);
+    expect(badTree.errors.some((e) => e.message.includes('circular progression dependency'))).toBe(true);
+  });
+
+  it('F-c5469fa7: rejects ticks duration when value is omitted', () => {
+    const res = validateStatusDefinition({
+      id: 'burning',
+      name: 'Burning',
+      tags: ['debuff'],
+      stacking: 'replace',
+      duration: { type: 'ticks' },
+    });
+    expect(res.ok).toBe(false);
+    expect(res.errors.some((e) => e.path.endsWith('duration.value') && e.message.includes('required'))).toBe(true);
+  });
+
+  it('F-fdad17f6: rejects duplicate stat, resource, and formula IDs in validateRulesetDefinition', () => {
+    const res = validateRulesetDefinition({
+      id: 'dup-ruleset',
+      name: 'Dup Ruleset',
+      version: '1.0.0',
+      stats: [
+        { id: 'might', name: 'Might', default: 5 },
+        { id: 'might', name: 'Might 2', default: 6 },
+      ],
+      resources: [
+        { id: 'mp', name: 'MP', default: 10 },
+        { id: 'mp', name: 'MP 2', default: 20 },
+      ],
+      verbs: [
+        { id: 'strike', name: 'Strike' },
+        { id: 'strike', name: 'Strike 2' },
+      ],
+      formulas: [
+        { id: 'dmg', name: 'Dmg', inputs: ['might'], output: 'hp' },
+        { id: 'dmg', name: 'Dmg 2', inputs: ['might'], output: 'hp' },
+      ],
+      defaultModules: [],
+      progressionModels: [],
+    });
+    expect(res.ok).toBe(false);
+    expect(res.errors.some((e) => e.path.endsWith('.stats[1](might).id') && e.message.includes('duplicate stat id "might"') && e.message.includes('rename'))).toBe(true);
+    expect(res.errors.some((e) => e.path.endsWith('.resources[1](mp).id') && e.message.includes('duplicate resource id "mp"') && e.message.includes('rename'))).toBe(true);
+    expect(res.errors.some((e) => e.path.endsWith('.verbs[1](strike).id') && e.message.includes('duplicate verb id "strike"') && e.message.includes('rename'))).toBe(true);
+    expect(res.errors.some((e) => e.path.endsWith('.formulas[1](dmg).id') && e.message.includes('duplicate formula id "dmg"') && e.message.includes('rename'))).toBe(true);
+  });
+
+  it('F-52506364: reqStr, reqEnum, optEnum, and reqStrArr include sanitized received values while preserving leading phrases', () => {
+    const badEntity = validateEntityBlueprint({ id: '', type: 42, name: null });
+    expect(badEntity.ok).toBe(false);
+    expect(badEntity.errors.some((e) => e.path.endsWith('.id') && e.message.startsWith('required non-empty string') && e.message.includes('empty string'))).toBe(true);
+    expect(badEntity.errors.some((e) => e.path.endsWith('.type') && e.message.startsWith('required non-empty string') && e.message.includes('42'))).toBe(true);
+
+    const badStatus = validateStatusDefinition({
+      id: 's1',
+      name: 'S1',
+      tags: ['ok', 7],
+      stacking: 'bad\x1b[31m\nmode',
+    });
+    expect(badStatus.ok).toBe(false);
+    const enumErr = badStatus.errors.find((e) => e.path.endsWith('.stacking'));
+    expect(enumErr?.message).toContain('must be one of: replace, stack, refresh');
+    expect(enumErr?.message).toContain('bad\\x1b[31m\\nmode');
+    expect(enumErr?.message).not.toContain('\x1b');
+    const tagErr = badStatus.errors.find((e) => e.path.endsWith('.tags[1]'));
+    expect(tagErr?.message).toContain('must be a string');
+    expect(tagErr?.message).toContain('7');
+
+    const badCue = validateSoundCueDefinition({ id: 'c1', trigger: 't', channel: 'radio' });
+    expect(badCue.ok).toBe(false);
+    const optEnumErr = badCue.errors.find((e) => e.path.endsWith('.channel'));
+    expect(optEnumErr?.message).toContain('must be one of: ambient, stinger, voice, ui');
+    expect(optEnumErr?.message).toContain('"radio"');
+  });
+
+  it('F-fa0a3d9c: rejects negative progression cost & duplicate dialogue choice.id, advises on undeclared speaker id, and guards NaN in validateAbilityPack advisories', async () => {
+    const negTree = validateProgressionTreeDefinition({
+      id: 'tree',
+      name: 'Tree',
+      currency: 'xp',
+      nodes: [{ id: 'n1', name: 'N1', cost: -5, effects: [] }],
+    });
+    expect(negTree.ok).toBe(false);
+    expect(negTree.errors.some((e) => e.path.endsWith('.nodes[0].cost') && e.message.includes('non-negative'))).toBe(true);
+
+    const badDialogue = validateDialogueDefinition({
+      id: 'd1',
+      speakers: ['keeper'],
+      entryNodeId: 'start',
+      nodes: {
+        start: {
+          id: 'start',
+          speaker: 'ghost-npc',
+          text: 'Hi.',
+          choices: [
+            { id: 'dup', text: 'A', nextNodeId: 'end' },
+            { id: 'dup', text: 'B', nextNodeId: 'end' },
+          ],
+        },
+        end: { id: 'end', speaker: 'keeper', text: 'Bye.' },
+      },
+    });
+    expect(badDialogue.ok).toBe(false);
+    expect(badDialogue.errors.some((e) => e.path.endsWith('.choices[1].id') && e.message.includes('duplicate choice id "dup"'))).toBe(true);
+    expect(badDialogue.advisories.some((a) => a.path.endsWith('.nodes.start.speaker') && a.message.includes('ghost-npc'))).toBe(true);
+
+    // Invalid NaN cost/damage in one ability must not poison pack-wide avgCost/minDamage advisories
+    const { validateAbilityPack } = await import('./validate.js');
+    const ruleset = { stats: [{ id: 'might' }], resources: [{ id: 'stamina' }] };
+    const abRes = validateAbilityPack(
+      [
+        {
+          id: 'nan-ab',
+          name: 'NaN Ab',
+          verb: 'attack',
+          tags: [],
+          target: { type: 'single' },
+          costs: [{ resourceId: 'stamina', amount: Number.NaN }],
+          effects: [{ type: 'damage', params: { amount: Number.NaN } }],
+          cooldown: 1,
+        },
+        {
+          id: 'cheap-strong',
+          name: 'Cheap Strong',
+          verb: 'attack',
+          tags: [],
+          target: { type: 'single' },
+          costs: [{ resourceId: 'stamina', amount: 1 }],
+          effects: [{ type: 'damage', params: { amount: 20 } }],
+          cooldown: 1,
+        },
+        {
+          id: 'expensive-weak',
+          name: 'Expensive Weak',
+          verb: 'attack',
+          tags: [],
+          target: { type: 'single' },
+          costs: [{ resourceId: 'stamina', amount: 10 }],
+          effects: [{ type: 'damage', params: { amount: 2 } }],
+          cooldown: 1,
+        },
+      ],
+      ruleset,
+    );
+    expect(abRes.ok).toBe(false);
+    expect(abRes.advisories.some((a) => a.message.includes('Expensive Weak') && a.message.includes('lowest damage'))).toBe(true);
+  });
+
+  it('F-e06ded62: sanitizes ANSI/control characters in duplicate/ref diagnostics across status, quest, dialogue, progression, and ability validators', async () => {
+    const { validateAbilityPack } = await import('./validate.js');
+    const dirty = 'bad\x1b[31m\nid';
+    const assertClean = (items: Array<{ path: string; message: string }>) => {
+      expect(items.length).toBeGreaterThan(0);
+      for (const item of items) {
+        expect(item.path).not.toContain('\x1b');
+        expect(item.path).not.toContain('\n');
+        expect(item.message).not.toContain('\x1b');
+        expect(item.message).not.toContain('\n');
+      }
+    };
+
+    const stRes = validateStatusDefinitionPack(
+      [
+        { id: dirty, name: 'S1', tags: ['t\x1b[32m\nbad'], stacking: 'replace' },
+        { id: dirty, name: 'S2', tags: [], stacking: 'replace' },
+      ],
+      ['buff'],
+    );
+    assertClean(stRes.errors);
+    expect(stRes.errors.some((e) => e.message.includes('bad\\x1b[31m\\nid'))).toBe(true);
+
+    const qRes = validateQuestDefinition({
+      id: 'q1',
+      name: 'Q1',
+      stages: [
+        { id: dirty, name: 'S1', nextStage: 'missing\x1b[33m\nstage' },
+        { id: dirty, name: 'S2', failStage: 'fail\x1b[34m\nstage' },
+      ],
+    });
+    assertClean(qRes.errors);
+    expect(qRes.errors.some((e) => e.message.includes('bad\\x1b[31m\\nid'))).toBe(true);
+
+    const dRes = validateDialogueDefinition({
+      id: 'd1',
+      speakers: ['npc'],
+      entryNodeId: 'missing\x1b[35m\nentry',
+      nodes: {
+        [dirty]: {
+          id: 'other\x1b[36m\nid',
+          text: 'hi',
+          nextNodeId: 'ghost\x1b[37m\nnext',
+          choices: [{ id: 'c1', text: 'go', nextNodeId: 'ghost\x1b[31m\nchoice' }],
+        },
+      },
+    });
+    assertClean(dRes.errors);
+    expect(dRes.errors.some((e) => e.message.includes('missing\\x1b[35m\\nentry'))).toBe(true);
+
+    const pRes = validateProgressionTreeDefinition({
+      id: 't1',
+      name: 'T1',
+      currency: 'xp',
+      nodes: [
+        { id: dirty, name: 'N1', cost: 1, requires: ['missing\x1b[32m\nreq'], effects: [] },
+        { id: dirty, name: 'N2', cost: 1, effects: [] },
+      ],
+    });
+    assertClean(pRes.errors);
+    expect(pRes.errors.some((e) => e.message.includes('bad\\x1b[31m\\nid'))).toBe(true);
+
+    const abRes = validateAbilityPack(
+      [
+        { id: dirty, name: dirty, verb: 'cast', tags: [], target: { type: 'single' }, costs: [{ resourceId: 'res\x1b[33m\nbad', amount: 1 }], effects: [] },
+        { id: dirty, name: 'Ab2', verb: 'cast', tags: [], target: { type: 'single' }, effects: [] },
+      ],
+      { stats: [{ id: 'might' }], resources: [{ id: 'mana' }] },
+    );
+    assertClean(abRes.errors);
+    assertClean(abRes.advisories);
+    expect(abRes.errors.some((e) => e.message.includes('bad\\x1b[31m\\nid'))).toBe(true);
+  });
+
+  it('F-51449a13: validateStatusPackAgainstRuleset and validateStatusDefinitionPack guard non-object ruleset and non-array knownTags', () => {
+    const badRuleset = validateStatusPackAgainstRuleset(
+      [],
+      null as unknown as { contentConventions?: { statusTags?: string[] } },
+    );
+    expect(badRuleset.ok).toBe(false);
+    expect(badRuleset.errors.some((e) => e.path.endsWith('.ruleset') && e.message.includes('got null'))).toBe(true);
+
+    const badKnownTags = validateStatusDefinitionPack([], 42 as unknown as string[]);
+    expect(badKnownTags.ok).toBe(false);
+    expect(badKnownTags.errors.some((e) => e.path.endsWith('.knownTags') && e.message.includes('got 42'))).toBe(true);
+  });
+
+  it('F-8c158d49: statusTags vocabulary error lists declared tags and validator helpers include (got ...)', async () => {
+    const unknownTag = validateStatusDefinitionPack(
+      [{ id: 's1', name: 'S1', tags: ['made-up'], stacking: 'replace' }],
+      ['debuff', 'buff', 'control'],
+    );
+    expect(unknownTag.ok).toBe(false);
+    const vocabErr = unknownTag.errors.find((e) => e.path.endsWith('.tags[0]'));
+    expect(vocabErr?.message).toContain('not in the declared statusTags vocabulary');
+    expect(vocabErr?.message).toContain('buff, control, debuff');
+
+    const badEntity = validateEntityBlueprint({
+      id: 'e1',
+      type: 'npc',
+      name: 'E1',
+      aiProfile: 123,
+      tags: 'not-array',
+      relations: { hero: [] },
+      equipment: { main: 99 },
+    });
+    expect(badEntity.ok).toBe(false);
+    expect(badEntity.errors.find((e) => e.path.endsWith('.aiProfile'))?.message).toContain('(got 123)');
+    expect(badEntity.errors.find((e) => e.path.endsWith('.tags'))?.message).toContain('(got "not-array")');
+    expect(badEntity.errors.find((e) => e.path.endsWith('.relations.hero'))?.message).toContain('(got array)');
+    expect(badEntity.errors.find((e) => e.path.endsWith('.equipment.main'))?.message).toContain('(got 99)');
+
+    const { validateBuildCatalog } = await import('./build-catalog.js');
+    const badCatalog = validateBuildCatalog({ requiredFlaws: 'two', maxTraits: -1, traits: 'nope' });
+    expect(badCatalog.ok).toBe(false);
+    expect(badCatalog.errors.find((e) => e.path.endsWith('.requiredFlaws'))?.message).toContain('(got "two")');
+    expect(badCatalog.errors.find((e) => e.path.endsWith('.maxTraits'))?.message).toContain('(got -1)');
+    expect(badCatalog.errors.find((e) => e.path.endsWith('.traits'))?.message).toContain('(got "nope")');
+  });
+});

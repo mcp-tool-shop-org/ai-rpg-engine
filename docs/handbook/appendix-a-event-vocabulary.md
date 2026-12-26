@@ -1,6 +1,6 @@
 # Appendix A — Event Vocabulary Reference
 
-Complete catalog of all simulation event types emitted across the engine, built-in modules, and starters/templates (`165` event types across every event sink and `ResolvedEvent` / `PendingEffect` literal). Exported programmatically as `ENGINE_EVENT_TYPES` (and type `EngineEventType`) from `@ai-rpg-engine/core`.
+Complete catalog of all simulation event types emitted across the engine, built-in modules, and starters/templates (`173` event types across every event sink and `ResolvedEvent` / `PendingEffect` literal). Exported programmatically as `ENGINE_EVENT_TYPES` (and type `EngineEventType`) from `@ai-rpg-engine/core`.
 
 The source-scan and unregistered-sink guard tests in `packages/core/src/event-vocabulary.test.ts` enforce exact parity across all emitting sinks, `ENGINE_EVENT_TYPES`, and both appendix tables (including every row's `Source` emitter list).
 
@@ -15,7 +15,7 @@ Dynamic event types built from finite TypeScript union templates (`module.${phas
 | Event | Source | Description |
 |-------|--------|-------------|
 | `action.declared` | core (actions) | Action dispatch began execution (`verb`, `actorId`, optional `targetIds`) |
-| `action.rejected` | ability-core, combat-core, combat-tactics, companion-core, core (actions), core (engine), crafting-recipes, dialogue-core, equipment-core, inventory-core, opportunity-resolution, player-leverage, sidecar (server), starter-bounty-hunter (pursuit-core), starter-merchant (contract-core), trade-core, traversal-core, world-tick | Action failed preconditions or validation (`reason`, optional `verb` and `hint`) |
+| `action.rejected` | ability-core, combat-core, combat-tactics, combat-timeline, companion-core, core (actions), core (engine), crafting-recipes, dialogue-core, equipment-core, inventory-core, opportunity-resolution, player-leverage, sidecar (server), starter-bounty-hunter (pursuit-core), starter-merchant (contract-core), trade-core, traversal-core, world-tick | Action failed preconditions or validation (`reason`, optional `verb` and `hint`) |
 | `action.resolved` | core (actions) | Action dispatch finished resolving (`verb`, `actorId`, `eventCount`) |
 | `encounter.spawned` | encounter-spawn | Encounter spawner placed an encounter in a zone (`encounterId`, `encounterName`, `composition`) |
 | `event.log.compacted` | core (world) | World event log trimmed older entries beyond retention limit |
@@ -29,7 +29,9 @@ Dynamic event types built from finite TypeScript union templates (`module.${phas
 | `resource.modify.missed` | core (world) | Resource mutation targeted a missing entity (`entityId`, `resourceId`, `delta`, `reason`) |
 | `rule.effect.failed` | core (actions), core (modules) | Registered rule or effect handler threw during action or module execution |
 | `world.entity.inspected` | traversal-core | Actor inspected an entity (`entityId`, `stats`, `resources`, `tags`, and `statuses`) |
+| `world.entity.spawned` | world-spawns | Deferred conditional entity placement materialized into a zone (`entityId`, optional `entityName`, `zoneId`, optional `spawnId`) |
 | `world.flag.changed` | dialogue-core | Dialogue `set-global` effect updated a `world.globals` flag (`key`, `value`) |
+| `world.item.revealed` | world-spawns | Deferred hidden or conditional item placement revealed in a zone, container, or inventory (`itemId`, optional `itemName`, `quantity`, optional `zoneId`, `entityId`, `containerId`, `spawnId`) |
 | `world.zone.entered` | traversal-core | Actor entered a zone (`zoneId`, optional `previousZoneId`, `placement`). Presentation narrates it only for the player |
 | `world.zone.gate.refused` | traversal-core | Hard zone gate refused entry and reported `unmet` conditions (`zoneId`, `fromZoneId`) |
 | `world.zone.gate.warned` | traversal-core | Soft zone gate warned of `unmet` conditions before allowing entry (`zoneId`, `fromZoneId`) |
@@ -62,11 +64,15 @@ Dynamic event types built from finite TypeScript union templates (`module.${phas
 | `combat.disengage.fail` | combat-core | Disengage failed, applying `EXPOSED` to actor (`roll`, `needed`) |
 | `combat.disengage.success` | combat-core | Disengage succeeded, applying `FLEEING` and moving actor (`fromZoneId`, `toZoneId`) |
 | `combat.encounter.cleared` | engagement-core | Engagement tracker detected all hostile combatants defeated in encounter |
+| `combat.entity.break_recovered` | combat-timeline | Broken combatant recovered from turn-slot stun and restored shield pips (`entityId`, optional `entityName`, `restoredShield`) |
+| `combat.entity.broken` | combat-timeline | Target shield reached zero and triggered a Break turn-slot stun (`targetId`, optional `targetName`, `attackerId`, optional `damageType`, `stunTurns`) |
 | `combat.entity.defeated` | ability-effects, combat-core, hazard-interpreter, status-effects | Target HP reached zero from combat attack, ability, hazard, or status damage (`defeatedBy`, `defeatZoneId`) |
 | `combat.frontline.collapsed` | engagement-core | Engagement frontline collapsed during combat |
 | `combat.guard.absorbed` | combat-core | Guard absorbed incoming hit and cleared (`originalDamage`, `reducedDamage`) |
 | `combat.guard.broken` | combat-core | High-vigor attacker staggered a guarded defender (`attackerVigor`, `defenderResolve`, `breakChance`) |
 | `combat.guard.start` | combat-core | Actor entered `GUARDED` stance |
+| `combat.intent.interrupted` | combat-timeline | Matching tag-lock action interrupted an active telegraphed intent (`targetId`, optional `targetName`, `byActorId`, optional `byActorName`, `intentId`, `label`, `matchedTag`) |
+| `combat.intent.telegraphed` | combat-timeline | Combatant queued a telegraphed intent with countdown and interrupt tags (`actorId`, optional `actorName`, `intentId`, `label`, `targetIds`, `countdown`, `interruptTags`) |
 | `combat.morale.flee` | cognition-core | Entity morale dropped to threshold and applied `FLEEING` (`morale`, `threshold`, `reason`) |
 | `combat.morale.rout` | cognition-core | Isolated entity suffered an extra `-10` rout penalty after an ally fell (`delta`, `previous`, `current`) |
 | `combat.morale.shift` | cognition-core | AI entity morale shifted after miss, damage, defeat witness, or guard absorb (`delta`, `reason`) |
@@ -76,6 +82,7 @@ Dynamic event types built from finite TypeScript union templates (`module.${phas
 | `combat.reposition.success` | combat-tactics | Actor repositioned for tactical advantage (`roll`, `needed`, optional `targetId`) |
 | `combat.resource.trigger.unknown` | combat-resources | Combat resource rule referenced an unknown trigger (`kind`, `packId`, `trigger`, `resourceId`) |
 | `combat.review.trace` | combat-review | Combat formula review module emitted a trace event |
+| `combat.shield.damaged` | combat-timeline | Weakness-matching attack or ability reduced a combatant's shield pips (`targetId`, optional `targetName`, `attackerId`, optional `damageType`, `shieldBefore`, `shieldAfter`, `maxShield`) |
 | `combat.will.hold` | cognition-core | High-will entity mitigated severe morale loss (`rawLoss`, `mitigatedLoss`, `will`) |
 | `resource.changed` | ability-core, combat-core, combat-tactics, hazard-interpreter, starter-bounty-hunter (content), starter-colony (content), starter-detective (content), starter-fantasy (content), starter-gladiator (content), starter-merchant (content), starter-pirate (content), starter-ronin (content), starter-vampire (content), starter-weird-west (content), starter-zombie (content), status-effects | Entity resource pool changed across combat, abilities, hazards, status effects, or starter actions (`resource`, `previous`, `current`, `delta`) |
 
@@ -126,6 +133,7 @@ Dynamic event types built from finite TypeScript union templates (`module.${phas
 | `dialogue.started` | dialogue-core | Actor initiated dialogue with an NPC (`dialogueId`, `speakerId`, `speakerName`) |
 | `leverage.adjusted` | dialogue-core | Dialogue `leverage-adjust` effect modified a leverage currency (`currency`, `delta`, `value`) |
 | `leverage.resolved` | player-leverage | Social, rumor, diplomacy, or sabotage leverage action resolved (`verb`, `subAction`, `effects`) |
+| `progression.effect.unknown` | progression-core | Progression node unlock referenced an unregistered effect type (`nodeId`, `treeId`, `effectType`) |
 | `progression.node.unlocked` | progression-core | Progression tree node unlocked for entity (`nodeId`, `treeId`, `currencySpent`) |
 | `progression.unlock.rejected` | progression-core | Progression tree unlock rejected due to missing prerequisites or insufficient currency |
 | `reputation.adjusted` | dialogue-core | Dialogue `reputation-adjust` effect updated accrued faction reputation (`factionId`, `delta`, `value`) |
@@ -156,8 +164,8 @@ Dynamic event types built from finite TypeScript union templates (`module.${phas
 
 | Event | Source | Description |
 |-------|--------|-------------|
-| `companion.departed` | item-recognition, player-leverage, world-tick | Companion left the party after a morale-triggering reaction (`npcId`, `role`, `reason`) |
-| `companion.reaction` | item-recognition, player-leverage, world-tick | Companion reacted to an event trigger with a morale shift (`npcId`, `trigger`, `moraleDelta`, `morale`) |
+| `companion.departed` | item-recognition, player-leverage, pressure-lifecycle, world-tick | Companion left the party after a morale-triggering reaction (`npcId`, `role`, `reason`) |
+| `companion.reaction` | item-recognition, player-leverage, pressure-lifecycle, world-tick | Companion reacted to an event trigger with a morale shift (`npcId`, `trigger`, `moraleDelta`, `morale`) |
 | `companion.recruited` | companion-core | NPC joined the player's party (`npcId`, `role`, `faction`, `partySize`) |
 | `faction.action.resolved` | world-tick | Faction agency step resolved an autonomous off-screen faction action (`factionId`, `verb`, `description`) |
 | `npc.action.resolved` | world-tick | NPC agency step resolved an autonomous off-screen NPC action (`npcId`, `npcName`, `verb`) |

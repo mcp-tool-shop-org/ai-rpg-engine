@@ -73,6 +73,11 @@ export function getRegisteredStatusIds(): string[] {
   return [...statusRegistry.keys()];
 }
 
+/** Unregister a single status definition by ID (for scoped host disposal). */
+export function unregisterStatusDefinition(statusId: string): boolean {
+  return statusRegistry.delete(statusId);
+}
+
 /** Clear the registry (for testing only). */
 export function clearStatusRegistry(): void {
   statusRegistry.clear();

@@ -1,4 +1,6 @@
-> Part VI — Starter Worlds
+# Chapter 24 — Ashfall Dead (Zombie Survival Demo)
+
+> Part VI — Starter Examples
 
 A walkthrough of the zombie survival starter.
 

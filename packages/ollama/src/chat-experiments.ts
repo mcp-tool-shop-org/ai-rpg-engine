@@ -27,6 +27,31 @@ export type ExperimentSpec = {
   parameterOverrides?: Record<string, number | string | boolean>;
 };
 
+/** Provenance source tag recorded on replays and experiment summaries (F-555e8bd1). */
+export type RunProvenanceSource = 'simulation' | 'advance-round' | 'synthetic' | 'unknown';
+export type ExperimentProvenanceSource = RunProvenanceSource | 'mixed';
+
+export type RunProvenance = {
+  source: RunProvenanceSource;
+  provenance: RunProvenanceSource;
+  simulationMode?: 'full-round' | 'advance-round';
+  packSource?: 'in-memory' | 'disk' | 'none';
+  packPath?: string;
+  packId?: string;
+  syntheticFallback: boolean;
+};
+
+export type ExperimentProvenance = {
+  source: ExperimentProvenanceSource;
+  provenance: ExperimentProvenanceSource;
+  simulationMode?: 'full-round' | 'advance-round';
+  packSource?: 'in-memory' | 'disk' | 'none';
+  packPath?: string;
+  packId?: string;
+  syntheticFallback: boolean;
+  sources: RunProvenanceSource[];
+};
+
 /** Result of a single experiment run. */
 export type ExperimentRunResult = {
   runIndex: number;
@@ -34,6 +59,7 @@ export type ExperimentRunResult = {
   replayPath?: string;
   metrics: ScenarioMetrics;
   summary: string;
+  provenance?: RunProvenance;
   error?: string;
 };
 
@@ -65,6 +91,8 @@ export type ExperimentSummary = {
   // Populated only when runs > 0 and successful
   completedRuns: number;
   failedRuns: number;
+  /** Aggregated replay provenance across successful runs (F-555e8bd1). */
+  provenance?: ExperimentProvenance;
 };
 
 /** Comparison between two experiment summaries. */
@@ -74,6 +102,8 @@ export type ExperimentComparison = {
   unchanged: string[];
   verdict: string;
   metricDiffs: Record<string, { before: number; after: number; delta: number }>;
+  /** Provenance/comparability warnings emitted when comparing mismatched sources (F-555e8bd1). */
+  warnings?: string[];
 };
 
 /** Parameter sweep specification. */
@@ -250,6 +280,171 @@ export type ReplayProducer = (
 ) => string;
 
 /**
+ * Async-capable replay producer function (F-97169104).
+ * Accepts an optional AbortSignal for cooperative cancellation.
+ */
+export type AsyncReplayProducer = (
+  seed: number,
+  parameterOverrides?: Record<string, number | string | boolean>,
+  tickLimit?: number,
+  signal?: AbortSignal,
+) => Promise<string> | string;
+
+export type AnyReplayProducer = ReplayProducer | AsyncReplayProducer;
+
+export type ExperimentProgress = {
+  completed: number;
+  total: number;
+  seed: number;
+  runIndex: number;
+  failed: boolean;
+};
+
+export type AsyncExperimentOptions = {
+  signal?: AbortSignal;
+  onProgress?: (progress: ExperimentProgress) => void;
+  /** Yield to the event loop between runs (default true). */
+  yieldBetweenRuns?: boolean;
+};
+
+export type SweepProgress = {
+  pointIndex: number;
+  totalPoints: number;
+  value: number | string | boolean;
+  runCompleted: number;
+  runTotal: number;
+  overallCompleted: number;
+  overallTotal: number;
+};
+
+export type AsyncSweepOptions = {
+  signal?: AbortSignal;
+  onProgress?: (progress: SweepProgress) => void;
+  /** Yield to the event loop between runs (default true). */
+  yieldBetweenRuns?: boolean;
+};
+
+function isKnownProvenanceSource(v: unknown): v is RunProvenanceSource {
+  return v === 'simulation' || v === 'advance-round' || v === 'synthetic' || v === 'unknown';
+}
+
+function extractRunProvenance(metadata?: Record<string, unknown>): RunProvenance | undefined {
+  if (!metadata) return undefined;
+  const rawSource = metadata.source ?? metadata.provenance;
+  const syntheticFallback = metadata.syntheticFallback === true || rawSource === 'synthetic';
+  const source: RunProvenanceSource = isKnownProvenanceSource(rawSource)
+    ? rawSource
+    : (syntheticFallback ? 'synthetic' : 'unknown');
+  const simulationMode = metadata.simulationMode === 'full-round' || metadata.simulationMode === 'advance-round'
+    ? metadata.simulationMode
+    : undefined;
+  const packSource = metadata.packSource === 'in-memory' || metadata.packSource === 'disk' || metadata.packSource === 'none'
+    ? metadata.packSource
+    : undefined;
+  const packPath = typeof metadata.packPath === 'string' && metadata.packPath.length > 0
+    ? metadata.packPath
+    : undefined;
+  const packId = typeof metadata.packId === 'string' && metadata.packId.length > 0
+    ? metadata.packId
+    : undefined;
+
+  return {
+    source,
+    provenance: source,
+    ...(simulationMode ? { simulationMode } : {}),
+    ...(packSource ? { packSource } : {}),
+    ...(packPath ? { packPath } : {}),
+    ...(packId ? { packId } : {}),
+    syntheticFallback,
+  };
+}
+
+function aggregateProvenance(runs: ExperimentRunResult[]): ExperimentProvenance | undefined {
+  const withProv = runs
+    .filter((r) => !r.error && r.provenance !== undefined)
+    .map((r) => r.provenance!);
+  if (withProv.length === 0) return undefined;
+
+  const uniqueSources = Array.from(new Set(withProv.map((p) => p.source)));
+  const source: ExperimentProvenanceSource = uniqueSources.length === 1 ? uniqueSources[0] : 'mixed';
+  const syntheticFallback = withProv.some((p) => p.syntheticFallback || p.source === 'synthetic');
+  const first = withProv[0];
+  const allSameMode = withProv.every((p) => p.simulationMode === first.simulationMode);
+  const allSamePackSource = withProv.every((p) => p.packSource === first.packSource);
+  const allSamePackPath = withProv.every((p) => p.packPath === first.packPath);
+  const allSamePackId = withProv.every((p) => p.packId === first.packId);
+
+  return {
+    source,
+    provenance: source,
+    ...(allSameMode && first.simulationMode ? { simulationMode: first.simulationMode } : {}),
+    ...(allSamePackSource && first.packSource ? { packSource: first.packSource } : {}),
+    ...(allSamePackPath && first.packPath ? { packPath: first.packPath } : {}),
+    ...(allSamePackId && first.packId ? { packId: first.packId } : {}),
+    syntheticFallback,
+    sources: uniqueSources,
+  };
+}
+
+function processReplayForRun(
+  replayData: string,
+  runIndex: number,
+  seed: number,
+): ExperimentRunResult {
+  const parsed = parseReplayData(replayData);
+  const metrics = retainExperimentMetrics(parsed ? extractMetrics(parsed) : emptyMetrics());
+  const provenance = extractRunProvenance(parsed?.metadata);
+  return {
+    runIndex,
+    seed,
+    metrics,
+    summary: summarizeRun(metrics, seed),
+    ...(provenance ? { provenance } : {}),
+  };
+}
+
+function finalizeExperimentSummary(
+  spec: ExperimentSpec,
+  runs: ExperimentRunResult[],
+  failedRuns: number,
+): ExperimentSummary {
+  const successfulRuns = runs.filter(r => !r.error);
+  const aggregate = computeAggregate(successfulRuns.map(r => r.metrics));
+  const varianceFindings = detectVarianceFindings(aggregate, successfulRuns.length);
+  const provenance = aggregateProvenance(runs);
+
+  return {
+    spec,
+    runs,
+    aggregate,
+    varianceFindings,
+    completedRuns: successfulRuns.length,
+    failedRuns,
+    ...(provenance ? { provenance } : {}),
+  };
+}
+
+function createAbortError(signal?: AbortSignal): Error {
+  if (signal?.reason instanceof Error) return signal.reason;
+  const msg = typeof signal?.reason === 'string' && signal.reason.length > 0
+    ? signal.reason
+    : 'Experiment aborted';
+  const err = new Error(msg);
+  err.name = 'AbortError';
+  return err;
+}
+
+function yieldTurn(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof setImmediate === 'function') {
+      setImmediate(resolve);
+    } else {
+      setTimeout(resolve, 0);
+    }
+  });
+}
+
+/**
  * Run a deterministic experiment.
  * The replayProducer is injected — the experiment runner doesn't invent simulation behavior.
  */
@@ -265,13 +460,7 @@ export function runExperiment(
     const seed = seeds[i];
     try {
       const replayData = replayProducer(seed, spec.parameterOverrides, spec.tickLimit);
-      const metrics = retainExperimentMetrics(extractScenarioMetrics(replayData));
-      runs.push({
-        runIndex: i,
-        seed,
-        metrics,
-        summary: summarizeRun(metrics, seed),
-      });
+      runs.push(processReplayForRun(replayData, i, seed));
     } catch (err) {
       failedRuns++;
       runs.push({
@@ -284,18 +473,71 @@ export function runExperiment(
     }
   }
 
-  const successfulRuns = runs.filter(r => !r.error);
-  const aggregate = computeAggregate(successfulRuns.map(r => r.metrics));
-  const varianceFindings = detectVarianceFindings(aggregate, successfulRuns.length);
+  return finalizeExperimentSummary(spec, runs, failedRuns);
+}
 
-  return {
-    spec,
-    runs,
-    aggregate,
-    varianceFindings,
-    completedRuns: successfulRuns.length,
-    failedRuns,
-  };
+/**
+ * Additive async, abortable, progress-reporting experiment runner (F-97169104).
+ * Accepts either synchronous `ReplayProducer` or `AsyncReplayProducer`.
+ */
+export async function runExperimentAsync(
+  spec: ExperimentSpec,
+  replayProducer: AnyReplayProducer,
+  options: AsyncExperimentOptions = {},
+): Promise<ExperimentSummary> {
+  const { signal, onProgress, yieldBetweenRuns = true } = options;
+  if (signal?.aborted) {
+    throw createAbortError(signal);
+  }
+
+  const seeds = deriveSeeds(spec);
+  const runs: ExperimentRunResult[] = [];
+  let failedRuns = 0;
+
+  for (let i = 0; i < seeds.length; i++) {
+    if (signal?.aborted) {
+      throw createAbortError(signal);
+    }
+    const seed = seeds[i];
+    let failed = false;
+    try {
+      const replayData = await replayProducer(seed, spec.parameterOverrides, spec.tickLimit, signal);
+      if (signal?.aborted) {
+        throw createAbortError(signal);
+      }
+      runs.push(processReplayForRun(replayData, i, seed));
+    } catch (err) {
+      if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+        throw err instanceof Error ? err : createAbortError(signal);
+      }
+      failed = true;
+      failedRuns++;
+      runs.push({
+        runIndex: i,
+        seed,
+        metrics: emptyMetrics(),
+        summary: `seed=${seed}: FAILED`,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+
+    onProgress?.({
+      completed: i + 1,
+      total: seeds.length,
+      seed,
+      runIndex: i,
+      failed,
+    });
+
+    if (yieldBetweenRuns && i + 1 < seeds.length) {
+      await yieldTurn();
+      if (signal?.aborted) {
+        throw createAbortError(signal);
+      }
+    }
+  }
+
+  return finalizeExperimentSummary(spec, runs, failedRuns);
 }
 
 // ============================================================
@@ -610,6 +852,31 @@ export function compareExperiments(
     regressions.push(`Variance findings increased: ${beforeFindings} → ${afterFindings}`);
   }
 
+  // Provenance comparability checks (F-555e8bd1)
+  const warnings: string[] = [];
+  if (before.provenance || after.provenance) {
+    const beforeSource = before.provenance?.source ?? 'unknown';
+    const afterSource = after.provenance?.source ?? 'unknown';
+    if (beforeSource !== afterSource) {
+      warnings.push(
+        `Provenance mismatch: comparing "${beforeSource}" baseline against "${afterSource}" candidate — metric differences may reflect simulation mode changes rather than content tuning.`,
+      );
+    } else if (before.provenance?.syntheticFallback && after.provenance?.syntheticFallback) {
+      warnings.push(
+        'Both baseline and candidate used synthetic fallback ticks (not live engine simulation).',
+      );
+    }
+    if (
+      before.provenance?.packId
+      && after.provenance?.packId
+      && before.provenance.packId !== after.provenance.packId
+    ) {
+      warnings.push(
+        `Pack mismatch: baseline ran pack "${before.provenance.packId}" while candidate ran pack "${after.provenance.packId}".`,
+      );
+    }
+  }
+
   // Verdict
   let verdict: string;
   if (improvements.length > 0 && regressions.length === 0) {
@@ -622,7 +889,7 @@ export function compareExperiments(
     verdict = 'No significant changes';
   }
 
-  return { improvements, regressions, unchanged, verdict, metricDiffs };
+  return { improvements, regressions, unchanged, verdict, metricDiffs, warnings };
 }
 
 /**
@@ -646,11 +913,120 @@ function isImprovementDirection(metric: string, delta: number): boolean {
 // Parameter sweep
 // ============================================================
 
+export type SweepArgsValidation =
+  | {
+    ok: true;
+    param: string;
+    from: number;
+    to: number;
+    step: number;
+    runs: number;
+    values: number[];
+    effectiveValues: number[];
+    totalRuns: number;
+    truncated: boolean;
+  }
+  | { ok: false; error: string };
+
+/**
+ * Shared parameter-sweep argument validation for REPL `/experiment-sweep` and
+ * `experimentSweepTool` (F-d3a8b565). Explicitly rejects non-tunable params,
+ * NaN / non-finite bounds, `step <= 0`, `to < from`, and invalid run counts,
+ * then builds bounded values via `generateSweepValues()` respecting `MAX_EXPERIMENT_RUNS`.
+ */
+export function parseAndValidateSweepArgs(input: {
+  param?: string;
+  from?: string | number;
+  to?: string | number;
+  step?: string | number;
+  runs?: string | number;
+}): SweepArgsValidation {
+  const param = input.param?.trim();
+  if (!param) {
+    return {
+      ok: false,
+      error: 'Missing parameter name. Example: rumorClarity 0.4 0.8 0.1',
+    };
+  }
+  if (!isTunableParam(param)) {
+    const names = Object.keys(TUNABLE_PARAMS).join(', ');
+    return {
+      ok: false,
+      error: `Parameter "${param}" is not tunable. Tunable: ${names}`,
+    };
+  }
+
+  const from = typeof input.from === 'number'
+    ? input.from
+    : parseFloat(input.from ?? '0.3');
+  const to = typeof input.to === 'number'
+    ? input.to
+    : parseFloat(input.to ?? '0.8');
+  const step = typeof input.step === 'number'
+    ? input.step
+    : parseFloat(input.step ?? '0.1');
+
+  if (!Number.isFinite(from) || !Number.isFinite(to) || !Number.isFinite(step)) {
+    return {
+      ok: false,
+      error: 'from/to/step must be finite numbers. Example: rumorClarity 0.4 0.8 0.1',
+    };
+  }
+  if (step <= 0) {
+    return {
+      ok: false,
+      error: `Step must be a positive number (> 0), got ${step}.`,
+    };
+  }
+  if (to < from) {
+    return {
+      ok: false,
+      error: `Sweep end (${to}) must be greater than or equal to start (${from}).`,
+    };
+  }
+
+  let runs: number;
+  if (input.runs === undefined) {
+    runs = 5;
+  } else if (typeof input.runs === 'number') {
+    if (!Number.isSafeInteger(input.runs) || input.runs < 1 || input.runs > 1000) {
+      return { ok: false, error: 'Run count must be an integer between 1 and 1000.' };
+    }
+    runs = input.runs;
+  } else {
+    const rawRuns = input.runs.trim();
+    const parsedRuns = /^\d+$/.test(rawRuns) ? parseInt(rawRuns, 10) : Number.NaN;
+    if (!Number.isSafeInteger(parsedRuns) || parsedRuns < 1 || parsedRuns > 1000) {
+      return { ok: false, error: 'Run count must be an integer between 1 and 1000.' };
+    }
+    runs = parsedRuns;
+  }
+
+  const values = generateSweepValues(from, to, step);
+  const maxValues = Math.max(1, Math.floor(MAX_EXPERIMENT_RUNS / runs));
+  const effectiveValues = values.slice(0, Math.min(MAX_EXPERIMENT_RUNS, maxValues));
+  const truncated = effectiveValues.length < values.length;
+
+  return {
+    ok: true,
+    param,
+    from,
+    to,
+    step,
+    runs,
+    values,
+    effectiveValues,
+    totalRuns: effectiveValues.length * runs,
+    truncated,
+  };
+}
+
 export function generateSweepValues(
   from: number,
   to: number,
   step: number,
 ): number[] {
+  if (!Number.isFinite(from) || !Number.isFinite(to) || !Number.isFinite(step)) return [];
   if (step <= 0) return [from];
   const values: number[] = [];
   // Use epsilon to handle floating-point edge cases.
@@ -687,6 +1063,68 @@ export function runParameterSweep(
       },
     };
     const summary = runExperiment(experimentSpec, replayProducer);
+    points.push({ value, summary });
+  }
+
+  const recommendation = generateSweepRecommendation(sweepSpec.param, points);
+
+  return { param: sweepSpec.param, points, recommendation };
+}
+
+/**
+ * Additive async, abortable, progress-reporting parameter sweep runner (F-97169104).
+ */
+export async function runParameterSweepAsync(
+  sweepSpec: ParameterSweepSpec,
+  replayProducer: AnyReplayProducer,
+  options: AsyncSweepOptions = {},
+): Promise<ParameterSweepResult> {
+  const { signal, onProgress, yieldBetweenRuns = true } = options;
+  if (signal?.aborted) {
+    throw createAbortError(signal);
+  }
+
+  const points: SweepPoint[] = [];
+  const perPoint = runsPerPoint(sweepSpec.baseExperiment);
+  const maxValues = perPoint <= 0
+    ? MAX_EXPERIMENT_RUNS
+    : Math.max(1, Math.floor(MAX_EXPERIMENT_RUNS / perPoint));
+  const values = sweepSpec.values.slice(0, Math.min(MAX_EXPERIMENT_RUNS, maxValues));
+  const overallTotal = values.length * perPoint;
+  let overallCompleted = 0;
+
+  for (let pointIndex = 0; pointIndex < values.length; pointIndex++) {
+    if (signal?.aborted) {
+      throw createAbortError(signal);
+    }
+    const value = values[pointIndex];
+    const experimentSpec: ExperimentSpec = {
+      ...sweepSpec.baseExperiment,
+      id: `${sweepSpec.baseExperiment.id}_${sweepSpec.param}_${value}`,
+      label: `${sweepSpec.param}=${value}`,
+      parameterOverrides: {
+        ...(sweepSpec.baseExperiment.parameterOverrides ?? {}),
+        [sweepSpec.param]: value,
+      },
+    };
+    const summary = await runExperimentAsync(experimentSpec, replayProducer, {
+      signal,
+      yieldBetweenRuns,
+      onProgress: onProgress
+        ? (p) => {
+          overallCompleted++;
+          onProgress({
+            pointIndex,
+            totalPoints: values.length,
+            value,
+            runCompleted: p.completed,
+            runTotal: p.total,
+            overallCompleted,
+            overallTotal,
+          });
+        }
+        : undefined,
+    });
     points.push({ value, summary });
   }
 
@@ -795,10 +1233,32 @@ export function generateExperimentPlan(
 // Formatting
 // ============================================================
 
+export function formatProvenanceLine(provenance: ExperimentProvenance): string {
+  const details: string[] = [];
+  if (provenance.simulationMode) details.push(provenance.simulationMode);
+  if (provenance.packId) {
+    details.push(`pack: ${provenance.packId}`);
+  } else if (provenance.packPath) {
+    details.push(`pack: ${provenance.packPath}`);
+  } else if (provenance.packSource && provenance.packSource !== 'none') {
+    details.push(`pack: ${provenance.packSource}`);
+  }
+  if (provenance.syntheticFallback) details.push('synthetic fallback');
+  return details.length > 0
+    ? `${provenance.source} (${details.join(', ')})`
+    : provenance.source;
+}
+
 export function formatExperimentSummary(summary: ExperimentSummary): string {
   const lines: string[] = [];
   lines.push(`Experiment: ${summary.spec.label} (${summary.spec.id})`);
   lines.push(`Runs: ${summary.completedRuns} completed, ${summary.failedRuns} failed`);
+  if (summary.provenance) {
+    lines.push(`Source: ${formatProvenanceLine(summary.provenance)}`);
+    if (summary.provenance.syntheticFallback || summary.provenance.source === 'synthetic') {
+      lines.push('WARNING: Synthetic fallback ticks were used — results do not reflect live engine simulation.');
+    }
+  }
 
   if (Object.keys(summary.aggregate.means).length > 0) {
     lines.push('');
@@ -835,6 +1295,12 @@ export function formatExperimentComparison(comparison: ExperimentComparison): st
   const lines: string[] = [];
   lines.push(`Verdict: ${comparison.verdict}`);
 
+  if (comparison.warnings && comparison.warnings.length > 0) {
+    lines.push('');
+    lines.push('Warnings:');
+    for (const warn of comparison.warnings) lines.push(`  ! ${warn}`);
+  }
+
   if (comparison.improvements.length > 0) {
     lines.push('');
     lines.push('Improved:');
@@ -861,6 +1327,35 @@ export function formatParameterSweepResult(result: ParameterSweepResult): string
   lines.push(`Parameter Sweep: ${result.param}`);
   lines.push(`Points: ${result.points.length}`);
 
+  const uniqueProvenanceLines: string[] = [];
+  const seenProvenance = new Set<string>();
+  let hasSynthetic = false;
+  let hasMissingProvenance = false;
+  for (const point of result.points) {
+    const prov = point.summary.provenance;
+    if (!prov) {
+      hasMissingProvenance = true;
+      continue;
+    }
+    if (prov.syntheticFallback || prov.source === 'synthetic') {
+      hasSynthetic = true;
+    }
+    const formatted = formatProvenanceLine(prov);
+    if (!seenProvenance.has(formatted)) {
+      seenProvenance.add(formatted);
+      uniqueProvenanceLines.push(formatted);
+    }
+  }
+  const hasMixedProvenance =
+    uniqueProvenanceLines.length > 1 || (uniqueProvenanceLines.length > 0 && hasMissingProvenance);
+
+  if (uniqueProvenanceLines.length > 0) {
+    lines.push(`Source: ${uniqueProvenanceLines.join('; ')}`);
+    if (hasSynthetic) {
+      lines.push('WARNING: Synthetic fallback ticks were used — results do not reflect live engine simulation.');
+    }
+  }
+
   for (const point of result.points) {
     const s = point.summary;
     const varFindings = s.varianceFindings.length;
@@ -868,7 +1363,10 @@ export function formatParameterSweepResult(result: ParameterSweepResult): string
       .slice(0, 3)
       .map(([k, v]) => `${k}=${v.toFixed(2)}`)
       .join(', ');
-    lines.push(`  ${result.param}=${point.value}: ${s.completedRuns}/${s.spec.runs} runs, ${varFindings} variance findings, ${meansStr}`);
+    const provMarker = hasMixedProvenance
+      ? (s.provenance ? ` [${formatProvenanceLine(s.provenance)}]` : ' [unknown source]')
+      : '';
+    lines.push(`  ${result.param}=${point.value}: ${s.completedRuns}/${s.spec.runs} runs, ${varFindings} variance findings, ${meansStr}${provMarker}`);
   }
 
   if (result.recommendation) {

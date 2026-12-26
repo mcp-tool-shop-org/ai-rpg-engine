@@ -1,8 +1,25 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
 import { runAuditContent, loadAuditContentFile, buildContentAuditReport } from './audit-content.js';
+
+// Pin Unicode-capable TERM for tests asserting default Unicode glyphs even when
+// the host runner invokes Vitest under TERM=dumb (mirrors renderer.test.ts / inspect.test.ts).
+let origTerm: string | undefined;
+let origAscii: string | undefined;
+beforeAll(() => {
+  origTerm = process.env.TERM;
+  origAscii = process.env.ASCII_ONLY;
+  if (process.env.TERM === 'dumb') process.env.TERM = 'xterm-256color';
+  delete process.env.ASCII_ONLY;
+});
+afterAll(() => {
+  if (origTerm === undefined) delete process.env.TERM;
+  else process.env.TERM = origTerm;
+  if (origAscii === undefined) delete process.env.ASCII_ONLY;
+  else process.env.ASCII_ONLY = origAscii;
+});
 
 // V3-DIR-2: `ai-rpg-engine audit-content <file.json>` is a DEV tool exposing six
 // content-audit format*ForDirector formatters (combat-roles.ts's
@@ -362,22 +379,22 @@ describe('runAuditContent', () => {
     expect(text).toContain("Role 'skirmisher' represents 3/5 assignments (>50%) — consider diversifying");
 
     // 3. REGIONS — summarizeRegionCombat -> formatRegionCombatForDirector
-    expect(text).toContain('-- REGIONS --');
+    expect(text).toContain('── REGIONS ──');
     expect(text).toContain('Region: The Wilds (wilds)');
     expect(text).toContain('Dominant roles: skirmisher, boss');
 
     // 4. ENCOUNTER ANALYSIS — analyzeEncounter -> formatEncounterForDirector
-    expect(text).toContain('-- ENCOUNTER ANALYSIS --');
+    expect(text).toContain('── ENCOUNTER ANALYSIS ──');
     expect(text).toContain('Encounter: Goblin Ambush (goblin-ambush)');
     expect(text).toContain('Encounter: Bandit Showdown (bandit-showdown)');
     expect(text).toContain('All participants have the same role: skirmisher');
 
     // 5. ENCOUNTER DETAIL — buildEncounterDetail -> formatEncounterDetailForDirector
-    expect(text).toContain('-- ENCOUNTER DETAIL --');
+    expect(text).toContain('── ENCOUNTER DETAIL ──');
     expect(text).toContain('District: The Wilds');
 
     // 6. BOSSES — getEncounterBosses -> formatBossProfileForDirector
-    expect(text).toContain('-- BOSSES --');
+    expect(text).toContain('── BOSSES ──');
     expect(text).toContain('Boss: Bandit King (bandit-king)');
     expect(text).toContain('Standard boss encounter');
     expect(text).toContain('Current HP: 100%');
@@ -392,7 +409,7 @@ describe('runAuditContent', () => {
     const out = capture();
     const code = runAuditContent([file], { log: out.log, error: out.log });
     expect(code).toBe(0);
-    expect(out.text()).not.toContain('-- BOSSES --');
+    expect(out.text()).not.toContain('── BOSSES ──');
   });
 
   it('gates REGIONS off when no districts are supplied, even with real encounters', () => {
@@ -401,7 +418,7 @@ describe('runAuditContent', () => {
     const out = capture();
     const code = runAuditContent([file], { log: out.log, error: out.log });
     expect(code).toBe(0);
-    expect(out.text()).not.toContain('-- REGIONS --');
+    expect(out.text()).not.toContain('── REGIONS ──');
   });
 
   it('buildContentAuditReport is a pure function of its input (deterministic, byte-identical on repeat calls)', () => {
@@ -436,6 +453,34 @@ describe('runAuditContent', () => {
     }
     if (encountersResult && !encountersResult.ok) {
       expect(encountersResult.errors.some((e) => e.path === 'encounters[0]')).toBe(true);
+    }
+  });
+
+  it('F-6989171d: rejects non-array district.zoneIds and missing ids on districts, encounters, and bossDefinitions', () => {
+    const badZoneIds = writeFile('bad-zone-ids.json', {
+      entities: [{ id: 'p', tags: ['player'] }],
+      districts: [{ id: 'd1', zoneIds: 'abc' }],
+    });
+    const r1 = loadAuditContentFile(badZoneIds);
+    expect(r1.ok).toBe(false);
+    if (!r1.ok) {
+      expect(r1.errors.some((e) => e.path === 'districts[0].zoneIds')).toBe(true);
+    }
+
+    const badIds = writeFile('bad-ids.json', {
+      entities: [{ id: 'p', tags: ['player'] }],
+      districts: [{ id: '  ', zoneIds: [123] }],
+      encounters: [{ id: '', participants: [] }],
+      bossDefinitions: [{ entityId: '   ', phases: [] }],
+    });
+    const r2 = loadAuditContentFile(badIds);
+    expect(r2.ok).toBe(false);
+    if (!r2.ok) {
+      const paths = r2.errors.map((e) => e.path);
+      expect(paths).toContain('districts[0].id');
+      expect(paths).toContain('districts[0].zoneIds');
+      expect(paths).toContain('encounters[0].id');
+      expect(paths).toContain('bossDefinitions[0].entityId');
     }
   });
 });

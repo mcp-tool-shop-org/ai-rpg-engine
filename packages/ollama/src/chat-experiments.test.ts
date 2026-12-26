@@ -7,14 +7,18 @@ import {
   MAX_RETAINED_CURVE_VALUES,
   extractScenarioMetrics,
   runExperiment,
+  runExperimentAsync,
   computeAggregate,
   detectVarianceFindings,
   compareExperiments,
   generateSweepValues,
+  parseAndValidateSweepArgs,
   runParameterSweep,
+  runParameterSweepAsync,
   generateExperimentPlan,
   isTunableParam,
   getTunableParams,
+  formatProvenanceLine,
   formatExperimentSummary,
   formatExperimentComparison,
   formatParameterSweepResult,
@@ -28,10 +32,14 @@ import type {
   AggregateMetrics,
   VarianceFinding,
   ExperimentComparison,
+  ExperimentProvenance,
   ParameterSweepSpec,
   ParameterSweepResult,
   ExperimentPlan,
   ReplayProducer,
+  AsyncReplayProducer,
+  ExperimentProgress,
+  SweepProgress,
 } from './chat-experiments.js';
 import type { ScenarioMetrics } from './chat-balance-analyzer.js';
 import { extractMetrics, MAX_REPLAY_TICKS, MAX_METRIC_NAMES } from './chat-balance-analyzer.js';
@@ -1246,6 +1254,59 @@ describe('Formatting', () => {
       const text = formatParameterSweepResult(result);
       expect(text).toContain('Recommended');
     });
+
+    it('emits Source line and synthetic-fallback WARNING when points use synthetic provenance (F-b84c38fe)', () => {
+      const synthProv: ExperimentProvenance = {
+        source: 'synthetic',
+        provenance: 'synthetic',
+        syntheticFallback: true,
+        packSource: 'none',
+        sources: ['synthetic'],
+      };
+      const result: ParameterSweepResult = {
+        param: 'rumorClarity',
+        points: [
+          { value: 0.4, summary: makeSummary({ provenance: synthProv }) },
+          { value: 0.6, summary: makeSummary({ provenance: synthProv }) },
+        ],
+        recommendation: 'Inspect results',
+      };
+      const text = formatParameterSweepResult(result);
+      expect(text).toContain('Source: synthetic (synthetic fallback)');
+      expect(text).toContain('WARNING: Synthetic fallback ticks were used');
+      expect(text).not.toContain('[synthetic (synthetic fallback)]');
+    });
+
+    it('marks per-point provenance when sweep points have mixed provenance (F-b84c38fe)', () => {
+      const simProv: ExperimentProvenance = {
+        source: 'simulation',
+        provenance: 'simulation',
+        simulationMode: 'full-round',
+        packId: 'flag-pack',
+        syntheticFallback: false,
+        sources: ['simulation'],
+      };
+      const synthProv: ExperimentProvenance = {
+        source: 'synthetic',
+        provenance: 'synthetic',
+        syntheticFallback: true,
+        packSource: 'none',
+        sources: ['synthetic'],
+      };
+      const result: ParameterSweepResult = {
+        param: 'rumorClarity',
+        points: [
+          { value: 0.4, summary: makeSummary({ provenance: simProv }) },
+          { value: 0.6, summary: makeSummary({ provenance: synthProv }) },
+        ],
+        recommendation: 'Mixed run',
+      };
+      const text = formatParameterSweepResult(result);
+      expect(text).toContain('Source: simulation (full-round, pack: flag-pack); synthetic (synthetic fallback)');
+      expect(text).toContain('WARNING: Synthetic fallback ticks were used');
+      expect(text).toContain('[simulation (full-round, pack: flag-pack)]');
+      expect(text).toContain('[synthetic (synthetic fallback)]');
+    });
   });
 
   describe('formatExperimentPlan', () => {
@@ -1377,5 +1438,209 @@ describe('Edge cases', () => {
     const seeds = deriveSeeds(spec);
     seeds.push(99);
     expect(deriveSeeds(spec)).toEqual([1, 2, 3]);
+  });
+});
+
+// ============================================================
+// Wave 20 — Provenance tagging (F-555e8bd1)
+// ============================================================
+
+describe('Provenance tagging and mismatch warnings (F-555e8bd1)', () => {
+  function envelopeProducer(
+    source: 'simulation' | 'advance-round' | 'synthetic',
+    packId?: string,
+  ): ReplayProducer {
+    return (seed, _overrides, tickLimit) => JSON.stringify({
+      ticks: Array.from({ length: tickLimit ?? 5 }, (_, t) => ({
+        tick: t,
+        metrics: { alertPressure: 0.2 + t * 0.1, hostility: 0.1 + (seed % 3) * 0.1 },
+        encounterActive: t === 2,
+      })),
+      metadata: {
+        source,
+        provenance: source,
+        simulationMode: source === 'simulation' ? 'full-round' : 'advance-round',
+        packSource: packId ? 'in-memory' : 'none',
+        ...(packId ? { packId } : {}),
+        seed,
+        tickLimit: tickLimit ?? 5,
+        syntheticFallback: source === 'synthetic',
+      },
+    });
+  }
+
+  it('records aggregated provenance on ExperimentSummary and formats Source line', () => {
+    const summary = runExperiment(makeSpec({ runs: 3 }), envelopeProducer('simulation', 'chapel-pack'));
+    expect(summary.provenance).toBeDefined();
+    expect(summary.provenance?.source).toBe('simulation');
+    expect(summary.provenance?.packId).toBe('chapel-pack');
+    expect(summary.provenance?.syntheticFallback).toBe(false);
+
+    const formatted = formatExperimentSummary(summary);
+    expect(formatted).toContain('Source: simulation (full-round, pack: chapel-pack)');
+    expect(formatted).not.toContain('WARNING: Synthetic');
+  });
+
+  it('renders a clear WARNING banner when synthetic fallback was used', () => {
+    const summary = runExperiment(makeSpec({ runs: 2 }), envelopeProducer('synthetic'));
+    expect(summary.provenance?.source).toBe('synthetic');
+    expect(summary.provenance?.syntheticFallback).toBe(true);
+    expect(formatProvenanceLine(summary.provenance!)).toContain('synthetic');
+
+    const formatted = formatExperimentSummary(summary);
+    expect(formatted).toContain('Source: synthetic');
+    expect(formatted).toContain('WARNING: Synthetic fallback ticks were used');
+  });
+
+  it('emits structured warnings in compareExperiments() when provenance sources differ', () => {
+    const simSummary = runExperiment(makeSpec({ runs: 3, id: 'sim' }), envelopeProducer('simulation', 'pack-a'));
+    const synthSummary = runExperiment(makeSpec({ runs: 3, id: 'synth' }), envelopeProducer('synthetic', 'pack-a'));
+
+    const comparison = compareExperiments(simSummary, synthSummary);
+    expect(comparison.warnings).toBeDefined();
+    expect(comparison.warnings!.some((w) => w.includes('Provenance mismatch'))).toBe(true);
+
+    const formatted = formatExperimentComparison(comparison);
+    expect(formatted).toContain('Warnings:');
+    expect(formatted).toContain('Provenance mismatch');
+  });
+
+  it('emits no provenance mismatch warning when comparing identical provenance sources', () => {
+    const a = runExperiment(makeSpec({ runs: 2, id: 'a' }), envelopeProducer('simulation', 'pack-a'));
+    const b = runExperiment(makeSpec({ runs: 2, id: 'b' }), envelopeProducer('simulation', 'pack-a'));
+    const comparison = compareExperiments(a, b);
+    expect(comparison.warnings).toEqual([]);
+  });
+});
+
+// ============================================================
+// Wave 20 — Shared sweep arg validation (F-d3a8b565)
+// ============================================================
+
+describe('parseAndValidateSweepArgs (F-d3a8b565)', () => {
+  it('validates valid sweep args and computes values via generateSweepValues', () => {
+    const res = parseAndValidateSweepArgs({
+      param: 'rumorClarity',
+      from: '0.4',
+      to: '0.8',
+      step: '0.2',
+      runs: '3',
+    });
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.values).toEqual([0.4, 0.6, 0.8]);
+      expect(res.effectiveValues).toEqual([0.4, 0.6, 0.8]);
+      expect(res.totalRuns).toBe(9);
+      expect(res.truncated).toBe(false);
+    }
+  });
+
+  it('rejects NaN bounds, step <= 0, to < from, non-tunable param, and invalid runs', () => {
+    expect(parseAndValidateSweepArgs({ param: 'rumorClarity', from: 'abc', to: '0.8', step: '0.1' }).ok).toBe(false);
+    expect(parseAndValidateSweepArgs({ param: 'rumorClarity', from: '0.4', to: '0.8', step: '0' }).ok).toBe(false);
+    expect(parseAndValidateSweepArgs({ param: 'rumorClarity', from: '0.4', to: '0.8', step: '-0.1' }).ok).toBe(false);
+    expect(parseAndValidateSweepArgs({ param: 'rumorClarity', from: '0.8', to: '0.4', step: '0.1' }).ok).toBe(false);
+    expect(parseAndValidateSweepArgs({ param: 'notAParam', from: '0.4', to: '0.8', step: '0.1' }).ok).toBe(false);
+    expect(parseAndValidateSweepArgs({ param: 'rumorClarity', from: '0.4', to: '0.8', step: '0.1', runs: '0' }).ok).toBe(false);
+  });
+
+  it('caps effectiveValues so effectiveValues.length * runs <= MAX_EXPERIMENT_RUNS', () => {
+    const res = parseAndValidateSweepArgs({
+      param: 'rumorClarity',
+      from: '0',
+      to: '1',
+      step: '1e-8',
+      runs: '10',
+    });
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.values).toHaveLength(MAX_EXPERIMENT_RUNS);
+      expect(res.effectiveValues.length * res.runs).toBeLessThanOrEqual(MAX_EXPERIMENT_RUNS);
+      expect(res.truncated).toBe(true);
+    }
+  });
+});
+
+// ============================================================
+// Wave 20 — Async abortable runners (F-97169104)
+// ============================================================
+
+describe('runExperimentAsync & runParameterSweepAsync (F-97169104)', () => {
+  it('runExperimentAsync matches runExperiment with both sync and async producers and reports progress', async () => {
+    const syncProd = makeReplayProducer();
+    const asyncProd: AsyncReplayProducer = async (seed, overrides, tickLimit) => {
+      await Promise.resolve();
+      return syncProd(seed, overrides, tickLimit);
+    };
+    const spec = makeSpec({ runs: 4, seedStart: 10 });
+    const syncSummary = runExperiment(spec, syncProd);
+
+    const progress: ExperimentProgress[] = [];
+    const asyncSummary = await runExperimentAsync(spec, asyncProd, {
+      onProgress: (p) => progress.push(p),
+    });
+
+    expect(asyncSummary.completedRuns).toBe(syncSummary.completedRuns);
+    expect(asyncSummary.aggregate.means).toEqual(syncSummary.aggregate.means);
+    expect(progress).toHaveLength(4);
+    expect(progress[0]).toMatchObject({ completed: 1, total: 4, seed: 10, runIndex: 0, failed: false });
+    expect(progress[3]).toMatchObject({ completed: 4, total: 4, seed: 13, runIndex: 3, failed: false });
+  });
+
+  it('runExperimentAsync aborts cleanly when signal is already aborted or aborted mid-batch', async () => {
+    const preAborted = new AbortController();
+    preAborted.abort();
+    await expect(
+      runExperimentAsync(makeSpec({ runs: 3 }), makeReplayProducer(), { signal: preAborted.signal }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+
+    const midController = new AbortController();
+    let executed = 0;
+    const asyncProd: AsyncReplayProducer = async (seed, overrides, tickLimit) => {
+      executed++;
+      if (executed === 2) midController.abort();
+      return makeReplayProducer()(seed, overrides, tickLimit);
+    };
+
+    await expect(
+      runExperimentAsync(makeSpec({ runs: 5 }), asyncProd, { signal: midController.signal }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(executed).toBe(2);
+  });
+
+  it('runParameterSweepAsync executes async sweeps with progress and respects AbortSignal', async () => {
+    const progress: SweepProgress[] = [];
+    const asyncProd: AsyncReplayProducer = async (seed, overrides, tickLimit) =>
+      makeReplayProducer()(seed, overrides, tickLimit);
+
+    const result = await runParameterSweepAsync(
+      {
+        param: 'rumorClarity',
+        values: [0.4, 0.6, 0.8],
+        baseExperiment: makeSpec({ runs: 2 }),
+      },
+      asyncProd,
+      { onProgress: (p) => progress.push(p) },
+    );
+
+    expect(result.points).toHaveLength(3);
+    expect(result.recommendation).toContain('rumorClarity');
+    expect(progress).toHaveLength(6);
+    expect(progress[5]).toMatchObject({
+      pointIndex: 2,
+      totalPoints: 3,
+      overallCompleted: 6,
+      overallTotal: 6,
+    });
+
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      runParameterSweepAsync(
+        { param: 'alertGain', values: [0.3, 0.5], baseExperiment: makeSpec({ runs: 2 }) },
+        asyncProd,
+        { signal: controller.signal },
+      ),
+    ).rejects.toMatchObject({ name: 'AbortError' });
   });
 });

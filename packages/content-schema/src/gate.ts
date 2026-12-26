@@ -19,9 +19,10 @@
 // arrived, and what to do about it. A gate that warns is a gate that is ignored.
 
 import { sha256Hex } from '@ai-rpg-engine/core';
-import type { ContentPack } from './refs.js';
+import { checkEdgeGateSelfLocks, type ContentPack, type EdgeGateReachabilityOptions } from './refs.js';
 import type { ValidationError } from './validate.js';
 import { satisfiesRange, isBareVersion, parseVersion, SemVerError } from './semver-range.js';
+import { sanitizeDiagnosticText } from './diagnostic.js';
 
 /**
  * A range suggestion for a pack that declares none: from the running engine's
@@ -104,6 +105,8 @@ export const ALLOWED_PACK_KEYS = [
   // to SIM_AFFECTING_KEYS (world-forge hasher pin, same as ruleProfiles /
   // entityAi / meta / manifest).
   'factions',
+  // F-5e49ed45: optional non-sim-affecting exporter/authoring debug metadata.
+  '_debug',
   // ── C4: KNOWN, EVALUATED, DELIBERATELY NOT CARRIED ────────────────────────
   //
   // ⚠ These 16 keys are here because the gate could not tell "a key nobody has ever
@@ -182,14 +185,31 @@ export const SIM_AFFECTING_KEYS = [
   'encounterAnchors',
   // C3/P3 — a hazard changes what the simulation computes, so it is in the hash.
   'hazardDefinitions',
-  // items / itemPlacements / entityAi are sim-affecting at intake (F-4ed3d82e /
-  // F-035ac806) but must not join this list until world-forge's hasher copy
-  // ships the same keys — c1-gate.test.ts CROSS-REPO pin.
+  // items / itemPlacements / entityAi / ruleProfiles / factions are covered by
+  // SIM_AFFECTING_KEYS_V2 (`sha256-v2:...`) below so v1 `sha256:...` manifests
+  // remain byte-identical with world-forge's cross-repo pin.
+] as const;
+
+/**
+ * Versioned v2 sim-affecting key set (F-d5714a12). Extends v1
+ * {@link SIM_AFFECTING_KEYS} with `items`, `itemPlacements`, `entityAi`,
+ * `ruleProfiles`, and `factions` so post-export tampering with item catalogs,
+ * granted items, AI overlays, combat stat mappings, or faction reputations
+ * invalidates `sha256-v2:...` manifests.
+ */
+export const SIM_AFFECTING_KEYS_V2 = [
+  ...SIM_AFFECTING_KEYS,
+  'connections',
+  'items',
+  'itemPlacements',
+  'entityAi',
+  'ruleProfiles',
+  'factions',
 ] as const;
 
 // --- Report shapes --------------------------------------------------------
 
-export type GateCheckId = 'engine-version' | 'module-ids' | 'content-hash' | 'key-allowlist';
+export type GateCheckId = 'engine-version' | 'module-ids' | 'content-hash' | 'key-allowlist' | 'reachability';
 
 /** One check's outcome, in diff shape: expected vs actual vs what to do. */
 export type GateCheckResult = {
@@ -242,42 +262,101 @@ export type GateContext = {
   registeredModuleIds?: readonly string[];
   /** The manifest the pack claims. Omit when the caller has no manifest to check. */
   manifest?: { engineVersion?: unknown; modules?: unknown; contentHash?: unknown };
+  /**
+   * Optional zone reachability & edge-gate self-lock check (F-d45a9c2a).
+   * Omitted by default so existing four-check gate callers stay unchanged;
+   * pass `{ closedAuthority: true }` to refuse provably closed self-locks.
+   */
+  reachability?: EdgeGateReachabilityOptions;
 };
 
 // --- Canonical hashing ----------------------------------------------------
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+function describeGateValue(v: unknown): string {
+  if (v === null) return 'null';
+  if (Array.isArray(v)) return 'array';
+  return typeof v;
+}
+
+const CONTENT_HASH_RE = /^sha256(-v2)?:[a-f0-9]{64}$/;
+
+/** Closest allowlisted top-level ContentPack key by Levenshtein distance (F-d093d84b). */
+function suggestPackKey(unknown: string): string | undefined {
+  const lower = unknown.toLowerCase();
+  let best: string | undefined;
+  let bestScore = Infinity;
+  for (const candidate of ALLOWED_PACK_KEYS) {
+    const d = editDistance(lower, candidate.toLowerCase());
+    if (d < bestScore) {
+      bestScore = d;
+      best = candidate;
+    }
+  }
+  const threshold = Math.max(2, Math.ceil(unknown.length / 3));
+  return bestScore <= threshold ? best : undefined;
+}
 
 /**
  * Deterministic JSON: object keys sorted at every depth, array order preserved.
  *
  * Array order is content, not formatting — reordering zones can change which
  * zone a fallback picks — so it is inside the hash on purpose.
+ * Throws on circular references (F-50cbc1e4) while still allowing shared DAG
+ * references.
  */
-export function canonicalize(value: unknown): string {
+export function canonicalize(value: unknown, seen: Set<object> = new Set()): string {
   if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
-  if (Array.isArray(value)) return `[${value.map(canonicalize).join(',')}]`;
-  const obj = value as Record<string, unknown>;
-  // ⚠ `undefined`-valued keys are SKIPPED, matching JSON.stringify. Without this
-  // the hash is useless for the only job it has: an in-memory `{ label:
-  // undefined }` hashed as `{"label":null}`, while the same object written to
-  // disk and read back hashed as `{}` — so the exporter's hash could never match
-  // the loader's. Found by the cross-repo equivalence test, which is the reason
-  // that test exists.
-  const keys = Object.keys(obj).filter((k) => obj[k] !== undefined).sort();
-  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalize(obj[k])}`).join(',')}}`;
+  if (seen.has(value)) {
+    throw new Error('canonicalize: circular reference detected');
+  }
+  seen.add(value);
+  try {
+    if (Array.isArray(value)) {
+      return `[${value.map((item) => canonicalize(item, seen)).join(',')}]`;
+    }
+    const obj = value as Record<string, unknown>;
+    // ⚠ `undefined`-valued keys are SKIPPED, matching JSON.stringify. Without this
+    // the hash is useless for the only job it has: an in-memory `{ label:
+    // undefined }` hashed as `{"label":null}`, while the same object written to
+    // disk and read back hashed as `{}` — so the exporter's hash could never match
+    // the loader's. Found by the cross-repo equivalence test, which is the reason
+    // that test exists.
+    const keys = Object.keys(obj).filter((k) => obj[k] !== undefined).sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalize(obj[k], seen)}`).join(',')}}`;
+  } finally {
+    seen.delete(value);
+  }
+}
+
+function hashSubset(pack: ContentPack, keys: readonly string[], prefix: string): string {
+  const raw = pack as unknown as Record<string, unknown>;
+  const subset: Record<string, unknown> = {};
+  for (const key of keys) {
+    if (Object.hasOwn(raw, key) && raw[key] !== undefined) subset[key] = raw[key];
+  }
+  return `${prefix}:${sha256Hex(canonicalize(subset))}`;
 }
 
 /**
- * SHA-256 over the pack's sim-affecting subset. Absent keys are omitted (not
- * hashed as `undefined`), so adding an empty `quests: []` does change the hash —
- * an empty declaration is a claim, and the gate treats it as one.
+ * SHA-256 over the pack's v1 sim-affecting subset (`sha256:<hex>`). Absent keys
+ * are omitted (not hashed as `undefined`), so adding an empty `quests: []` does
+ * change the hash — an empty declaration is a claim, and the gate treats it as one.
  */
 export function computeContentHash(pack: ContentPack): string {
-  const raw = pack as unknown as Record<string, unknown>;
-  const subset: Record<string, unknown> = {};
-  for (const key of SIM_AFFECTING_KEYS) {
-    if (raw[key] !== undefined) subset[key] = raw[key];
-  }
-  return `sha256:${sha256Hex(canonicalize(subset))}`;
+  return hashSubset(pack, SIM_AFFECTING_KEYS, 'sha256');
+}
+
+/**
+ * SHA-256 over the pack's v2 sim-affecting subset (`sha256-v2:<hex>`), covering
+ * {@link SIM_AFFECTING_KEYS_V2} (includes `items`, `itemPlacements`, `entityAi`,
+ * `ruleProfiles`, and `factions`; F-d5714a12).
+ */
+export function computeContentHashV2(pack: ContentPack): string {
+  return hashSubset(pack, SIM_AFFECTING_KEYS_V2, 'sha256-v2');
 }
 
 // --- Suggestion (a courtesy, never a fallback) ----------------------------
@@ -332,24 +411,61 @@ function editDistance(a: string, b: string): number {
 // --- The four checks ------------------------------------------------------
 
 function checkKeyAllowlist(pack: ContentPack): GateCheckResult {
+  if (!isPlainObject(pack)) {
+    return {
+      check: 'key-allowlist',
+      ok: false,
+      expected: 'a plain ContentPack object',
+      actual: pack === null ? 'null' : Array.isArray(pack) ? 'array' : typeof pack,
+      message: 'Content pack must be a plain object.',
+      hint: 'Pass a ContentPack object such as { zones: [...], entities: [...] }.',
+    };
+  }
   const raw = pack as unknown as Record<string, unknown>;
-  const unknown = Object.keys(raw).filter((k) => !(ALLOWED_PACK_KEYS as readonly string[]).includes(k));
-  if (unknown.length === 0) return { check: 'key-allowlist', ok: true };
+  const rawUnknown = Object.keys(raw).filter(
+    (k) => !(ALLOWED_PACK_KEYS as readonly string[]).includes(k),
+  );
+  if (rawUnknown.length === 0) return { check: 'key-allowlist', ok: true };
+  const formattedUnknown = rawUnknown.map((k) => {
+    const safeKey = sanitizeDiagnosticText(k);
+    const suggestion = suggestPackKey(k);
+    return suggestion ? `${safeKey} (did you mean "${suggestion}"?)` : safeKey;
+  });
   return {
     check: 'key-allowlist',
     ok: false,
     expected: `only these top-level keys: ${ALLOWED_PACK_KEYS.join(', ')}`,
-    actual: `unknown key${unknown.length > 1 ? 's' : ''}: ${unknown.join(', ')}`,
-    message: `Content pack carries ${unknown.length} key${unknown.length > 1 ? 's' : ''} the engine does not declare.`,
+    actual: `unknown key${rawUnknown.length > 1 ? 's' : ''}: ${formattedUnknown.join(', ')}`,
+    message: `Content pack carries ${rawUnknown.length} key${rawUnknown.length > 1 ? 's' : ''} the engine does not declare.`,
     hint:
-      'Remove the key, or add it to the engine\'s ContentPack type AND to ALLOWED_PACK_KEYS. ' +
+      'Remove the key, fix the typo, or add it to the engine\'s ContentPack type AND to ALLOWED_PACK_KEYS. ' +
       'Silently preserving unknown keys is what made a typo indistinguishable from real content (C0 REPORT §3.1).',
   };
 }
 
 function checkEngineVersion(ctx: GateContext): GateCheckResult {
+  if (!isPlainObject(ctx)) {
+    return {
+      check: 'engine-version',
+      ok: false,
+      expected: 'a plain GateContext object',
+      actual: describeGateValue(ctx),
+      message: 'GateContext must be a plain object.',
+      hint: 'Pass { engineVersion: "4.1.1", manifest?, registeredModuleIds? }.',
+    };
+  }
   if (ctx.manifest === undefined) {
     return { check: 'engine-version', ok: true, skipped: 'no manifest supplied to check against' };
+  }
+  if (!isPlainObject(ctx.manifest)) {
+    return {
+      check: 'engine-version',
+      ok: false,
+      expected: 'a plain manifest object (or undefined)',
+      actual: describeGateValue(ctx.manifest),
+      message: 'ctx.manifest must be a plain object when provided.',
+      hint: 'Pass a manifest object such as { engineVersion: ">=4.0.0 <5.0.0", modules: [] }, or omit manifest.',
+    };
   }
   const claimed = ctx.manifest.engineVersion;
   if (claimed === undefined) {
@@ -373,14 +489,15 @@ function checkEngineVersion(ctx: GateContext): GateCheckResult {
     };
   }
 
+  const safeClaimed = sanitizeDiagnosticText(claimed);
   try {
     if (satisfiesRange(ctx.engineVersion, claimed)) return { check: 'engine-version', ok: true };
     return {
       check: 'engine-version',
       ok: false,
       expected: `a range satisfied by engine ${ctx.engineVersion}`,
-      actual: `engineVersion: "${claimed}"`,
-      message: `This pack targets "${claimed}"; the running engine is ${ctx.engineVersion}.`,
+      actual: `engineVersion: "${safeClaimed}"`,
+      message: `This pack targets "${safeClaimed}"; the running engine is ${ctx.engineVersion}.`,
       hint:
         `Re-export the pack against ${ctx.engineVersion}, or widen the range if it is genuinely compatible. ` +
         'A version claim nothing checks is how eight minor releases of drift went unnoticed (C0 REPORT §5).',
@@ -391,16 +508,36 @@ function checkEngineVersion(ctx: GateContext): GateCheckResult {
       check: 'engine-version',
       ok: false,
       expected: 'a parseable semver range',
-      actual: `engineVersion: "${claimed}"`,
-      message: e.message,
+      actual: `engineVersion: "${safeClaimed}"`,
+      message: sanitizeDiagnosticText(e.message, 512),
       hint: e.hint,
     };
   }
 }
 
 function checkModuleIds(ctx: GateContext): GateCheckResult {
+  if (!isPlainObject(ctx)) {
+    return {
+      check: 'module-ids',
+      ok: false,
+      expected: 'a plain GateContext object',
+      actual: describeGateValue(ctx),
+      message: 'GateContext must be a plain object.',
+      hint: 'Pass { engineVersion: "4.1.1", manifest?, registeredModuleIds? }.',
+    };
+  }
   if (ctx.manifest === undefined) {
     return { check: 'module-ids', ok: true, skipped: 'no manifest supplied to check against' };
+  }
+  if (!isPlainObject(ctx.manifest)) {
+    return {
+      check: 'module-ids',
+      ok: false,
+      expected: 'a plain manifest object (or undefined)',
+      actual: describeGateValue(ctx.manifest),
+      message: 'ctx.manifest must be a plain object when provided.',
+      hint: 'Pass a manifest object such as { engineVersion: ">=4.0.0 <5.0.0", modules: [] }, or omit manifest.',
+    };
   }
   if (ctx.registeredModuleIds === undefined) {
     // The check resolves against a BOOTED engine's ModuleManager. Without one
@@ -440,7 +577,8 @@ function checkModuleIds(ctx: GateContext): GateCheckResult {
 
   const lines = unresolved.map((id) => {
     const s = suggestModuleId(id, registered);
-    return s ? `  ${id}  — did you mean "${s}"?` : `  ${id}`;
+    const safeId = sanitizeDiagnosticText(id);
+    return s ? `${safeId}  — did you mean "${s}"?` : safeId;
   });
   return {
     check: 'module-ids',
@@ -455,8 +593,28 @@ function checkModuleIds(ctx: GateContext): GateCheckResult {
 }
 
 function checkContentHash(pack: ContentPack, ctx: GateContext): GateCheckResult {
+  if (!isPlainObject(ctx)) {
+    return {
+      check: 'content-hash',
+      ok: false,
+      expected: 'a plain GateContext object',
+      actual: describeGateValue(ctx),
+      message: 'GateContext must be a plain object.',
+      hint: 'Pass { engineVersion: "4.1.1", manifest?, registeredModuleIds? }.',
+    };
+  }
   if (ctx.manifest === undefined) {
     return { check: 'content-hash', ok: true, skipped: 'no manifest supplied to check against' };
+  }
+  if (!isPlainObject(ctx.manifest)) {
+    return {
+      check: 'content-hash',
+      ok: false,
+      expected: 'a plain manifest object (or undefined)',
+      actual: describeGateValue(ctx.manifest),
+      message: 'ctx.manifest must be a plain object when provided.',
+      hint: 'Pass a manifest object such as { engineVersion: ">=4.0.0 <5.0.0", contentHash: "sha256:..." }, or omit manifest.',
+    };
   }
   const claimed = ctx.manifest.contentHash;
   if (claimed === undefined) {
@@ -468,22 +626,58 @@ function checkContentHash(pack: ContentPack, ctx: GateContext): GateCheckResult 
     return {
       check: 'content-hash',
       ok: false,
-      expected: 'a "sha256:..." string',
+      expected: 'a "sha256:..." or "sha256-v2:..." string',
       actual: typeof claimed,
       message: 'manifest.contentHash must be a string.',
       hint: 'Let the exporter compute it; do not hand-write this field.',
     };
   }
-  const actual = computeContentHash(pack);
+  const safeClaimed = sanitizeDiagnosticText(claimed, 128);
+  if (!CONTENT_HASH_RE.test(claimed)) {
+    return {
+      check: 'content-hash',
+      ok: false,
+      expected: 'a "sha256:<64-char lowercase hex>" or "sha256-v2:<64-char lowercase hex>" string',
+      actual: `malformed contentHash: "${safeClaimed}"`,
+      message: 'manifest.contentHash has an invalid format — expected prefix "sha256:" or "sha256-v2:" followed by 64 lowercase hex characters.',
+      hint: 'Let computeContentHash() / computeContentHashV2() (or the exporter) compute this field; accepted prefixes are "sha256:" and "sha256-v2:".',
+    };
+  }
+  if (!isPlainObject(pack)) {
+    return {
+      check: 'content-hash',
+      ok: false,
+      expected: safeClaimed,
+      actual: pack === null ? 'null' : Array.isArray(pack) ? 'array' : typeof pack,
+      message: 'Content hash cannot be computed — content pack is not a plain object.',
+      hint: 'Pass a plain ContentPack object.',
+    };
+  }
+  const isV2 = claimed.startsWith('sha256-v2:');
+  let actual: string;
+  try {
+    actual = isV2 ? computeContentHashV2(pack) : computeContentHash(pack);
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    return {
+      check: 'content-hash',
+      ok: false,
+      expected: safeClaimed,
+      actual: `hash error: ${sanitizeDiagnosticText(reason)}`,
+      message: 'Content hash could not be computed.',
+      hint: 'Ensure the content pack is a finite, acyclic JSON-compatible object.',
+    };
+  }
   if (actual === claimed) return { check: 'content-hash', ok: true };
+  const coveredKeys = isV2 ? SIM_AFFECTING_KEYS_V2 : SIM_AFFECTING_KEYS;
   return {
     check: 'content-hash',
     ok: false,
-    expected: claimed,
+    expected: safeClaimed,
     actual,
     message: 'Content hash mismatch — the pack does not match the hash its manifest records.',
     hint:
-      `The hash covers ${SIM_AFFECTING_KEYS.join(', ')}. Either the content was edited after export, or the ` +
+      `The hash covers ${coveredKeys.join(', ')}. Either the content was edited after export, or the ` +
       'manifest is stale. Re-export rather than updating the hash by hand.',
   };
 }
@@ -517,17 +711,34 @@ export function runLoadGate(pack: ContentPack, ctx: GateContext): GateResult {
 
   // A bare version is accepted as an exact-match range and CALLED OUT. C0's skew
   // hid behind exactly this: `engineVersion: '2.0.0'` that nothing read.
-  const claimedVersion = ctx.manifest?.engineVersion;
+  const claimedVersion = isPlainObject(ctx) && isPlainObject(ctx.manifest) ? ctx.manifest.engineVersion : undefined;
   if (typeof claimedVersion === 'string' && isBareVersion(claimedVersion)) {
     advisories.push({
       path: 'gate.engine-version',
       message:
-        `engineVersion "${claimedVersion}" is a bare version, treated as an exact match. ` +
+        `engineVersion "${sanitizeDiagnosticText(claimedVersion)}" is a bare version, treated as an exact match. ` +
         'Prefer an explicit range (">=4.0.0 <5.0.0") so compatibility is a claim the gate can check.',
     });
   }
 
   const ok = checks.every((c) => c.ok);
+  if (isPlainObject(ctx) && ctx.reachability !== undefined) {
+    const reach = checkEdgeGateSelfLocks(pack, ctx.reachability);
+    advisories.push(...reach.advisories);
+    if (!reach.ok) {
+      checks.push({
+        check: 'reachability',
+        ok: false,
+        expected: 'no provably closed edge-gate self-locks',
+        actual: reach.errors.map((e) => e.message).join('\n'),
+        message: `Content pack has ${reach.errors.length} provably closed edge-gate self-lock${reach.errors.length === 1 ? '' : 's'}.`,
+        hint: 'Provide an alternate path, place the key before the gate, or supply initialItems/startingInventory.',
+      });
+      errors.push(...reach.errors);
+      return { ok: false, checks, errors, advisories, report: formatGateReport(checks) };
+    }
+    checks.push({ check: 'reachability', ok: true });
+  }
   return { ok, checks, errors, advisories, report: ok ? '' : formatGateReport(checks) };
 }
 
@@ -540,12 +751,13 @@ export function formatGateReport(checks: readonly GateCheckResult[]): string {
     `Content pack REFUSED — ${failed.length} of ${checks.length} load-gate checks failed.`,
     '',
   ];
+  const indentMultiline = (value: string): string => value.replace(/\n/g, '\n            ');
   for (const c of failed) {
     lines.push(`✗ ${c.check}`);
     if (c.message) lines.push(`  ${c.message}`);
-    if (c.expected !== undefined) lines.push(`  expected: ${c.expected}`);
-    if (c.actual !== undefined) lines.push(`  actual:   ${c.actual}`);
-    if (c.hint) lines.push(`  fix:      ${c.hint}`);
+    if (c.expected !== undefined) lines.push(`  expected: ${indentMultiline(c.expected)}`);
+    if (c.actual !== undefined) lines.push(`  actual:   ${indentMultiline(c.actual)}`);
+    if (c.hint) lines.push(`  fix:      ${indentMultiline(c.hint)}`);
     lines.push('');
   }
   // Verified and unverified are listed SEPARATELY. Printing "✓ passed:

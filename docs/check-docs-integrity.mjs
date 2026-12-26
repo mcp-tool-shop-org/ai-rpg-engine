@@ -73,6 +73,7 @@ const latestTag = (() => {
       cwd: root,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 10_000,
     })
       .split('\n')
       .map((s) => s.trim())
@@ -151,9 +152,9 @@ check('SHIP_GATE references the current package.json version', () => {
   assert.ok(shipGate.includes(VERSION), `SHIP_GATE.md does not mention current version ${VERSION}`);
 });
 check(`SHIP_GATE states the real chapter count (${realChapterCount})`, () => {
-  assert.ok(!/25 chapters/.test(shipGate), 'SHIP_GATE.md still claims "25 chapters"');
+  assert.ok(!/\b25 chapters\b/.test(shipGate), 'SHIP_GATE.md still claims "25 chapters"');
   assert.ok(
-    new RegExp(`${realChapterCount} chapters`).test(shipGate),
+    new RegExp(`\\b${realChapterCount} chapters\\b`).test(shipGate),
     `SHIP_GATE.md should state "${realChapterCount} chapters"`,
   );
 });
@@ -169,11 +170,11 @@ check('SCORECARD is not stuck on the 2026-03-06 snapshot date', () => {
   assert.notEqual(dateLine[1], '2026-03-06', 'SCORECARD still dated 2026-03-06');
 });
 check('SCORECARD does not claim stale "29 chapters"', () => {
-  assert.ok(!/29 chapters/.test(scorecard), 'SCORECARD still claims "29 chapters"');
+  assert.ok(!/\b29 chapters\b/.test(scorecard), 'SCORECARD still claims "29 chapters"');
 });
 check(`SCORECARD states the real chapter count (${realChapterCount})`, () => {
   assert.ok(
-    new RegExp(`${realChapterCount} chapters`).test(scorecard),
+    new RegExp(`\\b${realChapterCount} chapters\\b`).test(scorecard),
     `SCORECARD should state "${realChapterCount} chapters"`,
   );
 });
@@ -218,19 +219,37 @@ check('.gitignore ignores .signalfire/', () => {
 });
 
 // ---------------------------------------------------------------------------
-// HANDBOOK-SYNC — the REVERSE half of DOCS-02. DOCS-02 (above) asserts every
-// canonical chapter is rendered on the site (forward parity). This adds the
-// reverse guard: a chapter on the public site must have a canonical source,
-// so site-only orphans (content with no maintained source of truth) surface
-// instead of drifting silently. `beginners.md` is the one intentional
-// site-only page (a Starlight getting-started with no canonical counterpart).
-// Neither gate checks per-chapter CONTENT divergence — that needs generation,
-// a separate initiative, not a chapter-set parity check.
+// HANDBOOK-SYNC — the REVERSE half of DOCS-02 PLUS normalized-body parity.
+// DOCS-02 (above) asserts every canonical chapter is rendered on the site
+// (forward parity). This adds:
+//   1. reverse parity: every site chapter (except `beginners.md`) has a
+//      canonical source in `docs/handbook/`.
+//   2. normalized-body parity: strips YAML frontmatter, optional leading `# H1`,
+//      CRLF->LF, trailing whitespace, and `.md` relative link suffixes before
+//      comparing bodies so canonical and site chapters cannot silently diverge.
 // ---------------------------------------------------------------------------
-console.log('HANDBOOK-SYNC site mirror -> canonical (reverse parity)');
+console.log('HANDBOOK-SYNC site mirror <-> canonical (parity + normalized body)');
 const SITE_ONLY = new Set(['beginners.md']);
 const chapters = (dir) =>
   new Set(readdirSync(join(root, dir)).filter((f) => f.endsWith('.md')));
+
+function normalizeHandbookBody(raw) {
+  let body = raw.replace(/\r\n/g, '\n');
+  // Strip leading YAML frontmatter block if present.
+  body = body.replace(/^---\n[\s\S]*?\n---\n+/, '');
+  // Strip optional leading `# H1` title line (Starlight renders `title:` from frontmatter).
+  body = body.replace(/^# [^\n]+\n+/, '');
+  // Normalize `.md` extensions on relative markdown links so site routes match canonical files.
+  body = body.replace(/\]\((?!https?:\/\/|mailto:|#)([^)\s#]+?)\.md(#[^)]*)?\)/g, ']($1$2)');
+  // Trim trailing whitespace per line and collapse leading/trailing blank lines.
+  body = body
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+$/, ''))
+    .join('\n')
+    .trim();
+  return body;
+}
+
 check('docs/handbook and site mirror carry the same chapter set', () => {
   const canon = chapters('docs/handbook');
   const site = chapters('site/src/content/docs/handbook');
@@ -245,6 +264,27 @@ check('docs/handbook and site mirror carry the same chapter set', () => {
     missingFromCanon.length,
     0,
     `chapters in the site mirror with no canonical source: ${missingFromCanon.join(', ')}`,
+  );
+});
+
+check('docs/handbook and site mirror match on normalized body text', () => {
+  const canon = chapters('docs/handbook');
+  const site = chapters('site/src/content/docs/handbook');
+  const diverged = [];
+  for (const f of [...canon].sort()) {
+    if (!site.has(f)) continue;
+    const canonBody = normalizeHandbookBody(read(join('docs/handbook', f)));
+    const siteBody = normalizeHandbookBody(read(join('site/src/content/docs/handbook', f)));
+    if (canonBody !== siteBody) {
+      const cLines = canonBody.split('\n').length;
+      const sLines = siteBody.split('\n').length;
+      diverged.push(`${f} (canon ${cLines} lines vs site ${sLines} lines)`);
+    }
+  }
+  assert.equal(
+    diverged.length,
+    0,
+    `normalized body drift between docs/handbook and site mirror:\n    ${diverged.join('\n    ')}`,
   );
 });
 
@@ -290,10 +330,36 @@ const SCRIPTS = [
   ['Thai', /[฀-๿]/],
 ];
 
+/** Strip fenced code blocks (```...``` and ~~~...~~~) before matching inline code spans. */
+const stripFencedCodeBlocks = (markdown) => {
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+  const kept = [];
+  let fenceChar = null;
+  let fenceLen = 0;
+  for (const line of lines) {
+    if (fenceChar === null) {
+      const open = line.match(/^ {0,3}(`{3,}|~{3,})/);
+      if (open) {
+        fenceChar = open[1][0];
+        fenceLen = open[1].length;
+        continue;
+      }
+      kept.push(line);
+    } else {
+      const close = line.match(new RegExp(`^ {0,3}${fenceChar}{${fenceLen},}[ \\t]*$`));
+      if (close) {
+        fenceChar = null;
+        fenceLen = 0;
+      }
+    }
+  }
+  return kept.join('\n');
+};
+
 /** Script names appearing anywhere in the inline code spans of a markdown body. */
 const scriptsInCodeSpans = (markdown) => {
   const found = new Set();
-  for (const [, inner] of markdown.matchAll(INLINE_CODE_SPAN)) {
+  for (const [, inner] of stripFencedCodeBlocks(markdown).matchAll(INLINE_CODE_SPAN)) {
     for (const [name, re] of SCRIPTS) if (re.test(inner)) found.add(name);
   }
   return found;
@@ -339,7 +405,7 @@ for (const dir of readmeDirs(i18nRoot)) {
     const lang = entry.match(TRANSLATED_README)?.[1];
     if (!lang) continue;
     i18nFilesScanned++;
-    const body = readFileSync(join(dir, entry), 'utf8');
+    const body = stripFencedCodeBlocks(readFileSync(join(dir, entry), 'utf8'));
     const offenders = [];
     for (const [whole, inner] of body.matchAll(INLINE_CODE_SPAN)) {
       const foreign = SCRIPTS.filter(([name, re]) => re.test(inner) && !allowed.has(name)).map(

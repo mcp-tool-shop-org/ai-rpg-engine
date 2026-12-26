@@ -3,9 +3,9 @@
 import type { Engine, RulesetDefinition } from '@ai-rpg-engine/core';
 import type { PackMetadata } from '@ai-rpg-engine/pack-registry';
 import type { BuildCatalog } from '@ai-rpg-engine/character-creation';
-import type { ProgressionTreeDefinition } from '@ai-rpg-engine/content-schema';
+import { sanitizeDiagnosticText, type ProgressionTreeDefinition, type StatusDefinition } from '@ai-rpg-engine/content-schema';
 import type { ItemCatalog } from '@ai-rpg-engine/equipment';
-import type { StatusDefinition } from '@ai-rpg-engine/content-schema';
+import { parseJsonFlag } from './cli-flags.js';
 
 import * as fantasy from '@ai-rpg-engine/starter-fantasy';
 import * as cyberpunk from '@ai-rpg-engine/starter-cyberpunk';
@@ -82,27 +82,34 @@ export function runPacksCommand(
   const positional = args.filter((a) => !a.startsWith('-'));
   const flags = args.filter((a) => a.startsWith('-'));
   if (positional.length > 0) {
-    error(`Unknown command: packs ${positional[0]}`);
+    error(`Unknown command: packs ${sanitizeDiagnosticText(positional[0])}`);
     error('  Hint: ai-rpg-engine packs [--json] lists installed starter ids and exits.');
     return 1;
   }
+  const jsonFlag = parseJsonFlag(flags);
+  if (!jsonFlag.ok) {
+    error(`"${sanitizeDiagnosticText(jsonFlag.token)}" is not a recognized packs flag.`);
+    error('  Hint: packs accepts --json (array of {id,name,tagline}), --ascii, --plain, and --help.');
+    return 1;
+  }
   const allowed = new Set(['--json', '--help', '-h', '--ascii', '--plain']);
-  const unknown = flags.filter((f) => !allowed.has(f) && !f.startsWith('--json='));
+  const unknown = flags.filter((f) => !allowed.has(f));
   if (unknown.length > 0) {
-    error(`"${unknown[0]}" is not a recognized packs flag.`);
-    error('  Hint: packs accepts --json (array of {id,name,tagline}) and nothing else.');
+    error(`"${sanitizeDiagnosticText(unknown[0])}" is not a recognized packs flag.`);
+    error('  Hint: packs accepts --json (array of {id,name,tagline}), --ascii, --plain, and --help.');
     return 1;
   }
   if (flags.includes('--help') || flags.includes('-h')) {
-    log('Usage: ai-rpg-engine packs [--json]');
+    log('Usage: ai-rpg-engine packs [--json] [--ascii|--plain]');
     log('');
     log('List installed starter ids (id, name, tagline) and exit. No readline.');
-    log('  --json  print an array of {id, name, tagline}');
+    log('  --json            print an array of {id, name, tagline}');
+    log('  --ascii, --plain  emit 7-bit ASCII glyphs (also ASCII_ONLY=1 or TERM=dumb)');
+    log('  --help, -h        show this help');
     return 0;
   }
   const entries = packCatalogEntries();
-  const json = flags.includes('--json') || flags.some((f) => f.startsWith('--json='));
-  if (json) {
+  if (jsonFlag.json) {
     log(JSON.stringify(entries));
   } else {
     log(formatPackCatalog());

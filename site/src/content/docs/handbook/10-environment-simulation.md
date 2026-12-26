@@ -36,7 +36,7 @@ Noise decays over time through the decay system.
 
 Properties can have decay timers that move them toward a baseline value over ticks.
 
-```
+```text
 noise: 5 → decay rate: 1 per tick → baseline: 0
 ```
 
@@ -46,7 +46,7 @@ Decay is processed explicitly through `environment-tick` events, not reactively 
 
 Zones can define hazards that trigger on specific events:
 
-```
+```text
 hazard: unstable-floor
 trigger: world.zone.entered
 condition: stability < 3
@@ -59,7 +59,7 @@ Hazards activate when their conditions are met, producing events that feed back 
 
 Zones can have passive tick effects that apply to qualifying entities each tick:
 
-```
+```text
 zone: healing-spring
 effect: restore 2 hp per tick
 condition: entity is alive
@@ -67,7 +67,7 @@ condition: entity is alive
 
 ## The Feedback Loop
 
-```
+```text
 noise ↑ → AI perception triggers → cognition updates → investigation
 decay ↑ → environment hazards trigger → damage events → more noise
 ```

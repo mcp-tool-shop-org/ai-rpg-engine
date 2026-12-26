@@ -268,4 +268,182 @@ describe('validatePackRubric', () => {
     expect(() => { result = validatePackRubric(good, [good, neighbour]); }).not.toThrow();
     expect(result.checks.find((c) => c.dimension === 'distinct-verbs')?.passed).toBe(true);
   });
+
+  it('F-b2f07f86: checkDistinctFactionTopology guards non-array districts, null elements, and null/empty controllingFaction', () => {
+    const nonArray = makePack('non-array-districts');
+    (nonArray as { districts?: unknown }).districts = 'not-an-array';
+    expect(() => validatePackRubric(nonArray)).not.toThrow();
+    expect(
+      validatePackRubric(nonArray).checks.find((c) => c.dimension === 'distinct-faction-topology')?.passed,
+    ).toBe(false);
+
+    const malformed = makePack('malformed-districts');
+    (malformed as { districts?: unknown }).districts = [
+      null,
+      { id: 'a', controllingFaction: null },
+      { id: 'b', controllingFaction: '' },
+    ];
+    expect(() => validatePackRubric(malformed)).not.toThrow();
+    expect(
+      validatePackRubric(malformed).checks.find((c) => c.dimension === 'distinct-faction-topology')?.passed,
+    ).toBe(false);
+  });
+
+  it('F-8c626575: soft audio check is excluded from hardScore/ok; narrative fantasy deduplicates and avoids + collisions', () => {
+    // 3 hard passes + 1 soft audio pass => score 4, hardScore 3, ok false
+    const threeHard = makePack('three-hard', {
+      verbs: [{ id: 'move', name: 'Move' }], // fail
+      resources: [
+        { id: 'hp', name: 'HP', min: 0, max: 100, default: 50 },
+        { id: 'stamina', name: 'Stamina', min: 0, max: 10, default: 10 }, // passes resource-pressure, fails failure-mode
+      ],
+      genres: ['mystery'], // pass
+      tones: ['noir'], // pass
+      districts: [], // fail
+    });
+    const res = validatePackRubric(threeHard, [threeHard]);
+    expect(res.checks.find((c) => c.dimension === 'distinct-audio-palette')?.soft).toBe(true);
+    expect(res.hardScore).toBe(3);
+    expect(res.ok).toBe(false);
+
+    // Duplicate genres collapse to the same set
+    const a = makePack('a', { genres: ['fantasy'] });
+    const dup = makePack('dup', { genres: ['fantasy', 'fantasy'] });
+    const dupRes = validatePackRubric(dup, [a, dup]);
+    expect(dupRes.checks.find((c) => c.dimension === 'distinct-narrative-fantasy')?.passed).toBe(false);
+
+    // '+' inside a genre string cannot collide with two separate genres
+    const plusOne = makePack('p1', { genres: ['a+b' as any] });
+    const twoSep = makePack('p2', { genres: ['a' as any, 'b' as any] });
+    const sepRes = validatePackRubric(plusOne, [plusOne, twoSep]);
+    expect(sepRes.checks.find((c) => c.dimension === 'distinct-narrative-fantasy')?.passed).toBe(true);
+  });
+
+  it('F-643f9b98: excludes self by reference when meta.id is undefined, rejects empty tones/genres, and flags non-array districts explicitly', () => {
+    const nameless = makePack('tmp', {
+      verbs: [{ id: 'move', name: 'Move' }, { id: 'forage', name: 'Forage' }],
+      resources: [
+        { id: 'hp', name: 'HP', min: 0, max: 100, default: 50 },
+        { id: 'morale', name: 'Morale', min: 0, max: 10, default: 5 },
+      ],
+      genres: ['western'],
+      tones: ['gritty'],
+      districts: [{ id: 'mesa', controllingFaction: 'rangers' }],
+    });
+    delete (nameless.meta as { id?: string }).id;
+    const namelessRes = validatePackRubric(nameless, [nameless]);
+    expect(namelessRes.checks.find((c) => c.dimension === 'distinct-verbs')?.passed).toBe(true);
+    expect(namelessRes.checks.find((c) => c.dimension === 'distinct-presentation-rule')?.passed).toBe(true);
+    expect(namelessRes.checks.find((c) => c.dimension === 'distinct-narrative-fantasy')?.passed).toBe(true);
+
+    // Empty tones and empty genres must FAIL distinctness checks
+    const emptyMeta = makePack('empty-meta', { tones: [], genres: [] });
+    const emptyRes = validatePackRubric(emptyMeta, [emptyMeta]);
+    const toneCheck = emptyRes.checks.find((c) => c.dimension === 'distinct-presentation-rule');
+    const genreCheck = emptyRes.checks.find((c) => c.dimension === 'distinct-narrative-fantasy');
+    expect(toneCheck?.passed).toBe(false);
+    expect(toneCheck?.detail).toContain('No tones declared');
+    expect(genreCheck?.passed).toBe(false);
+    expect(genreCheck?.detail).toContain('No genres declared');
+
+    // Non-array districts reports malformed type explicitly instead of "No district topology declared"
+    const badDistricts = makePack('bad-districts');
+    (badDistricts as { districts?: unknown }).districts = { id: 'not-array' };
+    const distCheck = validatePackRubric(badDistricts, [badDistricts]).checks.find(
+      (c) => c.dimension === 'distinct-faction-topology',
+    );
+    expect(distCheck?.passed).toBe(false);
+    expect(distCheck?.detail).toContain('must be an array');
+  });
+
+  it('F-a584e50e: rubric collision messages name colliding pack IDs (and colliding tones)', () => {
+    const sharedResources = [
+      { id: 'hp', name: 'HP', min: 0, max: 100, default: 50 },
+      { id: 'dread', name: 'Dread', min: 0, max: 10, default: 0 },
+    ];
+    const sharedVerbs = [
+      { id: 'move', name: 'Move' },
+      { id: 'banish', name: 'Banish' },
+    ];
+    const alpha = makePack('pack-alpha', {
+      verbs: sharedVerbs,
+      resources: sharedResources,
+      genres: ['horror', 'mystery'],
+      tones: ['eerie', 'tense'],
+    });
+    const beta = makePack('pack-beta', {
+      verbs: sharedVerbs,
+      resources: sharedResources,
+      genres: ['horror', 'mystery'],
+      tones: ['eerie', 'tense'],
+    });
+    const res = validatePackRubric(beta, [alpha, beta]);
+
+    const verbCheck = res.checks.find((c) => c.dimension === 'distinct-verbs');
+    expect(verbCheck?.passed).toBe(false);
+    expect(verbCheck?.detail).toContain('pack-alpha');
+
+    const toneCheck = res.checks.find((c) => c.dimension === 'distinct-presentation-rule');
+    expect(toneCheck?.passed).toBe(false);
+    expect(toneCheck?.detail).toContain('pack-alpha');
+    expect(toneCheck?.detail).toContain('eerie');
+    expect(toneCheck?.detail).toContain('tense');
+
+    const failCheck = res.checks.find((c) => c.dimension === 'distinct-failure-mode');
+    expect(failCheck?.passed).toBe(false);
+    expect(failCheck?.detail).toContain('pack-alpha');
+
+    const genreCheck = res.checks.find((c) => c.dimension === 'distinct-narrative-fantasy');
+    expect(genreCheck?.passed).toBe(false);
+    expect(genreCheck?.detail).toContain('duplicates another pack');
+    expect(genreCheck?.detail).toContain('pack-alpha');
+  });
+
+  it('F-efac41b4: sanitizes control/ANSI characters in pack-authored identifiers in rubric detail strings', () => {
+    const dirtyVerb = 'slash\x1b[31m\nnow';
+    const dirtyRes = 'dread\x1b[32m\nbar';
+    const dirtyFaction = 'guild\x1b[33m\none';
+    const dirtyTone = 'grim\x1b[34m\nnoir';
+    const dirtyGenre = 'horror\x1b[35m\nsci';
+
+    const dirtyPack = makePack('dirty-pack', {
+      verbs: [{ id: 'move', name: 'Move' }, { id: dirtyVerb, name: 'Slash' }],
+      resources: [
+        { id: 'hp', name: 'HP', min: 0, max: 100, default: 50 },
+        { id: dirtyRes, name: 'Dread', min: 0, max: 10, default: 0 },
+      ],
+      districts: [{ id: 'd1', controllingFaction: dirtyFaction }],
+      tones: [dirtyTone] as unknown as PackEntry['meta']['tones'],
+      genres: [dirtyGenre] as unknown as PackEntry['meta']['genres'],
+    });
+    const peerPack = makePack('peer-pack', {
+      verbs: [{ id: 'move', name: 'Move' }, { id: dirtyVerb, name: 'Slash' }],
+      resources: [
+        { id: 'hp', name: 'HP', min: 0, max: 100, default: 50 },
+        { id: dirtyRes, name: 'Dread', min: 0, max: 10, default: 0 },
+      ],
+      tones: [dirtyTone] as unknown as PackEntry['meta']['tones'],
+      genres: [dirtyGenre] as unknown as PackEntry['meta']['genres'],
+    });
+
+    const uniqueResult = validatePackRubric(dirtyPack, [dirtyPack]);
+    for (const check of uniqueResult.checks) {
+      expect(check.detail).not.toContain('\x1b');
+      expect(check.detail).not.toContain('\n');
+    }
+    expect(uniqueResult.checks.find((c) => c.dimension === 'distinct-verbs')?.detail).toContain('slash\\x1b[31m\\nnow');
+    expect(uniqueResult.checks.find((c) => c.dimension === 'distinct-resource-pressure')?.detail).toContain('dread\\x1b[32m\\nbar');
+    expect(uniqueResult.checks.find((c) => c.dimension === 'distinct-faction-topology')?.detail).toContain('guild\\x1b[33m\\none');
+    expect(uniqueResult.checks.find((c) => c.dimension === 'distinct-presentation-rule')?.detail).toContain('grim\\x1b[34m\\nnoir');
+    expect(uniqueResult.checks.find((c) => c.dimension === 'distinct-failure-mode')?.detail).toContain('dread\\x1b[32m\\nbar');
+    expect(uniqueResult.checks.find((c) => c.dimension === 'distinct-narrative-fantasy')?.detail).toContain('horror\\x1b[35m\\nsci');
+
+    const collidingResult = validatePackRubric(dirtyPack, [dirtyPack, peerPack]);
+    for (const check of collidingResult.checks) {
+      expect(check.detail).not.toContain('\x1b');
+      expect(check.detail).not.toContain('\n');
+    }
+    expect(collidingResult.checks.find((c) => c.dimension === 'distinct-verbs')?.detail).toContain('slash\\x1b[31m\\nnow');
+    expect(collidingResult.checks.find((c) => c.dimension === 'distinct-failure-mode')?.detail).toContain('dread\\x1b[32m\\nbar');
+  });
 });

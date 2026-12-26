@@ -466,10 +466,14 @@ export function applyRumorManipulation(
 // --- Director Display ---
 
 /** Format a single rumor for the director /rumors view. */
-export function formatRumorForDirector(rumor: PlayerRumor): string {
+export function formatRumorForDirector(
+  rumor: PlayerRumor,
+  opts?: { ascii?: boolean },
+): string {
+  const arrow = opts?.ascii ? '->' : '→';
   const conf = Math.round(rumor.confidence * 100);
   const dist = Math.round(rumor.distortion * 100);
-  const spread = rumor.spreadTo.length > 0 ? rumor.spreadTo.join(' → ') : 'none';
+  const spread = rumor.spreadTo.length > 0 ? rumor.spreadTo.join(` ${arrow} `) : 'none';
   const parts = [
     `  "${rumor.claim}"`,
     `    Subject: ${rumor.subjectDescriptor}`,

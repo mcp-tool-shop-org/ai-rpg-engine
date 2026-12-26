@@ -12,6 +12,8 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { sanitizeDiagnosticText } from '@ai-rpg-engine/content-schema';
+import { applyGlyphPunctuation, glyphsFor } from '@ai-rpg-engine/terminal-ui';
 
 /** The eight content kinds the CLI advertises in its metadata + help. */
 export const SCAFFOLD_KINDS = ['ability', 'zone', 'quest', 'status', 'dialogue', 'entity', 'item', 'hazard'] as const;
@@ -259,35 +261,85 @@ export function scaffoldContent(opts: ScaffoldOptions): string {
   return outFile;
 }
 
-function printScaffoldHelp(): void {
-  console.log('Usage: ai-rpg-engine scaffold <kind> <name> [--force] [--out <file>]');
-  console.log('');
-  console.log('Writes a minimal, valid content stub you can fill in.');
-  console.log(`The stub passes "ai-rpg-engine validate" out of the box.`);
-  console.log('');
-  console.log(`Kinds: ${SCAFFOLD_KINDS.join(', ')}`);
-  console.log('');
-  console.log('Examples:');
-  console.log('  ai-rpg-engine scaffold ability fire-bolt');
-  console.log('  ai-rpg-engine scaffold zone harbor-district --out ./content/harbor.json');
-  console.log('  ai-rpg-engine scaffold zone harbor-district --out=./content/harbor.json');
-  console.log('  ai-rpg-engine scaffold status on-fire --force');
-  console.log('  ai-rpg-engine scaffold entity dock-warden');
-  console.log('  ai-rpg-engine scaffold item worn-blade');
-  console.log('  ai-rpg-engine scaffold hazard loose-cobbles');
+function printScaffoldHelp(out: (msg: string) => void = console.log): void {
+  out('Usage: ai-rpg-engine scaffold <kind> <name> [--force] [--out <file>]');
+  out('');
+  out('Writes a minimal, valid content stub you can fill in.');
+  out(`The stub passes "ai-rpg-engine validate" out of the box.`);
+  out('');
+  out(`Kinds: ${SCAFFOLD_KINDS.join(', ')}`);
+  out('');
+  out('Options:');
+  out('  --force           overwrite an existing target file');
+  out('  --out <file>      output file path (--out=<file> accepted too)');
+  out('  --ascii, --plain  emit 7-bit ASCII glyphs (also ASCII_ONLY=1 or TERM=dumb)');
+  out('  --help, -h        show this help');
+  out('');
+  out('Examples:');
+  out('  ai-rpg-engine scaffold ability fire-bolt');
+  out('  ai-rpg-engine scaffold zone harbor-district --out ./content/harbor.json');
+  out('  ai-rpg-engine scaffold zone harbor-district --out=./content/harbor.json');
+  out('  ai-rpg-engine scaffold status on-fire --force');
+  out('  ai-rpg-engine scaffold entity dock-warden');
+  out('  ai-rpg-engine scaffold item worn-blade');
+  out('  ai-rpg-engine scaffold hazard loose-cobbles');
 }
+
+const SCAFFOLD_VALUE_FLAGS = new Set(['--out']);
 
 /**
  * CLI entry point. Parses argv-style args, validates them, prints structured errors, and
- * exits nonzero on failure (mirrors runCreateStarter so the two commands feel the same).
+ * returns a numeric exit code (0 = success, 1 = error) so main() owns cleanup and exit.
  */
-export function runScaffold(args: string[]): void {
-  if (args.includes('--help') || args.includes('-h')) {
-    printScaffoldHelp();
-    return;
+export function runScaffold(args: string[]): number {
+  // Scan left-to-right FIRST so every --out value slot is skipped by
+  // boolean/unknown/positional scans and duplicates are rejected (F-129826b9).
+  const valueSlots = new Set<number>();
+  const seenValueFlags = new Set<string>();
+  let duplicateFlag: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    if (valueSlots.has(i)) continue;
+    const arg = args[i];
+    const eqIdx = arg.indexOf('=');
+    const flagName = eqIdx >= 0 ? arg.slice(0, eqIdx) : arg;
+    if (SCAFFOLD_VALUE_FLAGS.has(flagName)) {
+      if (seenValueFlags.has(flagName) && duplicateFlag === undefined) {
+        duplicateFlag = flagName;
+      }
+      seenValueFlags.add(flagName);
+      if (eqIdx < 0 && i + 1 < args.length) {
+        const next = args[i + 1];
+        const nextEqIdx = next.indexOf('=');
+        const nextFlag = nextEqIdx >= 0 ? next.slice(0, nextEqIdx) : next;
+        if (!SCAFFOLD_VALUE_FLAGS.has(nextFlag)) {
+          valueSlots.add(i + 1);
+        }
+      }
+    }
   }
 
-  const force = args.includes('--force');
+  const hasBooleanFlag = (flag: string): boolean =>
+    args.some((arg, i) => !valueSlots.has(i) && arg === flag);
+  const forceAscii = hasBooleanFlag('--ascii') || hasBooleanFlag('--plain');
+  const glyphOpts = forceAscii ? { ascii: true } : undefined;
+  const g = glyphsFor(glyphOpts);
+  const sanitizeHuman = (msg: string) =>
+    applyGlyphPunctuation(sanitizeDiagnosticText(msg, 1024), glyphOpts);
+  const log = (msg: string) => console.log(sanitizeHuman(msg));
+  const error = (msg: string) => console.error(sanitizeHuman(msg));
+
+  if (hasBooleanFlag('--help') || hasBooleanFlag('-h')) {
+    printScaffoldHelp(log);
+    return 0;
+  }
+
+  if (duplicateFlag !== undefined) {
+    error(`${g.errorMark} [SCAFFOLD_DUPLICATE_FLAG] Duplicate flag "${duplicateFlag}".`);
+    error(`  Hint: pass ${duplicateFlag} at most once.`);
+    return 1;
+  }
+
+  const force = hasBooleanFlag('--force');
 
   // Space form (`--out file`) AND equals form (`--out=file`) — same empty-value
   // guard as create-starter's CLI-012.
@@ -296,51 +348,68 @@ export function runScaffold(args: string[]): void {
   if (out.present) {
     const rawValue = out.raw;
     if (rawValue === undefined || rawValue.trim().length === 0 || rawValue.startsWith('-')) {
-      console.error('✗ [CLI_OUT_EMPTY] --out was given but its value is empty.');
-      console.error('  Hint: pass a target file, e.g. --out ./content/fire.json or --out=./content/fire.json — or omit --out to write <name>.json.');
-      process.exit(1);
-      return; // unreachable in production; lets tests that stub process.exit stop here
+      error(`${g.errorMark} [CLI_OUT_EMPTY] --out was given but its value is empty.`);
+      error(`  Hint: pass a target file, e.g. --out ./content/fire.json or --out=./content/fire.json ${g.emDash} or omit --out to write <name>.json.`);
+      return 1;
     }
     outFile = path.resolve(rawValue);
   }
 
-  // Collect positionals (non-flag tokens): <kind> <name>. Skip the --out value slot.
-  const positionals = args.filter((a, i) => !a.startsWith('-') && i !== out.valueSlot);
+  // Reject unknown flags (F-a03e7911)
+  for (let i = 0; i < args.length; i++) {
+    if (valueSlots.has(i)) continue;
+    const arg = args[i];
+    if (!arg.startsWith('-')) continue;
+    if (arg === '--force' || arg === '--out' || arg.startsWith('--out=') || arg === '--ascii' || arg === '--plain') {
+      continue;
+    }
+    error(`${g.errorMark} [SCAFFOLD_UNKNOWN_FLAG] Unknown flag "${arg}".`);
+    printScaffoldHelp(error);
+    return 1;
+  }
+
+  // Collect positionals (non-flag tokens): <kind> <name>. Skip --out value slots.
+  const positionals = args.filter((a, i) => !a.startsWith('-') && !valueSlots.has(i));
   const kind = positionals[0];
   const name = positionals[1];
 
   if (!kind) {
-    console.error('✗ [SCAFFOLD_KIND_MISSING] Missing <kind>.');
-    console.error(`  Hint: choose one of: ${SCAFFOLD_KINDS.join(', ')}.`);
-    printScaffoldHelp();
-    process.exit(1);
-    return;
+    error(`${g.errorMark} [SCAFFOLD_KIND_MISSING] Missing <kind>.`);
+    error(`  Hint: choose one of: ${SCAFFOLD_KINDS.join(', ')}.`);
+    printScaffoldHelp(error);
+    return 1;
   }
 
   if (!SCAFFOLD_KINDS.includes(kind as ScaffoldKind)) {
-    console.error(`✗ [SCAFFOLD_KIND_UNKNOWN] Unknown kind "${kind}".`);
-    console.error(`  Hint: choose one of: ${SCAFFOLD_KINDS.join(', ')}.`);
-    process.exit(1);
-    return;
+    error(`${g.errorMark} [SCAFFOLD_KIND_UNKNOWN] Unknown kind "${kind}".`);
+    error(`  Hint: choose one of: ${SCAFFOLD_KINDS.join(', ')}.`);
+    printScaffoldHelp(error);
+    return 1;
   }
 
   if (!name) {
-    console.error('✗ [SCAFFOLD_NAME_MISSING] Missing <name>.');
-    console.error('  Hint: provide a lowercase, hyphen-separated id, e.g. "fire-bolt".');
-    printScaffoldHelp();
-    process.exit(1);
-    return;
+    error(`${g.errorMark} [SCAFFOLD_NAME_MISSING] Missing <name>.`);
+    error('  Hint: provide a lowercase, hyphen-separated id, e.g. "fire-bolt".');
+    printScaffoldHelp(error);
+    return 1;
+  }
+
+  if (positionals.length > 2) {
+    error(`${g.errorMark} [SCAFFOLD_UNEXPECTED_ARG] Unexpected extra argument "${positionals[2]}".`);
+    printScaffoldHelp(error);
+    return 1;
   }
 
   try {
     const written = scaffoldContent({ kind: kind as ScaffoldKind, name, outFile, force });
-    console.log(`✓ Scaffolded ${kind} "${name}" → ${path.relative(process.cwd(), written)}`);
-    console.log('');
-    console.log('Next steps:');
-    console.log(`  1. Edit ${path.relative(process.cwd(), written)} — fill in the stub.`);
-    console.log(`  2. ai-rpg-engine validate ${path.relative(process.cwd(), written)}`);
+    log(`${g.okMark} Scaffolded ${kind} "${name}" ${g.arrow} ${path.relative(process.cwd(), written)}`);
+    log('');
+    log('Next steps:');
+    log(`  1. Edit ${path.relative(process.cwd(), written)} ${g.emDash} fill in the stub.`);
+    log(`  2. ai-rpg-engine validate ${path.relative(process.cwd(), written)}`);
+    return 0;
   } catch (err) {
-    console.error(`✗ ${(err as Error).message}`);
-    process.exit(1);
+    error(`${g.errorMark} ${(err as Error).message}`);
+    return 1;
   }
 }

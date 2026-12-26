@@ -1,8 +1,11 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { CharacterBuild } from '@ai-rpg-engine/character-creation';
-import { createProfile, incrementTurns, setCustom, getProfileSummary } from './profile.js';
+import { createProfile, touch, incrementTurns, setCustom, getProfileSummary } from './profile.js';
 import { addInjury, healInjury } from './injuries.js';
-import { serializeProfile } from './serialize.js';
+import { serializeProfile, deserializeProfile } from './serialize.js';
 import { PROFILE_VERSION } from './types.js';
 
 const testBuild: CharacterBuild = {
@@ -157,6 +160,29 @@ describe('setCustom', () => {
     const updated = setCustom(profile, 'campaign', 'chapel-threshold');
     expect(updated.custom.campaign).toBe('chapel-threshold');
   });
+
+  it('F-3a7e6dfd: skips forbidden prototype keys and non-finite numeric values so serialize round-trips cleanly', () => {
+    let profile = createProfile(testBuild, testStats, testResources, testTags, 'fantasy');
+    profile = setCustom(profile, '__proto__', 'polluted');
+    profile = setCustom(profile, 'constructor', 'polluted');
+    profile = setCustom(profile, 'prototype', 'polluted');
+    profile = setCustom(profile, 'badNaN', Number.NaN);
+    profile = setCustom(profile, 'badInf', Number.POSITIVE_INFINITY);
+    profile = setCustom(profile, 'badNegInf', Number.NEGATIVE_INFINITY);
+    profile = setCustom(profile, 'ok', 42);
+
+    expect(Object.hasOwn(profile.custom, '__proto__')).toBe(false);
+    expect(Object.hasOwn(profile.custom, 'constructor')).toBe(false);
+    expect(Object.hasOwn(profile.custom, 'prototype')).toBe(false);
+    expect(Object.hasOwn(profile.custom, 'badNaN')).toBe(false);
+    expect(Object.hasOwn(profile.custom, 'badInf')).toBe(false);
+    expect(Object.hasOwn(profile.custom, 'badNegInf')).toBe(false);
+    expect(profile.custom.ok).toBe(42);
+
+    const roundTrip = deserializeProfile(serializeProfile(profile));
+    expect(roundTrip.errors).toEqual([]);
+    expect(roundTrip.profile?.custom).toEqual({ ok: 42 });
+  });
 });
 
 describe('getProfileSummary', () => {
@@ -200,5 +226,85 @@ describe('getProfileSummary', () => {
     const injuryId = profile.injuries[0]!.id;
     const healed = healInjury(profile, injuryId, 'turn-12').profile;
     expect(getProfileSummary(healed).activeInjuries).toEqual([]);
+  });
+
+  it('F-9538e533: includes resourcePenalties, humanizes penalty keys, and prefixes positive modifiers with +', () => {
+    let profile = createProfile(testBuild, testStats, testResources, testTags, 'fantasy');
+    profile = addInjury(profile, {
+      name: 'Concussion',
+      description: 'Ringing ears.',
+      statPenalties: {},
+      resourcePenalties: { maxHp: -5 },
+      grantedTags: ['dazed'],
+      sustainedAt: 'turn-10',
+    });
+    profile = addInjury(profile, {
+      name: 'Feverish Surge',
+      description: 'Unstable strength.',
+      statPenalties: { 'stat:iron_will': 2, move_speed: -1, bad: Number.NaN },
+      resourcePenalties: { max_stamina: -3, ignored: 0 },
+      grantedTags: [],
+      sustainedAt: 'turn-11',
+    });
+    const summary = getProfileSummary(profile);
+    expect(summary.activeInjuries).toEqual([
+      'Concussion (max hp -5)',
+      'Feverish Surge (iron will +2, move speed -1, max stamina -3)',
+    ]);
+  });
+
+  it('F-922be00c: strips all colon-delimited namespace prefixes in profile summary and penalty keys', () => {
+    let profile = createProfile(
+      {
+        ...testBuild,
+        archetypeId: 'pack:class:iron_warden',
+        backgroundId: 'world:origin:street_urchin',
+        disciplineId: 'guild:path:blood_alchemist',
+      },
+      testStats,
+      testResources,
+      testTags,
+      'fantasy',
+    );
+    profile = addInjury(profile, {
+      name: 'Hexed Nerve',
+      description: 'Lingering shock.',
+      statPenalties: { 'core:stat:iron_will': -2 },
+      resourcePenalties: { 'core:res:maxHp': -4 },
+      grantedTags: [],
+      sustainedAt: 'turn-12',
+    });
+    const summary = getProfileSummary(profile);
+    expect(summary.archetype).toBe('Iron Warden');
+    expect(summary.background).toBe('Street Urchin');
+    expect(summary.discipline).toBe('Blood Alchemist');
+    expect(summary.activeInjuries).toEqual(['Hexed Nerve (iron will -2, max hp -4)']);
+  });
+});
+
+describe('deterministic timestamps (F-988766d5) & package manifest (F-e055547e)', () => {
+  it('createProfile and touch/mutators are deterministic with no wall-clock drift', () => {
+    const a = createProfile(testBuild, testStats, testResources, testTags, 'fantasy');
+    const b = createProfile(testBuild, testStats, testResources, testTags, 'fantasy');
+    expect(a.createdAt).toBe('tick:0');
+    expect(a.updatedAt).toBe('tick:0');
+    expect(serializeProfile(a)).toBe(serializeProfile(b));
+
+    const customTime = createProfile(testBuild, testStats, testResources, testTags, 'fantasy', undefined, undefined, 'tick:12');
+    expect(customTime.createdAt).toBe('tick:12');
+    expect(customTime.updatedAt).toBe('tick:12');
+
+    const touched = touch(a, 'tick:5');
+    expect(touched.updatedAt).toBe('tick:5');
+    const mutated = incrementTurns(touched, 2);
+    expect(mutated.updatedAt).toBe('tick:5');
+  });
+
+  it('declares @ai-rpg-engine/core in package.json dependencies for public .d.ts resolution', () => {
+    const pkgPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json');
+    const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as {
+      dependencies?: Record<string, string>;
+    };
+    expect(pkg.dependencies?.['@ai-rpg-engine/core']).toBe('^4.0.0');
   });
 });

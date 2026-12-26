@@ -3,6 +3,11 @@
 // Replace this with your game's content. create-starter rewrites "my-game" /
 // "My Game" placeholders. Keep enemies' aiProfile paired with a profile in
 // setup.ts (runtime AI is overlaid after applyContentPack).
+//
+// Parity invariant: src/starter.test.ts asserts that src/content.json equals
+// toContentPack(). Whenever you edit src/content.ts or src/ruleset.ts, update
+// src/content.json to match (it is the JSON fixture used by `validate` and
+// `sidecar --content`).
 
 import type { GameManifest, EntityState } from '@ai-rpg-engine/core';
 import type {
@@ -23,7 +28,7 @@ export const manifest: GameManifest = {
     version: '0.1.0',
     engineVersion: '>=4.0.0 <5.0.0',
     ruleset: 'my-game',
-    modules: ['traversal-core', 'status-core', 'combat-core'],
+    modules: [...(myRuleset.defaultModules ?? [])],
     contentPacks: ['my-game'],
 };
 

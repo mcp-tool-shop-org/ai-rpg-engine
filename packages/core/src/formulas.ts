@@ -2,6 +2,15 @@
 
 export type FormulaFn = (...args: unknown[]) => unknown;
 
+const MAX_LISTED_FORMULA_IDS = 12;
+
+function formatRegisteredFormulas(ids: readonly string[]): string {
+  if (ids.length === 0) return 'No formulas are currently registered.';
+  const shown = ids.slice(0, MAX_LISTED_FORMULA_IDS).join(', ');
+  const suffix = ids.length > MAX_LISTED_FORMULA_IDS ? `, ... (+${ids.length - MAX_LISTED_FORMULA_IDS} more)` : '';
+  return `Registered formulas: ${shown}${suffix}.`;
+}
+
 export class FormulaRegistry {
   private formulas: Map<string, FormulaFn> = new Map();
 
@@ -33,7 +42,12 @@ export class FormulaRegistry {
   /** Get a formula by id. Throws if not registered. */
   get(id: string): FormulaFn {
     const fn = this.formulas.get(id);
-    if (!fn) throw new Error(`Formula "${id}" is not registered`);
+    if (!fn) {
+      const registered = formatRegisteredFormulas([...this.formulas.keys()]);
+      throw new Error(
+        `Formula "${id}" is not registered. ${registered} Register it via ctx.formulas.register("${id}", fn) or check the formula id for a typo.`,
+      );
+    }
     return fn;
   }
 

@@ -92,7 +92,6 @@ describe('Fantasy — Phase 3 progression', () => {
     // Give XP directly for testing
     addCurrency(engine.world, 'player', 'xp', 50, 0);
 
-    const vigorBefore = engine.world.entities['player'].stats.vigor;
     engine.submitAction('unlock', {
       parameters: { treeId: 'combat-mastery', nodeId: 'toughened' },
     });

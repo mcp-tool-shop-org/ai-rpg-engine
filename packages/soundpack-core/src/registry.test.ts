@@ -135,8 +135,8 @@ describe('SoundRegistry', () => {
       registry.load(CORE_SOUND_PACK);
       const first = registry.pickMusicSting({}, 0);
       const last = registry.pickMusicSting({}, 1);
-      // id-sorted: 'music_defeat_sting' < 'music_retreat_sting' < 'music_victory_sting'.
-      expect(first?.id).toBe('music_defeat_sting');
+      // id-sorted: 'music_break_sting' < 'music_defeat_sting' < 'music_interrupt_sting' < 'music_retreat_sting' < 'music_victory_sting'.
+      expect(first?.id).toBe('music_break_sting');
       expect(last?.id).toBe('music_victory_sting');
       expect(first?.durationClass).toBe('oneshot');
       expect(registry.pickMusicSting({ mood: ['nope'] }, 0)).toBeUndefined();
@@ -311,7 +311,7 @@ describe('SoundRegistry', () => {
       expect(result.loaded).toBe(1);
       // Not the raw array length (3) — what the pre-fix code returned.
       expect(result.loaded).not.toBe(malformedPack.entries.length);
-      expect(result.warnings.filter((w) => w.field === 'entries[]')).toHaveLength(2);
+      expect(result.warnings.map((w) => w.field)).toEqual(['entries[1]', 'entries[2]']);
     });
   });
 
@@ -355,6 +355,98 @@ describe('SoundRegistry', () => {
       expect(registry.get('boom')!.mood).toEqual(['neutral']);
       expect(registry.get('boom')!.variants).toEqual(['first.wav']);
       expect(registry.query({ tags: ['poison'] })).toHaveLength(0);
+    });
+  });
+
+  describe('non-finite rolls and missing-id entries (F-cc964dd7)', () => {
+    it('clamps NaN / Infinity rolls to 0 across pickVariant, pickAmbientBed, pickMusicStem, and pickMusicSting', () => {
+      const registry = new SoundRegistry();
+      registry.load(CORE_SOUND_PACK);
+      registry.load({
+        name: 'v',
+        version: '1.0.0',
+        description: 'v',
+        author: 't',
+        entries: [
+          {
+            id: 'multi_nan',
+            tags: ['t'],
+            domain: 'sfx',
+            intensity: 'low',
+            mood: ['neutral'],
+            durationClass: 'oneshot',
+            cooldownMs: 0,
+            variants: ['first.wav', 'second.wav'],
+            source: 'file',
+          },
+        ],
+      });
+      expect(registry.pickVariant('multi_nan', Number.NaN)).toBe('first.wav');
+      expect(registry.pickVariant('multi_nan', Number.POSITIVE_INFINITY)).toBe('first.wav');
+      expect(registry.pickAmbientBed({}, Number.NaN)?.id).toBe('ambient_drone');
+      expect(registry.pickMusicStem({}, Number.NaN)?.id).toBe('music_calm');
+      expect(registry.pickMusicSting({}, Number.NaN)?.id).toBe('music_break_sting');
+    });
+
+    it('skips entries with missing or non-string id on load() so pickLoop/pickOneshot never throw TypeError', () => {
+      const registry = new SoundRegistry();
+      const badPack = {
+        name: 'missing-id',
+        version: '1.0.0',
+        description: 'bad',
+        author: 't',
+        entries: [
+          {
+            tags: ['t'],
+            domain: 'music',
+            intensity: 'low',
+            mood: ['calm'],
+            durationClass: 'long-loop',
+            cooldownMs: 0,
+            variants: [],
+            source: 'procedural',
+          },
+          {
+            id: 123,
+            tags: ['t'],
+            domain: 'music',
+            intensity: 'low',
+            mood: ['calm'],
+            durationClass: 'oneshot',
+            cooldownMs: 0,
+            variants: [],
+            source: 'procedural',
+          },
+        ],
+      };
+      const res = registry.load(badPack as unknown as Parameters<SoundRegistry['load']>[0]);
+      expect(res.loaded).toBe(0);
+      expect(res.warnings.map((w) => w.field)).toEqual(['entries[0].id', 'entries[1].id']);
+      expect(() => registry.pickMusicStem({}, 0)).not.toThrow();
+      expect(() => registry.pickMusicSting({}, 0)).not.toThrow();
+    });
+
+    it('omits non-plain-object hashes (string/array/null) when loading without validation while cloning valid objects (F-44851413)', () => {
+      const registry = new SoundRegistry();
+      const validHashes = { 'ok.wav': 'abc123' };
+      const pack = {
+        name: 'malformed-hashes',
+        version: '1.0.0',
+        description: 'bad hashes',
+        author: 't',
+        entries: [
+          { id: 'str_h', tags: [], domain: 'sfx', intensity: 'low', mood: [], durationClass: 'oneshot', cooldownMs: 0, variants: ['a.wav'], source: 'file', hashes: 'oops' },
+          { id: 'arr_h', tags: [], domain: 'sfx', intensity: 'low', mood: [], durationClass: 'oneshot', cooldownMs: 0, variants: ['b.wav'], source: 'file', hashes: ['x', 'y'] },
+          { id: 'null_h', tags: [], domain: 'sfx', intensity: 'low', mood: [], durationClass: 'oneshot', cooldownMs: 0, variants: ['c.wav'], source: 'file', hashes: null },
+          { id: 'ok_h', tags: [], domain: 'sfx', intensity: 'low', mood: [], durationClass: 'oneshot', cooldownMs: 0, variants: ['ok.wav'], source: 'file', hashes: validHashes },
+        ],
+      };
+      registry.load(pack as unknown as Parameters<SoundRegistry['load']>[0]);
+      expect(registry.get('str_h')?.hashes).toBeUndefined();
+      expect(registry.get('arr_h')?.hashes).toBeUndefined();
+      expect(registry.get('null_h')?.hashes).toBeUndefined();
+      validHashes['ok.wav'] = 'mutated';
+      expect(registry.get('ok_h')?.hashes).toEqual({ 'ok.wav': 'abc123' });
     });
   });
 });

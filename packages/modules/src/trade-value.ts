@@ -39,6 +39,10 @@ export type TradeContext = {
     districtMoodScale?: { scale: number; source: string };
     companionCommerceBonus?: { amount: number; source: string };
   };
+  /** Optional Pillar 3 derived district/zone condition affecting trade scarcity pricing. */
+  districtCondition?: 'intact' | 'strained' | 'occupied' | 'damaged' | 'ruined';
+  /** Optional Pillar 3 wear-derived price multiplier (e.g. 1.0..1.25). */
+  wearMultiplier?: number;
 };
 
 /** Breakdown of all value modifiers */
@@ -66,6 +70,8 @@ export type ValueModifiers = {
    * hand-built TradeContext in the tree keeps its exact arithmetic.
    */
   districtMoodScale?: number;
+  /** Optional Pillar 3 multiplier from Damaged/Ruined/Occupied condition and wearQ. */
+  districtConditionMultiplier?: number;
 };
 
 /** Trade advice categories */
@@ -187,6 +193,23 @@ function computeDistrictProsperity(economy: DistrictEconomy): number {
   return 1.2;
 }
 
+function computeDistrictConditionMultiplier(
+  condition: TradeContext['districtCondition'],
+  wearMultiplier: number | undefined,
+): number | undefined {
+  if (condition === undefined && wearMultiplier === undefined) return undefined;
+  const conditionFactor =
+    condition === 'ruined' ? 1.4
+      : condition === 'damaged' ? 1.25
+        : condition === 'occupied' ? 1.15
+          : condition === 'strained' ? 1.08
+            : 1.0;
+  const wear = typeof wearMultiplier === 'number' && Number.isFinite(wearMultiplier) && wearMultiplier > 0
+    ? wearMultiplier
+    : 1.0;
+  return Math.max(0.75, Math.min(2.0, Math.round(conditionFactor * wear * 100) / 100));
+}
+
 // --- Main Valuation ---
 
 /** Compute an item's contextual value given all trade factors */
@@ -197,6 +220,10 @@ export function computeItemValue(
 ): ItemValueResult {
   const supplyLevel = getSupplyLevel(ctx.districtEconomy, supplyCategory);
   const blackMarketActive = isBlackMarketCondition(ctx.districtEconomy);
+  const districtConditionMultiplier = computeDistrictConditionMultiplier(
+    ctx.districtCondition,
+    ctx.wearMultiplier,
+  );
 
   const modifiers: ValueModifiers = {
     scarcityMultiplier: computeScarcityMultiplier(supplyLevel),
@@ -208,6 +235,9 @@ export function computeItemValue(
     ...(ctx.externalModifiers?.districtMoodScale
       ? { districtMoodScale: ctx.externalModifiers.districtMoodScale.scale }
       : {}),
+    ...(districtConditionMultiplier !== undefined
+      ? { districtConditionMultiplier }
+      : {}),
   };
 
   const rawMult =
@@ -217,7 +247,8 @@ export function computeItemValue(
     modifiers.contrabandPenalty *
     modifiers.districtProsperity *
     modifiers.pressureModifier *
-    (modifiers.districtMoodScale ?? 1);
+    (modifiers.districtMoodScale ?? 1) *
+    (modifiers.districtConditionMultiplier ?? 1);
 
   // The party's commerce bonus is FLAT and applied after the multipliers, on
   // purpose: a percentage would make a trader companion worth nothing on cheap
@@ -263,25 +294,35 @@ function buildReason(modifiers: ValueModifiers, isContraband: boolean): string {
 // --- Formatting ---
 
 /** Director-facing value breakdown */
-export function formatValueBreakdownForDirector(result: ItemValueResult): string {
+export function formatValueBreakdownForDirector(
+  result: ItemValueResult,
+  opts?: { ascii?: boolean },
+): string {
+  const dash = opts?.ascii ? '--' : '—';
+  const reason = opts?.ascii ? result.reason.replace(/\u2014/g, '--') : result.reason;
   const m = result.modifiers;
   const lines = [
     `  Value: ${result.baseValue} -> ${result.finalValue}`,
     `    Scarcity: x${m.scarcityMultiplier.toFixed(1)} | Faction: x${m.factionAttitude.toFixed(2)}`,
     `    Provenance: x${m.provenanceNotoriety.toFixed(1)} | Contraband: x${m.contrabandPenalty.toFixed(1)}`,
     `    Prosperity: x${m.districtProsperity.toFixed(2)} | Pressure: x${m.pressureModifier.toFixed(2)}`,
-    `    Advice: ${result.tradeAdvice} — ${result.reason}`,
+    `    Advice: ${result.tradeAdvice} ${dash} ${reason}`,
   ];
   return lines.join('\n');
 }
 
 /** Narrator-facing trade advice (~15 tokens) */
-export function formatTradeAdviceForNarrator(result: ItemValueResult): string {
+export function formatTradeAdviceForNarrator(
+  result: ItemValueResult,
+  opts?: { ascii?: boolean },
+): string {
+  const dash = opts?.ascii ? '--' : '—';
+  const reason = opts?.ascii ? result.reason.replace(/\u2014/g, '--') : result.reason;
   switch (result.tradeAdvice) {
-    case 'sell-here': return `worth ${result.finalValue} here (${result.reason})`;
-    case 'sell-elsewhere': return `poor price here — better elsewhere`;
+    case 'sell-here': return `worth ${result.finalValue} here (${reason})`;
+    case 'sell-elsewhere': return `poor price here ${dash} better elsewhere`;
     case 'hold': return `fair price at ${result.finalValue}`;
-    case 'risky': return `risky trade — ${result.reason}`;
-    case 'untradeable': return result.reason;
+    case 'risky': return `risky trade ${dash} ${reason}`;
+    case 'untradeable': return reason;
   }
 }

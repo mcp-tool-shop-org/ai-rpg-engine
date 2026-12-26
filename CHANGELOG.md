@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [4.2.0] - 2026-12-26
+
+### Added
+
+- **One-Call JSON ContentPack Host (`@ai-rpg-engine/modules/host`, `@ai-rpg-engine/content-schema`, `@ai-rpg-engine/cli`):** Added `bootContentPack(pack, options)` providing pre-hydration `manifest.contentHash` verification, context-rich `ModuleBootContext` module factories and prebuilt escape hatches, `BUILTIN_INTENT_PROFILES` merge, `playerTemplate` and `spawnPoints` session lifting (`extractSessionContent`, `consumedKeys`), disposable per-Engine registries (`dispose()`), 4-tier `KeyLedgerEntry[]` intake accounting + `playable: boolean`, non-deprecated `applyContentPack()`, and unified CLI/sidecar JSON intake (`content-boot.ts`, including manifest-less `.json` `key-allowlist` parity).
+- **Directed Per-Door Movement Gates & Dynamic World Spawns (`@ai-rpg-engine/modules/movement-gate`, `@ai-rpg-engine/modules/world-spawns`, `@ai-rpg-engine/core`, `@ai-rpg-engine/content-schema`):** Hydrated directed `zones[].exits[].condition` and `connections[].condition` into `ZoneState.edgeGates` with `checkEdgeGateSelfLocks` validation, unified movement gating (`checkZoneEntry`, `getTraversableExits`, `applyZoneMove`) across `traversal-core`, `combat-core` (`disengageHandler`), `npc-agency`/`world-tick`, and `followerProfile`, and added dynamic mid-run conditional entity/item activation via `world.modules['world-spawns']` (`world.entity.spawned`, `world.item.revealed`, plus snapshot/rebase `worldSpawnsChannel`).
+- **Fixed-Point v2 District Dynamics (`@ai-rpg-engine/modules/district-core`):** Added opt-in `districtDynamicsVersion: 2` storing `q1e6` fixed-point `pressureQ`, `wearQ`, and Schmitt-trigger `dwellRounds` inside `world.modules['district-core']`, closing 1-point integer drift and mood dead-zone oscillation across `zone-state`, `world-tick`, `economy-core`, and `trade-value`/`trade-core`.
+- **Tree-Shakable Subpath Exports, Scoped RNG & Browser Snapshot Retention (`@ai-rpg-engine/modules`, `@ai-rpg-engine/core`, `@ai-rpg-engine/pack-registry`):** Eliminated all `packages/modules` value-import strongly connected components (`2 -> 0` via `state-keys.ts`, `combat-role-data.ts`, and `pressure-lifecycle.ts`, cutting a 4-module Rollup browser bundle by `-87.4%` from `1,759.5 KB` to `222.4 KB`), exposed 18 named ESM subpaths (`@ai-rpg-engine/modules/<subpath>`), added `WorldStore.rngFor(domain)` and `BROWSER_HOST_RETENTION` / `createBrowserHostRetentionPreset` (`<= 64 KiB` gzipped / `<= 512 KiB` raw JSON over 320 rounds), and added zero-`node:*` JSON pack lifting in `@ai-rpg-engine/pack-registry/browser`.
+- **Headless Simulation, Sweep & Balance Engine (`@ai-rpg-engine/modules/simulation`, `@ai-rpg-engine/cli`, `@ai-rpg-engine/ollama`):** Added pure zero-I/O deterministic batch simulation, parameter sweeps, balance diagnostics, and baseline-vs-candidate regression comparisons exposed via `ai-rpg-engine simulate`, `analyze`, and `compare` CLI subcommands and bridged into `@ai-rpg-engine/ollama` (`replay-producer`, `chat-experiments`, `chat-balance-analyzer`, `chat-shell`, `chat-tools`) with explicit simulation vs. synthetic provenance tagging.
+- **Opt-In `C2` Combat Timeline, Telegraph Interrupts & Shield/Break (`@ai-rpg-engine/modules/combat-timeline`, `@ai-rpg-engine/terminal-ui`, `@ai-rpg-engine/soundpack-core`, `@ai-rpg-engine/presentation`, `@ai-rpg-engine/audio-director`, `@ai-rpg-engine/sidecar`):** Added opt-in `CombatStackConfig.c2` timeline preview (`q1e6` `previewCombatTimeline`), `TelegraphedIntent` countdown + tag-lock interrupts, and `shield`/`Break` stun & recovery (`5` new `combat.*` events; `173` total `ENGINE_EVENT_TYPES`), projected across `terminal-ui` HUD chips, `soundpack-core` C2 SFX/stings (`26` core entries), `presentation` narration cues, `audio-director` transient sting ducking, and `sidecar` `capabilities.combatTimeline` + GDScript `sidecar_client.gd`.
+- **Handbook Ch. 67 (*Hue and Cry*):** Added canonical and Starlight handbook chapter `67-hue-and-cry` (`69 chapters + 4 appendices`).
+
+### Fixed
+
+- **Monorepo Health, Packaging & Docs Hardening:** Closed 709 health, state-serialization, browser-purity, diagnostic-sanitization, packaging, and documentation findings across all 32 workspace packages (`9,379` tests passing) and cleared `site/` transitive `css-what` / `domutils` audit advisories.
+
 ## [4.1.1] - 2026-12-16
 
 ### Fixed

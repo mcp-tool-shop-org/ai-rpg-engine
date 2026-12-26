@@ -1,6 +1,6 @@
-# Chapter 23 — Save Files
+# Chapter 32 — Save Files
 
-> Part VII — Debugging and Tools
+> Part VIII — Debugging and Tools
 
 State serialization.
 
@@ -23,13 +23,17 @@ The engine serializes the complete `WorldState`:
 
 ## Inspecting Saves
 
-Use the CLI to print a save file in readable format:
+Interactive sessions save to `.ai-rpg-engine/save.json` relative to the current working directory. Use the CLI to print a summary of that save file without loading a full engine:
 
 ```bash
 ai-rpg-engine inspect-save
+# or from a monorepo checkout:
+node packages/cli/dist/bin.js inspect-save
+# or without installing:
+npx @ai-rpg-engine/cli inspect-save
 ```
 
-This outputs the full world state as structured text, making it easy to verify entity positions, belief states, progression unlocks, and environmental conditions without loading the game.
+`inspect-save` prints summary metadata and counts (`Game`, `Tick`, `Seed`, `Location`, `Entities` count, `Events` count, `Actions` count, and the `Globals` JSON object) so you can quickly check where a session stopped. For full entity states, inventories, belief states, or event payloads, inspect `.ai-rpg-engine/save.json` directly.
 
 ## Compatibility
 

@@ -208,78 +208,58 @@
   ],
   "changes": {
     "fileCounts": {
-      "added": 12,
+      "added": 0,
       "assigned": 0,
-      "changed": 69,
+      "changed": 16,
       "moved": 0,
-      "parts": 35,
+      "parts": 8,
       "removed": 0,
       "unassigned": 0
     },
     "items": [
       {
-        "kind": "door",
-        "sentence": "CI runs 5 more files than before.",
-        "subjects": [
-          ".github/workflows/ci.yml"
-        ]
-      },
-      {
-        "kind": "door",
-        "sentence": "Release runs 5 more files than before.",
-        "subjects": [
-          ".github/workflows/release.yml"
-        ]
-      },
-      {
-        "kind": "door",
-        "sentence": "OpenSSF Scorecard (.github/workflows/scorecard.yml) is a new door. It starts on a `branch_protection_rule` event; on a schedule (`29 13 * * 2`), Tuesday at 13:29 UTC; or by hand. It runs no file this map can see.",
-        "subjects": [
-          ".github/workflows/scorecard.yml"
-        ]
-      },
-      {
-        "kind": "landing",
-        "sentence": "packages/audio-director/src/index.ts is now read by packages/modules/src/browser-purity.test.ts.",
-        "subjects": [
-          "packages/audio-director/src/index.ts",
-          "packages/modules/src/browser-purity.test.ts"
-        ]
-      },
-      {
-        "kind": "landing",
-        "sentence": "packages/campaign-memory/src/index.ts is now read by packages/modules/src/browser-purity.test.ts.",
-        "subjects": [
-          "packages/campaign-memory/src/index.ts",
-          "packages/modules/src/browser-purity.test.ts"
-        ]
-      },
-      {
-        "kind": "landing",
-        "sentence": "packages/character-creation/src/index.ts is now also read by packages/modules/src/browser-purity.test.ts.",
-        "subjects": [
-          "packages/character-creation/src/index.ts",
-          "packages/modules/src/browser-purity.test.ts"
-        ]
-      },
-      {
-        "kind": "landing",
-        "sentence": "And 7 more new writers and readers of places.",
-        "subjects": []
-      },
-      {
         "kind": "counts",
-        "sentence": "12 files added and 69 changed content, across 35 parts.",
+        "sentence": "Nothing structural changed since 2026-12-26; 16 files changed content.",
         "subjects": []
       }
     ],
     "since": {
-      "commit": "5151f2242c196fec6b8fe86bf55d2e59241f4624",
-      "generatedAt": "2026-12-05T18:42:46.253Z"
+      "commit": "80b3b63b7361e5d97285d3f04a91204c046ab2a8",
+      "generatedAt": "2026-12-26T05:45:47.805Z"
     },
-    "unchanged": false
+    "unchanged": true
   },
   "changesTogether": [
+    {
+      "a": "packages/starter-colony/src/content.ts",
+      "b": "packages/starter-detective/src/content.ts",
+      "either": 10,
+      "partLabels": [
+        "starter-colony",
+        "starter-detective"
+      ],
+      "parts": [
+        "starter-colony",
+        "starter-detective"
+      ],
+      "relation": "none",
+      "shared": 10
+    },
+    {
+      "a": "packages/starter-pirate/src/content.ts",
+      "b": "packages/starter-weird-west/src/content.ts",
+      "either": 11,
+      "partLabels": [
+        "starter-pirate",
+        "starter-weird-west"
+      ],
+      "parts": [
+        "starter-pirate",
+        "starter-weird-west"
+      ],
+      "relation": "none",
+      "shared": 10
+    },
     {
       "a": "packages/cli/src/packs-fallout-sink-consequence.test.ts",
       "b": "packages/cli/src/packs-fallout-sink.test.ts",
@@ -324,46 +304,16 @@
       ],
       "relation": "inside",
       "shared": 11
-    },
-    {
-      "a": "packages/ledger-adapter/src/contracts.ts",
-      "b": "packages/ledger-adapter/src/settle/adapter.test.ts",
-      "either": 16,
-      "partLabels": [
-        "ledger-adapter",
-        "ledger-adapter"
-      ],
-      "parts": [
-        "ledger-adapter",
-        "ledger-adapter"
-      ],
-      "relation": "inside",
-      "shared": 10
-    },
-    {
-      "a": "packages/sidecar/src/protocol.ts",
-      "b": "packages/sidecar/src/server.ts",
-      "either": 20,
-      "partLabels": [
-        "sidecar",
-        "sidecar"
-      ],
-      "parts": [
-        "sidecar",
-        "sidecar"
-      ],
-      "relation": "inside",
-      "shared": 12
     }
   ],
   "changesTogetherNote": [
     "12 files changed together with their own tests, as expected.",
-    "Window: 180 days; a pair counts from 10 shared commits, since 55 source files reach 10 revisions; the floor falls to 3 when fewer than 20 do."
+    "Window: 180 days; a pair counts from 10 shared commits, since 63 source files reach 10 revisions; the floor falls to 3 when fewer than 20 do."
   ],
   "changesTogetherWithTests": 12,
-  "commit": "1a416557ecffcfca56fd9933812b730960c0f481",
+  "commit": "df29ff6234bd9dbe8ef9fa5626ca714d2f542c4d",
   "defaultBranch": "main",
-  "derived": "40 parts, mostly TypeScript (811 files), JavaScript (13), GDScript (3), CSS (2) and Astro (1). Work enters through 7 doors; CI and Release each reach 35 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.",
+  "derived": "40 parts, mostly TypeScript (898 files), JavaScript (14), GDScript (3), CSS (2) and Astro (1). Work enters through 7 doors; CI and Release each reach 35 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.",
   "doors": [
     {
       "builds": [
@@ -377,7 +327,7 @@
         "vitest.config.ts"
       ],
       "checksCount": 5,
-      "checksMore": 5,
+      "checksMore": 6,
       "file": ".github/workflows/ci.yml",
       "id": ".github/workflows/ci.yml",
       "landings": [
@@ -398,7 +348,7 @@
         {
           "boundary": "asset-registry",
           "depth": 0,
-          "files": 10
+          "files": 14
         },
         {
           "boundary": "audio-director",
@@ -423,17 +373,17 @@
         {
           "boundary": "cli",
           "depth": 0,
-          "files": 71
+          "files": 85
         },
         {
           "boundary": "content-schema",
           "depth": 0,
-          "files": 25
+          "files": 27
         },
         {
           "boundary": "core",
           "depth": 0,
-          "files": 37
+          "files": 39
         },
         {
           "boundary": "docs",
@@ -448,27 +398,27 @@
         {
           "boundary": "image-gen",
           "depth": 0,
-          "files": 14
+          "files": 15
         },
         {
           "boundary": "ledger-adapter",
           "depth": 0,
-          "files": 40
+          "files": 41
         },
         {
           "boundary": "modules",
           "depth": 0,
-          "files": 176
+          "files": 212
         },
         {
           "boundary": "ollama",
           "depth": 0,
-          "files": 152
+          "files": 154
         },
         {
           "boundary": "pack-registry",
           "depth": 0,
-          "files": 11
+          "files": 14
         },
         {
           "boundary": "presentation",
@@ -488,17 +438,17 @@
         {
           "boundary": "scripts",
           "depth": 0,
-          "files": 4
+          "files": 5
         },
         {
           "boundary": "sidecar",
           "depth": 0,
-          "files": 20
+          "files": 22
         },
         {
           "boundary": "soundpack-core",
           "depth": 0,
-          "files": 13
+          "files": 16
         },
         {
           "boundary": "starter",
@@ -508,7 +458,7 @@
         {
           "boundary": "starter-bounty-hunter",
           "depth": 0,
-          "files": 9
+          "files": 12
         },
         {
           "boundary": "starter-colony",
@@ -518,52 +468,52 @@
         {
           "boundary": "starter-cyberpunk",
           "depth": 0,
-          "files": 14
+          "files": 15
         },
         {
           "boundary": "starter-detective",
           "depth": 0,
-          "files": 12
+          "files": 13
         },
         {
           "boundary": "starter-fantasy",
           "depth": 0,
-          "files": 13
+          "files": 16
         },
         {
           "boundary": "starter-gladiator",
           "depth": 0,
-          "files": 14
+          "files": 15
         },
         {
           "boundary": "starter-merchant",
           "depth": 0,
-          "files": 16
+          "files": 17
         },
         {
           "boundary": "starter-pirate",
           "depth": 0,
-          "files": 11
+          "files": 13
         },
         {
           "boundary": "starter-ronin",
           "depth": 0,
-          "files": 12
+          "files": 13
         },
         {
           "boundary": "starter-vampire",
           "depth": 0,
-          "files": 12
+          "files": 13
         },
         {
           "boundary": "starter-weird-west",
           "depth": 0,
-          "files": 10
+          "files": 12
         },
         {
           "boundary": "starter-zombie",
           "depth": 0,
-          "files": 13
+          "files": 14
         },
         {
           "boundary": "terminal-ui",
@@ -577,6 +527,7 @@
         "scripts/verify-isolated-consumer.mjs",
         "scripts/verify-mixed-game-viability.mjs",
         "docs/examples/examples.test.ts",
+        "packages/asset-registry/src/file-store-delete-error.test.ts",
         "packages/asset-registry/src/file-store.test.ts",
         "packages/asset-registry/src/hash.test.ts",
         "packages/asset-registry/src/memory-store.test.ts",
@@ -590,23 +541,21 @@
         "packages/character-creation/src/readme-usage.test.ts",
         "packages/character-creation/src/resolve.test.ts",
         "packages/character-creation/src/serialize.test.ts",
-        "packages/character-creation/src/suggest.test.ts",
         "packages/character-profile/src/injuries.test.ts",
         "packages/character-profile/src/milestones.test.ts",
         "packages/character-profile/src/profile-core.test.ts",
         "packages/character-profile/src/profile.test.ts",
         "packages/character-profile/src/progression.test.ts",
-        "packages/character-profile/src/readme-usage.test.ts",
         "packages/cli/src/audit-content.test.ts",
         "packages/cli/src/bin.test.ts",
         "packages/cli/src/c0-intake-table.test.ts",
         "packages/cli/src/c0-reverse-table.test.ts",
         "packages/cli/src/c0-version-skew.test.ts",
         "packages/content-schema/src/ability-pack-validate.test.ts",
+        "packages/content-schema/src/browser-purity.test.ts",
         "packages/content-schema/src/build-catalog.test.ts",
         "packages/content-schema/src/gate-next-major.test.ts",
         "packages/content-schema/src/intake.test.ts",
-        "packages/content-schema/src/json-schema.test.ts",
         "packages/core/src/actions.test.ts",
         "packages/core/src/channels.test.ts",
         "packages/core/src/deserialize-rebind.test.ts",
@@ -619,14 +568,15 @@
         "packages/equipment/src/provenance.test.ts",
         "packages/image-gen/src/batch.test.ts",
         "packages/image-gen/src/comfyui-provider.test.ts",
+        "packages/image-gen/src/external-io-regression.test.ts",
         "packages/image-gen/src/pipeline.test.ts",
         "packages/image-gen/src/placeholder-provider.test.ts",
-        "packages/image-gen/src/prompt-builder.test.ts",
         "packages/ledger-adapter/src/engine/equipment-snapshot.test.ts",
         "packages/ledger-adapter/src/engine/firewall.test.ts",
         "packages/ledger-adapter/src/engine/gladiator-nft-played-session.test.ts",
         "packages/ledger-adapter/src/engine/infer-settle-options.test.ts",
         "packages/ledger-adapter/src/engine/merchant-played-session.test.ts",
+        "packages/ledger-adapter/src/external-io-regression.test.ts",
         "packages/ledger-adapter/src/security/guard.test.ts",
         "packages/ledger-adapter/src/security/secrets.test.ts",
         "packages/ledger-adapter/src/settle/adapter.test.ts",
@@ -642,11 +592,11 @@
         "packages/modules/src/ability-effects.test.ts",
         "packages/modules/src/ability-integration.test.ts",
         "packages/modules/src/ability-intent-resistance.test.ts",
+        "packages/ollama/src/apply-preview-atomic.test.ts",
         "packages/ollama/src/apply-preview.test.ts",
         "packages/ollama/src/chat-balance-analyzer.test.ts",
         "packages/ollama/src/chat-build-planner.test.ts",
         "packages/ollama/src/chat-context-browser.test.ts",
-        "packages/ollama/src/chat-engine.test.ts",
         "packages/pack-registry/src/catalog.test.ts",
         "packages/pack-registry/src/discover.test.ts",
         "packages/pack-registry/src/readme-usage.test.ts",
@@ -658,10 +608,10 @@
         "packages/rumor-system/src/format.test.ts",
         "packages/rumor-system/src/mutations.test.ts",
         "packages/sidecar/src/client.test.ts",
+        "packages/sidecar/src/combat-timeline.test.ts",
         "packages/sidecar/src/felt.test.ts",
         "packages/sidecar/src/framing.test.ts",
         "packages/sidecar/src/gdscript-kit.test.ts",
-        "packages/sidecar/src/serializer.test.ts",
         "packages/soundpack-core/src/authoring.test.ts",
         "packages/soundpack-core/src/cue-map.test.ts",
         "packages/soundpack-core/src/ingest.test.ts",
@@ -670,7 +620,8 @@
         "packages/starter-bounty-hunter/src/anti-inert.test.ts",
         "packages/starter-bounty-hunter/src/content-truth.test.ts",
         "packages/starter-bounty-hunter/src/firewall.test.ts",
-        "packages/starter-bounty-hunter/src/schema-conformance.test.ts",
+        "packages/starter-bounty-hunter/src/intent-profiles.test.ts",
+        "packages/starter-bounty-hunter/src/quests.test.ts",
         "packages/starter-colony/src/ability-integration.test.ts",
         "packages/starter-colony/src/content-truth.test.ts",
         "packages/starter-colony/src/content.test.ts",
@@ -686,11 +637,11 @@
         "packages/starter-detective/src/content.test.ts",
         "packages/starter-detective/src/intent-profiles.test.ts",
         "packages/starter-detective/src/perception.test.ts",
+        "packages/starter-fantasy/src/boot-host-e2e.test.ts",
+        "packages/starter-fantasy/src/c2-combat-slice.test.ts",
         "packages/starter-fantasy/src/content-truth.test.ts",
         "packages/starter-fantasy/src/content.test.ts",
-        "packages/starter-fantasy/src/intent-profiles.test.ts",
-        "packages/starter-fantasy/src/json-boot-recipe.test.ts",
-        "packages/starter-fantasy/src/narration.test.ts",
+        "packages/starter-fantasy/src/district-hysteresis.test.ts",
         "packages/starter-gladiator/src/ability-integration.test.ts",
         "packages/starter-gladiator/src/content-truth.test.ts",
         "packages/starter-gladiator/src/content.test.ts",
@@ -720,20 +671,19 @@
         "packages/starter-weird-west/src/content.test.ts",
         "packages/starter-weird-west/src/intent-profiles.test.ts",
         "packages/starter-weird-west/src/perception.test.ts",
-        "packages/starter-weird-west/src/ruleset.test.ts",
+        "packages/starter-weird-west/src/quests.test.ts",
         "packages/starter-zombie/src/ability-integration.test.ts",
         "packages/starter-zombie/src/content-truth.test.ts",
         "packages/starter-zombie/src/content.test.ts",
         "packages/starter-zombie/src/encounter-spawn.integration.test.ts",
-        "packages/starter-zombie/src/intent-profiles.test.ts",
         "packages/terminal-ui/src/presentation.test.ts",
         "packages/terminal-ui/src/relic-hud.test.ts",
         "packages/terminal-ui/src/renderer.test.ts",
         "scripts/gates.test.ts",
         "templates/starter/src/starter.test.ts"
       ],
-      "runsCount": 401,
-      "runsMore": 398,
+      "runsCount": 447,
+      "runsMore": 444,
       "sends": [
         "uploads coverage to Codecov"
       ],
@@ -756,7 +706,7 @@
         "vitest.config.ts"
       ],
       "checksCount": 5,
-      "checksMore": 5,
+      "checksMore": 6,
       "file": ".github/workflows/release.yml",
       "id": ".github/workflows/release.yml",
       "landings": [
@@ -777,7 +727,7 @@
         {
           "boundary": "asset-registry",
           "depth": 0,
-          "files": 10
+          "files": 14
         },
         {
           "boundary": "audio-director",
@@ -802,17 +752,17 @@
         {
           "boundary": "cli",
           "depth": 0,
-          "files": 71
+          "files": 85
         },
         {
           "boundary": "content-schema",
           "depth": 0,
-          "files": 25
+          "files": 27
         },
         {
           "boundary": "core",
           "depth": 0,
-          "files": 37
+          "files": 39
         },
         {
           "boundary": "docs",
@@ -827,27 +777,27 @@
         {
           "boundary": "image-gen",
           "depth": 0,
-          "files": 14
+          "files": 15
         },
         {
           "boundary": "ledger-adapter",
           "depth": 0,
-          "files": 40
+          "files": 41
         },
         {
           "boundary": "modules",
           "depth": 0,
-          "files": 176
+          "files": 212
         },
         {
           "boundary": "ollama",
           "depth": 0,
-          "files": 152
+          "files": 154
         },
         {
           "boundary": "pack-registry",
           "depth": 0,
-          "files": 11
+          "files": 14
         },
         {
           "boundary": "presentation",
@@ -867,17 +817,17 @@
         {
           "boundary": "scripts",
           "depth": 0,
-          "files": 4
+          "files": 5
         },
         {
           "boundary": "sidecar",
           "depth": 0,
-          "files": 20
+          "files": 22
         },
         {
           "boundary": "soundpack-core",
           "depth": 0,
-          "files": 13
+          "files": 16
         },
         {
           "boundary": "starter",
@@ -887,7 +837,7 @@
         {
           "boundary": "starter-bounty-hunter",
           "depth": 0,
-          "files": 9
+          "files": 12
         },
         {
           "boundary": "starter-colony",
@@ -897,52 +847,52 @@
         {
           "boundary": "starter-cyberpunk",
           "depth": 0,
-          "files": 14
+          "files": 15
         },
         {
           "boundary": "starter-detective",
           "depth": 0,
-          "files": 12
+          "files": 13
         },
         {
           "boundary": "starter-fantasy",
           "depth": 0,
-          "files": 13
+          "files": 16
         },
         {
           "boundary": "starter-gladiator",
           "depth": 0,
-          "files": 14
+          "files": 15
         },
         {
           "boundary": "starter-merchant",
           "depth": 0,
-          "files": 16
+          "files": 17
         },
         {
           "boundary": "starter-pirate",
           "depth": 0,
-          "files": 11
+          "files": 13
         },
         {
           "boundary": "starter-ronin",
           "depth": 0,
-          "files": 12
+          "files": 13
         },
         {
           "boundary": "starter-vampire",
           "depth": 0,
-          "files": 12
+          "files": 13
         },
         {
           "boundary": "starter-weird-west",
           "depth": 0,
-          "files": 10
+          "files": 12
         },
         {
           "boundary": "starter-zombie",
           "depth": 0,
-          "files": 13
+          "files": 14
         },
         {
           "boundary": "terminal-ui",
@@ -953,8 +903,10 @@
       "runs": [
         "packages/cli/src/bin.ts",
         "scripts/check-packaging.mjs",
+        "scripts/topo-publish-order.mjs",
         "scripts/verify-isolated-consumer.mjs",
         "scripts/verify-mixed-game-viability.mjs",
+        "packages/asset-registry/src/file-store-delete-error.test.ts",
         "packages/asset-registry/src/file-store.test.ts",
         "packages/asset-registry/src/hash.test.ts",
         "packages/asset-registry/src/memory-store.test.ts",
@@ -968,24 +920,21 @@
         "packages/character-creation/src/readme-usage.test.ts",
         "packages/character-creation/src/resolve.test.ts",
         "packages/character-creation/src/serialize.test.ts",
-        "packages/character-creation/src/suggest.test.ts",
         "packages/character-profile/src/injuries.test.ts",
         "packages/character-profile/src/milestones.test.ts",
         "packages/character-profile/src/profile-core.test.ts",
         "packages/character-profile/src/profile.test.ts",
         "packages/character-profile/src/progression.test.ts",
-        "packages/character-profile/src/readme-usage.test.ts",
         "packages/cli/src/audit-content.test.ts",
         "packages/cli/src/bin.test.ts",
         "packages/cli/src/c0-intake-table.test.ts",
         "packages/cli/src/c0-reverse-table.test.ts",
         "packages/cli/src/c0-version-skew.test.ts",
-        "packages/cli/src/c1-conformance.test.ts",
         "packages/content-schema/src/ability-pack-validate.test.ts",
+        "packages/content-schema/src/browser-purity.test.ts",
         "packages/content-schema/src/build-catalog.test.ts",
         "packages/content-schema/src/gate-next-major.test.ts",
         "packages/content-schema/src/intake.test.ts",
-        "packages/content-schema/src/json-schema.test.ts",
         "packages/core/src/actions.test.ts",
         "packages/core/src/channels.test.ts",
         "packages/core/src/deserialize-rebind.test.ts",
@@ -998,14 +947,15 @@
         "packages/equipment/src/provenance.test.ts",
         "packages/image-gen/src/batch.test.ts",
         "packages/image-gen/src/comfyui-provider.test.ts",
+        "packages/image-gen/src/external-io-regression.test.ts",
         "packages/image-gen/src/pipeline.test.ts",
         "packages/image-gen/src/placeholder-provider.test.ts",
-        "packages/image-gen/src/prompt-builder.test.ts",
         "packages/ledger-adapter/src/engine/equipment-snapshot.test.ts",
         "packages/ledger-adapter/src/engine/firewall.test.ts",
         "packages/ledger-adapter/src/engine/gladiator-nft-played-session.test.ts",
         "packages/ledger-adapter/src/engine/infer-settle-options.test.ts",
         "packages/ledger-adapter/src/engine/merchant-played-session.test.ts",
+        "packages/ledger-adapter/src/external-io-regression.test.ts",
         "packages/ledger-adapter/src/security/guard.test.ts",
         "packages/ledger-adapter/src/security/secrets.test.ts",
         "packages/ledger-adapter/src/settle/adapter.test.ts",
@@ -1021,11 +971,11 @@
         "packages/modules/src/ability-effects.test.ts",
         "packages/modules/src/ability-integration.test.ts",
         "packages/modules/src/ability-intent-resistance.test.ts",
+        "packages/ollama/src/apply-preview-atomic.test.ts",
         "packages/ollama/src/apply-preview.test.ts",
         "packages/ollama/src/chat-balance-analyzer.test.ts",
         "packages/ollama/src/chat-build-planner.test.ts",
         "packages/ollama/src/chat-context-browser.test.ts",
-        "packages/ollama/src/chat-engine.test.ts",
         "packages/pack-registry/src/catalog.test.ts",
         "packages/pack-registry/src/discover.test.ts",
         "packages/pack-registry/src/readme-usage.test.ts",
@@ -1037,10 +987,10 @@
         "packages/rumor-system/src/format.test.ts",
         "packages/rumor-system/src/mutations.test.ts",
         "packages/sidecar/src/client.test.ts",
+        "packages/sidecar/src/combat-timeline.test.ts",
         "packages/sidecar/src/felt.test.ts",
         "packages/sidecar/src/framing.test.ts",
         "packages/sidecar/src/gdscript-kit.test.ts",
-        "packages/sidecar/src/serializer.test.ts",
         "packages/soundpack-core/src/authoring.test.ts",
         "packages/soundpack-core/src/cue-map.test.ts",
         "packages/soundpack-core/src/ingest.test.ts",
@@ -1049,7 +999,8 @@
         "packages/starter-bounty-hunter/src/anti-inert.test.ts",
         "packages/starter-bounty-hunter/src/content-truth.test.ts",
         "packages/starter-bounty-hunter/src/firewall.test.ts",
-        "packages/starter-bounty-hunter/src/schema-conformance.test.ts",
+        "packages/starter-bounty-hunter/src/intent-profiles.test.ts",
+        "packages/starter-bounty-hunter/src/quests.test.ts",
         "packages/starter-colony/src/ability-integration.test.ts",
         "packages/starter-colony/src/content-truth.test.ts",
         "packages/starter-colony/src/content.test.ts",
@@ -1065,11 +1016,11 @@
         "packages/starter-detective/src/content.test.ts",
         "packages/starter-detective/src/intent-profiles.test.ts",
         "packages/starter-detective/src/perception.test.ts",
+        "packages/starter-fantasy/src/boot-host-e2e.test.ts",
+        "packages/starter-fantasy/src/c2-combat-slice.test.ts",
         "packages/starter-fantasy/src/content-truth.test.ts",
         "packages/starter-fantasy/src/content.test.ts",
-        "packages/starter-fantasy/src/intent-profiles.test.ts",
-        "packages/starter-fantasy/src/json-boot-recipe.test.ts",
-        "packages/starter-fantasy/src/narration.test.ts",
+        "packages/starter-fantasy/src/district-hysteresis.test.ts",
         "packages/starter-gladiator/src/ability-integration.test.ts",
         "packages/starter-gladiator/src/content-truth.test.ts",
         "packages/starter-gladiator/src/content.test.ts",
@@ -1099,20 +1050,19 @@
         "packages/starter-weird-west/src/content.test.ts",
         "packages/starter-weird-west/src/intent-profiles.test.ts",
         "packages/starter-weird-west/src/perception.test.ts",
-        "packages/starter-weird-west/src/ruleset.test.ts",
+        "packages/starter-weird-west/src/quests.test.ts",
         "packages/starter-zombie/src/ability-integration.test.ts",
         "packages/starter-zombie/src/content-truth.test.ts",
         "packages/starter-zombie/src/content.test.ts",
         "packages/starter-zombie/src/encounter-spawn.integration.test.ts",
-        "packages/starter-zombie/src/intent-profiles.test.ts",
         "packages/terminal-ui/src/presentation.test.ts",
         "packages/terminal-ui/src/relic-hud.test.ts",
         "packages/terminal-ui/src/renderer.test.ts",
         "scripts/gates.test.ts",
         "templates/starter/src/starter.test.ts"
       ],
-      "runsCount": 400,
-      "runsMore": 397,
+      "runsCount": 447,
+      "runsMore": 444,
       "sends": [
         "publishes workspace packages to npm and a container image (on a run by hand, only with dry_run false)"
       ],
@@ -1223,12 +1173,17 @@
         {
           "boundary": "cli",
           "depth": 0,
-          "files": 20
+          "files": 24
         },
         {
           "boundary": "character-creation",
           "depth": 1,
           "files": 7
+        },
+        {
+          "boundary": "content-schema",
+          "depth": 1,
+          "files": 14
         },
         {
           "boundary": "core",
@@ -1243,7 +1198,7 @@
         {
           "boundary": "modules",
           "depth": 1,
-          "files": 78
+          "files": 88
         },
         {
           "boundary": "terminal-ui",
@@ -1256,19 +1211,14 @@
           "files": 8
         },
         {
-          "boundary": "content-schema",
-          "depth": 2,
-          "files": 13
-        },
-        {
           "boundary": "pack-registry",
           "depth": 2,
-          "files": 5
+          "files": 8
         },
         {
           "boundary": "sidecar",
           "depth": 2,
-          "files": 9
+          "files": 10
         },
         {
           "boundary": "starter-bounty-hunter",
@@ -1348,7 +1298,7 @@
         {
           "boundary": "soundpack-core",
           "depth": 3,
-          "files": 8
+          "files": 11
         }
       ],
       "runs": [
@@ -1379,12 +1329,12 @@
         {
           "boundary": "content-schema",
           "depth": 3,
-          "files": 13
+          "files": 14
         },
         {
           "boundary": "modules",
           "depth": 3,
-          "files": 78
+          "files": 88
         },
         {
           "boundary": "core",
@@ -1468,18 +1418,52 @@
       ]
     },
     {
+      "contract": true,
       "files": [
+        "packages/starter-bounty-hunter/src/content.ts",
+        "packages/starter-colony/src/content.ts",
+        "packages/starter-cyberpunk/src/content.ts",
+        "packages/starter-detective/src/content.ts",
         "packages/starter-fantasy/src/content.ts",
+        "packages/starter-gladiator/src/content.ts",
+        "packages/starter-merchant/src/content.ts",
+        "packages/starter-pirate/src/content.ts",
+        "packages/starter-ronin/src/content.ts",
+        "packages/starter-vampire/src/content.ts",
+        "packages/starter-weird-west/src/content.ts",
+        "packages/starter-zombie/src/content.ts",
         "templates/starter/src/content.ts"
       ],
       "name": "toContentPack",
       "partLabels": [
+        "starter",
+        "starter-bounty-hunter",
+        "starter-colony",
+        "starter-cyberpunk",
+        "starter-detective",
         "starter-fantasy",
-        "starter"
+        "starter-gladiator",
+        "starter-merchant",
+        "starter-pirate",
+        "starter-ronin",
+        "starter-vampire",
+        "starter-weird-west",
+        "starter-zombie"
       ],
       "parts": [
+        "starter",
+        "starter-bounty-hunter",
+        "starter-colony",
+        "starter-cyberpunk",
+        "starter-detective",
         "starter-fantasy",
-        "starter"
+        "starter-gladiator",
+        "starter-merchant",
+        "starter-pirate",
+        "starter-ronin",
+        "starter-vampire",
+        "starter-weird-west",
+        "starter-zombie"
       ]
     }
   ],
@@ -1582,7 +1566,7 @@
       "to": "pack-registry"
     }
   ],
-  "engine": "1.28.0",
+  "engine": "1.29.0",
   "generated": [
     {
       "place": "docs/c0-alignment/intake-table.json",
@@ -1633,18 +1617,18 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-13T00:51:20.623Z",
+  "generatedAt": "2026-12-26T06:00:17.170Z",
   "limits": [
-    "5 imports could not be resolved: `fixtures/verify_state_digest_vectors.gd` imports `res://framing.gd`; `fixtures/verify_state_digest_vectors.gd` imports `res://sidecar_client.gd`; `packages/cli/src/external-pack.ts` imports a path built at run time; and 2 more.",
-    "21 writes and 34 reads use paths built at run time and are not named here.",
+    "6 imports could not be resolved: `fixtures/verify_state_digest_vectors.gd` imports `res://framing.gd`; `fixtures/verify_state_digest_vectors.gd` imports `res://sidecar_client.gd`; `packages/cli/src/external-pack.ts` imports a path built at run time; and 3 more.",
+    "7 writes and 45 reads use paths built at run time and are not named here.",
     "1 write goes to places this repository does not track, so it is not listed as generated.",
-    "7 writes and 112 reads go to a path their caller passes, not to this repository.",
-    "16 writes and 13 reads go to the directory the command is run in or a path their caller passes, not to this repository.",
-    "12 writes and 9 reads go to the directory the command is run in, not to this repository.",
-    "6 writes and 3 reads go to a temporary directory, not to this repository.",
-    "4 commands are built at run time and not followed, 3 of them in tests.",
-    "CI runs or checks 442 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 442.",
-    "Release runs or checks 441 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 441."
+    "13 writes and 141 reads go to a path their caller passes, not to this repository.",
+    "10 writes and 13 reads go to the directory the command is run in or a path their caller passes, not to this repository.",
+    "13 writes and 9 reads go to the directory the command is run in, not to this repository.",
+    "8 writes and 3 reads go to a temporary directory, not to this repository.",
+    "7 commands are built at run time and not followed, 4 of them in tests.",
+    "CI runs or checks 488 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 488.",
+    "Release runs or checks 488 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 488."
   ],
   "mainDoor": ".github/workflows/ci.yml",
   "partLabels": {
@@ -1709,10 +1693,16 @@
               "phrase": "`closeReadline`"
             }
           ],
-          "when": "args.includes('--version') || args.includes('-v') || comman…"
+          "when": "hasStandaloneFlag(args, ['--version', '-v']) || command ===…"
         },
         {
           "steps": [
+            {
+              "name": "glyphsFor",
+              "part": "terminal-ui",
+              "partLabel": "terminal-ui",
+              "phrase": "`glyphsFor`"
+            },
             {
               "name": "closeReadline",
               "part": "cli",
@@ -1729,9 +1719,15 @@
               "part": "cli",
               "partLabel": "cli",
               "phrase": "`map`"
+            },
+            {
+              "name": "map",
+              "part": "cli",
+              "partLabel": "cli",
+              "phrase": "`map`"
             }
           ],
-          "when": "raw === undefined || raw === '' || raw.startsWith('-')"
+          "when": "raw === undefined || raw.trim() === '' || raw.startsWith('-…"
         },
         {
           "steps": [
@@ -1740,9 +1736,26 @@
               "part": "cli",
               "partLabel": "cli",
               "phrase": "`map`"
+            },
+            {
+              "name": "map",
+              "part": "cli",
+              "partLabel": "cli",
+              "phrase": "`map`"
             }
           ],
           "when": "!allPacks.some((p) => p.meta.id === raw)"
+        },
+        {
+          "steps": [
+            {
+              "name": "glyphsFor",
+              "part": "terminal-ui",
+              "partLabel": "terminal-ui",
+              "phrase": "`glyphsFor`"
+            }
+          ],
+          "when": "defaultHero && randomHero"
         },
         {
           "steps": [
@@ -1781,105 +1794,122 @@
         {
           "steps": [
             {
-              "name": "find",
-              "part": "cli",
-              "partLabel": "cli",
-              "phrase": "`find`"
-            }
-          ],
-          "when": "slot.gameId"
-        },
-        {
-          "steps": [
-            {
-              "count": 3,
-              "name": null,
+              "name": "glyphsFor",
               "part": "terminal-ui",
               "partLabel": "terminal-ui",
-              "phrase": "`index.ts`"
+              "phrase": "`glyphsFor`"
             },
             {
-              "name": "promptMenu",
-              "part": "cli",
-              "partLabel": "cli",
-              "phrase": "`promptMenu`"
+              "name": "sanitizeDiagnosticText",
+              "part": "content-schema",
+              "partLabel": "content-schema",
+              "phrase": "`sanitizeDiagnosticText`"
             },
             {
-              "name": "restoreSessionFromSave",
-              "part": "cli",
-              "partLabel": "cli",
-              "phrase": "`restoreSessionFromSave`"
+              "name": "applyGlyphPunctuation",
+              "part": "terminal-ui",
+              "partLabel": "terminal-ui",
+              "phrase": "`applyGlyphPunctuation`"
+            },
+            {
+              "name": "sanitizeDiagnosticText",
+              "part": "content-schema",
+              "partLabel": "content-schema",
+              "phrase": "`sanitizeDiagnosticText`"
+            },
+            {
+              "name": "applyGlyphPunctuation",
+              "part": "terminal-ui",
+              "partLabel": "terminal-ui",
+              "phrase": "`applyGlyphPunctuation`"
+            },
+            {
+              "name": "sanitizeDiagnosticText",
+              "part": "content-schema",
+              "partLabel": "content-schema",
+              "phrase": "`sanitizeDiagnosticText`"
             }
           ],
-          "when": "restorable.length === 1"
+          "when": "!booted.ok"
         }
       ],
       "entry": "main",
       "file": "packages/cli/src/bin.ts",
-      "inner": [],
+      "inner": [
+        {
+          "file": "packages/cli/src/content-boot.ts",
+          "name": "bootJsonContentPackFile",
+          "part": "cli",
+          "partLabel": "cli",
+          "phrase": "`bootJsonContentPackFile`",
+          "steps": [
+            {
+              "name": "readBoundedRegularFileSync",
+              "part": "cli",
+              "partLabel": "cli",
+              "phrase": "`readBoundedRegularFileSync`"
+            },
+            {
+              "name": "loadContent",
+              "part": "content-schema",
+              "partLabel": "content-schema",
+              "phrase": "`loadContent`"
+            },
+            {
+              "name": "readBoundedRegularFileSync",
+              "part": "cli",
+              "partLabel": "cli",
+              "phrase": "`readBoundedRegularFileSync`"
+            },
+            {
+              "name": "find",
+              "part": "cli",
+              "partLabel": "cli",
+              "phrase": "`find`"
+            },
+            {
+              "name": "runLoadGate",
+              "part": "content-schema",
+              "partLabel": "content-schema",
+              "phrase": "`runLoadGate`"
+            },
+            {
+              "name": "bootContentPack",
+              "part": "modules",
+              "partLabel": "modules",
+              "phrase": "`bootContentPack`"
+            }
+          ]
+        }
+      ],
       "part": "cli",
       "partLabel": "cli",
       "phrase": "`main`",
       "steps": [
         {
-          "name": "some",
+          "name": "isJsonPackPath",
           "part": "cli",
           "partLabel": "cli",
-          "phrase": "`some`"
+          "phrase": "`isJsonPackPath`"
         },
         {
-          "name": "find",
+          "count": 3,
+          "name": null,
           "part": "cli",
           "partLabel": "cli",
-          "phrase": "`find`"
+          "phrase": "`packs.ts`"
         },
         {
-          "name": "loadExternalPack",
+          "name": "isJsonPackPath",
           "part": "cli",
           "partLabel": "cli",
-          "phrase": "`loadExternalPack`"
+          "phrase": "`isJsonPackPath`"
         },
         {
-          "name": "glyphsFor",
-          "part": "terminal-ui",
-          "partLabel": "terminal-ui",
-          "phrase": "`glyphsFor`"
-        },
-        {
-          "name": "closeReadline",
+          "name": "bootJsonContentPackFile",
           "part": "cli",
           "partLabel": "cli",
-          "phrase": "`closeReadline`"
-        },
-        {
-          "name": "promptMenu",
-          "part": "cli",
-          "partLabel": "cli",
-          "phrase": "`promptMenu`"
-        },
-        {
-          "name": "readRunHistory",
-          "part": "cli",
-          "partLabel": "cli",
-          "phrase": "`readRunHistory`"
-        },
-        {
-          "name": "map",
-          "part": "cli",
-          "partLabel": "cli",
-          "phrase": "`map`"
-        },
-        {
-          "name": "formatRecentRuns",
-          "part": "cli",
-          "partLabel": "cli",
-          "phrase": "`formatRecentRuns`"
-        },
-        {
-          "name": "map",
-          "part": "cli",
-          "partLabel": "cli",
-          "phrase": "`map`"
+          "phrase": "`bootJsonContentPackFile`"
         }
       ]
     }
@@ -1894,50 +1924,48 @@
     "packages/modules/src/ability-builders.ts",
     "packages/content-schema/src/build-catalog.ts",
     "packages/content-schema/src/validate.ts",
-    "packages/content-schema/src/schemas.ts",
-    "packages/core/src/actions.ts",
-    "packages/core/src/world.ts"
+    "packages/content-schema/src/diagnostic.ts"
   ],
   "summary": null,
   "summaryFrom": null,
-  "testFiles": 399,
+  "testFiles": 445,
   "testedBy": {
-    "asset-registry": 6,
+    "asset-registry": 8,
     "audio-director": 3,
-    "campaign-memory": 7,
-    "character-creation": 117,
-    "character-profile": 12,
-    "cli": 44,
-    "content-schema": 192,
-    "core": 286,
-    "equipment": 159,
-    "image-gen": 6,
-    "ledger-adapter": 17,
-    "modules": 240,
-    "ollama": 39,
-    "pack-registry": 105,
+    "campaign-memory": 10,
+    "character-creation": 129,
+    "character-profile": 13,
+    "cli": 52,
+    "content-schema": 237,
+    "core": 329,
+    "equipment": 185,
+    "image-gen": 7,
+    "ledger-adapter": 18,
+    "modules": 278,
+    "ollama": 41,
+    "pack-registry": 116,
     "presentation": 6,
     "rumor-system": 3,
     "scripts": 1,
-    "sidecar": 16,
+    "sidecar": 22,
     "soundpack-core": 8,
     "starter": 3,
-    "starter-bounty-hunter": 34,
-    "starter-colony": 42,
-    "starter-cyberpunk": 46,
-    "starter-detective": 42,
-    "starter-fantasy": 56,
-    "starter-gladiator": 48,
-    "starter-merchant": 43,
-    "starter-pirate": 43,
-    "starter-ronin": 45,
-    "starter-vampire": 43,
-    "starter-weird-west": 42,
-    "starter-zombie": 42,
-    "terminal-ui": 28
+    "starter-bounty-hunter": 43,
+    "starter-colony": 48,
+    "starter-cyberpunk": 53,
+    "starter-detective": 49,
+    "starter-fantasy": 64,
+    "starter-gladiator": 55,
+    "starter-merchant": 50,
+    "starter-pirate": 51,
+    "starter-ronin": 52,
+    "starter-vampire": 50,
+    "starter-weird-west": 50,
+    "starter-zombie": 49,
+    "terminal-ui": 45
   },
   "testedCodeParts": 33,
-  "unnamedWrites": 21,
+  "unnamedWrites": 7,
   "unread": [
     {
       "place": "docs/c0-alignment/intake-table.json",

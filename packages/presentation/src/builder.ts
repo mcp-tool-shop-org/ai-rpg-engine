@@ -117,6 +117,12 @@ const ZONE_ENTERED_EVENT = 'world.zone.entered';
  * one meaning, shared by every derivation that cares "did the fight end".
  */
 const ENCOUNTER_CLEARED_EVENT = 'combat.encounter.cleared';
+/** C2 combat timeline events (v4.2.0 contracts §1.2, F-fea46832). */
+const INTENT_TELEGRAPHED_EVENT = 'combat.intent.telegraphed';
+const INTENT_INTERRUPTED_EVENT = 'combat.intent.interrupted';
+const SHIELD_DAMAGED_EVENT = 'combat.shield.damaged';
+const ENTITY_BROKEN_EVENT = 'combat.entity.broken';
+const ENTITY_BREAK_RECOVERED_EVENT = 'combat.entity.break_recovered';
 
 const IDENTITY_RESOLVER: SoundCueResolver = (cue) => ({
   effectId: cue,
@@ -208,23 +214,30 @@ export function deriveTone(
 ): NarrationTone {
   let sawCleared = false;
   let sawCombat = false;
+  let sawTelegraph = false;
   for (const event of events) {
     if (!presentable(event)) continue;
     if (event.type === DEFEAT_EVENT && isPlayerDefeat(event, playerId)) return 'sorrow';
     if (event.type === ENCOUNTER_CLEARED_EVENT && outcomeOf(event) !== 'retreat') sawCleared = true;
-    if (event.type.startsWith('combat.')) sawCombat = true;
+    if (event.type === INTENT_TELEGRAPHED_EVENT) {
+      sawTelegraph = true;
+    } else if (event.type.startsWith('combat.')) {
+      sawCombat = true;
+    }
   }
   if (sawCleared) return 'triumph';
   if (sawCombat) return 'combat';
+  if (sawTelegraph) return 'tense';
   return 'calm';
 }
 
 /**
  * Derive urgency from presentation-bearing events:
  *   - 'critical' — any event the modules marked presentation.priority
- *     'critical' (defeats, interceptor falls, boss phases);
+ *     'critical' (defeats, interceptor falls, boss phases), or a C2 Break stun
+ *     (`combat.entity.broken`);
  *   - 'elevated' — else any combat.* event or any 'high'-priority event
- *     (damage, ability use);
+ *     (damage, ability use, C2 telegraph/interruption/shield/recovery);
  *   - 'normal'   — everything else. ('idle' is reserved for ambient
  *     screensaver-style presentation; the builder never derives it.)
  */
@@ -233,7 +246,7 @@ export function deriveUrgency(events: readonly NarrationSourceEvent[]): Urgency 
   for (const event of events) {
     if (!presentable(event)) continue;
     const priority = event.presentation?.priority;
-    if (priority === 'critical') return 'critical';
+    if (priority === 'critical' || event.type === ENTITY_BROKEN_EVENT) return 'critical';
     if (priority === 'high' || event.type.startsWith('combat.')) elevated = true;
   }
   return elevated ? 'elevated' : 'normal';
@@ -243,24 +256,19 @@ export function deriveUrgency(events: readonly NarrationSourceEvent[]): Urgency 
  * Which music STING (a one-shot fanfare/stinger, distinct from the sfx
  * pipeline's blips) this turn calls for, in the canonical soundpack cue
  * vocabulary soundpack-core's `resolveMusicSting` resolves — 'combat.defeat'
- * / 'combat.victory' / 'combat.retreat' / undefined. F-0671a25f / F-b5150ad5:
- * TurnPresenter is the repo's only per-turn AudioCommand composition point
- * and never called AudioDirector.scheduleSting, so the documented sting hook
- * could never actually carry a sting to a player or embedder; this is the
- * pure half of the fix (terminal-ui's TurnPresenter does the thin scheduling
- * call).
+ * / 'combat.victory' / 'combat.retreat' / 'combat.entity.broken' /
+ * 'combat.intent.interrupted' / undefined. F-0671a25f / F-b5150ad5 / F-fea46832.
  *
- * Precedence mirrors deriveTone exactly: a player defeat wins even alongside
- * a same-turn combat.encounter.cleared (a mutual kill defeats, it does not
- * also victory-sting) — pinned by the Director ruling that ties this
- * derivation's precedence to deriveTone's.
+ * Precedence is strict: defeat > clearance (victory) > retreat > break >
+ * interrupted. A player defeat wins even alongside a same-turn
+ * combat.encounter.cleared (a mutual kill defeats, it does not also
+ * victory-sting) — pinned by the Director ruling that ties this derivation's
+ * precedence to deriveTone's.
  *
  * F-deb1375c / R4: binds payload.outcome. Only exact 'retreat' is retreat
  * (cue id 'combat.retreat', media's COMBAT_STING_MAP key); omitted/unknown
  * stay 'combat.victory' so today's callers stay byte-identical until
- * modules emits retreat. Until media lands the map row, resolveMusicSting
- * is undefined and TurnPresenter schedules no sting — still not
- * music_victory_sting.
+ * modules emits retreat.
  */
 export function deriveStingCue(
   events: readonly NarrationSourceEvent[],
@@ -268,16 +276,25 @@ export function deriveStingCue(
 ): string | undefined {
   let cleared = false;
   let retreated = false;
+  let broken = false;
+  let interrupted = false;
   for (const event of events) {
     if (!presentable(event)) continue;
     if (event.type === DEFEAT_EVENT && isPlayerDefeat(event, playerId)) return 'combat.defeat';
     if (event.type === ENCOUNTER_CLEARED_EVENT) {
       if (outcomeOf(event) === 'retreat') retreated = true;
       else cleared = true;
+    } else if (event.type === ENTITY_BROKEN_EVENT) {
+      broken = true;
+    } else if (event.type === INTENT_INTERRUPTED_EVENT) {
+      interrupted = true;
     }
   }
+  if (cleared) return 'combat.victory';
   if (retreated) return 'combat.retreat';
-  return cleared ? 'combat.victory' : undefined;
+  if (broken) return 'combat.entity.broken';
+  if (interrupted) return 'combat.intent.interrupted';
+  return undefined;
 }
 
 /**
@@ -301,12 +318,12 @@ function dialogueAsides(event: NarrationSourceEvent): string[] {
   if (!presentable(event)) return [];
   const payload = event.payload;
   const text = payload?.text;
-  if (typeof text !== 'string' || text.length === 0) return [];
+  if (typeof text !== 'string' || text.trim().length === 0) return [];
 
   const asides: string[] = [];
   const push = (key: string): void => {
     const value = payload?.[key];
-    if (typeof value === 'string' && value.length > 0) asides.push(value);
+    if (typeof value === 'string' && value.trim().length > 0) asides.push(value.trim());
   };
   push('textureHint');
   push('dialogueBias');
@@ -322,41 +339,60 @@ function dialogueAsides(event: NarrationSourceEvent): string[] {
 }
 
 /**
- * The most recent dialogue node in the turn, as a SpeakerCue (or undefined).
- *
- * F-25e3c162: gated on presentable(), matching every sibling derivation over
- * this same event set (deriveTone, deriveUrgency, deriveStingCue, and this
- * file's dialogueAsides) — a bookkeeping-only dialogue.node.entered (no
- * presentation block) must not populate plan.speaker any more than it can
- * populate plan.asides.
+ * Select the active dialogue node for this turn — the last presentation-bearing
+ * `dialogue.node.entered` event carrying non-whitespace spoken text. Shared by
+ * {@link deriveSpeaker} and {@link buildNarrationPlan}'s `asides` derivation
+ * (F-cee40c31) so `plan.speaker` and `plan.asides` always describe the exact
+ * same dialogue node.
  */
-function deriveSpeaker(events: readonly NarrationSourceEvent[]): SpeakerCue | undefined {
+function selectActiveDialogueEvent(
+  events: readonly NarrationSourceEvent[],
+): NarrationSourceEvent | undefined {
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i];
     if (event.type !== DIALOGUE_NODE_EVENT) continue;
     if (!presentable(event)) continue;
     const text = event.payload?.text;
-    const speaker = event.payload?.speaker;
-    if (typeof text !== 'string' || text.length === 0) continue;
-    // dialogue-core carries the speaker DISPLAY NAME (no entity id) — use it
-    // for entityId, and derive a stable per-speaker voice id from it. A TTS
-    // embedder maps voice ids to actual voices; the terminal ignores them.
-    const name = typeof speaker === 'string' && speaker.length > 0 ? speaker : 'narrator';
-    // dialogueHint is a manner/delivery fragment ("evasive, deflecting,
-    // changing subject") — exactly what SpeakerCue.emotion wants, and it is
-    // already a freeform string, so this is a zero-schema-change read: use
-    // it verbatim when present, 'neutral' otherwise (unchanged default).
-    const dialogueHint = event.payload?.dialogueHint;
-    const emotion = typeof dialogueHint === 'string' && dialogueHint.length > 0 ? dialogueHint : 'neutral';
-    return {
-      entityId: name,
-      voiceId: `voice.${name.toLowerCase().replace(/\s+/g, '-')}`,
-      emotion,
-      speed: 1,
-      text,
-    };
+    if (typeof text !== 'string' || text.trim().length === 0) continue;
+    return event;
   }
   return undefined;
+}
+
+function trimHyphens(s: string): string {
+  let start = 0;
+  let end = s.length;
+  while (start < end && s.charCodeAt(start) === 45) start++;
+  while (end > start && s.charCodeAt(end - 1) === 45) end--;
+  return start === 0 && end === s.length ? s : s.slice(start, end);
+}
+
+/**
+ * Derive a SpeakerCue from an already-selected active dialogue node.
+ */
+function speakerFromDialogueEvent(event: NarrationSourceEvent): SpeakerCue {
+  const text = (event.payload?.text as string).trim();
+  const rawSpeaker = event.payload?.speaker;
+  // dialogue-core carries the speaker DISPLAY NAME (no entity id) — use it
+  // for entityId, and derive a stable per-speaker voice id from it. A TTS
+  // embedder maps voice ids to actual voices; the terminal ignores them.
+  const trimmedSpeaker = typeof rawSpeaker === 'string' ? rawSpeaker.trim() : '';
+  const name = trimmedSpeaker.length > 0 ? trimmedSpeaker : 'narrator';
+  const voiceSlug = trimHyphens(name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-'));
+  // dialogueHint is a manner/delivery fragment ("evasive, deflecting,
+  // changing subject") — exactly what SpeakerCue.emotion wants, and it is
+  // already a freeform string, so this is a zero-schema-change read: use
+  // it verbatim when present, 'neutral' otherwise (unchanged default).
+  const rawHint = event.payload?.dialogueHint;
+  const trimmedHint = typeof rawHint === 'string' ? rawHint.trim() : '';
+  const emotion = trimmedHint.length > 0 ? trimmedHint : 'neutral';
+  return {
+    entityId: name,
+    voiceId: `voice.${voiceSlug.length > 0 ? voiceSlug : 'narrator'}`,
+    emotion,
+    speed: 1,
+    text,
+  };
 }
 
 /**
@@ -370,14 +406,10 @@ function deriveSpeaker(events: readonly NarrationSourceEvent[]): SpeakerCue | un
  * plan.tone and plan.uiEffects can never disagree about whether the player
  * died this turn.
  *
- * F-32948b79: the flash trigger is re-keyed off {@link ENCOUNTER_CLEARED_EVENT},
- * matching deriveTone's re-key — "any non-player defeat" used to flash a
- * companion's death exactly as it would a won fight. Gated on presentable()
- * for the SAME reason deriveStingCue gates it (the sibling derivation for
- * this exact event): a bookkeeping combat.encounter.cleared with no
- * presentation block should not flash the screen the player never saw
- * announced. The existing player-defeat/fade-out branch is NOT gated on
- * presentable() — unchanged from before this fix, out of this fix's scope.
+ * F-32948b79 / F-63c8293c: both player-defeat (`fade-out`) and clearance
+ * (`flash`) are gated on `presentable(event)`, aligning with `deriveTone`,
+ * `deriveUrgency`, and `deriveStingCue` so a bookkeeping defeat never emits a
+ * contradictory `'calm'` tone paired with `'fade-out'`.
  *
  * F-deb1375c / R4: flash only on presentable cleared with outcome !==
  * 'retreat'; a flee-clear returns [] (no flash, no triumph).
@@ -387,19 +419,37 @@ function deriveUiEffects(
   playerId?: string,
 ): UiEffect[] {
   let sawCleared = false;
+  let sawBroken = false;
+  let sawInterrupted = false;
+  let sawTelegraph = false;
   for (const event of events) {
+    if (!presentable(event)) continue;
     if (event.type === DEFEAT_EVENT && isPlayerDefeat(event, playerId)) {
       return [{ type: 'fade-out', durationMs: 600 }];
     }
     if (
       event.type === ENCOUNTER_CLEARED_EVENT &&
-      presentable(event) &&
       outcomeOf(event) !== 'retreat'
     ) {
       sawCleared = true;
+    } else if (event.type === ENTITY_BROKEN_EVENT) {
+      sawBroken = true;
+    } else if (event.type === INTENT_INTERRUPTED_EVENT) {
+      sawInterrupted = true;
+    } else if (event.type === INTENT_TELEGRAPHED_EVENT) {
+      sawTelegraph = true;
+    } else if (
+      event.type === SHIELD_DAMAGED_EVENT ||
+      event.type === ENTITY_BREAK_RECOVERED_EVENT
+    ) {
+      // Shield absorb and break recovery stay audio + narration cues without visual shake.
     }
   }
-  return sawCleared ? [{ type: 'flash', durationMs: 250 }] : [];
+  if (sawCleared) return [{ type: 'flash', durationMs: 250 }];
+  if (sawBroken) return [{ type: 'shake', durationMs: 350 }];
+  if (sawInterrupted) return [{ type: 'shake', durationMs: 220 }];
+  if (sawTelegraph) return [{ type: 'border-pulse', durationMs: 400 }];
+  return [];
 }
 
 /**
@@ -438,8 +488,9 @@ export function buildNarrationPlan(input: BuildNarrationPlanInput): NarrationPla
   const events = input.events ?? [];
   const resolve = input.resolveSoundCue ?? IDENTITY_RESOLVER;
 
-  const trimmed = input.sceneText.trim();
-  const sceneText = trimmed.length > 0 ? input.sceneText : '…';
+  const rawSceneText = typeof input.sceneText === 'string' ? input.sceneText : '';
+  const trimmed = rawSceneText.trim();
+  const sceneText = trimmed.length > 0 ? trimmed : '…';
 
   const sfx: SfxCue[] = collectSoundCues(events).map((cue) => {
     const resolved = resolve(cue);
@@ -454,25 +505,34 @@ export function buildNarrationPlan(input: BuildNarrationPlanInput): NarrationPla
 
   const urgency = deriveUrgency(events);
 
-  // F-901767f5 (composition half): a zone-entry turn gets a music/ambient
-  // target — the tone-aware resolver when the caller injects one and the
-  // event carries a `tone`, else the documented scene.enter fallback.
-  // Missing/undefined resolve PER FIELD, not all-or-nothing, so a resolver
-  // that only knows music still gets the fallback ambient bed.
+  // F-901767f5 (composition half) + F-63c8293c: a zone-entry turn gets a
+  // music/ambient target from the LAST presentation-bearing player zone entry
+  // in the turn (matching deriveSpeaker's most-recent selection) — the
+  // tone-aware resolver when injected and the event carries a `tone`, else
+  // the documented scene.enter fallback.
   let musicCue: MusicCue | undefined;
   let ambientLayers: AmbientCue[] = [];
-  const zoneEnteredEvent = events.find(
-    (event) =>
+  let zoneEnteredEvent: NarrationSourceEvent | undefined;
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i];
+    if (
       event.type === ZONE_ENTERED_EVENT &&
       presentable(event) &&
-      isPlayerZoneEntry(event, input.playerId),
-  );
+      isPlayerZoneEntry(event, input.playerId)
+    ) {
+      zoneEnteredEvent = event;
+      break;
+    }
+  }
   if (zoneEnteredEvent) {
-    const tone = zoneEnteredEvent.payload?.tone;
+    const rawTone = zoneEnteredEvent.payload?.tone;
+    const trimmedTone = typeof rawTone === 'string' ? rawTone.trim() : '';
+    const tone = trimmedTone.length > 0 ? trimmedTone : undefined;
     const zoneIdRaw = zoneEnteredEvent.payload?.zoneId;
-    const zoneId = typeof zoneIdRaw === 'string' && zoneIdRaw.length > 0 ? zoneIdRaw : undefined;
+    const trimmedZoneId = typeof zoneIdRaw === 'string' ? zoneIdRaw.trim() : '';
+    const zoneId = trimmedZoneId.length > 0 ? trimmedZoneId : undefined;
     const resolved =
-      typeof tone === 'string' && tone.length > 0 && input.resolveZoneMood
+      tone !== undefined && input.resolveZoneMood
         ? input.resolveZoneMood(tone, zoneId)
         : undefined;
     musicCue = {
@@ -503,17 +563,16 @@ export function buildNarrationPlan(input: BuildNarrationPlanInput): NarrationPla
     interruptibility: urgency === 'critical' ? 'soft-lock' : 'free',
   };
 
-  const speaker = deriveSpeaker(events);
+  const activeDialogue = selectActiveDialogueEvent(events);
+  const speaker = activeDialogue ? speakerFromDialogueEvent(activeDialogue) : undefined;
   if (speaker) plan.speaker = speaker;
   if (input.voiceProfile) plan.voiceProfile = input.voiceProfile;
   if (musicCue) plan.musicCue = musicCue;
 
-  // TTS pipeline expansion (wave-2 R4 ruling): dialogue content + hints,
-  // additive and byte-compat — a turn with no dialogue events leaves
-  // `asides` unset, identical to the plan shape before this field existed.
-  const asides = events
-    .filter((event) => event.type === DIALOGUE_NODE_EVENT)
-    .flatMap(dialogueAsides);
+  // TTS pipeline expansion (wave-2 R4 ruling, F-cee40c31): dialogue hints from
+  // the same active final dialogue node selected for plan.speaker, additive and
+  // byte-compat — a turn with no dialogue events leaves `asides` unset.
+  const asides = activeDialogue ? dialogueAsides(activeDialogue) : [];
   if (asides.length > 0) plan.asides = asides;
 
   return plan;

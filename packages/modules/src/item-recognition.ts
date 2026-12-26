@@ -4,7 +4,7 @@
 // fires it on world.zone.entered so a stolen seal in a faction hall actually
 // shifts stance, seeds a rumor, and moves companion morale.
 
-import type { ActionIntent, EntityState, ResolvedEvent, WorldState } from '@ai-rpg-engine/core';
+import type { ActionIntent, EngineModule, EntityState, ResolvedEvent, WorldState } from '@ai-rpg-engine/core';
 import type { ItemDefinition, ItemProvenanceFlag, ItemChronicleEntry } from '@ai-rpg-engine/equipment';
 import { makeEvent } from './make-event.js';
 import { getDistrictForZone, getDistrictDefinition } from './district-core.js';
@@ -14,7 +14,7 @@ import {
   getPlayerRumorState,
   setPlayerRumorState,
 } from './player-rumor.js';
-import { relationshipBaseKey, RELATIONSHIP_AXIS_RANGE } from './npc-agency.js';
+import { relationshipBaseKey, RELATIONSHIP_AXIS_RANGE } from './state-keys.js';
 import {
   getPartyState,
   setPartyState,
@@ -299,6 +299,79 @@ type ItemRecognitionNamespace = {
   chronicle?: Record<string, ItemChronicleEntry[]>;
 };
 
+export type ItemRecognitionConfig = {
+  catalog?: readonly ItemDefinition[];
+  chronicle?: Record<string, ItemChronicleEntry[]>;
+};
+
+const EQUIPMENT_CATALOG_FORMULA = 'equipment-core:catalog';
+
+/** Per-world catalog lookup bound dynamically from equipment-core's formula registry or createItemRecognition. */
+const catalogLookupByWorld = new WeakMap<WorldState, () => readonly ItemDefinition[]>();
+
+/** Internal/traversal hook: bind a per-world equipment-core catalog lookup. */
+export function bindEquipmentCatalogLookup(
+  world: WorldState,
+  lookup: () => readonly ItemDefinition[],
+): void {
+  catalogLookupByWorld.set(world, lookup);
+}
+
+/**
+ * Seed item-recognition catalog (and optional chronicle) directly onto a world.
+ * Works standalone without requiring a separate module registration.
+ */
+export function registerItemRecognitionCatalog(
+  world: WorldState,
+  catalog: readonly ItemDefinition[],
+  chronicle?: Record<string, ItemChronicleEntry[]>,
+): void {
+  const existing = world.modules['item-recognition'] as ItemRecognitionNamespace | undefined;
+  world.modules['item-recognition'] = {
+    ...(existing ?? {}),
+    catalog: [...catalog],
+    ...(chronicle !== undefined ? { chronicle } : {}),
+  } satisfies ItemRecognitionNamespace;
+}
+
+/**
+ * Optional EngineModule that seeds `world.modules['item-recognition']` at boot
+ * (and bridges `equipment-core:catalog` when no explicit catalog is passed).
+ */
+export function createItemRecognition(config?: ItemRecognitionConfig): EngineModule {
+  return {
+    id: 'item-recognition',
+    version: '1.0.0',
+
+    register(ctx) {
+      ctx.persistence.registerNamespace('item-recognition', (world: WorldState) => {
+        let catalog: ItemDefinition[] = config?.catalog ? [...config.catalog] : [];
+        if (catalog.length === 0 && ctx.formulas.has(EQUIPMENT_CATALOG_FORMULA)) {
+          const published = ctx.formulas.get(EQUIPMENT_CATALOG_FORMULA)() as
+            | { items?: ItemDefinition[] }
+            | ItemDefinition[]
+            | undefined;
+          if (Array.isArray(published)) catalog = [...published];
+          else if (published && Array.isArray(published.items)) catalog = [...published.items];
+        }
+        if (ctx.formulas.has(EQUIPMENT_CATALOG_FORMULA)) {
+          const catalogFn = ctx.formulas.get(EQUIPMENT_CATALOG_FORMULA);
+          bindEquipmentCatalogLookup(world, () => {
+            const published = catalogFn() as { items?: ItemDefinition[] } | ItemDefinition[] | undefined;
+            if (Array.isArray(published)) return published;
+            if (published && Array.isArray(published.items)) return published.items;
+            return [];
+          });
+        }
+        return {
+          catalog,
+          chronicle: config?.chronicle ? { ...config.chronicle } : {},
+        } satisfies ItemRecognitionNamespace;
+      });
+    },
+  };
+}
+
 type EquipmentLoadout = {
   equipped?: Record<string, string | null>;
   inventory?: string[];
@@ -316,11 +389,36 @@ function recognitionTrigger(type: ItemRecognitionType): ReactionTrigger | undefi
 
 function recognitionCatalog(world: WorldState): ItemDefinition[] {
   const ns = world.modules['item-recognition'] as ItemRecognitionNamespace | undefined;
-  return Array.isArray(ns?.catalog) ? ns.catalog : [];
+  if (Array.isArray(ns?.catalog) && ns.catalog.length > 0) return ns.catalog;
+
+  const lookup = catalogLookupByWorld.get(world);
+  if (lookup) {
+    const dynamic = lookup();
+    if (dynamic.length > 0) return [...dynamic];
+  }
+
+  const eqNs = world.modules['equipment-core'] as { catalog?: ItemDefinition[] | { items?: ItemDefinition[] } } | undefined;
+  if (Array.isArray(eqNs?.catalog) && eqNs.catalog.length > 0) return eqNs.catalog;
+  if (eqNs?.catalog && !Array.isArray(eqNs.catalog) && Array.isArray(eqNs.catalog.items) && eqNs.catalog.items.length > 0) {
+    return eqNs.catalog.items;
+  }
+
+  return [];
 }
 
 function recognitionChronicle(world: WorldState): Record<string, ItemChronicleEntry[]> {
   const ns = world.modules['item-recognition'] as ItemRecognitionNamespace | undefined;
+  if (ns?.chronicle && typeof ns.chronicle === 'object' && Object.keys(ns.chronicle).length > 0) {
+    return ns.chronicle;
+  }
+
+  const chronicleNs = world.modules['item-chronicle'] as
+    | { entries?: Record<string, ItemChronicleEntry[]> }
+    | undefined;
+  if (chronicleNs?.entries && typeof chronicleNs.entries === 'object') {
+    return chronicleNs.entries;
+  }
+
   return ns?.chronicle && typeof ns.chronicle === 'object' ? ns.chronicle : {};
 }
 

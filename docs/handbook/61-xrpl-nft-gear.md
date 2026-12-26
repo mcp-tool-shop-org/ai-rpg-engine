@@ -1,6 +1,6 @@
 # Chapter 61 — The NFT Unique-Gear Layer
 
-> Part X — On-Ledger Play (optional)
+> Part XII — On-Ledger Play (Optional)
 
 [Chapter 60](./60-xrpl-ledger-adapter.md) bound a game's **fungible** tradeable
 layer — the `coin` balance and stackable consumables — to the XRPL testnet. This
@@ -114,7 +114,7 @@ manifested, growth did not. `NFTokenModify` was proven live on testnet and in th
 dry-run suite, but only against an injected chronicle.
 
 **That loop is now closed.** `@ai-rpg-engine/equipment` ships an opt-in
-`item-chronicle-core` module (see [Chapter 30](/handbook/30-equipment/)) that
+`item-chronicle-core` module (see [Chapter 30](./30-equipment.md)) that
 records `acquired` / `used-in-kill` / `recognized` from real play, and
 `starter-gladiator` wires it. A gladiator who wins three arena fights crosses
 `kill-count 3`, and the next checkpoint settles that growth as a real

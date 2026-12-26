@@ -95,19 +95,19 @@ export function createTestEngine(options: HarnessOptions): TestEngine {
   };
 
   testEngine.player = () => {
-    const p = engine.store.state.entities[playerId];
+    const p = engine.store.getEntity(playerId);
     if (!p) throw new Error(`Player "${playerId}" not found`);
     return p;
   };
 
   testEngine.entity = (id: string) => {
-    const e = engine.store.state.entities[id];
+    const e = engine.store.getEntity(id);
     if (!e) throw new Error(`Entity "${id}" not found`);
     return e;
   };
 
   testEngine.currentZone = () => {
-    const z = engine.store.state.zones[engine.store.state.locationId];
+    const z = engine.store.getZone(engine.store.state.locationId);
     if (!z) throw new Error(`Zone "${engine.store.state.locationId}" not found`);
     return z;
   };

@@ -80,6 +80,11 @@ export function getEffectHandler(type: string): AbilityEffectHandler | undefined
   return effectRegistry.get(type);
 }
 
+/** Unregister a custom effect handler by type (for scoped host disposal). */
+export function unregisterEffectHandler(type: string): boolean {
+  return effectRegistry.delete(type);
+}
+
 /**
  * Reset the effect registry to only the built-in handlers, dropping any
  * pack-registered custom handlers. Provided for test isolation and multi-pack

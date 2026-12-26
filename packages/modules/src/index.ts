@@ -1,16 +1,17 @@
 // @ai-rpg-engine/modules — built-in mechanical systems
 
 export { makeEvent } from './make-event.js';
-export { traversalCore, emitZoneEnteredForPlacement } from './traversal-core.js';
+export { traversalCore, createTraversalCore, emitZoneEnteredForPlacement } from './traversal-core.js';
+export type { TraversalCoreOptions } from './traversal-core.js';
 export { statusCore, applyStatus, removeStatus, hasStatus, getStatusStacks } from './status-core.js';
-export { combatCore, createCombatCore, COMBAT_STATES, simpleRoll, DEFAULT_STAT_MAPPING } from './combat-core.js';
+export { combatCore, createCombatCore, COMBAT_STATES, simpleRoll, DEFAULT_STAT_MAPPING, getReachableExits } from './combat-core.js';
 export type { CombatFormulas, CombatStatMapping } from './combat-core.js';
 export { inventoryCore, createInventoryCore, giveItem } from './inventory-core.js';
 export type { ItemEffect } from './inventory-core.js';
 export { createDialogueCore } from './dialogue-core.js';
 export type { DialogueState, DialogueRegistry } from './dialogue-core.js';
 export { createNarrativeAuthority, recordPresentation, revealTruth, getHiddenTruths, getRevealedTruths } from './narrative-authority.js';
-export type { NarratorPersonality, NarrativeAuthorityState, Contradiction } from './narrative-authority.js';
+export type { NarratorPersonality, NarrativeAuthorityState, NarrativeAuthorityLimits, Contradiction } from './narrative-authority.js';
 export {
   createCognitionCore,
   getCognition,
@@ -85,10 +86,13 @@ export type {
 export {
   createEnvironmentCore,
   getZoneProperty,
+  getZonePropertyOrDefault,
+  hasZoneProperty,
   setZoneProperty,
   modifyZoneProperty,
   getHazardLog,
   processEnvironmentDecays,
+  runEnvironmentTickStep,
   zoneHasTag,
   entitiesInZone,
 } from './environment-core.js';
@@ -112,6 +116,7 @@ export {
   getFactionBelief,
   factionBelieves,
   getFactionBeliefsAbout,
+  processFactionTick,
 } from './faction-cognition.js';
 export type {
   FactionBelief,
@@ -141,6 +146,13 @@ export {
   isDistrictOnAlert,
   getDistrictThreatLevel,
   ingestDistrictDefinitions,
+  processDistrictTick,
+  DISTRICT_Q1E6,
+  DISTRICT_DYNAMICS_V2,
+  getDistrictDynamicsVersion,
+  enableDistrictDynamics,
+  accrueDistrictDynamics,
+  getDistrictEffectiveStability,
 } from './district-core.js';
 export {
   districtsChannel,
@@ -172,6 +184,7 @@ export {
   ZONE_CONDITIONS,
   ZONE_STATE_KEY,
   ZONE_STATE_THRESHOLDS,
+  ZONE_STATE_HYSTERESIS,
 } from './zone-state.js';
 export type { ZoneCondition, ZoneStateRecord, ZoneStateModuleState } from './zone-state.js';
 export type {
@@ -209,6 +222,7 @@ export {
   presentForAllObservers,
   getDivergences,
   getEventDivergences,
+  unregisterObserverPresentation,
 } from './observer-presentation.js';
 export type {
   ObserverContext,
@@ -541,10 +555,13 @@ export {
   recognitionProbability,
   applyZoneItemRecognition,
   equippedItemsFor,
+  createItemRecognition,
+  registerItemRecognitionCatalog,
 } from './item-recognition.js';
 export type {
   ItemRecognitionType,
   ItemRecognitionResult,
+  ItemRecognitionConfig,
 } from './item-recognition.js';
 export {
   isNamedNpc,
@@ -629,6 +646,7 @@ export {
   getEconomyCoreState,
   getDistrictEconomy,
   setDistrictEconomy,
+  GENRE_SUPPLY_DEFAULTS,
 } from './economy-core.js';
 export type {
   SupplyCategory,
@@ -640,6 +658,7 @@ export type {
   EconomyShift,
   EconomyCoreConfig,
   EconomyCoreState,
+  EconomyDynamicsInput,
 } from './economy-core.js';
 
 // --- Trade Value (v1.7) ---
@@ -677,6 +696,7 @@ export {
   BUY_SUPPLY_FLOOR,
   BUY_MARKUP_MULTIPLIER,
   BUY_SUPPLY_LOWER,
+  GENRE_BUYABLE_STOCK,
 } from './trade-core.js';
 export type { BuyableStock, TradeCoreConfig } from './trade-core.js';
 
@@ -720,6 +740,7 @@ export {
   // v1.8 write-wire (F-6631dd57) — the salvage/craft/repair/modify verbs
   createCraftingCore,
   craftingCore,
+  GENRE_RECIPES,
 } from './crafting-recipes.js';
 export type {
   RecipeCategory,
@@ -832,7 +853,7 @@ export { createCombatReview, formatCombatTrace } from './combat-review.js';
 export type { CombatTrace, FormulaTrace, FormulaStep, FormulaSource, DamageTrace, InterceptionTrace, CombatOutcome, CombatReviewConfig } from './combat-review.js';
 
 // --- Combat Intent (Phase 6B) ---
-export { createCombatIntent, selectNpcCombatAction, emitDecisionEvent, formatCombatDecision, BUILTIN_PACK_BIASES } from './combat-intent.js';
+export { createCombatIntent, selectNpcCombatAction, getCombatIntentConfig, COMBAT_INTENT_CONFIG_FORMULA, emitDecisionEvent, formatCombatDecision, BUILTIN_PACK_BIASES } from './combat-intent.js';
 export type { CombatIntentType, IntentScore, IntentScoreContribution, CombatDecision, PackBias, CombatIntentConfig, ScoringContext } from './combat-intent.js';
 
 // --- Combat Recovery (Phase 6C) ---
@@ -1001,6 +1022,7 @@ export {
   resolveEffects,
   registerEffectHandler,
   getEffectHandler,
+  unregisterEffectHandler,
   clearEffectRegistry,
 } from './ability-effects.js';
 export type {
@@ -1043,6 +1065,7 @@ export {
   getStatusDefinition,
   getStatusTags,
   getRegisteredStatusIds,
+  unregisterStatusDefinition,
   clearStatusRegistry,
   checkResistance,
   applyResistanceToDuration,
@@ -1170,3 +1193,105 @@ export {
 } from './profile-templates.js';
 
 export { composeLeverageModifiers, composeTradeModifiers, composeCraftModifiers } from './leverage-modifiers.js';
+
+// --- v4.2 Pillars: Host, Simulation, Movement Gate, World Spawns, C2 Combat, State Keys, Combat Role Data ---
+export {
+  WORLD_TICK_NAMESPACE,
+  MOVE_ADVISOR_NAMESPACE,
+  NPC_AGENCY_NAMESPACE,
+  OPPORTUNITY_CORE_NAMESPACE,
+  DISTRICT_CORE_NAMESPACE,
+  ECONOMY_CORE_NAMESPACE,
+  COGNITION_CORE_NAMESPACE,
+  FACTION_COGNITION_NAMESPACE,
+  WORLD_SPAWNS_NAMESPACE,
+  COMBAT_C2_NAMESPACE,
+  COMBAT_BROKEN_STATUS,
+  peekPlayerHeat,
+  peekActivePressures,
+  peekMoveRecommendation,
+  peekStoredFactionAccess,
+  peekLeverageState,
+  adjustLeverageDirect,
+  applyLeverageDeltasDirect,
+  peekNpcObligations,
+  peekNpcProfiles,
+  peekNpcLastActions,
+  deriveNpcRelationshipPure,
+  generateNpcTexturesPure,
+} from './state-keys.js';
+export { COMPANION_ROLE_BIAS } from './combat-role-data.js';
+export {
+  checkZoneEntry,
+  getTraversableExits,
+  applyZoneMove,
+} from './movement-gate.js';
+export type {
+  ZoneStateWithEdgeGates,
+  ZoneEntryCheckOptions,
+  ZoneEntryWarning,
+  ZoneEntryCheckResult,
+} from './movement-gate.js';
+export {
+  createWorldSpawns,
+  runWorldSpawnStep,
+  getWorldSpawnsState,
+  registerConditionalSpawns,
+  worldSpawnsChannel,
+} from './world-spawns.js';
+export type {
+  PendingEntitySpawnRecord,
+  PendingItemSpawnRecord,
+  WorldSpawnsModuleState,
+  WorldSpawnStepResult,
+  RegisterConditionalSpawnsReport,
+} from './world-spawns.js';
+export {
+  C2_Q1E6,
+  createCombatC2,
+  previewCombatTimeline,
+  queueTelegraphedIntent,
+  configureEntityShield,
+  advanceCombatC2Turn,
+  getCombatC2State,
+} from './combat-timeline.js';
+export type {
+  TelegraphedIntentRecord,
+  EntityShieldState,
+  BrokenEntityState,
+  CombatTimelineSlot,
+  CombatC2ModuleState,
+  CombatC2Config,
+} from './combat-timeline.js';
+export { bootContentPack } from './host.js';
+export type {
+  PackIntakeResult,
+  KeyLedgerTier,
+  KeyLedgerEntry,
+  ModuleBootContext,
+  BootContentPackOptions,
+  BootContentPackResult,
+} from './host.js';
+export {
+  runSimulationBatch,
+  runParameterSweep,
+  analyzeSimulationBalance,
+  compareSimulations,
+} from './simulation.js';
+export type {
+  SimulationPolicyId,
+  SimulationWorldFactory,
+  SimulationBatchInput,
+  SimulationRunTrace,
+  SimulationBatchReport,
+  ParameterSweepAxis,
+  ParameterSweepInput,
+  ParameterSweepCell,
+  ParameterSweepReport,
+  BalanceThresholds,
+  BalanceFinding,
+  SimulationBalanceAnalysis,
+  CompareSimulationOptions,
+  SimulationMetricDelta,
+  SimulationComparisonReport,
+} from './simulation.js';

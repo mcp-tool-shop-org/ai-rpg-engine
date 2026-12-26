@@ -1,6 +1,6 @@
 {
   "name": "@ai-rpg-engine/character-profile",
-  "version": "4.1.1",
+  "version": "4.2.0",
   "description": "Persistent character profiles with progression, injuries, milestones, and save/load for AI RPG Engine",
   "type": "module",
   "main": "./dist/index.js",
@@ -20,10 +20,10 @@
   },
   "dependencies": {
     "@ai-rpg-engine/character-creation": "^4.0.0",
+    "@ai-rpg-engine/core": "^4.0.0",
     "@ai-rpg-engine/equipment": "^4.0.0"
   },
   "devDependencies": {
-    "@ai-rpg-engine/core": "*",
     "@ai-rpg-engine/modules": "*"
   },
   "license": "MIT",

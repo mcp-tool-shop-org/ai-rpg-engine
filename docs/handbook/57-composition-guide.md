@@ -1,6 +1,6 @@
 # Chapter 57 — Composition Guide
 
-AI RPG Engine ships 10 starter worlds. They are **examples**, not templates. Each one demonstrates how to combine engine modules into a game with its own combat identity, resource economy, and narrative pressure.
+AI RPG Engine ships 12 starter worlds. They are **examples**, not templates. Each one demonstrates how to combine engine modules into a game with its own combat identity, resource economy, and narrative pressure.
 
 This chapter shows you how to build your own game by composing the same pieces the starters use.
 
@@ -10,7 +10,7 @@ This chapter shows you how to build your own game by composing the same pieces t
 
 Every game built on the engine has the same structure:
 
-```
+```text
 stat mapping → combat stack → modules → content → Engine constructor
 ```
 
@@ -38,7 +38,7 @@ const statMapping = { attack: 'might', precision: 'agility', resolve: 'will' };
 
 You can define stats beyond these three — exploration stats, social stats, crafting stats. The mapping only governs combat formulas.
 
-**Reference:** All 10 starter mappings are listed in the [Starter Decomposition Audit](../starter-decomposition-audit.md#cross-starter-matrix).
+**Reference:** The original 10 combat starter mappings are listed in the [Starter Decomposition Audit](../starter-decomposition-audit.md#cross-starter-matrix); `starter-merchant` (`tongue` / `ledger` / `standing`) and `starter-bounty-hunter` (`grip` / `nose` / `authority`) follow the same three-stat pattern.
 
 ---
 
@@ -276,7 +276,7 @@ engine.store.events.on('world.zone.entered', (event) => {
 });
 ```
 
-All 10 starters use this exact pattern. It's polish, not architecture — your game works without it.
+All 12 starters use this exact pattern. It's polish, not architecture — your game works without it.
 
 ---
 
@@ -334,7 +334,7 @@ No combat modules at all. The engine runs faction beliefs, rumor spreading, NPC 
 
 ### Full simulation — everything
 
-Wire `buildCombatStack` + all social/world modules + abilities + boss phases + progression + environment. This is what the 10 starters do. See the [Starter Decomposition Audit](../starter-decomposition-audit.md) for the full module list each uses.
+Wire `buildCombatStack` + all social/world modules + abilities + boss phases + progression + environment. This is what the 12 starters do. See the [Starter Decomposition Audit](../starter-decomposition-audit.md) for the full module list each uses.
 
 ---
 
@@ -354,8 +354,52 @@ Each starter demonstrates specific patterns. Here's what to borrow from each:
 | **Vampire** | Opposing dual resources (bloodlust vs humanity) |
 | **Gladiator** | Performance resource economy, 3-phase boss |
 | **Ronin** | Multiple protector roles, spiritual + social dual resources |
+| **Merchant** | Obligation clock, inverted combat economy (`liquidity` drains on combat), checkpoint event vocabulary |
+| **Bounty Hunter** | Three-state pursuit machine derived from heat + faction alert, warrant/infamy tension |
 
 To study a starter's wiring, read its `packages/starter-*/src/setup.ts`. The resource profile and `buildCombatStack` call (or equivalent manual wiring) are always in the first 100 lines.
+
+---
+
+## Booting JSON Content Packs & Named ESM Subpaths (v4.2.0)
+
+When hosting a data-only JSON `ContentPack` (such as an export from `@world-forge/export-ai-rpg@5.4.0` or `@ai-rpg-engine/starter-fantasy/content.json`), use the browser-pure `bootContentPack` entrypoint from `@ai-rpg-engine/modules/host` instead of hand-assembling a module list:
+
+```typescript
+import { createBrowserHostRetentionPreset } from '@ai-rpg-engine/core';
+import { bootContentPack } from '@ai-rpg-engine/modules/host';
+import type { ContentPack } from '@ai-rpg-engine/content-schema/browser';
+
+const retention = createBrowserHostRetentionPreset({ keepTicks: 16, maxActionLog: 256 });
+const booted = bootContentPack(pack as ContentPack, {
+  seed: 42,
+  ...retention,
+});
+
+if (booted.playable) {
+  booted.engine.submitAction('inspect');
+}
+// Release per-Engine host registries when tearing down a browser/server session:
+booted.dispose();
+```
+
+`bootContentPack` verifies `manifest.contentHash` before hydration, resolves `BUILTIN_INTENT_PROFILES`, wires directed `ZoneState.edgeGates` and deferred `world-spawns` (`world.entity.spawned` / `world.item.revealed`), and returns a 4-tier `keyLedger` (`applied`, `session-lifted`, `evaluated-not-mapped`, `dropped`) alongside `playable: boolean`. `applyContentPack` remains supported and non-deprecated for custom code-first module stacks.
+
+Browser hosts that also index packs in a registry can wrap JSON packs via `@ai-rpg-engine/pack-registry/browser` (`packEntryFromJsonPack`, `registerFromJsonPack`).
+
+### Named ESM Subpaths
+
+To avoid pulling unrelated modules into browser bundles, `@ai-rpg-engine/modules` exposes 18 tree-shakeable named ESM subpaths alongside the unchanged `"."` root export:
+
+| Subpath | Purpose |
+|---------|---------|
+| `@ai-rpg-engine/modules/host` | `bootContentPack`, `KeyLedgerEntry`, `ModuleBootContext` |
+| `@ai-rpg-engine/modules/simulation` | `runSimulationBatch`, `runParameterSweep`, `analyzeSimulationBalance`, `compareSimulations` |
+| `@ai-rpg-engine/modules/traversal` | `traversalCore`, `createTraversalCore`, shared `movement-gate` helpers |
+| `@ai-rpg-engine/modules/combat` | `buildCombatStack`, combat core/tactics/intent/recovery/C2 timeline |
+| `@ai-rpg-engine/modules/districts` | `createDistrictCore`, `computeDistrictMood`, `q1e6` district dynamics |
+| `@ai-rpg-engine/modules/economy` | `createEconomyCore`, `trade-core`, `crafting-recipes` |
+| `@ai-rpg-engine/modules/dialogue`, `/inventory`, `/status`, `/abilities`, `/cognition`, `/agency`, `/quests`, `/progression`, `/world-tick`, `/world-stack`, `/profiles`, `/inspector` | Focused single-domain entry points (see [Appendix C](./appendix-c-module-api.md)) |
 
 ---
 

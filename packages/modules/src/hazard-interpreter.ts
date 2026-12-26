@@ -50,8 +50,13 @@
 // hatch for meaning the closed vocabulary cannot express.
 
 import type { Engine, EntityState, ResolvedEvent, WorldState } from '@ai-rpg-engine/core';
-import { applyStatus } from './status-core.js';
+import { applyStatus, hasStatus } from './status-core.js';
 import { makeProcContext, PERIODIC_KEYS, processStatusTriggers } from './status-effects.js';
+import {
+  applyCompactionToCursor,
+  latestCompactedEventId,
+  syncCursorWithCompactions,
+} from './event-cursor.js';
 
 // --- The closed effect vocabulary (mirrors world-forge's HazardEffect) -------
 
@@ -116,14 +121,117 @@ type RegistryEntry = {
 };
 
 const registry = new Map<string, RegistryEntry>();
+const worldRegistry = new WeakMap<WorldState, RegistryEntry>();
+const engineRegistry = new WeakMap<Engine, RegistryEntry>();
+const activeEngineRefs = new Set<WeakRef<Engine>>();
+const engineRefByEngine = new WeakMap<Engine, WeakRef<Engine>>();
+const deletedWorlds = new WeakSet<WorldState>();
+const deletedEngines = new WeakSet<Engine>();
 
-/** Exposed for tests: drop a pack's registered typed hazards. */
-export function unregisterTypedHazards(gameId: string): void {
-  registry.delete(gameId);
+function isEngineTarget(target: Engine | WorldState | string): target is Engine {
+  return typeof target === 'object' && target !== null && 'store' in target && typeof (target as Engine).store === 'object';
+}
+
+function isWorldStateTarget(target: Engine | WorldState | string): target is WorldState {
+  return typeof target === 'object' && target !== null && !isEngineTarget(target);
+}
+
+function getActiveModuleWorld(engine: Engine): WorldState | undefined {
+  const mm = engine.moduleManager as unknown as { activeStore?: { state?: WorldState } } | undefined;
+  return mm?.activeStore?.state;
+}
+
+function matchesLiveEngineWorld(engine: Engine, world: WorldState): boolean {
+  return engine.store?.state === world || getActiveModuleWorld(engine) === world;
+}
+
+function trackActiveEngine(engine: Engine): void {
+  if (activeEngineRefs.size > 32) {
+    for (const ref of activeEngineRefs) {
+      const live = ref.deref();
+      if (!live || deletedEngines.has(live)) activeEngineRefs.delete(ref);
+    }
+  }
+  if (!engineRefByEngine.has(engine)) {
+    const ref = new WeakRef(engine);
+    engineRefByEngine.set(engine, ref);
+    activeEngineRefs.add(ref);
+  }
+}
+
+function untrackActiveEngine(engine: Engine): void {
+  const ref = engineRefByEngine.get(engine);
+  if (ref) {
+    activeEngineRefs.delete(ref);
+    engineRefByEngine.delete(engine);
+  }
+}
+
+function getRegistryEntry(world: WorldState, engine?: Engine): RegistryEntry | undefined {
+  if (engine) {
+    if (deletedEngines.has(engine)) return undefined;
+    const byEngine = engineRegistry.get(engine);
+    if (byEngine) {
+      // Keep current WorldState in sync across store swaps / Engine.preview (F-f6f19bc8).
+      if (!worldRegistry.has(world) && !deletedWorlds.has(world)) {
+        worldRegistry.set(world, byEngine);
+      }
+      return byEngine;
+    }
+  }
+  if (deletedWorlds.has(world)) return undefined;
+  const byWorld = worldRegistry.get(world);
+  if (byWorld) return byWorld;
+
+  // Resolve Engine-registered typed hazards for WorldState-only callers (such as
+  // hazardBlocksEntry) after Engine.deserialize(), rebindStore(), or Engine.preview()
+  // replaces the active WorldState (F-6c48c180).
+  for (const ref of activeEngineRefs) {
+    const liveEngine = ref.deref();
+    if (!liveEngine || deletedEngines.has(liveEngine)) {
+      activeEngineRefs.delete(ref);
+      continue;
+    }
+    if (matchesLiveEngineWorld(liveEngine, world)) {
+      const byEngine = engineRegistry.get(liveEngine);
+      if (byEngine) {
+        worldRegistry.set(world, byEngine);
+        return byEngine;
+      }
+    }
+  }
+
+  return registry.get(world.meta.gameId);
+}
+
+/** Exposed for tests: drop a pack's, engine's, or world's registered typed hazards. */
+export function unregisterTypedHazards(target: Engine | WorldState | string): void {
+  if (isEngineTarget(target)) {
+    engineRegistry.delete(target);
+    deletedEngines.add(target);
+    untrackActiveEngine(target);
+    worldRegistry.delete(target.store.state);
+    deletedWorlds.add(target.store.state);
+    const activeWorld = getActiveModuleWorld(target);
+    if (activeWorld && activeWorld !== target.store.state) {
+      worldRegistry.delete(activeWorld);
+      deletedWorlds.add(activeWorld);
+    }
+  } else if (isWorldStateTarget(target)) {
+    worldRegistry.delete(target);
+    deletedWorlds.add(target);
+  } else {
+    registry.delete(target);
+  }
 }
 
 /**
- * Register typed hazards for a booted world.
+ * Register typed hazards for a booted engine or world.
+ *
+ * Accepts an `Engine` or `WorldState` (preferred — strictly isolated per engine
+ * instance, never cross-contaminating sibling worlds sharing a `gameId`, and
+ * surviving `store` replacement / `Engine.preview()` when bound to an `Engine`),
+ * or a legacy `gameId` string.
  *
  * Merge semantics match `mergeEncounterSpawnContent`: specs are added, an id
  * already registered WINS (code is the more specific authority), and a zone's
@@ -131,12 +239,17 @@ export function unregisterTypedHazards(gameId: string): void {
  * twice does not double its hazards.
  */
 export function registerTypedHazards(
-  gameId: string,
+  target: Engine | WorldState | string,
   specs: readonly HazardSpec[],
   byZone: Record<string, string[]>,
   knownStatusIds: readonly string[] = [],
 ): { skippedIds: string[] } {
-  const entry: RegistryEntry = registry.get(gameId) ?? {
+  const existing = isEngineTarget(target)
+    ? (engineRegistry.get(target) ?? worldRegistry.get(target.store.state))
+    : isWorldStateTarget(target)
+      ? worldRegistry.get(target)
+      : registry.get(target);
+  const entry: RegistryEntry = existing ?? {
     specsById: new Map(),
     byZone: {},
     knownStatusIds: new Set(),
@@ -151,12 +264,28 @@ export function registerTypedHazards(
   }
   for (const [zoneId, ids] of Object.entries(byZone)) entry.byZone[zoneId] = [...ids];
   for (const id of knownStatusIds) entry.knownStatusIds.add(id);
-  registry.set(gameId, entry);
+  if (isEngineTarget(target)) {
+    deletedEngines.delete(target);
+    deletedWorlds.delete(target.store.state);
+    engineRegistry.set(target, entry);
+    worldRegistry.set(target.store.state, entry);
+    const activeWorld = getActiveModuleWorld(target);
+    if (activeWorld && activeWorld !== target.store.state) {
+      deletedWorlds.delete(activeWorld);
+      worldRegistry.set(activeWorld, entry);
+    }
+    trackActiveEngine(target);
+  } else if (isWorldStateTarget(target)) {
+    deletedWorlds.delete(target);
+    worldRegistry.set(target, entry);
+  } else {
+    registry.set(target, entry);
+  }
   return { skippedIds };
 }
 
-export function getTypedHazardsForZone(world: WorldState, zoneId: string): HazardSpec[] {
-  const entry = registry.get(world.meta.gameId);
+export function getTypedHazardsForZone(world: WorldState, zoneId: string, engine?: Engine): HazardSpec[] {
+  const entry = getRegistryEntry(world, engine);
   if (!entry) return [];
   return (entry.byZone[zoneId] ?? [])
     .map((id) => entry.specsById.get(id))
@@ -270,7 +399,7 @@ export function applyTypedHazards(
     return { events, applications };
   }
 
-  const specs = getTypedHazardsForZone(world, zoneId).filter((s) => s.trigger === trigger);
+  const specs = getTypedHazardsForZone(world, zoneId, engine).filter((s) => s.trigger === trigger);
   if (specs.length === 0) return { events, applications };
 
   depthByWorld.set(worldId, depth + 1);
@@ -478,7 +607,7 @@ export function applyTypedHazards(
           }
 
           case 'status': {
-            const entry = registry.get(world.meta.gameId);
+            const entry = getRegistryEntry(world, engine);
             // ⚠ LIVE RESOLUTION, exactly as C1's module-id check resolves against a
             // booted engine rather than a static catalog. A hazard naming a status
             // no pack declares is the hazard equivalent of C0's phantom module ids —
@@ -487,6 +616,13 @@ export function applyTypedHazards(
               skipped.push({
                 kind: 'status',
                 reason: `statusId "${effect.statusId}" matches no status this pack declares — refused rather than applied as an unknown id`,
+              });
+              break;
+            }
+            if (effect.stacking === 'ignore' && hasStatus(live, effect.statusId)) {
+              skipped.push({
+                kind: 'status',
+                reason: `statusId "${effect.statusId}" already active on entity (stacking: ignore)`,
               });
               break;
             }
@@ -526,11 +662,31 @@ export function applyTypedHazards(
             // engine-owned constant would be inventing vocabulary (§1.1); the
             // convention is a `burn:<id>` tag on the hazard, and absent that the
             // effect is REFUSED with what to declare — never a silent no-op.
-            const burnTag = spec.tags.find((t) => t.startsWith('burn:'));
+            const tags = Array.isArray(spec.tags) ? spec.tags : [];
+            const burnTag = tags.find(
+              (t): t is string => typeof t === 'string' && t.startsWith('burn:'),
+            );
             if (!burnTag) {
               skipped.push({
                 kind: 'ignite',
                 reason: 'no burn status id — tag the hazard `burn:<statusId>` so ignite has a status to apply',
+              });
+              break;
+            }
+            const burnStatusId = burnTag.slice('burn:'.length).trim();
+            if (!burnStatusId) {
+              skipped.push({
+                kind: 'ignite',
+                reason: 'empty burn status id — tag the hazard `burn:<statusId>` with a non-empty status id',
+              });
+              break;
+            }
+            // F-cd6c7c6c: apply the same live knownStatusIds gate as case 'status'.
+            const entry = getRegistryEntry(world, engine);
+            if (entry && entry.knownStatusIds.size > 0 && !entry.knownStatusIds.has(burnStatusId)) {
+              skipped.push({
+                kind: 'ignite',
+                reason: `burn statusId "${burnStatusId}" matches no status this pack declares — refused rather than applied as an unknown id`,
               });
               break;
             }
@@ -539,7 +695,7 @@ export function applyTypedHazards(
               skipped.push({ kind: 'ignite', reason: `ignite roll ${roll.toFixed(3)} >= chance ${effect.igniteChance}` });
               break;
             }
-            recordStatus(applyStatus(live, burnTag.slice('burn:'.length), world.meta.tick, { stacking: 'refresh', sourceId: spec.id }, world));
+            recordStatus(applyStatus(live, burnStatusId, world.meta.tick, { stacking: 'refresh', sourceId: spec.id }, world));
             applied.push('ignite');
             break;
           }
@@ -550,8 +706,10 @@ export function applyTypedHazards(
     }
   } finally {
     // Restored even if an effect throws, so one bad hazard cannot wedge the cap
-    // shut for the rest of the session.
-    depthByWorld.set(worldId, depth);
+    // shut for the rest of the session. Delete when returning to 0 so the map
+    // does not leak an entry per world instance (F-1a10346d).
+    if (depth === 0) depthByWorld.delete(worldId);
+    else depthByWorld.set(worldId, depth);
   }
 
   return { events, applications };
@@ -580,7 +738,7 @@ function pureRoll(seed: number, tick: number, salt: string): number {
  */
 export function runTypedHazardStep(engine: Engine): HazardApplication[] {
   const world = engine.store.state;
-  if (!registry.has(world.meta.gameId)) return [];
+  if (!getRegistryEntry(world, engine)) return [];
   const out: HazardApplication[] = [];
   for (const entity of Object.values(world.entities)) {
     if (!entity.zoneId) continue;
@@ -616,6 +774,8 @@ type HazardStepState = {
   cursor: number;
   /** Last world tick a `timed` pass ran. Absent ⇒ first observation, no fire. */
   lastTimedTick?: number;
+  /** Event id of the latest `event.log.compacted` already applied to `cursor` (F-2606b318). */
+  lastCompactedEventId?: string;
 };
 
 /**
@@ -632,7 +792,12 @@ function getHazardStepState(world: WorldState): HazardStepState {
   // the hard way (P8-WL-006): a restored save whose namespace is absent would
   // otherwise re-scan the entire historical log and re-apply every hazard the
   // player ever walked into, in one burst.
-  const fresh: HazardStepState = { cursor: world.eventLog.length, lastTimedTick: world.meta.tick };
+  const latestCompaction = latestCompactedEventId(world.eventLog);
+  const fresh: HazardStepState = {
+    cursor: world.eventLog.length,
+    lastTimedTick: world.meta.tick,
+    ...(latestCompaction ? { lastCompactedEventId: latestCompaction } : {}),
+  };
   world.modules[HAZARD_STATE_KEY] = fresh;
   return fresh;
 }
@@ -651,10 +816,37 @@ function getHazardStepState(world: WorldState): HazardStepState {
  * a poison swamp should take the poison, which is what makes a hazard a property
  * of the world rather than a scripted event about the protagonist.
  */
+/** Rebase the persisted typed-hazard eventLog cursor after event.log.compacted. */
+export function rebaseTypedHazardCursor(
+  world: WorldState,
+  droppedCount: number,
+  compactionEventId?: string,
+  compactionEvent?: ResolvedEvent,
+): void {
+  const existing = world.modules[HAZARD_STATE_KEY] as HazardStepState | undefined;
+  if (!existing) return;
+  const next = applyCompactionToCursor(
+    existing.cursor,
+    existing.lastCompactedEventId,
+    droppedCount,
+    compactionEventId,
+    compactionEvent ? { event: compactionEvent, log: world.eventLog } : { log: world.eventLog },
+  );
+  if (!next.applied) return;
+  existing.cursor = next.cursor;
+  if (next.lastCompactedEventId) existing.lastCompactedEventId = next.lastCompactedEventId;
+}
+
 export function runTypedHazardEntryStep(engine: Engine): HazardApplication[] {
   const world = engine.store.state;
   const state = getHazardStepState(world);
   const log = world.eventLog;
+
+  const synced = syncCursorWithCompactions(log, state.cursor, state.lastCompactedEventId);
+  if (synced.changed) {
+    state.cursor = synced.cursor;
+    if (synced.lastCompactedEventId) state.lastCompactedEventId = synced.lastCompactedEventId;
+  }
 
   const entries: Array<{ zoneId: string; entityId: string; previousZoneId?: string }> = [];
   for (let i = state.cursor; i < log.length; i++) {
@@ -673,7 +865,7 @@ export function runTypedHazardEntryStep(engine: Engine): HazardApplication[] {
   }
   state.cursor = log.length;
 
-  if (!registry.has(world.meta.gameId)) return [];
+  if (!getRegistryEntry(world, engine)) return [];
 
   const out: HazardApplication[] = [];
   for (const { zoneId, entityId, previousZoneId } of entries) {

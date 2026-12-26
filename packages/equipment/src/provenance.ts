@@ -111,6 +111,19 @@ export function computeItemNotoriety(
 
 // --- Formatting ---
 
+function pluralize(count: number, singular: string, plural: string): string {
+  return `${count} ${count === 1 ? singular : plural}`;
+}
+
+function humanizeId(id: string): string {
+  const base = id.includes(':') ? id.slice(id.lastIndexOf(':') + 1) : id;
+  return base
+    .split(/[_\-\s]+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+}
+
 /** Format provenance for narrator context (compact). */
 export function formatProvenanceForNarrator(
   item: ItemDefinition,
@@ -125,7 +138,7 @@ export function formatProvenanceForNarrator(
 
   if (chronicle && chronicle.length > 0) {
     const killCount = chronicle.filter((e) => e.event === 'used-in-kill').length;
-    if (killCount > 0) parts.push(`${killCount} kills`);
+    if (killCount > 0) parts.push(pluralize(killCount, 'kill', 'kills'));
   }
 
   return parts.join(' ');
@@ -143,15 +156,17 @@ export function formatProvenanceForDirector(
 
   if (prov) {
     if (prov.origin) lines.push(`  Origin: ${prov.origin}`);
-    if (prov.factionId) lines.push(`  Faction: ${prov.factionId}`);
+    if (prov.factionId) lines.push(`  Faction: ${humanizeId(prov.factionId)}`);
     if (prov.flags && prov.flags.length > 0) lines.push(`  Flags: ${prov.flags.join(', ')}`);
-    if (prov.lore) lines.push(`  Lore: ${prov.lore}`);
+    if (prov.lore) lines.push(`  Lore: ${prov.lore.replace(/\r?\n/g, '\n    ')}`);
   }
 
   if (chronicle && chronicle.length > 0) {
     const killCount = chronicle.filter((e) => e.event === 'used-in-kill').length;
     const recognitions = chronicle.filter((e) => e.event === 'recognized').length;
-    lines.push(`  Chronicle: ${chronicle.length} events, ${killCount} kills, ${recognitions} recognitions`);
+    lines.push(
+      `  Chronicle: ${pluralize(chronicle.length, 'event', 'events')}, ${pluralize(killCount, 'kill', 'kills')}, ${pluralize(recognitions, 'recognition', 'recognitions')}`,
+    );
   }
 
   return lines.join('\n');

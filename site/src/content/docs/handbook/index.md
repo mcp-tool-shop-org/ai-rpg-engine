@@ -7,7 +7,7 @@ sidebar:
 
 A guide to building simulation-driven RPG worlds — from first room to experiment-driven balancing.
 
-Current release: **v4.0.0**, a major release because every `canonicalHash` value changes (integer-scaled pre-image, `digest_spec_version: 2`). It adds the `passive` and `follower` intent profiles, the sidecar's `sim/resyncRequired` notice after a load, whole-world checks on every sidecar write, and player-only zone-entry presentation. See the [CHANGELOG](https://github.com/mcp-tool-shop-org/ai-rpg-engine/blob/main/CHANGELOG.md) for the upgrade notes.
+Current release: **v4.2.0** (one-call `bootContentPack` host, directed `ZoneState.edgeGates` & dynamic `world-spawns`, fixed-point v2 district dynamics, 18 tree-shakable `@ai-rpg-engine/modules/*` subpaths + scoped RNG & browser snapshot retention, headless `simulate`/`analyze`/`compare`, and opt-in `C2` combat timeline, telegraphs & shield/Break). See the [CHANGELOG](https://github.com/mcp-tool-shop-org/ai-rpg-engine/blob/main/CHANGELOG.md) for upgrade notes.
 
 ---
 
@@ -97,19 +97,22 @@ The interactive design studio.
 
 ### Simulation Pipeline
 
-```
-action → validation → resolution → events → perception → cognition → faction beliefs → district metrics → economy tick → crafting/salvage → opportunity evaluation → arc detection → endgame evaluation → NPC agency → companion reactions
+```text
+action → validation → resolution → events → perception → cognition
+  → faction beliefs → district metrics → economy tick → crafting/salvage
+  → opportunity evaluation → arc detection → endgame evaluation
+  → NPC agency → companion reactions
 ```
 
 ### AI Authoring Pipeline
 
-```
+```text
 prompt → scaffold → critique → iterate → session memory
 ```
 
 ### Studio Workflow
 
-```
+```text
 build → simulate → analyze → tune → experiment
 ```
 
@@ -164,6 +167,7 @@ build → simulate → analyze → tune → experiment
 45. [Iron Colosseum (Gladiator Historical)](./45-iron-colosseum.md)
 46. [Jade Veil (Feudal Mystery)](./46-jade-veil.md)
 62. [Salt Road Ledger (Mercantile)](./62-salt-road-ledger.md)
+67. [Hue and Cry (Bounty Hunter)](./67-hue-and-cry.md)
 
 ### Part VII — Character Systems
 
@@ -178,7 +182,6 @@ build → simulate → analyze → tune → experiment
 32. [Save Files](./32-save-files.md)
 33. [Deterministic Replay](./33-deterministic-replay.md)
 34. [Observability](./34-observability.md)
-66. [Visual Clients](./66-visual-clients.md) — sidecar, felt, Godot dimetric harbour, lever ownership
 
 ### Part IX — Live Systems
 
@@ -190,18 +193,10 @@ build → simulate → analyze → tune → experiment
 40. [Economy, Scarcity & Trade](./40-economy-trade.md)
 41. [Crafting, Salvage & Item Transformation](./41-crafting-salvage.md)
 42. [Quest Webs & Emergent Opportunities](./42-quest-webs.md)
+42a. [Social Leverage & Opportunities](./42a-social-leverage-opportunities.md)
 43. [Endgames & Campaign Conclusions](./43-endgames.md)
-64. [Lighting a Dormant Layer](./64-lighting-a-dormant-layer.md)
 
-### Part X — Composition
-
-57. [Composition Guide](./57-composition-guide.md) — Build your own game by composing engine modules
-58. [Create Your Own Starter](./58-create-your-own-starter.md) — Scaffold a new game from the CLI or template
-59. [Plug-in Profiles](./59-plugin-profiles.md) — Per-entity rule resolution: a might fighter and a will mystic in one fight
-
-See also: [Profile Roadmap](../profile-roadmap.md) — the original "why profiles" vision doc (Plug-in Profiles shipped in v2.5 — see Chapter 59)
-
-### Part XI — Combat Reference
+### Part X — Combat Reference
 
 47. [Combat System](./47-combat-system.md) — Roles, encounters, bosses, recovery, defeat fallout
 48. [Abilities System](./48-abilities-system.md) — Definitions, effects, status semantics, builders
@@ -214,6 +209,26 @@ See also: [Profile Roadmap](../profile-roadmap.md) — the original "why profile
 54. [Companion Interception](./54-companion-interception.md) — Scored formula, role bonuses, AI cover
 55. [Build a Combat Pack](./55-combat-pack-guide.md) — Author guide for buildCombatStack and stat mapping
 56. [Tuning Philosophy](./56-tuning-philosophy.md) — What to tune, what to leave alone
+
+### Part XI — Composition
+
+57. [Composition Guide](./57-composition-guide.md) — Build your own game by composing engine modules
+58. [Create Your Own Starter](./58-create-your-own-starter.md) — Scaffold a new game from the CLI or template
+59. [Plug-in Profiles](./59-plugin-profiles.md) — Per-entity rule resolution: a might fighter and a will mystic in one fight
+
+See also: [Profile Roadmap](../profile-roadmap.md) — the original "why profiles" vision doc (Plug-in Profiles shipped in v2.5 — see Chapter 59)
+
+### Part XII — On-Ledger Play (Optional)
+
+60. [XRPL Ledger Adapter](./60-xrpl-ledger-adapter.md)
+61. [XRPL NFT Gear](./61-xrpl-nft-gear.md)
+
+### Part XIII — Engine Practice & Hosts
+
+63. [Running the Instrument](./63-running-the-instrument.md)
+64. [Lighting a Dormant Layer](./64-lighting-a-dormant-layer.md)
+65. [Consequences That Leave Marks](./65-consequences-that-leave-marks.md)
+66. [Visual Clients](./66-visual-clients.md) — sidecar, felt, Godot dimetric harbour, lever ownership
 
 ### Appendix
 

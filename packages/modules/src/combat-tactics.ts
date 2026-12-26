@@ -23,10 +23,11 @@ import type {
   ResolvedEvent,
   EntityState,
 } from '@ai-rpg-engine/core';
-import { makeEvent } from './make-event.js';
+import { makeEvent, rejectAction } from './make-event.js';
 import { applyStatus, removeStatus, hasStatus } from './status-core.js';
-import { COMBAT_STATES, simpleRoll, DEFAULT_STAT_MAPPING } from './combat-core.js';
+import { COMBAT_STATES, simpleRoll, DEFAULT_STAT_MAPPING, resolveEntityMapping } from './combat-core.js';
 import type { CombatFormulas, CombatStatMapping } from './combat-core.js';
+import { effectiveStat } from './status-effects.js';
 import { ENGAGEMENT_STATES } from './engagement-core.js';
 import { affiliationOf } from './targeting.js';
 
@@ -128,8 +129,14 @@ type ModuleState = {
   roundFlags: Record<string, RoundFlagTicks>;
 };
 
-function getModuleState(world: WorldState): ModuleState {
-  return (world.modules['combat-tactics'] ?? { version: '1.0.0', roundFlags: {} }) as ModuleState;
+function getModuleState(world: WorldState, attach = false): ModuleState {
+  const existing = world.modules['combat-tactics'] as ModuleState | undefined;
+  if (existing) return existing;
+  const fresh: ModuleState = { version: '1.0.0', roundFlags: {} };
+  if (attach) {
+    world.modules['combat-tactics'] = fresh;
+  }
+  return fresh;
 }
 
 /** A round flag is active on the tick it was set or the immediately next tick. */
@@ -161,7 +168,7 @@ export function getRoundFlags(world: WorldState, entityId: string): RoundFlags {
  * omitting it stamps tick 0, which all internal callers avoid.)
  */
 export function setRoundFlag(world: WorldState, entityId: string, flag: keyof RoundFlags, value: boolean, tick = 0): void {
-  const state = getModuleState(world);
+  const state = getModuleState(world, true);
   const ticks = state.roundFlags[entityId] ?? {};
   if (value) {
     ticks[flag] = tick;
@@ -173,11 +180,11 @@ export function setRoundFlag(world: WorldState, entityId: string, flag: keyof Ro
 
 /** Clear all round flags in `world` (per-world — no longer a global reset). */
 export function clearRoundFlags(world: WorldState): void {
-  getModuleState(world).roundFlags = {};
+  getModuleState(world, true).roundFlags = {};
 }
 
 export function clearEntityRoundFlags(world: WorldState, entityId: string): void {
-  delete getModuleState(world).roundFlags[entityId];
+  delete getModuleState(world, true).roundFlags[entityId];
 }
 
 // ---------------------------------------------------------------------------
@@ -216,10 +223,10 @@ function braceHandler(
   const actor = world.entities[action.actorId];
 
   if (!actor) {
-    return [makeEvent(action, 'action.rejected', { reason: 'actor not found' })];
+    return [rejectAction(action, 'actor not found')];
   }
   if ((actor.resources.hp ?? 0) <= 0) {
-    return [makeEvent(action, 'action.rejected', { reason: 'actor is defeated' })];
+    return [rejectAction(action, 'actor is defeated')];
   }
 
   // Stamina cost — see combat-core.ts's attackHandler comment
@@ -230,7 +237,7 @@ function braceHandler(
     const staminaCost = 1;
     const currentStamina = actor.resources.stamina;
     if (currentStamina < staminaCost) {
-      return [makeEvent(action, 'action.rejected', { reason: 'not enough stamina' })];
+      return [rejectAction(action, `not enough stamina (need ${staminaCost}, have ${currentStamina})`)];
     }
     actor.resources.stamina = currentStamina - staminaCost;
     events.push(makeEvent(action, 'resource.changed', {
@@ -306,10 +313,10 @@ function repositionHandler(
   const actor = world.entities[action.actorId];
 
   if (!actor) {
-    return [makeEvent(action, 'action.rejected', { reason: 'actor not found' })];
+    return [rejectAction(action, 'actor not found')];
   }
   if ((actor.resources.hp ?? 0) <= 0) {
-    return [makeEvent(action, 'action.rejected', { reason: 'actor is defeated' })];
+    return [rejectAction(action, 'actor is defeated')];
   }
 
   // Stamina cost — see combat-core.ts's attackHandler comment
@@ -320,7 +327,7 @@ function repositionHandler(
     const staminaCost = 1;
     const currentStamina = actor.resources.stamina;
     if (currentStamina < staminaCost) {
-      return [makeEvent(action, 'action.rejected', { reason: 'not enough stamina' })];
+      return [rejectAction(action, `not enough stamina (need ${staminaCost}, have ${currentStamina})`)];
     }
     actor.resources.stamina = currentStamina - staminaCost;
     events.push(makeEvent(action, 'resource.changed', {
@@ -340,8 +347,9 @@ function repositionHandler(
 
   setRoundFlag(world, actor.id, 'attemptedReposition', true, world.meta.tick);
 
-  const mapping = config?.formulas?.statMapping ?? { attack: 'vigor', precision: 'instinct', resolve: 'will' };
-  const precision = getStat(actor, mapping, 'precision', 5);
+  const fallbackMapping = config?.formulas?.statMapping ?? DEFAULT_STAT_MAPPING;
+  const mapping = resolveEntityMapping(actor, world, fallbackMapping);
+  const precision = effectiveStat(actor, mapping.precision, world, 5);
 
   // Base reposition chance
   const baseChance = config?.repositionBaseChance ?? (45 + precision * 5);
@@ -510,7 +518,8 @@ export function createCombatTactics(config?: CombatTacticsConfig): EngineModule 
         const entityId = event.payload.entityId as string;
         const entity = world.entities[entityId];
         if (entity && hasStatus(entity, COMBAT_STATES.OFF_BALANCE)) {
-          removeStatus(entity, COMBAT_STATES.OFF_BALANCE, event.tick);
+          const removeEvt = removeStatus(entity, COMBAT_STATES.OFF_BALANCE, event.tick);
+          if (removeEvt) ctx.events.emit(removeEvt);
         }
       });
 
@@ -528,14 +537,16 @@ export function createCombatTactics(config?: CombatTacticsConfig): EngineModule 
         // Braced entities resist off-balance (vigor = physical force to hold ground)
         const entity = world.entities[entityId];
         if (entity) {
-          const entityMapping = config?.formulas?.statMapping ?? DEFAULT_STAT_MAPPING;
-          const entityVigor = entity.stats[entityMapping.attack] ?? 5;
+          const fallbackMapping = config?.formulas?.statMapping ?? DEFAULT_STAT_MAPPING;
+          const entityMapping = resolveEntityMapping(entity, world, fallbackMapping);
+          const entityVigor = effectiveStat(entity, entityMapping.attack, world, 5);
           let stabilizeChance = config?.braceStabilizeChance ?? Math.min(90, 40 + entityVigor * 6);
           if (isRoundFlagActiveAt(world, entityId, 'bracedAtChokepoint', event.tick)) stabilizeChance += 15;
           // F-SEED / P8-WL-005 — world seed threaded; seed 0 = legacy stream.
           const roll = simpleRoll(event.tick, entityId, 'stabilize', world.meta.seed);
           if (roll <= stabilizeChance) {
-            removeStatus(entity, COMBAT_STATES.OFF_BALANCE, event.tick);
+            const removeEvt = removeStatus(entity, COMBAT_STATES.OFF_BALANCE, event.tick);
+            if (removeEvt) ctx.events.emit(removeEvt);
           }
         }
       });

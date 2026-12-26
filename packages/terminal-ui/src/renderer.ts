@@ -23,14 +23,41 @@ import {
   withGlyphs,
 } from './glyphs.js';
 
-/** Visible width of every rule line the renderer emits. */
+/** Visible width of every rule line the renderer emits by default. */
 export const SCREEN_WIDTH = 60;
+/** Minimum auto-detected terminal width before clamping (narrow split panes). */
+export const MIN_RENDER_WIDTH = 32;
 /** Body copy indent — scene lines, HUD, log, dialogue, journal hooks. */
 export const BODY_INDENT = '  ';
 
-/** Flush-left frame rule: one character, SCREEN_WIDTH columns, indent 0. */
-export function frameRule(opts?: { ascii?: boolean }): string {
-  return glyphsFor(opts).rule.repeat(SCREEN_WIDTH);
+/**
+ * Resolve the active render width in columns.
+ *
+ * Precedence:
+ *   1. Explicit positive finite `opts.width` (floored, min 1).
+ *   2. Interactive TTY stdout with finite positive `columns`:
+ *      clamped to `[MIN_RENDER_WIDTH, SCREEN_WIDTH]` so narrow panes stay
+ *      intact without widening past the 60-column layout.
+ *   3. Deterministic `SCREEN_WIDTH` (60) in non-TTY / test contexts.
+ */
+export function resolveRenderWidth(opts?: { width?: number }): number {
+  if (opts?.width !== undefined && Number.isFinite(opts.width) && opts.width > 0) {
+    return Math.max(1, Math.floor(opts.width));
+  }
+  if (
+    process.stdout?.isTTY === true &&
+    typeof process.stdout.columns === 'number' &&
+    Number.isFinite(process.stdout.columns) &&
+    process.stdout.columns > 0
+  ) {
+    return Math.min(SCREEN_WIDTH, Math.max(MIN_RENDER_WIDTH, Math.floor(process.stdout.columns)));
+  }
+  return SCREEN_WIDTH;
+}
+
+/** Flush-left frame rule: one character, resolved width columns, indent 0. */
+export function frameRule(opts?: { ascii?: boolean; width?: number }): string {
+  return glyphsFor(opts).rule.repeat(resolveRenderWidth(opts));
 }
 
 /** Ellipsis `text` so its visible length is at most `width`. */
@@ -46,11 +73,136 @@ export function clipToWidth(
   return text.slice(0, width - ellipsis.length) + ellipsis;
 }
 
+type SgrState = {
+  bold: boolean;
+  dim: boolean;
+  italic: boolean;
+  underline: boolean;
+  inverse: boolean;
+  strike: boolean;
+  fg: string | undefined;
+  bg: string | undefined;
+};
+
+function emptySgrState(): SgrState {
+  return {
+    bold: false,
+    dim: false,
+    italic: false,
+    underline: false,
+    inverse: false,
+    strike: false,
+    fg: undefined,
+    bg: undefined,
+  };
+}
+
+function cloneSgrState(s: SgrState): SgrState {
+  return { ...s };
+}
+
+function isSgrActive(s: SgrState): boolean {
+  return (
+    s.bold ||
+    s.dim ||
+    s.italic ||
+    s.underline ||
+    s.inverse ||
+    s.strike ||
+    s.fg !== undefined ||
+    s.bg !== undefined
+  );
+}
+
+function applySgrCodes(state: SgrState, codes: string): void {
+  if (!codes) return;
+  const re = /\u001b\[([0-9;]*)m/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(codes)) !== null) {
+    const rawParams = match[1];
+    const params = rawParams === '' ? [0] : rawParams.split(';').map((p) => (p === '' ? 0 : Number(p)));
+    for (let i = 0; i < params.length; i++) {
+      const code = params[i];
+      if (code === 0) {
+        state.bold = false;
+        state.dim = false;
+        state.italic = false;
+        state.underline = false;
+        state.inverse = false;
+        state.strike = false;
+        state.fg = undefined;
+        state.bg = undefined;
+      } else if (code === 1) {
+        state.bold = true;
+      } else if (code === 2) {
+        state.dim = true;
+      } else if (code === 3) {
+        state.italic = true;
+      } else if (code === 4) {
+        state.underline = true;
+      } else if (code === 7) {
+        state.inverse = true;
+      } else if (code === 9) {
+        state.strike = true;
+      } else if (code === 22) {
+        state.bold = false;
+        state.dim = false;
+      } else if (code === 23) {
+        state.italic = false;
+      } else if (code === 24) {
+        state.underline = false;
+      } else if (code === 27) {
+        state.inverse = false;
+      } else if (code === 29) {
+        state.strike = false;
+      } else if ((code >= 30 && code <= 37) || (code >= 90 && code <= 97)) {
+        state.fg = String(code);
+      } else if (code === 38) {
+        if (params[i + 1] === 5 && i + 2 < params.length) {
+          state.fg = `38;5;${params[i + 2]}`;
+          i += 2;
+        } else if (params[i + 1] === 2 && i + 4 < params.length) {
+          state.fg = `38;2;${params[i + 2]};${params[i + 3]};${params[i + 4]}`;
+          i += 4;
+        }
+      } else if (code === 39) {
+        state.fg = undefined;
+      } else if ((code >= 40 && code <= 47) || (code >= 100 && code <= 107)) {
+        state.bg = String(code);
+      } else if (code === 48) {
+        if (params[i + 1] === 5 && i + 2 < params.length) {
+          state.bg = `48;5;${params[i + 2]}`;
+          i += 2;
+        } else if (params[i + 1] === 2 && i + 4 < params.length) {
+          state.bg = `48;2;${params[i + 2]};${params[i + 3]};${params[i + 4]}`;
+          i += 4;
+        }
+      } else if (code === 49) {
+        state.bg = undefined;
+      }
+    }
+  }
+}
+
+function replaySgr(state: SgrState): string {
+  let out = '';
+  if (state.bold) out += '\u001b[1m';
+  if (state.dim) out += '\u001b[2m';
+  if (state.italic) out += '\u001b[3m';
+  if (state.underline) out += '\u001b[4m';
+  if (state.inverse) out += '\u001b[7m';
+  if (state.strike) out += '\u001b[9m';
+  if (state.fg !== undefined) out += `\u001b[${state.fg}m`;
+  if (state.bg !== undefined) out += `\u001b[${state.bg}m`;
+  return out;
+}
+
 /**
  * Wrap a body line to `width` visible columns. Continuation lines use
  * `indent` (default two spaces) so a 60-col pane never bisects a meter or
- * a sentence at the terminal edge. Operates on the visible (stripAnsi) form;
- * a line that already fits is returned unchanged, ANSI codes included.
+ * a sentence at the terminal edge. Preserves ANSI SGR escape sequences across
+ * wrapped lines (closing open styles per line and replaying active state on
+ * continuations) so `stripAnsi(wrapped)` stays byte-identical to plain mode.
  */
 export function wrapToWidth(
   text: string,
@@ -62,22 +214,127 @@ export function wrapToWidth(
 
   const leading = vis.match(/^ */)?.[0] ?? '';
   let rest = vis.slice(leading.length);
-  const lines: string[] = [];
-  let prefix = leading;
+  const segments: Array<{ start: number; end: number; isContinuation: boolean }> = [];
+  let offset = leading.length;
+  let prefixLen = leading.length;
 
   while (rest.length > 0) {
-    const budget = Math.max(1, width - prefix.length);
+    const isContinuation = segments.length > 0;
+    const budget = Math.max(1, width - prefixLen);
     if (rest.length <= budget) {
-      lines.push(prefix + rest);
+      segments.push({
+        start: isContinuation ? offset : 0,
+        end: offset + rest.length,
+        isContinuation,
+      });
       break;
     }
     let breakAt = rest.lastIndexOf(' ', budget);
     if (breakAt <= 0) breakAt = budget;
-    lines.push(prefix + rest.slice(0, breakAt).trimEnd());
-    rest = rest.slice(breakAt).trimStart();
-    prefix = indent;
+    const trimmedChunk = rest.slice(0, breakAt).trimEnd();
+    segments.push({
+      start: isContinuation ? offset : 0,
+      end: offset + trimmedChunk.length,
+      isContinuation,
+    });
+    const afterBreak = rest.slice(breakAt);
+    const nextRest = afterBreak.trimStart();
+    const skipped = breakAt + (afterBreak.length - nextRest.length);
+    offset += skipped;
+    rest = nextRest;
+    prefixLen = indent.length;
   }
-  return lines.length > 0 ? lines : [text];
+
+  if (segments.length === 0) return [text];
+
+  // Fast path: plain text with no ANSI SGR sequences.
+  if (vis.length === text.length) {
+    return segments.map((seg) =>
+      seg.isContinuation ? indent + vis.slice(seg.start, seg.end) : vis.slice(seg.start, seg.end),
+    );
+  }
+
+  // ANSI-SGR-preserving reconstruction: index SGR codes by visible character slot.
+  const codesAt: string[] = new Array<string>(vis.length + 1).fill('');
+  const sgrRe = /\u001b\[[0-9;]*m/g;
+  let lastIdx = 0;
+  let visPos = 0;
+  let match: RegExpExecArray | null;
+  while ((match = sgrRe.exec(text)) !== null) {
+    visPos += match.index - lastIdx;
+    codesAt[visPos] += match[0];
+    lastIdx = match.index + match[0].length;
+  }
+
+  const lines: string[] = [];
+  const state = emptySgrState();
+  let codeCursor = 0;
+
+  for (let m = 0; m < segments.length; m++) {
+    const seg = segments[m];
+    const isLast = m === segments.length - 1;
+    let out = '';
+
+    if (seg.isContinuation) {
+      for (let j = codeCursor; j <= seg.start; j++) {
+        applySgrCodes(state, codesAt[j]);
+      }
+      codeCursor = seg.start + 1;
+      out += indent;
+      if (isSgrActive(state)) {
+        out += replaySgr(state);
+      }
+      if (seg.start < seg.end) {
+        out += vis[seg.start];
+      }
+      for (let i = seg.start + 1; i < seg.end; i++) {
+        if (codesAt[i]) {
+          out += codesAt[i];
+          applySgrCodes(state, codesAt[i]);
+        }
+        out += vis[i];
+      }
+    } else {
+      for (let i = seg.start; i < seg.end; i++) {
+        if (codesAt[i]) {
+          out += codesAt[i];
+          applySgrCodes(state, codesAt[i]);
+        }
+        out += vis[i];
+      }
+      codeCursor = seg.end;
+    }
+
+    if (isLast) {
+      for (let j = seg.end; j <= vis.length; j++) {
+        if (codesAt[j]) {
+          out += codesAt[j];
+          applySgrCodes(state, codesAt[j]);
+        }
+      }
+      if (isSgrActive(state)) {
+        out += '\u001b[0m';
+      }
+      codeCursor = vis.length + 1;
+    } else if (isSgrActive(state)) {
+      const probe = cloneSgrState(state);
+      applySgrCodes(probe, codesAt[seg.end]);
+      if (codesAt[seg.end] && !isSgrActive(probe)) {
+        out += codesAt[seg.end];
+        applySgrCodes(state, codesAt[seg.end]);
+        codeCursor = seg.end + 1;
+      } else {
+        out += '\u001b[0m';
+        codeCursor = seg.end;
+      }
+    } else {
+      codeCursor = seg.end;
+    }
+
+    lines.push(out);
+  }
+
+  return lines;
 }
 
 /** Right-aligned `[ 9]` / `[10]` — one padStart width for the whole range. */
@@ -103,6 +360,12 @@ export type RenderOptions = {
    */
   ascii?: boolean;
   /**
+   * Explicit render width in columns. Omitted → Math.min(SCREEN_WIDTH,
+   * Math.max(MIN_RENDER_WIDTH, process.stdout.columns)) on an interactive TTY,
+   * or deterministic SCREEN_WIDTH (60) in non-TTY / test contexts.
+   */
+  width?: number;
+  /**
    * F-dc8a82be / F-b30e754a: the CLI-composed party status line (menu.ts's
    * buildPartyStatusLine, wrapping modules' formatPartyStatusLine) — plain
    * text, already carrying its own two-space indent. Rendered as one more
@@ -127,6 +390,10 @@ export type FormatEventOptions = {
    * `event.actorId === playerId`; omitted preserves unattributed rendering.
    */
   playerId?: string;
+  /**
+   * Explicit ASCII-glyph override. Omitted falls back to withGlyphs() / env.
+   */
+  ascii?: boolean;
 };
 
 function paletteFor(opts?: RenderOptions): Palette {
@@ -134,8 +401,8 @@ function paletteFor(opts?: RenderOptions): Palette {
 }
 
 /** A full-width plain rule (screen closer, unlabeled separators). */
-function rule(pal: Palette): string {
-  return pal.dim(frameRule());
+function rule(pal: Palette, width: number = SCREEN_WIDTH): string {
+  return pal.dim(frameRule({ width }));
 }
 
 /**
@@ -164,6 +431,104 @@ const ITEM_CHRONICLE_NAMESPACE = 'item-chronicle';
  * rather than importing the package — same trade, same call.
  */
 const EQUIPMENT_NAMESPACE = 'equipment-core';
+
+/**
+ * combat-timeline.ts's persisted namespace key, duplicated structurally for the
+ * same reason as equipment-core / item-chronicle (no runtime dependency on
+ * @ai-rpg-engine/modules). Non-attaching: absent or empty yields undefined and
+ * keeps the scene/HUD byte-identical to pre-v4.2.0.
+ */
+const COMBAT_C2_NAMESPACE = 'combat-c2';
+
+type C2EntityHudState = {
+  shield?: { current: number; max: number };
+  broken?: { stunTurnsRemaining?: number };
+  telegraph?: { label: string; countdown?: number };
+};
+
+function readCombatC2EntityState(world: WorldState, entityId: string): C2EntityHudState | undefined {
+  const ns = world.modules[COMBAT_C2_NAMESPACE];
+  if (!ns || typeof ns !== 'object' || Array.isArray(ns)) return undefined;
+  const raw = ns as {
+    shieldStates?: unknown;
+    brokenEntities?: unknown;
+    activeTelegraphs?: unknown;
+  };
+
+  const result: C2EntityHudState = {};
+
+  if (raw.shieldStates && typeof raw.shieldStates === 'object' && !Array.isArray(raw.shieldStates)) {
+    const sh = (raw.shieldStates as Record<string, unknown>)[entityId];
+    if (sh && typeof sh === 'object' && !Array.isArray(sh)) {
+      const cur = (sh as { current?: unknown }).current;
+      const max = (sh as { max?: unknown }).max;
+      if (typeof cur === 'number' && Number.isFinite(cur) && typeof max === 'number' && Number.isFinite(max) && max > 0) {
+        result.shield = { current: cur, max };
+      }
+    }
+  }
+
+  if (raw.brokenEntities && typeof raw.brokenEntities === 'object' && !Array.isArray(raw.brokenEntities)) {
+    const br = (raw.brokenEntities as Record<string, unknown>)[entityId];
+    if (br && typeof br === 'object' && !Array.isArray(br)) {
+      const rem = (br as { stunTurnsRemaining?: unknown }).stunTurnsRemaining;
+      if (rem === undefined) {
+        result.broken = {};
+      } else if (typeof rem === 'number' && Number.isFinite(rem) && rem > 0) {
+        result.broken = { stunTurnsRemaining: rem };
+      }
+    }
+  }
+
+  if (raw.activeTelegraphs && typeof raw.activeTelegraphs === 'object' && !Array.isArray(raw.activeTelegraphs)) {
+    const map = raw.activeTelegraphs as Record<string, unknown>;
+    const direct = map[entityId];
+    let matched: unknown =
+      direct && typeof direct === 'object' && !Array.isArray(direct) && (direct as { actorId?: unknown }).actorId === entityId
+        ? direct
+        : undefined;
+    if (!matched) {
+      for (const entry of Object.values(map)) {
+        if (entry && typeof entry === 'object' && !Array.isArray(entry) && (entry as { actorId?: unknown }).actorId === entityId) {
+          matched = entry;
+          break;
+        }
+      }
+    }
+    if (matched && typeof matched === 'object') {
+      const label = (matched as { label?: unknown }).label;
+      const countdown = (matched as { countdown?: unknown }).countdown;
+      if (typeof label === 'string' && label.length > 0) {
+        result.telegraph = {
+          label,
+          ...(typeof countdown === 'number' && Number.isFinite(countdown) ? { countdown } : {}),
+        };
+      }
+    }
+  }
+
+  return result.shield || result.broken || result.telegraph ? result : undefined;
+}
+
+function formatCombatC2Chips(c2: C2EntityHudState, pal: Palette): string[] {
+  const chips: string[] = [];
+  if (c2.shield) {
+    chips.push(pal.cyan(`Shield ${c2.shield.current}/${c2.shield.max}`));
+  }
+  if (c2.broken) {
+    const label = c2.broken.stunTurnsRemaining !== undefined
+      ? `Broken (${c2.broken.stunTurnsRemaining})`
+      : 'Broken';
+    chips.push(pal.yellow(label));
+  }
+  if (c2.telegraph) {
+    const label = c2.telegraph.countdown !== undefined
+      ? `Telegraph: ${c2.telegraph.label} (${c2.telegraph.countdown})`
+      : `Telegraph: ${c2.telegraph.label}`;
+    chips.push(pal.yellow(label));
+  }
+  return chips;
+}
 
 /**
  * What the player currently has in their slots, as `[slot, itemId]` pairs in
@@ -220,13 +585,14 @@ function relicDisplayNames(world: WorldState): Record<string, string> {
  * characters. The label is bold, the rule dim — the label carries the
  * information; the weight difference is only emphasis.
  */
-function sectionRule(label: string, pal: Palette): string {
-  // `── ` + label + ` ` + fill  === SCREEN_WIDTH. Clamp the label so fill
+function sectionRule(label: string, pal: Palette, width: number = SCREEN_WIDTH): string {
+  // `── ` + label + ` ` + fill  === width. Clamp the label so fill
   // is never forced to 0 by an over-long zone name (F-9916b83c).
-  const rule = glyphsFor().rule;
-  const clipped = clipToWidth(label, SCREEN_WIDTH - 4);
-  const fill = Math.max(0, SCREEN_WIDTH - 4 - clipped.length);
-  return pal.dim(`${rule}${rule} `) + pal.bold(clipped) + pal.dim(` ${rule.repeat(fill)}`);
+  const ruleChar = glyphsFor().rule;
+  const maxLabel = Math.max(0, width - 4);
+  const clipped = clipToWidth(label, maxLabel);
+  const fill = Math.max(0, width - 4 - clipped.length);
+  return pal.dim(`${ruleChar}${ruleChar} `) + pal.bold(clipped) + pal.dim(` ${ruleChar.repeat(fill)}`);
 }
 
 /**
@@ -255,7 +621,7 @@ export function humanizeStateId(id: string): string {
 function maxOf(entity: EntityState, resource: string): number | undefined {
   const key = `max${resource.charAt(0).toUpperCase()}${resource.slice(1)}`;
   const value = entity.resources[key] ?? entity.stats[key];
-  return typeof value === 'number' && value > 0 ? value : undefined;
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
 /**
@@ -267,7 +633,9 @@ function maxOf(entity: EntityState, resource: string): number | undefined {
  * source of truth.
  */
 export function textBar(current: number, max: number, width = 10): string {
-  if (!(max > 0) || width <= 0) return '';
+  if (!Number.isFinite(current) || !Number.isFinite(max) || !Number.isFinite(width) || !(max > 0) || width <= 0) {
+    return '';
+  }
   const clamped = Math.max(0, Math.min(current, max));
   let filled = Math.round((clamped / max) * width);
   if (clamped > 0 && filled === 0) filled = 1;
@@ -317,9 +685,10 @@ const ENTITY_ICONS: Record<EntityKind, string> = {
  * hit-point readout is noise. CS-C amend preserved: defeated entities show
  * `· defeated` and suppress live status tags, and never a raw `HP 0`.
  */
-function entityLine(entity: EntityState, pal: Palette): string {
+function entityLine(entity: EntityState, pal: Palette, c2?: C2EntityHudState): string {
   const kind = entityKind(entity);
-  const hp = entity.resources.hp;
+  const rawHp = entity.resources.hp;
+  const hp = typeof rawHp === 'number' && Number.isFinite(rawHp) ? rawHp : undefined;
   const defeated = hp !== undefined && hp <= 0;
 
   const parts: string[] = [];
@@ -329,6 +698,9 @@ function entityLine(entity: EntityState, pal: Palette): string {
     if ((kind === 'enemy' || kind === 'ally') && hp !== undefined) {
       const max = maxOf(entity, 'hp');
       parts.push(max !== undefined ? `HP ${hp}/${max}` : `HP ${hp}`);
+    }
+    if (c2) {
+      parts.push(...formatCombatC2Chips(c2, pal));
     }
     if (entity.statuses.length > 0) {
       parts.push(entity.statuses.map(s => humanizeStateId(s.statusId)).join(', '));
@@ -381,8 +753,9 @@ function wrapJoined(parts: string[], width: number = SCREEN_WIDTH, indent: strin
 }
 
 /** HP + bar + optional (low) on its own line, shrinking the bar if needed. */
-function hpVitalsLine(player: EntityState, pal: Palette): string {
-  const hp = player.resources.hp ?? 0;
+function hpVitalsLine(player: EntityState, pal: Palette, width: number = SCREEN_WIDTH): string {
+  const rawHp = player.resources.hp;
+  const hp = typeof rawHp === 'number' && Number.isFinite(rawHp) ? rawHp : 0;
   const maxHp = maxOf(player, 'hp');
   if (maxHp === undefined) return `${BODY_INDENT}HP ${hp}`;
   const low = hp / maxHp <= LOW_HP_RATIO;
@@ -391,10 +764,10 @@ function hpVitalsLine(player: EntityState, pal: Palette): string {
   while (barWidth >= 0) {
     const bar = barWidth > 0 ? ` ${paintedBar(hp, maxHp, pal, barWidth)}` : '';
     const line = `${BODY_INDENT}HP ${hp}/${maxHp}${bar}${lowMark}`;
-    if (stripAnsi(line).length <= SCREEN_WIDTH) return line;
+    if (stripAnsi(line).length <= width) return line;
     barWidth -= 1;
   }
-  return clipToWidth(`${BODY_INDENT}HP ${hp}/${maxHp}${lowMark}`, SCREEN_WIDTH);
+  return clipToWidth(stripAnsi(`${BODY_INDENT}HP ${hp}/${maxHp}${lowMark}`), width);
 }
 
 /**
@@ -406,7 +779,7 @@ function playerStatChips(player: EntityState): string[] {
   const chips: string[] = [];
   for (const [stat, value] of Object.entries(player.stats)) {
     if (stat.startsWith('max')) continue;
-    if (typeof value !== 'number') continue;
+    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
     chips.push(`${humanizeStateId(stat)} ${value}`);
   }
   return chips;
@@ -425,53 +798,64 @@ function playerIdentityParts(player: EntityState): string[] {
   return parts;
 }
 
-function playerVitals(player: EntityState, pal: Palette): string {
+function playerVitals(player: EntityState, pal: Palette, width: number = SCREEN_WIDTH): string {
   const rest: string[] = [];
   for (const [resource, value] of Object.entries(player.resources)) {
     if (resource === 'hp' || resource.startsWith('max')) continue;
+    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
     const max = maxOf(player, resource);
     const label = humanizeStateId(resource);
     rest.push(max !== undefined ? `${label} ${value}/${max}` : `${label} ${value}`);
   }
-  return [hpVitalsLine(player, pal), ...wrapJoined(rest)].join('\n');
+  return [hpVitalsLine(player, pal, width), ...wrapJoined(rest, width)].join('\n');
 }
 
 export function renderScene(world: WorldState, opts?: RenderOptions): string {
   const pal = paletteFor(opts);
   const ascii = opts?.ascii ?? detectAsciiOnly();
-  return withGlyphs(ascii, () => renderSceneInner(world, pal, opts?.partyLine));
+  const width = resolveRenderWidth(opts);
+  return withGlyphs(ascii, () => renderSceneInner(world, pal, opts?.partyLine, width));
 }
 
-function renderSceneInner(world: WorldState, pal: Palette, partyLine?: string): string {
+function renderSceneInner(
+  world: WorldState,
+  pal: Palette,
+  partyLine?: string,
+  width: number = SCREEN_WIDTH,
+): string {
   const zone = world.zones[world.locationId];
   if (!zone) {
-    return `${sectionRule('Scene', pal)}\n  You are nowhere.\n`;
+    return `${sectionRule('Scene', pal, width)}\n  You are nowhere.\n`;
   }
 
   // Scene body — groups joined by single blank lines, empty groups skipped.
   const groups: string[] = [];
 
   if (zone.tags.length > 0) {
-    groups.push(wrapToWidth(`  ${pal.dim(`[${zone.tags.join(', ')}]`)}`).join('\n'));
+    groups.push(wrapToWidth(`  ${pal.dim(`[${zone.tags.join(', ')}]`)}`, width).join('\n'));
   }
 
   const entities = Object.values(world.entities).filter(
     e => e.zoneId === zone.id && e.id !== world.playerId
   );
   if (entities.length > 0) {
-    groups.push(entities.map(e => wrapToWidth(entityLine(e, pal)).join('\n')).join('\n'));
+    groups.push(
+      entities
+        .map(e => wrapToWidth(entityLine(e, pal, readCombatC2EntityState(world, e.id)), width).join('\n'))
+        .join('\n'),
+    );
   }
 
   if (zone.interactables && zone.interactables.length > 0) {
-    groups.push(zone.interactables.map(item => wrapToWidth(`  * ${item}`).join('\n')).join('\n'));
+    groups.push(zone.interactables.map(item => wrapToWidth(`  * ${item}`, width).join('\n')).join('\n'));
   }
 
   if (zone.neighbors.length > 0) {
     const names = zone.neighbors.map(n => world.zones[n]?.name ?? n).join(', ');
-    groups.push(wrapToWidth(`  Exits: ${names}`).join('\n'));
+    groups.push(wrapToWidth(`  Exits: ${names}`, width).join('\n'));
   }
 
-  const lines: string[] = [sectionRule(zone.name, pal)];
+  const lines: string[] = [sectionRule(zone.name, pal, width)];
   if (groups.length > 0) {
     lines.push(groups.join('\n\n'));
   }
@@ -479,16 +863,25 @@ function renderSceneInner(world: WorldState, pal: Palette, partyLine?: string): 
   // Player HUD — its own labeled section so status reads at a glance.
   const player = world.entities[world.playerId];
   if (player) {
-    const hud: string[] = playerVitals(player, pal).split('\n');
+    const hud: string[] = playerVitals(player, pal, width).split('\n');
+    const playerC2 = readCombatC2EntityState(world, player.id);
+    if (playerC2) {
+      const c2Chips = formatCombatC2Chips(playerC2, pal);
+      if (c2Chips.length > 0) {
+        const dot = glyphsFor().midDot;
+        hud.push(...wrapToWidth(`${BODY_INDENT}${c2Chips.join(` ${pal.dim(dot)} `)}`, width));
+      }
+    }
     const statChips = playerStatChips(player);
-    if (statChips.length > 0) hud.push(...wrapJoined(statChips));
+    if (statChips.length > 0) hud.push(...wrapJoined(statChips, width));
     const identity = playerIdentityParts(player);
     if (identity.length > 0) {
-      hud.push(...wrapToWidth(`${BODY_INDENT}Identity: ${identity.join(' · ')}`));
+      hud.push(...wrapToWidth(`${BODY_INDENT}Identity: ${identity.join(` ${glyphsFor().midDot} `)}`, width));
     }
     if (player.statuses.length > 0) {
       hud.push(...wrapToWidth(
         `${BODY_INDENT}Status: ${player.statuses.map(s => humanizeStateId(s.statusId)).join(', ')}`,
+        width,
       ));
     }
     const relicNames = relicDisplayNames(world);
@@ -497,7 +890,7 @@ function renderSceneInner(world: WorldState, pal: Palette, partyLine?: string): 
       // statuses are (rusted-mace → Rusted Mace) so the HUD never leaks
       // kebab catalog keys (F-bfd20ef8).
       const names = player.inventory.map(id => relicNames[id] ?? humanizeStateId(id));
-      hud.push(...wrapToWidth(`${BODY_INDENT}Items: ${names.join(', ')}`));
+      hud.push(...wrapToWidth(`${BODY_INDENT}Items: ${names.join(', ')}`, width));
     }
     // Gated on there being something in a slot, so a pack that never wires
     // equipment-core — or a player who has equipped nothing — renders the
@@ -507,15 +900,15 @@ function renderSceneInner(world: WorldState, pal: Palette, partyLine?: string): 
       const names = equipped.map(
         ([slot, id]) => `${humanizeStateId(slot)}: ${relicNames[id] ?? humanizeStateId(id)}`,
       );
-      hud.push(...wrapToWidth(`${BODY_INDENT}Equipped: ${names.join(', ')}`));
+      hud.push(...wrapToWidth(`${BODY_INDENT}Equipped: ${names.join(', ')}`, width));
     }
     // F-dc8a82be: party is whole-player-state information like the rest of
     // the Status section, but least tied to the player's own body, so it
     // closes out the block. formatPartyStatusLine's own output already
     // carries the same two-space indent every other HUD line uses.
-    if (partyLine) hud.push(...wrapToWidth(partyLine));
+    if (partyLine) hud.push(...wrapToWidth(partyLine, width));
     lines.push('');
-    lines.push(sectionRule('Status', pal));
+    lines.push(sectionRule('Status', pal, width));
     lines.push(hud.join('\n'));
   }
 
@@ -531,11 +924,67 @@ export const EVENT_LOG_LOOKBACK = 100;
 
 // Event categories for the color layer. Membership only affects emphasis —
 // the formatted text is identical either way.
-const DAMAGE_EVENTS = new Set(['combat.damage.applied', 'status.periodic.damage']);
-const HEAL_EVENTS = new Set(['status.periodic.heal']);
-const ALERT_EVENTS = new Set(['combat.entity.defeated', 'combat.guard.broken', 'combat.companion.intercepted']);
-const REJECT_EVENTS = new Set(['action.rejected', 'ability.rejected', 'ability.check.failed', 'combat.disengage.fail']);
-const MUTED_EVENTS = new Set(['combat.contact.miss', 'status.removed', 'status.expired', 'status.periodic.expired', 'dialogue.ended', 'combat.encounter.cleared']);
+const DAMAGE_EVENTS = new Set([
+  'combat.damage.applied',
+  'combat.shield.damaged',
+  'status.periodic.damage',
+  'hazard.damage.applied',
+  'combat.aftermath.injury',
+]);
+const HEAL_EVENTS = new Set([
+  'status.periodic.heal',
+  'combat.aftermath.hp-tick',
+  'combat.aftermath.stamina-tick',
+  'combat.aftermath.recovery-complete',
+]);
+const ALERT_EVENTS = new Set([
+  'combat.entity.defeated',
+  'combat.guard.broken',
+  'combat.intent.telegraphed',
+  'combat.entity.broken',
+  'world.entity.spawned',
+  'combat.companion.intercepted',
+  'boss.phase.transition',
+  'combat.ambush.triggered',
+  'combat.frontline.collapsed',
+  'combat.morale.flee',
+  'combat.morale.rout',
+  'quest.failed',
+]);
+const REJECT_EVENTS = new Set([
+  'action.rejected',
+  'ability.rejected',
+  'ability.check.failed',
+  'progression.unlock.rejected',
+  'combat.intent.interrupted',
+  'combat.disengage.fail',
+  'combat.reposition.fail',
+  'module.init.failed',
+  'module.round.failed',
+  'module.teardown.failed',
+  'pending.failed',
+  'rule.effect.failed',
+  'hazard.depth.exceeded',
+  'boss.definition.invalid',
+  'boss.phase.spawn.unresolved',
+  'ability.effect.unknown',
+  'dialogue.effect.unknown',
+  'progression.effect.unknown',
+  'combat.resource.trigger.unknown',
+]);
+const MUTED_EVENTS = new Set([
+  'combat.contact.miss',
+  'combat.entity.break_recovered',
+  'status.removed',
+  'status.expired',
+  'status.periodic.expired',
+  'dialogue.ended',
+  'combat.encounter.cleared',
+  'combat.aftermath.started',
+  'combat.aftermath.summary',
+  'opportunity.expired',
+  'pressure.resolved',
+]);
 
 function paintEventLine(type: string, line: string, pal: Palette): string {
   if (!pal.enabled) return line;
@@ -550,7 +999,8 @@ function paintEventLine(type: string, line: string, pal: Palette): string {
 export function renderEventLog(events: ResolvedEvent[], limit = 8, opts?: RenderOptions): string {
   const pal = paletteFor(opts);
   const ascii = opts?.ascii ?? detectAsciiOnly();
-  return withGlyphs(ascii, () => renderEventLogInner(events, limit, pal, opts?.playerId));
+  const width = resolveRenderWidth(opts);
+  return withGlyphs(ascii, () => renderEventLogInner(events, limit, pal, opts?.playerId, width));
 }
 
 function renderEventLogInner(
@@ -558,6 +1008,7 @@ function renderEventLogInner(
   limit: number,
   pal: Palette,
   playerId?: string,
+  width: number = SCREEN_WIDTH,
 ): string {
   // CS-C-004: filter to renderable events FIRST, then take the last `limit`.
   // The old order (slice(-limit), then format) let unrenderable bookkeeping —
@@ -570,7 +1021,7 @@ function renderEventLogInner(
   for (let i = scanStart; i < events.length; i++) {
     const formatted = formatEventLine(events[i], formatOpts);
     if (formatted) {
-      for (const wrapped of wrapToWidth(`${BODY_INDENT}${formatted}`)) {
+      for (const wrapped of wrapToWidth(`${BODY_INDENT}${formatted}`, width)) {
         lines.push(paintEventLine(events[i].type, wrapped, pal));
       }
     }
@@ -663,13 +1114,15 @@ export function renderActions(
 ): string {
   const pal = paletteFor(opts);
   const ascii = opts?.ascii ?? detectAsciiOnly();
-  return withGlyphs(ascii, () => renderActionsInner(world, pal, opts?.extras ?? []));
+  const width = resolveRenderWidth(opts);
+  return withGlyphs(ascii, () => renderActionsInner(world, pal, opts?.extras ?? [], width));
 }
 
 function renderActionsInner(
   world: WorldState,
   pal: Palette,
   extras: readonly ExtraMenuEntry[],
+  width: number = SCREEN_WIDTH,
 ): string {
   const actions = buildActionList(world);
   // Right-align numbers when the menu reaches double digits: [ 9] / [10].
@@ -685,7 +1138,8 @@ function renderActionsInner(
     }
     prevGroup = group;
     const num = paddedMenuIndex(index, total);
-    lines.push(`  ${pal.cyan(num)} ${label}`);
+    const hangIndent = ' '.repeat(2 + num.length + 1);
+    lines.push(...wrapToWidth(`  ${pal.cyan(num)} ${label}`, width, hangIndent));
   };
   actions.forEach((action, i) => push(action.label, action.group, i));
   // Appended entries continue the numbering — the same numbers
@@ -861,6 +1315,91 @@ function payloadString(payload: Record<string, unknown>, key: string): string | 
   return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
 
+/** Read a finite number field off an event payload, or undefined. */
+function payloadNumber(payload: Record<string, unknown>, key: string): number | undefined {
+  const value = payload[key];
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+/**
+ * Explicit allowlist of ENGINE_EVENT_TYPES that intentionally render null
+ * in the terminal event log (plumbing, UI-rendered-elsewhere, internal trace/
+ * bookkeeping, and domain-specific background ledgers). Test-pinned against
+ * ENGINE_EVENT_TYPES so no new event silently falls through uncategorized.
+ */
+export const SILENT_EVENT_TYPES: ReadonlySet<string> = new Set([
+  // Core action / store plumbing
+  'action.declared',
+  'action.resolved',
+  'event.log.compacted',
+  'pending.skipped',
+  'resource.modify.missed',
+  'world.flag.changed',
+  // Rendered via dedicated channels (dialogue pane / audio director)
+  'dialogue.node.entered',
+  'audio.cue.requested',
+  // Fine-grained combat / ability / status bookkeeping (emitted alongside primary events)
+  'combat.ai.decision',
+  'combat.morale.shift',
+  'combat.review.trace',
+  'combat.will.hold',
+  'ability.damage.applied',
+  'ability.heal.applied',
+  'ability.resolved',
+  'ability.resource.modified',
+  'ability.review.trace',
+  'ability.stat.modified',
+  'ability.status.applied',
+  'ability.status.immune',
+  'ability.status.removed',
+  'ability.status.resisted',
+  'ability.status.unregistered',
+  'ability.status.vulnerable',
+  'status.stacked',
+  'status.trigger.fired',
+  'status.trigger.halted',
+  'status.trigger.heal',
+  // Background agency / reputation / leverage / rumor propagation / fallout ledgers
+  'leverage.adjusted',
+  'reputation.adjusted',
+  'rumor.belief.propagated',
+  'faction.action.resolved',
+  'npc.action.resolved',
+  'npc.betrayal.witnessed',
+  'defeat.fallout.chronicle',
+  'defeat.fallout.companion',
+  'defeat.fallout.milestone',
+  'defeat.fallout.player-fallen',
+  'defeat.fallout.pressure',
+  'defeat.fallout.rumor',
+  'defeat.fallout.triggered',
+  'defeat.region.violence-escalated',
+  // Starter-specific domain events (rendered by starter/domain adapters)
+  'merchant.audit.requested',
+  'merchant.books.opened',
+  'merchant.contract.consigned',
+  'merchant.contract.defaulted',
+  'merchant.contract.honoured',
+  'merchant.factor.encumbered',
+  'merchant.factor.unencumbered',
+  'merchant.instrument.seized',
+  'merchant.item.appraised',
+  'merchant.lien.accrued',
+  'merchant.price.haggled',
+  'merchant.risk.claimed',
+  'merchant.risk.lapsed',
+  'merchant.risk.underwritten',
+  'merchant.seal.revoked',
+  'netrunning.ice.breached',
+  'pursuit.bounty.posted',
+  'pursuit.goods.fenced',
+  'pursuit.mark.collared',
+  'pursuit.mark.convicted',
+  'pursuit.state.changed',
+  'pursuit.sworn.in',
+  'pursuit.word.bought',
+]);
+
 /**
  * Modules are starting to author player-grade `description` strings on
  * status-lifecycle events. Prefer those verbatim; the typed fallbacks below
@@ -883,7 +1422,7 @@ export function formatEventLine(
   opts?: FormatEventOptions,
 ): string | null {
   const line = formatEventLineRaw(event, opts?.playerId);
-  return line === null ? null : applyGlyphPunctuation(line);
+  return line === null ? null : applyGlyphPunctuation(line, opts);
 }
 
 function formatEventLineRaw(event: ResolvedEvent, playerId?: string): string | null {
@@ -894,13 +1433,105 @@ function formatEventLineRaw(event: ResolvedEvent, playerId?: string): string | n
       // emit world.zone.entered with their actorId and never print '> Entered'.
       // Callers omitting playerId keep unattributed formatting.
       if (playerId !== undefined && event.actorId !== playerId) return null;
+      const zoneName = payloadString(p, 'zoneName') ?? payloadString(p, 'zoneId') ?? 'a new area';
       // F-fdc1f590 (R4): moodHint is a district-mood aside appended verbatim
       // in parens — formatDistrictMoodForNarrator already emits its own
       // 'District: descriptor' shape, so a period separates the two clauses
       // rather than concatenating them without one. Omitted, this is
       // byte-identical to the line before this hint existed.
       const moodHint = payloadString(p, 'moodHint');
-      return moodHint ? `> Entered ${p.zoneName}. (${moodHint})` : `> Entered ${p.zoneName}`;
+      return moodHint ? `> Entered ${zoneName}. (${moodHint})` : `> Entered ${zoneName}`;
+    }
+
+    case 'world.zone.state.changed': {
+      const zone = payloadString(p, 'zoneName') ?? payloadString(p, 'zoneId') ?? 'The area';
+      const from = payloadString(p, 'from');
+      const to = payloadString(p, 'to') ?? payloadString(p, 'condition');
+      if (from && to) return `> ${zone} shifts from ${humanizeStateId(from)} to ${humanizeStateId(to)}.`;
+      if (to) return `> ${zone} is now ${humanizeStateId(to)}.`;
+      return `> ${zone} shifts.`;
+    }
+    case 'world.entity.spawned': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      const rawZone = payloadString(p, 'zoneId');
+      const zoneLabel = payloadString(p, 'zoneName') ?? (rawZone ? humanizeStateId(rawZone) : undefined);
+      return describedOr(
+        p,
+        zoneLabel ? `> ${name} appears in ${zoneLabel}.` : `> ${name} appears.`,
+      );
+    }
+    case 'world.item.revealed': {
+      const rawItem = payloadString(p, 'itemId');
+      const item = payloadString(p, 'itemName') ?? (rawItem ? humanizeStateId(rawItem) : 'an item');
+      const qty = payloadNumber(p, 'quantity');
+      const qtyPart = qty !== undefined && qty > 1 ? ` x${qty}` : '';
+      const container = payloadString(p, 'containerId');
+      const rawZone = payloadString(p, 'zoneId');
+      const zoneLabel = payloadString(p, 'zoneName') ?? (rawZone ? humanizeStateId(rawZone) : undefined);
+      const where = container ? ` in ${humanizeStateId(container)}` : zoneLabel ? ` in ${zoneLabel}` : '';
+      return describedOr(p, `> Revealed ${item}${qtyPart}${where}.`);
+    }
+
+    // Hazards & runtime failure surfacing
+    case 'hazard.damage.applied': {
+      const hazardName = payloadString(p, 'hazardName') ?? payloadString(p, 'hazardId') ?? 'A hazard';
+      const amount = payloadNumber(p, 'amount') ?? payloadNumber(p, 'damage');
+      const currentHp = payloadNumber(p, 'currentHp');
+      if (amount !== undefined) {
+        return currentHp !== undefined
+          ? `> ${hazardName} deals ${amount} damage (HP: ${currentHp})`
+          : `> ${hazardName} deals ${amount} damage`;
+      }
+      return `> ${hazardName} strikes!`;
+    }
+    case 'hazard.depth.exceeded':
+      return '> Hazard cascade limit reached.';
+    case 'module.init.failed': {
+      const mod = payloadString(p, 'moduleId') ?? 'module';
+      const reason = payloadString(p, 'reason') ?? 'initialization failed';
+      return `> Module error (${mod}): ${reason}`;
+    }
+    case 'module.round.failed': {
+      const mod = payloadString(p, 'moduleId') ?? 'module';
+      const reason = payloadString(p, 'reason') ?? 'round hook failed';
+      return `> Module error (${mod}): ${reason}`;
+    }
+    case 'module.teardown.failed': {
+      const mod = payloadString(p, 'moduleId') ?? 'module';
+      const reason = payloadString(p, 'reason') ?? 'teardown failed';
+      return `> Module error (${mod}): ${reason}`;
+    }
+    case 'pending.failed': {
+      const reason = payloadString(p, 'reason') ?? payloadString(p, 'type') ?? 'unknown error';
+      return `> Pending effect failed: ${reason}`;
+    }
+    case 'rule.effect.failed': {
+      const reason = payloadString(p, 'reason') ?? 'unknown error';
+      return `> Rule effect failed: ${reason}`;
+    }
+    case 'boss.definition.invalid': {
+      const reason = payloadString(p, 'reason') ?? payloadString(p, 'entityId') ?? 'invalid configuration';
+      return `> Boss definition invalid: ${reason}`;
+    }
+    case 'boss.phase.spawn.unresolved': {
+      const id = payloadString(p, 'entityId') ?? 'reinforcements';
+      return `> Boss reinforcements could not spawn (${id}).`;
+    }
+    case 'ability.effect.unknown': {
+      const effect = payloadString(p, 'effectType') ?? 'unknown';
+      return `> Unknown ability effect: ${effect}.`;
+    }
+    case 'dialogue.effect.unknown': {
+      const effect = payloadString(p, 'effectType') ?? 'unknown';
+      return `> Unknown dialogue effect: ${effect}.`;
+    }
+    case 'progression.effect.unknown': {
+      const effect = payloadString(p, 'effectType') ?? 'unknown';
+      return `> Unknown progression effect: ${effect}.`;
+    }
+    case 'combat.resource.trigger.unknown': {
+      const trigger = payloadString(p, 'trigger') ?? 'unknown';
+      return `> Unknown combat resource trigger: ${trigger}.`;
     }
 
     // C3/P2 — the "show the lock" doctrine, rendered. A gate that refuses
@@ -910,18 +1541,170 @@ function formatEventLineRaw(event: ResolvedEvent, playerId?: string): string | n
     // client has to be TOLD why). Two cases rather than one because the
     // difference between "you cannot" and "you probably should not" is exactly
     // what `mode` encodes, and collapsing them would discard it.
-    case 'world.zone.gate.refused':
-      return `> ${p.reason}`;
-    case 'world.zone.gate.warned':
-      return `> ${p.reason} (you press on anyway)`;
+    case 'world.zone.gate.refused': {
+      const reason = payloadString(p, 'reason') ?? 'The way is barred.';
+      return `> ${reason}`;
+    }
+    case 'world.zone.gate.warned': {
+      const reason = payloadString(p, 'reason') ?? 'Danger lies ahead';
+      return `> ${reason} (you press on anyway)`;
+    }
     case 'combat.contact.hit':
       return `> Hit!`;
     case 'combat.contact.miss':
       return `> Miss.`;
-    case 'combat.damage.applied':
-      return `> ${p.damage} damage dealt (HP: ${p.currentHp})`;
-    case 'combat.entity.defeated':
-      return `> ${p.entityName} defeated!`;
+    case 'combat.damage.applied': {
+      const damage = payloadNumber(p, 'damage') ?? 0;
+      const currentHp = payloadNumber(p, 'currentHp');
+      return currentHp !== undefined
+        ? `> ${damage} damage dealt (HP: ${currentHp})`
+        : `> ${damage} damage dealt`;
+    }
+    case 'combat.entity.defeated': {
+      const entityName = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'An adversary';
+      return `> ${entityName} defeated!`;
+    }
+    case 'combat.intent.telegraphed': {
+      const actor = payloadString(p, 'actorName') ?? payloadString(p, 'actorId') ?? 'An adversary';
+      const rawIntent = payloadString(p, 'intentId');
+      const label = payloadString(p, 'label') ?? (rawIntent ? humanizeStateId(rawIntent) : 'a heavy attack');
+      const countdown = payloadNumber(p, 'countdown');
+      const countPart = countdown !== undefined ? ` (${countdown} ${countdown === 1 ? 'turn' : 'turns'})` : '';
+      const tags = Array.isArray(p.interruptTags)
+        ? (p.interruptTags as unknown[]).filter((t): t is string => typeof t === 'string' && t.length > 0)
+        : [];
+      const interruptPart = tags.length > 0 ? ` — interrupt: ${tags.map(humanizeStateId).join(', ')}` : '';
+      return describedOr(p, `> ${actor} telegraphs ${label}${countPart}${interruptPart}!`);
+    }
+    case 'combat.intent.interrupted': {
+      const by = payloadString(p, 'byActorName') ?? payloadString(p, 'byActorId') ?? 'Someone';
+      const target = payloadString(p, 'targetName') ?? payloadString(p, 'targetId') ?? 'the adversary';
+      const rawIntent = payloadString(p, 'intentId');
+      const label = payloadString(p, 'label') ?? (rawIntent ? humanizeStateId(rawIntent) : undefined);
+      const tag = payloadString(p, 'matchedTag');
+      const labelPart = label ? `'s ${label}` : '';
+      const tagPart = tag ? ` (${humanizeStateId(tag)})` : '';
+      return describedOr(p, `> ${by} interrupts ${target}${labelPart}${tagPart}!`);
+    }
+    case 'combat.shield.damaged': {
+      const target = payloadString(p, 'targetName') ?? payloadString(p, 'targetId') ?? 'Target';
+      const before = payloadNumber(p, 'shieldBefore');
+      const after = payloadNumber(p, 'shieldAfter');
+      const max = payloadNumber(p, 'maxShield');
+      const dtype = payloadString(p, 'damageType');
+      const typePart = dtype ? ` (${humanizeStateId(dtype)})` : '';
+      if (before !== undefined && after !== undefined) {
+        const maxPart = max !== undefined ? `/${max}` : '';
+        return describedOr(p, `> ${target}'s shield takes damage${typePart}: ${before} → ${after}${maxPart}.`);
+      }
+      if (after !== undefined) {
+        const maxPart = max !== undefined ? `/${max}` : '';
+        return describedOr(p, `> ${target}'s shield is at ${after}${maxPart}${typePart}.`);
+      }
+      return describedOr(p, `> ${target}'s shield is damaged${typePart}.`);
+    }
+    case 'combat.entity.broken': {
+      const target = payloadString(p, 'targetName') ?? payloadString(p, 'targetId') ?? 'Target';
+      const turns = payloadNumber(p, 'stunTurns');
+      const turnPart = turns !== undefined ? ` — stunned for ${turns} ${turns === 1 ? 'turn' : 'turns'}` : '';
+      return describedOr(p, `> ${target}'s guard is broken${turnPart}!`);
+    }
+    case 'combat.entity.break_recovered': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      const restored = payloadNumber(p, 'restoredShield');
+      const shieldPart = restored !== undefined && restored > 0 ? ` (shield ${restored})` : '';
+      return describedOr(p, `> ${name} recovers from break${shieldPart}.`);
+    }
+    case 'boss.phase.transition': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'The boss';
+      const phaseName = payloadString(p, 'phaseName');
+      const phaseIndex = payloadNumber(p, 'phaseIndex');
+      const phaseLabel = phaseName ?? (phaseIndex !== undefined ? `phase ${phaseIndex + 1}` : 'a new phase');
+      return describedOr(p, `> ${name} enters ${phaseLabel}!`);
+    }
+    case 'combat.ambush.triggered': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'An attacker';
+      return describedOr(p, `> Ambush! ${name} strikes from cover!`);
+    }
+    case 'combat.aftermath.started':
+      return '> The dust settles after the fight.';
+    case 'combat.aftermath.injury': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      const severity = payloadString(p, 'severity');
+      return describedOr(
+        p,
+        severity
+          ? `> ${name} suffers a ${humanizeStateId(severity).toLowerCase()} injury.`
+          : `> ${name} is injured in the aftermath.`,
+      );
+    }
+    case 'combat.aftermath.morale': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      const tier = payloadString(p, 'tier');
+      return describedOr(
+        p,
+        tier
+          ? `> ${name} emerges ${humanizeStateId(tier).toLowerCase()}.`
+          : `> ${name}'s morale settles.`,
+      );
+    }
+    case 'combat.aftermath.hp-tick': {
+      const prev = payloadNumber(p, 'prevHp');
+      const curr = payloadNumber(p, 'currentHp');
+      return prev !== undefined && curr !== undefined
+        ? `> Recovery: HP ${prev} → ${curr}`
+        : '> Recovering health.';
+    }
+    case 'combat.aftermath.stamina-tick': {
+      const prev = payloadNumber(p, 'prevStamina');
+      const curr = payloadNumber(p, 'currentStamina');
+      return prev !== undefined && curr !== undefined
+        ? `> Recovery: stamina ${prev} → ${curr}`
+        : '> Catching breath.';
+    }
+    case 'combat.aftermath.recovery-complete':
+      return '> Fully recovered.';
+    case 'combat.aftermath.summary': {
+      const surv = Array.isArray(p.survivors) ? p.survivors.length : payloadNumber(p, 'survivors');
+      const cas = Array.isArray(p.casualties) ? p.casualties.length : payloadNumber(p, 'casualties');
+      return surv !== undefined && cas !== undefined
+        ? `> Aftermath: ${surv} standing, ${cas} down.`
+        : '> Aftermath resolved.';
+    }
+    case 'combat.morale.flee': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      return describedOr(p, `> ${name} breaks and flees!`);
+    }
+    case 'combat.morale.rout': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      return describedOr(p, `> ${name} is routed!`);
+    }
+    case 'combat.frontline.collapsed':
+      return describedOr(p, '> The frontline collapses!');
+    case 'combat.brace.start': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      return `> ${name} braces for impact.`;
+    }
+    case 'combat.brace.stabilized': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      return `> ${name} steadies their footing.`;
+    }
+    case 'combat.reposition.success': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      return `> ${name} repositions.`;
+    }
+    case 'combat.reposition.fail': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      return `> ${name} fails to reposition.`;
+    }
+    case 'combat.reposition.outflank': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      return `> ${name} outflanks the enemy!`;
+    }
+    case 'combat.reposition.guard_broken': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      return `> ${name} breaks guard while repositioning!`;
+    }
 
     // CS-C-002: rejections used to render null — a typo, "not enough
     // stamina", "cannot reach X from Y", or attacking a corpse all redrew an
@@ -955,7 +1738,8 @@ function formatEventLineRaw(event: ResolvedEvent, playerId?: string): string | n
     // CS-C-003: the renderer's own "[N] Look around" / "[N] Inspect X" menu
     // items emit these — they used to render null, a visible no-op.
     case 'world.zone.inspected': {
-      const parts: string[] = [`> You look around ${p.zoneName ?? 'the area'}.`];
+      const zoneName = payloadString(p, 'zoneName') ?? payloadString(p, 'zoneId') ?? 'the area';
+      const parts: string[] = [`> You look around ${zoneName}.`];
       // F-9b93f45b: same payloadString contract as world.zone.entered —
       // period then space-paren after the look-around clause. Omitted, this
       // is byte-identical to the line before this hint was read.
@@ -993,10 +1777,12 @@ function formatEventLineRaw(event: ResolvedEvent, playerId?: string): string | n
       return parts.join(' ');
     }
     case 'world.entity.inspected': {
-      const name = payloadString(p, 'name') ?? p.entityId ?? 'It';
-      const resources = (p.resources ?? {}) as Record<string, number | undefined>;
-      const hp = resources.hp;
-      const maxHp = resources.maxHp;
+      const name = payloadString(p, 'name') ?? payloadString(p, 'entityId') ?? 'It';
+      const resources = (p.resources && typeof p.resources === 'object' ? p.resources : {}) as Record<string, unknown>;
+      const rawHp = resources.hp;
+      const hp = typeof rawHp === 'number' && Number.isFinite(rawHp) ? rawHp : undefined;
+      const rawMaxHp = resources.maxHp;
+      const maxHp = typeof rawMaxHp === 'number' && Number.isFinite(rawMaxHp) ? rawMaxHp : undefined;
       const statuses = Array.isArray(p.statuses)
         ? (p.statuses as unknown[]).filter((s): s is string => typeof s === 'string')
         : [];
@@ -1011,24 +1797,46 @@ function formatEventLineRaw(event: ResolvedEvent, playerId?: string): string | n
 
     // Guard / disengage / interception — visible state changes that used to
     // render nothing.
-    case 'combat.guard.start':
-      return `> ${p.entityName} takes a guarded stance.`;
-    case 'combat.guard.absorbed':
-      return `> ${p.entityName}'s guard absorbs the blow (${p.originalDamage} → ${p.reducedDamage} damage).`;
-    case 'combat.guard.broken':
-      return `> ${p.attackerName} breaks through ${p.targetName}'s guard!`;
+    case 'combat.guard.start': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      return `> ${name} takes a guarded stance.`;
+    }
+    case 'combat.guard.absorbed': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      const orig = payloadNumber(p, 'originalDamage');
+      const red = payloadNumber(p, 'reducedDamage');
+      return orig !== undefined && red !== undefined
+        ? `> ${name}'s guard absorbs the blow (${orig} → ${red} damage).`
+        : `> ${name}'s guard absorbs the blow.`;
+    }
+    case 'combat.guard.broken': {
+      const attacker = payloadString(p, 'attackerName') ?? payloadString(p, 'attackerId') ?? 'Someone';
+      const target = payloadString(p, 'targetName') ?? payloadString(p, 'targetId') ?? 'the defender';
+      return `> ${attacker} breaks through ${target}'s guard!`;
+    }
     case 'combat.counter.off_balance': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
       const by = payloadString(p, 'causedByName');
       return by
-        ? `> ${p.entityName} is knocked off balance by ${by}!`
-        : `> ${p.entityName} is knocked off balance!`;
+        ? `> ${name} is knocked off balance by ${by}!`
+        : `> ${name} is knocked off balance!`;
     }
-    case 'combat.companion.intercepted':
-      return `> ${p.interceptorName} intercepts the blow meant for ${p.targetName} (${p.damage} damage)!`;
-    case 'combat.disengage.success':
-      return `> ${p.entityName} breaks away from the fight.`;
-    case 'combat.disengage.fail':
-      return `> ${p.entityName} tries to break away but fails!`;
+    case 'combat.companion.intercepted': {
+      const interceptor = payloadString(p, 'interceptorName') ?? payloadString(p, 'interceptorId') ?? 'A companion';
+      const target = payloadString(p, 'targetName') ?? payloadString(p, 'targetId') ?? 'an ally';
+      const damage = payloadNumber(p, 'damage');
+      return damage !== undefined
+        ? `> ${interceptor} intercepts the blow meant for ${target} (${damage} damage)!`
+        : `> ${interceptor} intercepts the blow meant for ${target}!`;
+    }
+    case 'combat.disengage.success': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      return `> ${name} breaks away from the fight.`;
+    }
+    case 'combat.disengage.fail': {
+      const name = payloadString(p, 'entityName') ?? payloadString(p, 'entityId') ?? 'Someone';
+      return `> ${name} tries to break away but fails!`;
+    }
     // F-deb1375c / R4: victory (and omitted/unknown) stay silent so
     // "X defeated!" remains the win beat. Retreat is the clearance
     // discriminant — one muted line, not a second event.
@@ -1036,15 +1844,15 @@ function formatEventLineRaw(event: ResolvedEvent, playerId?: string): string | n
       return payloadString(p, 'outcome') === 'retreat' ? '> The fight breaks off.' : null;
 
     case 'status.applied': {
-      const label = humanizeStateId(String(p.statusId ?? ''));
+      const label = humanizeStateId(payloadString(p, 'statusId') ?? 'status');
       return describedOr(p, `> Status: ${label} applied`);
     }
     case 'status.removed': {
-      const label = humanizeStateId(String(p.statusId ?? ''));
+      const label = humanizeStateId(payloadString(p, 'statusId') ?? 'status');
       return describedOr(p, `> Status: ${label} removed`);
     }
     case 'status.expired': {
-      const label = humanizeStateId(String(p.statusId ?? ''));
+      const label = humanizeStateId(payloadString(p, 'statusId') ?? 'status');
       return describedOr(p, `> Status: ${label} expired`);
     }
 
@@ -1052,27 +1860,92 @@ function formatEventLineRaw(event: ResolvedEvent, playerId?: string): string | n
     // off". Rendered by type regardless of whether the modules attached
     // description metadata (preferred when present).
     case 'status.periodic.damage': {
-      const label = humanizeStateId(String(p.statusId ?? ''));
-      return describedOr(p, `> ${label}: -${p.amount} HP`);
+      const label = humanizeStateId(payloadString(p, 'statusId') ?? 'status');
+      const amount = payloadNumber(p, 'amount') ?? 0;
+      return describedOr(p, `> ${label}: -${amount} HP`);
     }
     case 'status.periodic.heal': {
-      const label = humanizeStateId(String(p.statusId ?? ''));
+      const label = humanizeStateId(payloadString(p, 'statusId') ?? 'status');
       const resource = payloadString(p, 'resource') ?? 'hp';
       const resourceLabel = resource === 'hp' ? 'HP' : resource;
-      const amount = typeof p.actual === 'number' ? p.actual : p.amount;
+      const amount = payloadNumber(p, 'actual') ?? payloadNumber(p, 'amount') ?? 0;
       return describedOr(p, `> ${label}: +${amount} ${resourceLabel}`);
     }
     case 'status.periodic.expired': {
-      const label = humanizeStateId(String(p.statusId ?? ''));
+      const label = humanizeStateId(payloadString(p, 'statusId') ?? 'status');
       return describedOr(p, `> ${label} wore off.`);
     }
 
-    case 'item.used':
-      return `> Used ${p.itemId}`;
-    case 'item.acquired':
-      return `> Acquired ${p.itemId}`;
-    case 'resource.changed':
-      return `> ${p.resource}: ${p.previous} → ${p.current}`;
+    case 'item.used': {
+      const item = payloadString(p, 'itemId') ?? 'item';
+      return `> Used ${item}`;
+    }
+    case 'item.acquired': {
+      const item = payloadString(p, 'itemId') ?? 'item';
+      return `> Acquired ${item}`;
+    }
+    case 'inventory.item.received': {
+      const item = humanizeStateId(payloadString(p, 'itemId') ?? 'item');
+      return `> Received ${item}.`;
+    }
+    case 'item.bought': {
+      const item = humanizeStateId(payloadString(p, 'itemId') ?? 'item');
+      const price = payloadNumber(p, 'price');
+      return price !== undefined ? `> Bought ${item} (${price} coin).` : `> Bought ${item}.`;
+    }
+    case 'item.sold': {
+      const item = humanizeStateId(payloadString(p, 'itemId') ?? 'item');
+      const price = payloadNumber(p, 'price');
+      return price !== undefined ? `> Sold ${item} (${price} coin).` : `> Sold ${item}.`;
+    }
+    case 'item.crafted': {
+      const item = humanizeStateId(payloadString(p, 'itemId') ?? payloadString(p, 'recipeId') ?? 'item');
+      return `> Crafted ${item}.`;
+    }
+    case 'item.repaired': {
+      const item = humanizeStateId(payloadString(p, 'itemId') ?? 'item');
+      return `> Repaired ${item}.`;
+    }
+    case 'item.modified': {
+      const item = humanizeStateId(payloadString(p, 'itemId') ?? 'item');
+      return `> Modified ${item}.`;
+    }
+    case 'item.salvaged': {
+      const item = humanizeStateId(payloadString(p, 'itemId') ?? 'item');
+      return `> Salvaged ${item}.`;
+    }
+    case 'item.equipped': {
+      const item = humanizeStateId(payloadString(p, 'itemId') ?? 'item');
+      return `> Equipped ${item}.`;
+    }
+    case 'item.unequipped': {
+      const item = humanizeStateId(payloadString(p, 'itemId') ?? 'item');
+      return `> Unequipped ${item}.`;
+    }
+    case 'item.already-equipped': {
+      const item = humanizeStateId(payloadString(p, 'itemId') ?? 'That item');
+      return `> ${item} is already equipped.`;
+    }
+    case 'item.recognized': {
+      const item = humanizeStateId(payloadString(p, 'itemId') ?? 'relic');
+      return `> Recognized ${item}.`;
+    }
+    case 'item.given': {
+      const item = humanizeStateId(payloadString(p, 'itemId') ?? 'item');
+      return `> Gave ${item}.`;
+    }
+    case 'item.lost': {
+      const item = humanizeStateId(payloadString(p, 'itemId') ?? 'item');
+      return `> Lost ${item}.`;
+    }
+    case 'resource.changed': {
+      const resource = payloadString(p, 'resource') ?? 'resource';
+      const prev = payloadNumber(p, 'previous');
+      const curr = payloadNumber(p, 'current');
+      if (prev !== undefined && curr !== undefined) return `> ${resource}: ${prev} → ${curr}`;
+      if (curr !== undefined) return `> ${resource}: ${curr}`;
+      return `> ${resource} changed`;
+    }
 
     // F-0a572dd7: progression.node.unlocked rendered null, so a successful
     // XP spend narrated "All is quiet." — an affirmative "nothing happened"
@@ -1116,6 +1989,10 @@ function formatEventLineRaw(event: ResolvedEvent, playerId?: string): string | n
       const summary = payloadString(p, 'summary') ?? 'a pressure has run its course';
       return `> The moment passes: ${summary}.`;
     }
+    case 'pressure.resolved': {
+      const summary = payloadString(p, 'summary') ?? payloadString(p, 'description') ?? 'a pressure is resolved';
+      return `> Pressure resolved: ${summary}.`;
+    }
     // F-ENG005: zone-entry encounter spawns (encounter-spawn module). Label is
     // the composition kind (Ambush/Patrol/Horde/Challenge/Encounter);
     // description is the authored trigger hook, terminal punctuation stripped.
@@ -1123,6 +2000,55 @@ function formatEventLineRaw(event: ResolvedEvent, playerId?: string): string | n
       const label = payloadString(p, 'label') ?? 'Encounter';
       const desc = payloadString(p, 'description') ?? 'something moves against you';
       return `> ${label}: ${desc}.`;
+    }
+
+    // Companions
+    case 'companion.recruited': {
+      const name = payloadString(p, 'npcName') ?? payloadString(p, 'npcId') ?? 'A companion';
+      return `> ${name} joins your party.`;
+    }
+    case 'companion.departed': {
+      const name = payloadString(p, 'npcName') ?? payloadString(p, 'npcId') ?? 'A companion';
+      return `> ${name} leaves your party.`;
+    }
+    case 'companion.reaction': {
+      const name = payloadString(p, 'npcName') ?? payloadString(p, 'npcId') ?? 'A companion';
+      const trigger = payloadString(p, 'trigger');
+      return describedOr(p, trigger ? `> ${name} reacts (${humanizeStateId(trigger)}).` : `> ${name} reacts.`);
+    }
+
+    // Opportunities & leverage
+    case 'opportunity.spawned': {
+      const title = payloadString(p, 'title') ?? payloadString(p, 'opportunityId') ?? 'a new lead';
+      return `> Opportunity: ${title}.`;
+    }
+    case 'opportunity.accepted': {
+      const title = payloadString(p, 'title') ?? payloadString(p, 'opportunityId') ?? 'undertaking';
+      return `> Accepted opportunity: ${title}.`;
+    }
+    case 'opportunity.completed': {
+      const title = payloadString(p, 'title') ?? payloadString(p, 'opportunityId') ?? 'undertaking';
+      return `> Completed opportunity: ${title}.`;
+    }
+    case 'opportunity.abandoned': {
+      const title = payloadString(p, 'title') ?? payloadString(p, 'opportunityId') ?? 'undertaking';
+      return `> Abandoned opportunity: ${title}.`;
+    }
+    case 'opportunity.betrayed': {
+      const title = payloadString(p, 'title') ?? payloadString(p, 'opportunityId') ?? 'undertaking';
+      return `> Betrayed opportunity: ${title}.`;
+    }
+    case 'opportunity.expired': {
+      const title = payloadString(p, 'title') ?? payloadString(p, 'opportunityId') ?? 'undertaking';
+      return `> Opportunity expired: ${title}.`;
+    }
+    case 'leverage.resolved': {
+      const sub = payloadString(p, 'subAction') ?? payloadString(p, 'verb') ?? 'action';
+      return describedOr(p, `> Leverage: ${humanizeStateId(sub)}.`);
+    }
+    case 'rumor.seeded': {
+      const claim = payloadString(p, 'claim');
+      return claim ? `> Rumor seeded: "${claim}".` : '> Rumor seeded.';
     }
 
     // F-ENG005: the quest loop (quest-core). Telegraph lines in the
@@ -1152,13 +2078,22 @@ function formatEventLineRaw(event: ResolvedEvent, playerId?: string): string | n
         ? `> Quest complete — ${name}. Reward: ${rewards.join(', ')}.`
         : `> Quest complete — ${name}.`;
     }
+    case 'quest.failed': {
+      const name = payloadString(p, 'questName') ?? payloadString(p, 'questId') ?? 'A quest';
+      const reason = payloadString(p, 'reason');
+      return reason ? `> Quest failed — ${name}: ${reason}.` : `> Quest failed — ${name}.`;
+    }
 
-    case 'dialogue.started':
-      return `> Speaking with ${p.speakerName}`;
+    case 'dialogue.started': {
+      const speaker = payloadString(p, 'speakerName') ?? 'someone';
+      return `> Speaking with ${speaker}`;
+    }
     case 'dialogue.node.entered':
       return null; // Rendered separately in dialogue display
-    case 'dialogue.choice.selected':
-      return `> "${p.choiceText}"`;
+    case 'dialogue.choice.selected': {
+      const choiceText = payloadString(p, 'choiceText') ?? '...';
+      return `> "${choiceText}"`;
+    }
     case 'dialogue.ended':
       return `> Conversation ended`;
     case 'world.flag.changed':
@@ -1230,10 +2165,11 @@ export function visibleDialogueChoices(world: WorldState): DialogueChoiceOnScree
 export function renderDialogue(world: WorldState, opts?: RenderOptions): string | null {
   const pal = paletteFor(opts);
   const ascii = opts?.ascii ?? detectAsciiOnly();
-  return withGlyphs(ascii, () => renderDialogueInner(world, pal));
+  const width = resolveRenderWidth(opts);
+  return withGlyphs(ascii, () => renderDialogueInner(world, pal, width));
 }
 
-function renderDialogueInner(world: WorldState, pal: Palette): string | null {
+function renderDialogueInner(world: WorldState, pal: Palette, width: number = SCREEN_WIDTH): string | null {
   const dState = world.modules['dialogue-core'] as { activeDialogue: string | null } | undefined;
   if (!dState?.activeDialogue) {
     // Show the last spoken line briefly if dialogue just ended. The tick
@@ -1247,7 +2183,14 @@ function renderDialogueInner(world: WorldState, pal: Palette): string | null {
         e => e.type === 'dialogue.node.entered' && e.tick <= endedEvent.tick,
       );
       if (lastNode) {
-        return `  ${pal.bold(String(lastNode.payload.speaker))}: "${lastNode.payload.text}"\n`;
+        const speaker = payloadString(lastNode.payload, 'speaker') ?? 'Someone';
+        const text = payloadString(lastNode.payload, 'text') ?? '';
+        const spokenLines = wrapToWidth(`${BODY_INDENT}${speaker}: "${text}"`, width);
+        return (
+          spokenLines
+            .map((line, i) => (i === 0 ? line.replace(`${speaker}:`, () => `${pal.bold(speaker)}:`) : line))
+            .join('\n') + '\n'
+        );
       }
     }
     return null;
@@ -1263,31 +2206,41 @@ function renderDialogueInner(world: WorldState, pal: Palette): string | null {
   // F-fdc1f590 (R4): textureHint — its own line, verbatim, ABOVE the speaker
   // line (already a complete clause; npc-agency's generateNpcTextures).
   const textureHint = payloadString(payload, 'textureHint');
-  if (textureHint) lines.push(...wrapToWidth(`${BODY_INDENT}${textureHint}`));
+  if (textureHint) lines.push(...wrapToWidth(`${BODY_INDENT}${textureHint}`, width));
 
   // dialogueBias — its own line, verbatim, between textureHint and speaker
   // (social-consequence.ts already produces complete sentences).
   const dialogueBias = payloadString(payload, 'dialogueBias');
-  if (dialogueBias) lines.push(...wrapToWidth(`${BODY_INDENT}${dialogueBias}`));
+  if (dialogueBias) lines.push(...wrapToWidth(`${BODY_INDENT}${dialogueBias}`, width));
 
-  const speaker = String(payload.speaker);
-  const spoken = String(payload.text);
+  const speaker = payloadString(payload, 'speaker') ?? 'Someone';
+  const spoken = payloadString(payload, 'text') ?? '';
   // dialogueHint — a stage-direction FRAGMENT, not a sentence: a
   // parenthetical appended to the speaker name on the SAME line.
   const dialogueHint = payloadString(payload, 'dialogueHint');
   const speakerLabel = dialogueHint ? `${speaker} (${dialogueHint})` : speaker;
-  const spokenLines = wrapToWidth(`${BODY_INDENT}${speakerLabel}: "${spoken}"`);
+  const spokenLines = wrapToWidth(`${BODY_INDENT}${speakerLabel}: "${spoken}"`, width);
   spokenLines.forEach((line, i) => {
-    lines.push(i === 0 ? line.replace(`${speakerLabel}:`, `${pal.bold(speakerLabel)}:`) : line);
+    lines.push(i === 0 ? line.replace(`${speakerLabel}:`, () => `${pal.bold(speakerLabel)}:`) : line);
   });
 
-  const choices = payload.choices as Array<{ id: string; text: string; index: number }> | undefined;
+  const choices = Array.isArray(payload.choices)
+    ? (payload.choices as Array<{ id?: unknown; text?: unknown; index?: unknown }>)
+    : undefined;
   if (choices && choices.length > 0) {
     lines.push('');
-    const count = Math.max(choices.length, ...choices.map(c => c.index + 1));
-    for (const choice of choices) {
+    const normalized = choices.map((c, fallbackIdx) => ({
+      index:
+        typeof c?.index === 'number' && Number.isFinite(c.index) && c.index >= 0
+          ? Math.floor(c.index)
+          : fallbackIdx,
+      text: typeof c?.text === 'string' ? c.text : '',
+    }));
+    const count = Math.max(normalized.length, ...normalized.map(c => c.index + 1));
+    for (const choice of normalized) {
       const num = paddedMenuIndex(choice.index, count);
-      lines.push(...wrapToWidth(`  ${pal.cyan(num)} ${choice.text}`));
+      const hangIndent = ' '.repeat(2 + num.length + 1);
+      lines.push(...wrapToWidth(`  ${pal.cyan(num)} ${choice.text}`, width, hangIndent));
     }
   }
 
@@ -1299,11 +2252,11 @@ function renderDialogueInner(world: WorldState, pal: Palette): string | null {
   // punctuation — no invented trailing periods).
   const footer: string[] = [];
   const partyPresence = payloadString(payload, 'partyPresence');
-  if (partyPresence) footer.push(...wrapToWidth(`${BODY_INDENT}(${partyPresence})`));
+  if (partyPresence) footer.push(...wrapToWidth(`${BODY_INDENT}(${partyPresence})`, width));
   const pressureHint = payloadString(payload, 'pressureHint');
-  if (pressureHint) footer.push(...wrapToWidth(`${BODY_INDENT}(Meanwhile: ${pressureHint})`));
+  if (pressureHint) footer.push(...wrapToWidth(`${BODY_INDENT}(Meanwhile: ${pressureHint})`, width));
   const opportunityHint = payloadString(payload, 'opportunityHint');
-  if (opportunityHint) footer.push(...wrapToWidth(`${BODY_INDENT}(Unfinished business: ${opportunityHint})`));
+  if (opportunityHint) footer.push(...wrapToWidth(`${BODY_INDENT}(Unfinished business: ${opportunityHint})`, width));
   if (footer.length > 0) {
     lines.push('');
     lines.push(...footer);
@@ -1333,13 +2286,15 @@ export type FullScreenOptions = RenderOptions & {
 };
 
 export function renderFullScreen(world: WorldState, recentEvents: ResolvedEvent[], opts?: FullScreenOptions): string {
-  // Resolve color AND glyphs ONCE per screen so every section renders under
-  // the same decision — no mid-frame flips if the environment changes under us.
+  // Resolve color, glyphs, AND width ONCE per screen so every section renders
+  // under the same decision — no mid-frame flips if the environment changes under us.
   const pal = paletteFor(opts);
   const ascii = opts?.ascii ?? detectAsciiOnly();
+  const width = resolveRenderWidth(opts);
   const resolved: RenderOptions = {
     color: pal.enabled,
     ascii,
+    width,
     partyLine: opts?.partyLine,
     playerId: world.playerId,
   };
@@ -1352,7 +2307,7 @@ export function renderFullScreen(world: WorldState, recentEvents: ResolvedEvent[
   // Check for active dialogue
   const dialogueDisplay = renderDialogue(world, resolved);
   if (dialogueDisplay) {
-    sections.push(`${sectionRule('Dialogue', pal)}\n${dialogueDisplay}`);
+    sections.push(`${sectionRule('Dialogue', pal, width)}\n${dialogueDisplay}`);
   }
 
   // CS-C-004 (part 2): render the log from the world's own eventLog when it
@@ -1365,7 +2320,7 @@ export function renderFullScreen(world: WorldState, recentEvents: ResolvedEvent[
   const eventSource = world.eventLog && world.eventLog.length > 0 ? world.eventLog : recentEvents;
   const eventLog = renderEventLog(eventSource, 8, resolved);
   if (eventLog) {
-    sections.push(`${sectionRule('Log', pal)}\n${eventLog}`);
+    sections.push(`${sectionRule('Log', pal, width)}\n${eventLog}`);
   }
 
   // The numbered Actions section is suppressed while dialogue CHOICES are
@@ -1380,12 +2335,12 @@ export function renderFullScreen(world: WorldState, recentEvents: ResolvedEvent[
   const showActions = (opts?.actions ?? true) && visibleDialogueChoices(world).length === 0;
   if (showActions) {
     sections.push(
-      `${sectionRule('Actions', pal)}\n${renderActions(world, { ...resolved, extras: opts?.extraActions })}`,
+      `${sectionRule('Actions', pal, width)}\n${renderActions(world, { ...resolved, extras: opts?.extraActions })}`,
     );
   }
 
   // Sections each end with '\n'; joining with '\n' yields exactly one blank
   // line between blocks. The closing rule sits tight under the last line.
-  return sections.join('\n') + rule(pal);
+  return sections.join('\n') + rule(pal, width);
   });
 }

@@ -19,6 +19,10 @@ import { getDistrictForZone, getDistrictState, getDistrictDefinition } from './d
 import { computeDistrictMood, computeDistrictModifiers } from './district-mood.js';
 import { getPressuresForFaction } from './pressure-system.js';
 import { getRumorsKnownToFaction, type PlayerRumor } from './player-rumor.js';
+import { getTraversableExits } from './movement-gate.js';
+import { relationshipBaseKey, RELATIONSHIP_AXIS_RANGE } from './state-keys.js';
+
+export { relationshipBaseKey, RELATIONSHIP_AXIS_RANGE };
 
 // --- Types ---
 
@@ -47,6 +51,7 @@ export type NpcGoal = {
   priority: number;   // 0-1, derived from state
   verb: NpcActionVerb;
   targetEntityId?: string;
+  targetEntityName?: string;
   reason: string;
 };
 
@@ -498,6 +503,9 @@ function deriveNpcGoals(
     }
   }
 
+  const playerName = world.entities[playerId]?.name;
+  const targetNameField = playerName ? { targetEntityName: playerName } : {};
+
   // 2. Player hostile + NPC knows damaging rumors → accuse or betray
   if (rel.trust < -30 && knownRumors.length > 0) {
     if (rel.loyalty > 60) {
@@ -508,6 +516,7 @@ function deriveNpcGoals(
         priority: 0.8,
         verb: 'accuse',
         targetEntityId: playerId,
+        ...targetNameField,
         reason: 'hostile toward player + has damaging information',
       });
     } else {
@@ -519,6 +528,7 @@ function deriveNpcGoals(
           priority: 0.7,
           verb: 'betray',
           targetEntityId: playerId,
+          ...targetNameField,
           reason: 'low faction loyalty + high greed',
         });
       }
@@ -543,6 +553,7 @@ function deriveNpcGoals(
         priority: 0.55,
         verb: 'lie',
         targetEntityId: playerId,
+        ...targetNameField,
         reason: 'hostile to player + protecting interests',
       });
     }
@@ -556,6 +567,7 @@ function deriveNpcGoals(
       priority: 0.75,
       verb: 'warn',
       targetEntityId: playerId,
+      ...targetNameField,
       reason: 'trusts player + faction under pressure',
     });
   }
@@ -570,6 +582,7 @@ function deriveNpcGoals(
         priority: 0.5 + (rel.greed - 60) * 0.01,
         verb: 'bargain',
         targetEntityId: playerId,
+        ...targetNameField,
         reason: 'high greed + opportunity',
       });
     }
@@ -583,6 +596,7 @@ function deriveNpcGoals(
       priority: 0.45,
       verb: 'recruit',
       targetEntityId: playerId,
+      ...targetNameField,
       reason: 'low faction loyalty + player is viable alternative',
     });
   }
@@ -596,6 +610,7 @@ function deriveNpcGoals(
       priority: 0.65,
       verb: 'betray',
       targetEntityId: playerId,
+      ...targetNameField,
       reason: 'high faction loyalty overrides personal trust',
     });
   }
@@ -706,6 +721,7 @@ function deriveCompanionGoals(
 ): NpcGoal[] {
   const goals: NpcGoal[] = [];
   const playerEntity = world.entities[playerId];
+  const targetNameField = playerEntity?.name ? { targetEntityName: playerEntity.name } : {};
   const companionRole = (entity.custom?.companionRole as string) ?? 'fighter';
 
   // Protect: fighter companions shield low-HP player
@@ -719,6 +735,7 @@ function deriveCompanionGoals(
         priority: 0.9,
         verb: 'protect',
         targetEntityId: playerId,
+        ...targetNameField,
         reason: 'player HP critical + fighter role',
       });
     }
@@ -732,6 +749,7 @@ function deriveCompanionGoals(
       priority: 0.7,
       verb: 'warn',
       targetEntityId: playerId,
+      ...targetNameField,
       reason: 'companion loyalty to player',
     });
   }
@@ -745,6 +763,7 @@ function deriveCompanionGoals(
       priority: companionMorale < 10 ? 0.95 : 0.6,
       verb: 'abandon',
       targetEntityId: playerId,
+      ...targetNameField,
       reason: breakpoint === 'hostile' ? 'hostile toward player' : 'morale too low to continue',
     });
   }
@@ -959,10 +978,11 @@ export function resolveNpcAction(
       break;
 
     case 'flee':
-      // NPC leaves the zone
+      // NPC leaves the zone via a traversable exit (directed edgeGates, entryGate, typed hazards)
       if (npc?.zoneId) {
         const zone = world.zones[npc.zoneId];
-        const exitZone = zone?.neighbors[0];
+        const traversable = getTraversableExits(world, zone, npc, { enforceHazards: true });
+        const exitZone = traversable[0];
         if (exitZone) {
           effects.push({
             type: 'zone-change',
@@ -1362,12 +1382,17 @@ export function formatNpcProfileForDirector(
   profile: NpcProfile,
   lastAction?: NpcActionResult,
   obligations?: NpcObligationLedger,
+  opts?: { ascii?: boolean; entityNames?: Record<string, string> },
 ): string {
+  const divider = opts?.ascii ? '-'.repeat(60) : DIVIDER;
+  const dash = opts?.ascii ? '--' : '—';
+  const arrow = opts?.ascii ? '->' : '→';
+  const norm = (s: string) => (opts?.ascii ? s.replace(/\u2014/g, '--') : s);
   const lines: string[] = [];
   lines.push('');
-  lines.push(DIVIDER);
-  lines.push(`  NPC AGENCY — ${profile.name}`);
-  lines.push(DIVIDER);
+  lines.push(divider);
+  lines.push(`  NPC AGENCY ${dash} ${profile.name}`);
+  lines.push(divider);
   lines.push('');
   lines.push(`  ID: ${profile.npcId}`);
   lines.push(`  Faction: ${profile.factionId ?? '(independent)'}`);
@@ -1381,35 +1406,41 @@ export function formatNpcProfileForDirector(
     lines.push('  Goals:');
     for (const goal of profile.goals) {
       const pct = (goal.priority * 100).toFixed(0);
-      const target = goal.targetEntityId ? ` → ${goal.targetEntityId}` : '';
+      const targetName = goal.targetEntityName ?? (goal.targetEntityId ? opts?.entityNames?.[goal.targetEntityId] : undefined);
+      const targetLabel = goal.targetEntityId
+        ? (targetName && targetName !== goal.targetEntityId
+          ? `${targetName} (${goal.targetEntityId})`
+          : goal.targetEntityId)
+        : '';
+      const target = targetLabel ? ` ${arrow} ${targetLabel}` : '';
       lines.push(`    [${pct}%] ${goal.label} (${goal.verb}${target})`);
-      lines.push(`           ${goal.reason}`);
+      lines.push(`           ${norm(goal.reason)}`);
     }
   } else {
-    lines.push('  Goals: (none — NPC is idle)');
+    lines.push(`  Goals: (none ${dash} NPC is idle)`);
   }
 
   if (profile.knownRumors.length > 0) {
     lines.push('');
     lines.push('  Known rumors:');
     for (const rumor of profile.knownRumors) {
-      lines.push(`    - ${rumor}`);
+      lines.push(`    - ${norm(rumor)}`);
     }
   }
 
   if (lastAction) {
     lines.push('');
-    lines.push(`  Last action: ${lastAction.action.description}`);
-    lines.push(`  Hint: ${lastAction.narratorHint}`);
+    lines.push(`  Last action: ${norm(lastAction.action.description)}`);
+    lines.push(`  Hint: ${norm(lastAction.narratorHint)}`);
   }
 
   if (obligations && obligations.obligations.length > 0) {
     lines.push('');
-    lines.push(formatObligationsForDirector(obligations));
+    lines.push(formatObligationsForDirector(obligations, opts));
   }
 
   lines.push('');
-  lines.push(DIVIDER);
+  lines.push(divider);
   lines.push('');
   return lines.join('\n');
 }
@@ -1420,8 +1451,14 @@ export function formatNpcPeopleForDirector(
   lastActions: NpcActionResult[],
   npcObligations?: Map<string, NpcObligationLedger>,
   recapEntries?: NpcRecapEntry[],
+  opts?: { ascii?: boolean },
 ): string {
   if (profiles.length === 0) return '  No named NPCs found.';
+
+  const divider = opts?.ascii ? '-'.repeat(60) : DIVIDER;
+  const dash = opts?.ascii ? '--' : '—';
+  const arrow = opts?.ascii ? '->' : '→';
+  const times = opts?.ascii ? 'x' : '×';
 
   // Single PEOPLE recap (F-c3b0f88a): computeNpcRecapEntries is the producer.
   // Callers that already persisted this tick's recap pass it through; otherwise
@@ -1436,9 +1473,9 @@ export function formatNpcPeopleForDirector(
 
   const lines: string[] = [];
   lines.push('');
-  lines.push(DIVIDER);
-  lines.push(`  PEOPLE — ${profiles.length} named NPC${profiles.length > 1 ? 's' : ''}`);
-  lines.push(DIVIDER);
+  lines.push(divider);
+  lines.push(`  PEOPLE ${dash} ${profiles.length} named NPC${profiles.length > 1 ? 's' : ''}`);
+  lines.push(divider);
 
   for (const profile of profiles) {
     const lastAction = lastActions.find((a) => a.action.npcId === profile.npcId);
@@ -1450,26 +1487,26 @@ export function formatNpcPeopleForDirector(
     if (oblLedger && oblLedger.obligations.length > 0) {
       const favors = oblLedger.obligations.filter((o) => o.direction === 'npc-owes-player').length;
       const debts = oblLedger.obligations.filter((o) => o.direction === 'player-owes-npc').length;
-      oblStr = ` — favor×${favors}, debt×${debts}`;
+      oblStr = ` ${dash} favor${times}${favors}, debt${times}${debts}`;
     }
 
     const recapEntry = recapByNpc.get(profile.npcId);
     let recapStr = '';
     if (recapEntry?.shifted) {
-      recapStr += ` — shifted:${recapEntry.previousBreakpoint ?? '?'}→${recapEntry.breakpoint}`;
+      recapStr += ` ${dash} shifted:${recapEntry.previousBreakpoint ?? '?'}${arrow}${recapEntry.breakpoint}`;
     }
     if (recapEntry?.activeChainKind) {
-      recapStr += ` — chain:${recapEntry.activeChainKind}`;
+      recapStr += ` ${dash} chain:${recapEntry.activeChainKind}`;
     }
 
     // Compact enriched format
     lines.push('');
-    lines.push(`  ${profile.name} [${profile.breakpoint}/${profile.dominantAxis}] — ${profile.factionId ?? 'none'}${oblStr}${recapStr}`);
+    lines.push(`  ${profile.name} [${profile.breakpoint}/${profile.dominantAxis}] ${dash} ${profile.factionId ?? 'none'}${oblStr}${recapStr}`);
     lines.push(`    "${profile.leverageAngle}" | Last: ${actionStr}`);
   }
 
   lines.push('');
-  lines.push(DIVIDER);
+  lines.push(divider);
   lines.push('');
   return lines.join('\n');
 }
@@ -1653,18 +1690,6 @@ export function createObligation(
  * shape as the milestone ledger and the obligation ledgers before their own
  * sinks landed.
  */
-export function relationshipBaseKey(axis: 'trust' | 'fear'): string {
-  return `player-${axis}`;
-}
-
-/** The range each stored disposition axis can express, matching the clamps
- *  deriveNpcRelationship applies to its own output. A base stored outside
- *  these could never be reached by derivation and would never recover. */
-export const RELATIONSHIP_AXIS_RANGE: Record<'trust' | 'fear', { min: number; max: number }> = {
-  trust: { min: -100, max: 100 },
-  fear: { min: 0, max: 100 },
-};
-
 /** Add an obligation to a ledger. Returns new ledger (immutable). */
 export function addObligation(
   ledger: NpcObligationLedger,
@@ -1719,13 +1744,16 @@ export function getNetObligationWeight(
 /** Format obligations for director view. */
 export function formatObligationsForDirector(
   ledger: NpcObligationLedger,
+  opts?: { ascii?: boolean },
 ): string {
   if (ledger.obligations.length === 0) return '  Obligations: (none)';
+  const rightArrow = opts?.ascii ? '->' : '\u2192';
+  const leftArrow = opts?.ascii ? '<-' : '\u2190';
   const lines = ['  Obligations:'];
   for (const o of ledger.obligations) {
-    const arrow = o.direction === 'npc-owes-player' ? '\u2192 player'
-      : o.direction === 'player-owes-npc' ? '\u2190 player'
-      : `\u2192 ${o.counterpartyId}`;
+    const arrow = o.direction === 'npc-owes-player' ? `${rightArrow} player`
+      : o.direction === 'player-owes-npc' ? `${leftArrow} player`
+      : `${rightArrow} ${o.counterpartyId}`;
     const decay = o.decayTurns !== null ? ` (fades in ${o.decayTurns})` : '';
     lines.push(`    [${o.kind}] ${arrow} mag:${o.magnitude} (${o.sourceTag})${decay}`);
   }

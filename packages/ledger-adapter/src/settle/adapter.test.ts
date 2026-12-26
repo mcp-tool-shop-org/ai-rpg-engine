@@ -233,6 +233,7 @@ function createFakeTransport(networkName = 'fake-dry-run'): FakeTransport {
           destination,
           currency: amount.currency,
           value: amount.value,
+          result: 'tesSUCCESS',
         };
         if (memo !== undefined) {
           entry.memo = memo;

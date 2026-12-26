@@ -168,29 +168,69 @@ describe('formatProvenanceForNarrator', () => {
     ];
     expect(formatProvenanceForNarrator(baseItem, kills)).toBe('Test Sword 2 kills');
   });
+  it('uses singular kill label for a single kill (F-7cd1c29c)', () => {
+    const oneKill: ItemChronicleEntry[] = [
+      { event: 'used-in-kill', tick: 1, detail: 'k1' },
+    ];
+    expect(formatProvenanceForNarrator(baseItem, oneKill)).toBe('Test Sword 1 kill');
+  });
 });
 
 describe('formatProvenanceForDirector', () => {
-  it('includes all provenance details', () => {
+  it('includes all provenance details with humanized factionId (F-7cd1c29c)', () => {
     const item: ItemDefinition = {
       ...baseItem,
-      provenance: { origin: 'Old forge', factionId: 'smiths', flags: ['heirloom'], lore: 'Ancient blade' },
+      provenance: { origin: 'Old forge', factionId: 'iron-wardens', flags: ['heirloom'], lore: 'Ancient blade' },
     };
     const output = formatProvenanceForDirector(item);
     expect(output).toContain('Origin: Old forge');
-    expect(output).toContain('Faction: smiths');
+    expect(output).toContain('Faction: Iron Wardens');
     expect(output).toContain('Flags: heirloom');
     expect(output).toContain('Lore: Ancient blade');
   });
 
-  it('includes chronicle stats', () => {
-    const kills: ItemChronicleEntry[] = [
+  it('includes chronicle stats with singular/plural labels (F-7cd1c29c)', () => {
+    const entries: ItemChronicleEntry[] = [
       { event: 'used-in-kill', tick: 1, detail: 'k1' },
       { event: 'recognized', tick: 2, detail: 'r1' },
     ];
-    const output = formatProvenanceForDirector(baseItem, kills);
+    const output = formatProvenanceForDirector(baseItem, entries);
     expect(output).toContain('2 events');
-    expect(output).toContain('1 kills');
-    expect(output).toContain('1 recognitions');
+    expect(output).toContain('1 kill');
+    expect(output).toContain('1 recognition');
+    expect(output).not.toContain('1 kills');
+    expect(output).not.toContain('1 recognitions');
+
+    const singleEvent: ItemChronicleEntry[] = [
+      { event: 'acquired', tick: 1, detail: 'a1' },
+    ];
+    const singleOut = formatProvenanceForDirector(baseItem, singleEvent);
+    expect(singleOut).toContain('1 event, 0 kills, 0 recognitions');
+  });
+
+  it('F-922be00c & F-bcb9c66e: strips multi-colon factionId prefixes and indents multi-line lore', () => {
+    const item: ItemDefinition = {
+      ...baseItem,
+      name: 'Blade',
+      rarity: 'rare',
+      provenance: {
+        origin: 'old_forge',
+        factionId: 'region:guild:iron_smiths',
+        flags: ['heirloom'],
+        lore: 'Line one.\nLine two.\r\nLine three.',
+      },
+    };
+    const output = formatProvenanceForDirector(item);
+    expect(output).toBe(
+      [
+        'Blade (weapon, rare)',
+        '  Origin: old_forge',
+        '  Faction: Iron Smiths',
+        '  Flags: heirloom',
+        '  Lore: Line one.',
+        '    Line two.',
+        '    Line three.',
+      ].join('\n'),
+    );
   });
 });

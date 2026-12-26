@@ -1,10 +1,19 @@
 // Ollama HTTP client — thin wrapper around /api/generate, /api/tags, /api/version
 
-import { clampTimeoutMs, clampMaxAttempts, clampRetryDelayMs, type OllamaConfig } from './config.js';
+import {
+  clampTimeoutMs,
+  clampMaxAttempts,
+  clampRetryDelayMs,
+  validateOllamaBaseUrl,
+  validateOllamaModel,
+  type OllamaConfig,
+} from './config.js';
 import { readBodyWithByteCap } from './chat-webfetch.js';
 
 /** Finite generate() body budget (F-b67b6830). Multi-GB 200s are refused before any concatenate. */
 export const MAX_GENERATE_BODY_BYTES = 8 * 1024 * 1024;
+/** Maximum buffered characters in a single NDJSON line before aborting (F-40afcced). */
+export const MAX_NDJSON_LINE_CHARS = 65_536;
 
 export type PromptInput = {
   system: string;
@@ -54,11 +63,16 @@ export type VersionResult = {
   error: string;
 };
 
+export type RequestOptions = {
+  signal?: AbortSignal;
+};
+
 export interface OllamaTextClient {
+  readonly model?: string;
   generate(input: PromptInput, options?: GenerateOptions): Promise<PromptResult>;
   generateStream?(input: GenerateStreamInput): AsyncGenerator<GenerateStreamChunk, PromptResult, void>;
-  listModels?(): Promise<ListModelsResult>;
-  version?(): Promise<VersionResult>;
+  listModels?(options?: RequestOptions): Promise<ListModelsResult>;
+  version?(options?: RequestOptions): Promise<VersionResult>;
 }
 
 /** What the client knows about a failed attempt it is about to retry (v2.5 audit PA-3). */
@@ -89,8 +103,24 @@ function defaultOnRetry(info: OllamaRetryInfo): void {
   );
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+/**
+ * Wait `ms` milliseconds, resolving immediately with `false` if `signal` aborts
+ * so retry backoff never stalls a cancelled caller (F-3b9eefa3).
+ */
+function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted) return Promise.resolve(false);
+  if (ms <= 0) return Promise.resolve(true);
+  return new Promise<boolean>((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve(true);
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 /**
@@ -141,7 +171,9 @@ export function combineAbortSignals(timeoutMs: number, caller?: AbortSignal): Ab
   if (caller.aborted) return caller;
   const ctrl = new AbortController();
   const onAbort = () => {
-    if (!ctrl.signal.aborted) ctrl.abort();
+    caller.removeEventListener('abort', onAbort);
+    timeout.removeEventListener('abort', onAbort);
+    if (!ctrl.signal.aborted) ctrl.abort(caller.aborted ? caller.reason : timeout.reason);
   };
   caller.addEventListener('abort', onAbort, { once: true });
   timeout.addEventListener('abort', onAbort, { once: true });
@@ -154,10 +186,45 @@ export function combineAbortSignals(timeoutMs: number, caller?: AbortSignal): Ab
  * not running or a misconfigured URL, so name both the attempted URL and the
  * concrete fixes rather than returning a bare "fetch failed".
  */
+function sanitizeBaseUrl(baseUrl: string): string {
+  try {
+    return new URL(baseUrl).origin;
+  } catch {
+    return '(invalid url)';
+  }
+}
+
+const ERROR_EXCERPT_MAX = 300;
+const CONTROL_CHAR_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g;
+
+function sanitizeErrorBody(text: string): string {
+  const cleaned = text.replace(CONTROL_CHAR_RE, '');
+  return cleaned.length > ERROR_EXCERPT_MAX
+    ? `${cleaned.slice(0, ERROR_EXCERPT_MAX)}…`
+    : cleaned;
+}
+
 function offlineHint(baseUrl: string): string {
-  return `Could not reach the Ollama server at ${baseUrl}. `
+  return `Could not reach the Ollama server at ${sanitizeBaseUrl(baseUrl)}. `
     + 'Is it running? Start it with "ollama serve", '
     + 'or point at a different host via AI_RPG_ENGINE_OLLAMA_URL.';
+}
+
+function serverHealthHint(baseUrl: string): string {
+  return `Check the Ollama server logs and health at ${sanitizeBaseUrl(baseUrl)}.`;
+}
+
+function formatHttpError(
+  status: number,
+  detail: string,
+  attempt: number,
+  maxAttempts: number,
+  baseUrl: string,
+): string {
+  if (status >= 500 && attempt >= maxAttempts && maxAttempts > 1) {
+    return `Ollama HTTP ${status} after ${maxAttempts} attempts (max retries exceeded): ${detail}. ${serverHealthHint(baseUrl)}`;
+  }
+  return `Ollama HTTP ${status}: ${detail}`;
 }
 
 /**
@@ -183,7 +250,8 @@ function modelNotFoundError(status: number, body: string, model: string): string
     return null; // non-JSON 404 body — not the daemon's model-missing response
   }
   if (!detail || !/not found/i.test(detail)) return null;
-  return `Model "${model}" is not installed on the Ollama server (${detail}). `
+  const safeDetail = sanitizeErrorBody(detail);
+  return `Model "${model}" is not installed on the Ollama server (${safeDetail}). `
     + `Pull it first with "ollama pull ${model}", `
     + 'or pick an installed model via AI_RPG_ENGINE_OLLAMA_MODEL or --model.';
 }
@@ -198,9 +266,13 @@ async function cancelBody(response: Response): Promise<void> {
 
 async function readGenerateBody(response: Response): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
   try {
-    const text = await readBodyWithByteCap(response, MAX_GENERATE_BODY_BYTES);
+    const text = await readBodyWithByteCap(response, MAX_GENERATE_BODY_BYTES, {
+      allowMissingContentLength: true,
+      cancelOnReject: true,
+    });
     return { ok: true, text };
   } catch (err) {
+    await cancelBody(response);
     const message = err instanceof Error ? err.message : String(err);
     return { ok: false, error: message };
   }
@@ -254,6 +326,14 @@ async function* streamNdjsonBody(
   let received = 0;
   let assembled = '';
   let sawResponse = false;
+  let completed = false;
+  let cancelled = false;
+
+  const cancelReaderOnce = async () => {
+    if (cancelled) return;
+    cancelled = true;
+    try { await reader.cancel(); } catch { /* already cancelled */ }
+  };
 
   const consumeLine = (line: string): PromptResult | GenerateStreamChunk | null => {
     const trimmed = line.trim();
@@ -269,25 +349,31 @@ async function* streamNdjsonBody(
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) break;
+      if (done) {
+        completed = true;
+        break;
+      }
       if (!value || value.byteLength === 0) continue;
       received += value.byteLength;
       const declared = rawLen !== null && rawLen.trim() !== '' ? Number(rawLen) : undefined;
       if (declared !== undefined && Number.isFinite(declared) && received > declared) {
-        await reader.cancel();
+        await cancelReaderOnce();
         return { ok: false, error: 'Content-Length exceeded; refusing body' };
       }
       if (received > MAX_GENERATE_BODY_BYTES) {
-        await reader.cancel();
+        await cancelReaderOnce();
         return { ok: false, error: `Response body exceeded byte cap (${MAX_GENERATE_BODY_BYTES})` };
       }
       buf += decoder.decode(value, { stream: true });
-      if (buf.length > 65_536 && !buf.includes('\n')) {
-        await reader.cancel();
-        return { ok: false, error: `Response body exceeded byte cap (${MAX_GENERATE_BODY_BYTES})` };
-      }
       let nl = buf.indexOf('\n');
       while (nl >= 0) {
+        if (nl > MAX_NDJSON_LINE_CHARS) {
+          await cancelReaderOnce();
+          return {
+            ok: false,
+            error: `Response NDJSON line too large (exceeded ${MAX_NDJSON_LINE_CHARS}-char line cap)`,
+          };
+        }
         const line = buf.slice(0, nl);
         buf = buf.slice(nl + 1);
         const consumed = consumeLine(line);
@@ -298,8 +384,21 @@ async function* streamNdjsonBody(
         }
         nl = buf.indexOf('\n');
       }
+      if (buf.length > MAX_NDJSON_LINE_CHARS) {
+        await cancelReaderOnce();
+        return {
+          ok: false,
+          error: `Response NDJSON line too large (exceeded ${MAX_NDJSON_LINE_CHARS}-char line cap)`,
+        };
+      }
     }
     buf += decoder.decode();
+    if (buf.length > MAX_NDJSON_LINE_CHARS) {
+      return {
+        ok: false,
+        error: `Response NDJSON line too large (exceeded ${MAX_NDJSON_LINE_CHARS}-char line cap)`,
+      };
+    }
     if (buf.trim()) {
       const consumed = consumeLine(buf);
       if (consumed && 'ok' in consumed) return consumed;
@@ -315,6 +414,9 @@ async function* streamNdjsonBody(
     const message = err instanceof Error ? err.message : String(err);
     return { ok: false, error: `Ollama response rejected: ${message}` };
   } finally {
+    if (!completed) {
+      await cancelReaderOnce();
+    }
     try { reader.releaseLock(); } catch { /* already released */ }
   }
 }
@@ -352,10 +454,15 @@ export function formatModelsReport(input: {
   configuredModel: string;
   models?: OllamaModelInfo[];
   version?: string;
+  versionError?: string;
   error?: string;
 }): string {
   const lines: string[] = [`Configured model: ${input.configuredModel}`];
-  if (input.version) lines.push(`Ollama version: ${input.version}`);
+  if (input.version) {
+    lines.push(`Ollama version: ${input.version}`);
+  } else if (input.versionError && !input.error) {
+    lines.push(`Warning: could not read Ollama version (${input.versionError})`);
+  }
   if (input.error) {
     lines.push(input.error);
     return lines.join('\n');
@@ -382,6 +489,8 @@ export function formatModelsReport(input: {
 }
 
 export function createClient(config: OllamaConfig, options?: OllamaClientOptions): OllamaTextClient {
+  const baseUrl = validateOllamaBaseUrl(config.baseUrl);
+  const model = validateOllamaModel(config.model);
   const onRetry = options?.onRetry ?? defaultOnRetry;
   // Belt-and-braces for hand-built configs that predate the retry fields
   // (resolveConfig always sets them): missing / non-finite values fall back
@@ -396,37 +505,56 @@ export function createClient(config: OllamaConfig, options?: OllamaClientOptions
   async function jsonGet<T>(
     path: string,
     parse: (json: unknown) => T | { error: string },
+    signal?: AbortSignal,
   ): Promise<{ ok: true; value: T } | { ok: false; error: string }> {
-    const url = `${config.baseUrl}${path}`;
+    const url = `${baseUrl}${path}`;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      if (signal?.aborted) {
+        return { ok: false, error: 'Ollama request aborted' };
+      }
       let res: Response;
       try {
         res = await fetch(url, {
           method: 'GET',
-          signal: AbortSignal.timeout(timeoutMs),
+          redirect: 'manual',
+          signal: combineAbortSignals(timeoutMs, signal),
         });
       } catch (err) {
-        const outcome = fetchFailureResult(err, attempt, maxAttempts, timeoutMs, config.baseUrl);
+        if (signal?.aborted) {
+          return { ok: false, error: 'Ollama request aborted' };
+        }
+        const outcome = fetchFailureResult(err, attempt, maxAttempts, timeoutMs, baseUrl);
         if ('retry' in outcome) {
           onRetry({ attempt, maxAttempts, reason: outcome.reason, delayMs: retryDelayMs });
-          await sleep(retryDelayMs);
+          if (!(await sleepWithSignal(retryDelayMs, signal))) {
+            return { ok: false, error: 'Ollama request aborted' };
+          }
           continue;
         }
         if (outcome.ok) return { ok: false, error: 'Ollama fetch failed' };
         return { ok: false, error: outcome.error };
       }
 
+      if (res.status >= 300 && res.status < 400) {
+        await cancelBody(res);
+        return { ok: false, error: `Ollama returned unexpected redirect (HTTP ${res.status}); refusing to follow redirects` };
+      }
+
       if (!res.ok) {
         if (attempt < maxAttempts && res.status >= 500) {
           await cancelBody(res);
+          if (signal?.aborted) {
+            return { ok: false, error: 'Ollama request aborted' };
+          }
           onRetry({ attempt, maxAttempts, reason: `HTTP ${res.status}`, delayMs: retryDelayMs });
-          await sleep(retryDelayMs);
+          if (!(await sleepWithSignal(retryDelayMs, signal))) {
+            return { ok: false, error: 'Ollama request aborted' };
+          }
           continue;
         }
         const read = await readGenerateBody(res);
-        const text = read.ok ? read.text : '(no body)';
-        if (!read.ok) return { ok: false, error: `Ollama HTTP ${res.status}: ${read.error}` };
-        return { ok: false, error: `Ollama HTTP ${res.status}: ${text}` };
+        const detail = read.ok ? sanitizeErrorBody(read.text) : read.error;
+        return { ok: false, error: formatHttpError(res.status, detail, attempt, maxAttempts, baseUrl) };
       }
 
       const read = await readGenerateBody(res);
@@ -443,15 +571,15 @@ export function createClient(config: OllamaConfig, options?: OllamaClientOptions
       }
       return { ok: true, value: parsed as T };
     }
-    return { ok: false, error: `Ollama request failed: too many attempts (max retries exceeded). ${offlineHint(config.baseUrl)}` };
+    return { ok: false, error: `Ollama request failed: too many attempts (max retries exceeded). ${offlineHint(baseUrl)}` };
   }
 
   async function* generateStream(
     input: GenerateStreamInput,
   ): AsyncGenerator<GenerateStreamChunk, PromptResult, void> {
-    const url = `${config.baseUrl}/api/generate`;
+    const url = `${baseUrl}/api/generate`;
     const body = {
-      model: config.model,
+      model,
       system: input.system,
       prompt: input.prompt,
       stream: true,
@@ -462,50 +590,65 @@ export function createClient(config: OllamaConfig, options?: OllamaClientOptions
     };
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      if (input.signal?.aborted) {
+        return { ok: false, error: 'Ollama request aborted' };
+      }
       let res: Response;
       try {
         res = await fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
+          redirect: 'manual',
           signal: combineAbortSignals(timeoutMs, input.signal),
         });
       } catch (err) {
-        const outcome = fetchFailureResult(err, attempt, maxAttempts, timeoutMs, config.baseUrl);
+        if (input.signal?.aborted) {
+          return { ok: false, error: 'Ollama request aborted' };
+        }
+        const outcome = fetchFailureResult(err, attempt, maxAttempts, timeoutMs, baseUrl);
         if ('retry' in outcome) {
           onRetry({ attempt, maxAttempts, reason: outcome.reason, delayMs: retryDelayMs });
-          await sleep(retryDelayMs);
+          if (!(await sleepWithSignal(retryDelayMs, input.signal))) {
+            return { ok: false, error: 'Ollama request aborted' };
+          }
           continue;
         }
         return outcome;
       }
 
+      if (res.status >= 300 && res.status < 400) {
+        await cancelBody(res);
+        return { ok: false, error: `Ollama returned unexpected redirect (HTTP ${res.status}); refusing to follow redirects` };
+      }
+
       if (!res.ok) {
         if (attempt < maxAttempts && res.status >= 500) {
           await cancelBody(res);
+          if (input.signal?.aborted) {
+            return { ok: false, error: 'Ollama request aborted' };
+          }
           onRetry({ attempt, maxAttempts, reason: `HTTP ${res.status}`, delayMs: retryDelayMs });
-          await sleep(retryDelayMs);
+          if (!(await sleepWithSignal(retryDelayMs, input.signal))) {
+            return { ok: false, error: 'Ollama request aborted' };
+          }
           continue;
         }
         const read = await readGenerateBody(res);
         const text = read.ok ? read.text : '(no body)';
-        const notPulled = modelNotFoundError(res.status, text, config.model);
+        const notPulled = modelNotFoundError(res.status, text, model);
         if (notPulled) return { ok: false, error: notPulled };
-        if (!read.ok) return { ok: false, error: `Ollama HTTP ${res.status}: ${read.error}` };
-        return { ok: false, error: `Ollama HTTP ${res.status}: ${text}` };
+        const detail = read.ok ? sanitizeErrorBody(text) : read.error;
+        return { ok: false, error: formatHttpError(res.status, detail, attempt, maxAttempts, baseUrl) };
       }
 
       // Stream tokens. Do not retry after the first chunk — that would
-      // duplicate already-yielded text.
-      const stream = streamNdjsonBody(res, input.onToken);
-      while (true) {
-        const step = await stream.next();
-        if (step.done) return step.value;
-        yield step.value;
-      }
+      // duplicate already-yielded text. Delegate via yield* so caller early-exit
+      // (.return() / break) propagates into streamNdjsonBody's finally block (F-a989dfd4).
+      return yield* streamNdjsonBody(res, input.onToken);
     }
 
-    return { ok: false, error: `Ollama request failed: too many attempts (max retries exceeded). ${offlineHint(config.baseUrl)}` };
+    return { ok: false, error: `Ollama request failed: too many attempts (max retries exceeded). ${offlineHint(baseUrl)}` };
   }
 
   async function generate(input: PromptInput, options?: GenerateOptions): Promise<PromptResult> {
@@ -521,7 +664,7 @@ export function createClient(config: OllamaConfig, options?: OllamaClientOptions
     }
   }
 
-  async function listModels(): Promise<ListModelsResult> {
+  async function listModels(options?: RequestOptions): Promise<ListModelsResult> {
     const result = await jsonGet<{ models: OllamaModelInfo[] }>('/api/tags', (json) => {
       if (!json || typeof json !== 'object') return { error: 'Unexpected Ollama response shape' };
       const raw = (json as { models?: unknown }).models;
@@ -539,23 +682,24 @@ export function createClient(config: OllamaConfig, options?: OllamaClientOptions
         });
       }
       return { models };
-    });
+    }, options?.signal);
     if (!result.ok) return result;
     return { ok: true, models: result.value.models };
   }
 
-  async function version(): Promise<VersionResult> {
+  async function version(options?: RequestOptions): Promise<VersionResult> {
     const result = await jsonGet<{ version: string }>('/api/version', (json) => {
       if (!json || typeof json !== 'object') return { error: 'Unexpected Ollama response shape' };
       const version = (json as { version?: unknown }).version;
       if (typeof version !== 'string') return { error: 'Unexpected Ollama response shape' };
       return { version };
-    });
+    }, options?.signal);
     if (!result.ok) return result;
     return { ok: true, version: result.value.version };
   }
 
   return {
+    model,
     generate,
     generateStream,
     listModels,

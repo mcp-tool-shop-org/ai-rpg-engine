@@ -211,7 +211,7 @@ describe('combat-review', () => {
     const trace = getTraceEvent(events);
     expect(trace).toBeDefined();
     expect(trace!.outcome).toBe('rejected');
-    expect(trace!.rejectionReason).toBe('not enough stamina');
+    expect(trace!.rejectionReason).toContain('not enough stamina');
     expect(trace!.formulas.length).toBe(0);
   });
 

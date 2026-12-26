@@ -41,14 +41,15 @@ export const bountyHunterMinimalRuleset: RulesetDefinition = {
     // Higher than the factor's 24: you take people for a living and the work
     // is physical. Still well under a soldier's — a thief-taker who trades
     // blows with three men is a thief-taker who has lost the thread.
-    { id: 'hp', name: 'HP', min: 0, max: 32, default: 20 },
+    { id: 'hp', name: 'HP', min: 0, max: 32, default: 26 },
     { id: 'stamina', name: 'Stamina', min: 0, max: 40, default: 14 },
     { id: 'coin', name: 'Coin', min: 0, max: 9999, default: 25 },
-    // Legal cover. Spent to take someone lawfully (`collar`) and to put your
-    // own price on a name (`post-bounty`); restored by delivering marks and by
-    // testifying (`impeach`). At 0 the office will not deal with you and every
-    // taking is just an assault — which is the difference between a
-    // thief-taker and a kidnapper, and the pack wants that line legible.
+    // Legal cover. Spent to take someone lawfully (`collar`, refused below 10
+    // warrant) and to put your own price on a name (`post-bounty`, refused
+    // below 15 warrant); restored by delivering marks and by testifying
+    // (`impeach`). Below the collar cutoff every taking is just an assault —
+    // which is the difference between a thief-taker and a kidnapper, and the
+    // pack wants that line legible.
     { id: 'warrant', name: 'Warrant', min: 0, max: 100, default: 40 },
     // What the other half of the city thinks you are. Rises when you work the
     // street (`fence`, `informant`), falls when you work the office

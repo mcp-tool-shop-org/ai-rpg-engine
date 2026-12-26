@@ -23,8 +23,6 @@ import { scoreAbilityUse } from '@ai-rpg-engine/modules';
 import {
   desperateSwing,
   fieldTriage,
-  warCry,
-  survivalInstinct,
   zombieAbilities as allZombieAbilities,
   zombieStatusDefinitions as zombieStatusDefs,
 } from './content.js';

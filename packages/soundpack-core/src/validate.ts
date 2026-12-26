@@ -12,6 +12,42 @@ export type ManifestError = {
   message: string;
 };
 
+const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/**
+ * Validate a pack-relative variant filename without touching the filesystem.
+ * Returns an error message when unsafe (empty, NUL byte, absolute/drive/UNC path,
+ * or parent-directory traversal `..`), or `null` when valid.
+ */
+export function validateVariantFilename(variant: string): string | null {
+  if (variant.length === 0 || variant.trim().length === 0) {
+    return 'variant must be a non-empty relative filename';
+  }
+  if (FORBIDDEN_OBJECT_KEYS.has(variant)) {
+    return `variant must not be a forbidden object key ("${variant}")`;
+  }
+  if (variant.includes('\0')) {
+    return 'variant must not contain NUL bytes';
+  }
+  if (
+    variant.startsWith('/') ||
+    variant.startsWith('\\') ||
+    /^[a-zA-Z]:/.test(variant)
+  ) {
+    return 'variant must be a relative path, not an absolute path';
+  }
+  const segments = variant.split(/[\\/]/);
+  for (const seg of segments) {
+    if (seg === '..') {
+      return 'variant must not contain ".." path traversal segments';
+    }
+  }
+  if (variant === '.' || segments.every((s) => s === '' || s === '.')) {
+    return 'variant must point to a file, not the pack root directory';
+  }
+  return null;
+}
+
 /** Push errors if `value` is not an array of strings. */
 function validateStringArray(value: unknown, field: string, errors: ManifestError[]): void {
   if (!Array.isArray(value)) {
@@ -29,7 +65,7 @@ function validateStringArray(value: unknown, field: string, errors: ManifestErro
 export function validateManifest(manifest: unknown): ManifestError[] {
   const errors: ManifestError[] = [];
 
-  if (!manifest || typeof manifest !== 'object') {
+  if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
     return [{ field: 'root', message: 'manifest must be an object' }];
   }
 
@@ -40,6 +76,12 @@ export function validateManifest(manifest: unknown): ManifestError[] {
   }
   if (typeof m.version !== 'string') {
     errors.push({ field: 'version', message: 'version must be a string' });
+  }
+  if (typeof m.description !== 'string') {
+    errors.push({ field: 'description', message: 'description must be a string' });
+  }
+  if (typeof m.author !== 'string') {
+    errors.push({ field: 'author', message: 'author must be a string' });
   }
 
   if (!Array.isArray(m.entries)) {
@@ -88,6 +130,16 @@ export function validateManifest(manifest: unknown): ManifestError[] {
     validateStringArray(e.tags, `${prefix}.tags`, errors);
     validateStringArray(e.mood, `${prefix}.mood`, errors);
     validateStringArray(e.variants, `${prefix}.variants`, errors);
+    if (Array.isArray(e.variants)) {
+      for (let v = 0; v < e.variants.length; v++) {
+        const variant = e.variants[v];
+        if (typeof variant !== 'string') continue;
+        const variantErr = validateVariantFilename(variant);
+        if (variantErr !== null) {
+          errors.push({ field: `${prefix}.variants[${v}]`, message: variantErr });
+        }
+      }
+    }
 
     // cooldownMs drives scheduling math; it must be a finite, non-negative number.
     if (typeof e.cooldownMs !== 'number' || !Number.isFinite(e.cooldownMs) || e.cooldownMs < 0) {
@@ -104,8 +156,17 @@ export function validateManifest(manifest: unknown): ManifestError[] {
         errors.push({ field: `${prefix}.hashes`, message: 'hashes must be an object of string values when present' });
       } else {
         for (const [k, v] of Object.entries(e.hashes as Record<string, unknown>)) {
+          if (FORBIDDEN_OBJECT_KEYS.has(k) || k.length === 0) {
+            errors.push({ field: `${prefix}.hashes.${k}`, message: `forbidden or empty hash key "${k}"` });
+            continue;
+          }
           if (typeof v !== 'string') {
             errors.push({ field: `${prefix}.hashes.${k}`, message: 'hash values must be strings' });
+          } else if (v.length === 0 || /[\s\x00-\x1f\x7f]/.test(v)) {
+            errors.push({
+              field: `${prefix}.hashes.${k}`,
+              message: 'hash values must be non-empty strings without whitespace or control characters',
+            });
           }
         }
       }

@@ -18,16 +18,14 @@ import {
   getFactionCognition,
   factionBelieves,
   getFactionBelief,
-  getEntityFaction,
   getRumorLog,
   inspectEntity,
   inspectFaction,
-  inspectZone,
   createSnapshot,
   formatEntityInspection,
   setZoneProperty,
 } from '@ai-rpg-engine/modules';
-import { combatMasteryTree } from '../../starter-fantasy/src/content.js';
+import { combatMasteryTree } from '@ai-rpg-engine/starter-fantasy';
 import { netrunningTree } from './content.js';
 
 // --- Shared fixtures ---

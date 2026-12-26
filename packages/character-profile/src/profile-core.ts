@@ -168,10 +168,60 @@ export function getProfileState(world: WorldState): ProfileModuleState {
   return fresh;
 }
 
+function getEntity(world: WorldState, entityId: string | undefined): EntityState | undefined {
+  if (!entityId) return undefined;
+  return Object.hasOwn(world.entities, entityId) ? world.entities[entityId] : undefined;
+}
+
+function readFiniteNumber(record: Record<string, number>, key: string): number {
+  if (!Object.hasOwn(record, key)) return 0;
+  const val = record[key];
+  return typeof val === 'number' && Number.isFinite(val) ? val : 0;
+}
+
+function sanitizePenaltyRecord(raw: unknown): Record<string, number> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<string, number> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+export type ProfileHookError = {
+  hook: 'progression.spendTree' | 'progression.evolvedFormFor' | 'statuses.apply' | 'statuses.remove';
+  entityId: string;
+  tick: number;
+  detail?: Record<string, unknown>;
+  error: unknown;
+};
+
+export type ProfileHookErrorHandler = (info: ProfileHookError) => void;
+
+function reportHookError(config: ProfileCoreConfig, info: ProfileHookError): void {
+  if (config.onHookError) {
+    try {
+      config.onHookError(info);
+    } catch {
+      // A faulty diagnostic hook must not break best-effort continuation.
+    }
+    return;
+  }
+  console.warn(
+    `character-profile-core: ${info.hook} failed for '${info.entityId}' at tick ${info.tick}: ${
+      info.error instanceof Error ? info.error.message : String(info.error)
+    }`,
+  );
+}
+
 /**
  * Overlay live equipment-core loadout and item-chronicle history onto a
  * profile. getEntityLoadout is a pure read (F-5164895e / F-c95f4820) — this
- * copies, it does not auto-wear.
+ * copies, it does not auto-wear. Clones chronicle entries so profile state
+ * cannot alias world.modules['item-chronicle'].entries (F-78e33436).
  */
 function syncGearOntoProfile(world: WorldState, entityId: string, profile: CharacterProfile): CharacterProfile {
   const loadout = getEntityLoadout(world, entityId);
@@ -186,9 +236,9 @@ function syncGearOntoProfile(world: WorldState, entityId: string, profile: Chara
   if (itemIds.length === 0) return changed ? next : profile;
   const itemChronicle = { ...next.itemChronicle };
   for (const itemId of itemIds) {
-    const entries = chronicle[itemId];
+    const entries = Object.hasOwn(chronicle, itemId) ? chronicle[itemId] : undefined;
     if (entries && entries.length > 0) {
-      itemChronicle[itemId] = entries;
+      itemChronicle[itemId] = structuredClone(entries);
       changed = true;
     }
   }
@@ -201,7 +251,7 @@ function syncGearOntoProfile(world: WorldState, entityId: string, profile: Chara
  */
 function syncLiveOntoProfile(world: WorldState, entityId: string, profile: CharacterProfile): CharacterProfile {
   let next = syncGearOntoProfile(world, entityId, profile);
-  const actor = world.entities[entityId];
+  const actor = getEntity(world, entityId);
   if (actor) {
     next = {
       ...next,
@@ -219,7 +269,9 @@ function syncLiveOntoProfile(world: WorldState, entityId: string, profile: Chara
 
 /** An entity's current profile, or undefined when it has never been tracked. */
 export function getEntityProfile(world: WorldState, entityId: string): CharacterProfile | undefined {
-  const stored = (world.modules[PROFILE_STATE_KEY] as ProfileModuleState | undefined)?.profiles?.[entityId];
+  const profiles = (world.modules[PROFILE_STATE_KEY] as ProfileModuleState | undefined)?.profiles;
+  if (!isPlainProfilesMap(profiles) || !Object.hasOwn(profiles, entityId)) return undefined;
+  const stored = profiles[entityId];
   if (!stored) return undefined;
   return syncLiveOntoProfile(world, entityId, stored);
 }
@@ -270,8 +322,9 @@ function applyInjuryStatus(
   );
   // Resource penalties have no GAS channel — apply once onto the live pool.
   for (const [res, amount] of Object.entries(injury.resourcePenalties ?? {})) {
-    if (!Number.isFinite(amount)) continue;
-    actor.resources[res] = (actor.resources[res] ?? 0) + amount;
+    if (res === '__proto__' || res === 'constructor' || res === 'prototype') continue;
+    if (typeof amount !== 'number' || !Number.isFinite(amount)) continue;
+    actor.resources[res] = readFiniteNumber(actor.resources, res) + amount;
   }
 }
 
@@ -343,8 +396,15 @@ function applyRankUpInject(
   if (treeId && ops.spendTree) {
     try {
       ops.spendTree(world, actor.id, treeId, profile.progression.archetypeRank, tick);
-    } catch {
-      // Keep the rank copy even if the injected spend throws.
+    } catch (err) {
+      // Keep the rank copy even if the injected spend throws, surfacing diagnostic context (F-522e7fac).
+      reportHookError(config, {
+        hook: 'progression.spendTree',
+        entityId: actor.id,
+        tick,
+        detail: { treeId, rank: profile.progression.archetypeRank },
+        error: err,
+      });
     }
   }
 
@@ -356,7 +416,14 @@ function applyRankUpInject(
     let evolved: string | undefined;
     try {
       evolved = ops.evolvedFormFor(traitId, next.progression.archetypeRank);
-    } catch {
+    } catch (err) {
+      reportHookError(config, {
+        hook: 'progression.evolvedFormFor',
+        entityId: actor.id,
+        tick,
+        detail: { traitId, rank: next.progression.archetypeRank },
+        error: err,
+      });
       continue;
     }
     if (typeof evolved !== 'string' || evolved.length === 0) continue;
@@ -400,11 +467,13 @@ function applyReputationDelta(
       ? adjustReputation(profile, factionId, delta)
       : profile;
   const ledger = reputationLedger(world);
-  const live = world.globals[`reputation_${factionId}`];
+  const globalKey = `reputation_${factionId}`;
+  const live = Object.hasOwn(world.globals, globalKey) ? world.globals[globalKey] : undefined;
+  const prevLedger = Object.hasOwn(ledger, factionId) && Number.isFinite(ledger[factionId]) ? ledger[factionId] : 0;
   ledger[factionId] =
     typeof live === 'number' && Number.isFinite(live)
       ? live
-      : (ledger[factionId] ?? 0) + (typeof delta === 'number' && Number.isFinite(delta) ? delta : 0);
+      : prevLedger + (typeof delta === 'number' && Number.isFinite(delta) ? delta : 0);
   return next;
 }
 
@@ -421,7 +490,7 @@ function foldReputationGlobals(world: WorldState, profile: CharacterProfile): Ch
     const factionId = key.slice('reputation_'.length);
     if (!factionId) continue;
     if (typeof value !== 'number' || !Number.isFinite(value)) continue;
-    const last = ledger[factionId] ?? 0;
+    const last = Object.hasOwn(ledger, factionId) && Number.isFinite(ledger[factionId]) ? ledger[factionId] : 0;
     const delta = value - last;
     ledger[factionId] = value;
     if (delta !== 0) {
@@ -432,9 +501,9 @@ function foldReputationGlobals(world: WorldState, profile: CharacterProfile): Ch
 }
 
 function playerActor(world: WorldState, fallbackId?: string): EntityState | undefined {
-  if (world.playerId && world.entities[world.playerId]) return world.entities[world.playerId];
-  if (fallbackId && world.entities[fallbackId]) return world.entities[fallbackId];
-  return undefined;
+  const player = getEntity(world, world.playerId);
+  if (player) return player;
+  return getEntity(world, fallbackId);
 }
 
 // ---------------------------------------------------------------------------
@@ -461,7 +530,7 @@ function ensureProfile(
   tick: number,
 ): CharacterProfile {
   const state = getProfileState(world);
-  const existing = state.profiles[entity.id];
+  const existing = Object.hasOwn(state.profiles, entity.id) ? state.profiles[entity.id] : undefined;
   if (existing) {
     for (const injury of getActiveInjuries(existing)) {
       config.statuses.registerDefinitions([buildInjuryStatusDefinition(injury)]);
@@ -477,7 +546,10 @@ function ensureProfile(
     return getEntityProfile(world, entity.id) ?? existing;
   }
 
-  const seeded = config.profiles?.[entity.id];
+  const seeded =
+    config.profiles && Object.hasOwn(config.profiles, entity.id)
+      ? config.profiles[entity.id]
+      : undefined;
   let profile =
     seeded ??
     createProfile(
@@ -488,6 +560,7 @@ function ensureProfile(
       config.packId ?? 'unknown',
       entity.id,
       config.portraits,
+      `tick:${tick}`,
     );
   profile = seedReputationFromEntity(profile, entity);
   profile = stampTick(profile, tick);
@@ -520,18 +593,14 @@ function injuryFromHook(
     typeof payload.description === 'string'
       ? payload.description
       : 'Sustained surviving a defeat.';
+  const sanitizedStatPenalties = sanitizePenaltyRecord(payload.statPenalties);
   const statPenalties =
-    payload.statPenalties && typeof payload.statPenalties === 'object' && !Array.isArray(payload.statPenalties)
-      ? { ...(payload.statPenalties as Record<string, number>) }
+    sanitizedStatPenalties !== undefined
+      ? sanitizedStatPenalties
       : severity === 'light'
         ? { vigor: -1 }
         : { vigor: -2 };
-  const resourcePenalties =
-    payload.resourcePenalties &&
-    typeof payload.resourcePenalties === 'object' &&
-    !Array.isArray(payload.resourcePenalties)
-      ? { ...(payload.resourcePenalties as Record<string, number>) }
-      : {};
+  const resourcePenalties = sanitizePenaltyRecord(payload.resourcePenalties) ?? {};
   const grantedTags = Array.isArray(payload.grantedTags)
     ? (payload.grantedTags as unknown[]).filter((t): t is string => typeof t === 'string')
     : ['injured'];
@@ -578,6 +647,8 @@ export type ProfileCoreConfig = {
   catalog?: BuildCatalog;
   /** Optional rank-up inject (progression-core spend / trait evolution). */
   progression?: ProgressionOps;
+  /** Optional diagnostic hook invoked when an injected progression or status hook throws (F-522e7fac). */
+  onHookError?: ProfileHookErrorHandler;
 };
 
 /**
@@ -602,11 +673,11 @@ export function createProfileCore(config: ProfileCoreConfig): EngineModule {
       ctx.events.on('combat.entity.defeated', (event, world) => {
         const killerId = (event.payload.defeatedBy as string | undefined) ?? event.actorId;
         if (!killerId) return;
-        const killer = world.entities[killerId];
+        const killer = getEntity(world, killerId);
         if (!killer) return;
 
         const defeatedId = event.payload.entityId as string | undefined;
-        const defeated = defeatedId ? world.entities[defeatedId] : undefined;
+        const defeated = getEntity(world, defeatedId);
         const tick = event.tick;
 
         let profile = ensureProfile(world, killer, config, tick);
@@ -656,9 +727,9 @@ export function createProfileCore(config: ProfileCoreConfig): EngineModule {
       const onSurvived = (event: ResolvedEvent, world: WorldState) => {
         const entityId = event.payload.entityId as string | undefined;
         if (!entityId) return;
-        const actor = world.entities[entityId];
+        const actor = getEntity(world, entityId);
         if (!actor) return;
-        if ((actor.resources.hp ?? 0) <= 0) return;
+        if (readFiniteNumber(actor.resources, 'hp') <= 0) return;
 
         const tick = event.tick;
         let profile = ensureProfile(world, actor, config, tick);
@@ -670,9 +741,16 @@ export function createProfileCore(config: ProfileCoreConfig): EngineModule {
         if (added && !added.healed) {
           try {
             applyInjuryStatus(actor, added, tick, config.statuses, world);
-          } catch {
+          } catch (err) {
             // Injected apply is fallible; keep the profile write even if the
-            // status op throws so a later snapshot still has the injury.
+            // status op throws, surfacing diagnostic context (F-522e7fac).
+            reportHookError(config, {
+              hook: 'statuses.apply',
+              entityId: actor.id,
+              tick,
+              detail: { injuryId: added.id, statusId: injuryStatusId(added.id) },
+              error: err,
+            });
           }
           unionGrantedTags(actor, added.grantedTags ?? []);
         }
@@ -695,10 +773,11 @@ export function createProfileCore(config: ProfileCoreConfig): EngineModule {
           (value): value is string => typeof value === 'string' && value.length > 0,
         );
         if (!entityId) return;
-        const actor = world.entities[entityId];
+        const actor = getEntity(world, entityId);
         if (!actor) return;
 
-        const stored = getProfileState(world).profiles[entityId];
+        const profiles = getProfileState(world).profiles;
+        const stored = Object.hasOwn(profiles, entityId) ? profiles[entityId] : undefined;
         if (!stored) return;
 
         const tick = event.tick;
@@ -722,8 +801,15 @@ export function createProfileCore(config: ProfileCoreConfig): EngineModule {
           }
           try {
             config.statuses.remove(actor, injuryStatusId(injuryId), tick);
-          } catch {
-            // Keep the profile heal even if the injected remove throws.
+          } catch (err) {
+            // Keep the profile heal even if the injected remove throws, surfacing diagnostic context (F-522e7fac).
+            reportHookError(config, {
+              hook: 'statuses.remove',
+              entityId: actor.id,
+              tick,
+              detail: { injuryId, statusId: injuryStatusId(injuryId) },
+              error: err,
+            });
           }
         }
         if (!healedAny) return;
@@ -768,13 +854,14 @@ export function createProfileCore(config: ProfileCoreConfig): EngineModule {
           event.actorId ??
           (typeof event.payload?.actorId === 'string' ? event.payload.actorId : undefined);
         if (!actorId) return;
-        const actor = world.entities[actorId];
+        const actor = getEntity(world, actorId);
         if (!actor) return;
+        const profiles = getProfileState(world).profiles;
         const tracked =
           actorId === world.playerId ||
           actor.type === 'player' ||
-          Boolean(getProfileState(world).profiles[actorId]) ||
-          Boolean(config.profiles?.[actorId]);
+          (Object.hasOwn(profiles, actorId) && Boolean(profiles[actorId])) ||
+          (Boolean(config.profiles) && Object.hasOwn(config.profiles!, actorId) && Boolean(config.profiles![actorId]));
         if (!tracked) return;
 
         const tick = event.tick;

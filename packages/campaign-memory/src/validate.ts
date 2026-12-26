@@ -8,9 +8,16 @@ import { VALID_CATEGORIES, VALID_CONSOLIDATIONS } from './types.js';
 
 export type ValidationError = { field: string; message: string };
 
+/** Human-readable JS value type label that distinguishes null and arrays from plain objects. */
+export function describeType(value: unknown): string {
+  if (value === null) return 'null';
+  if (Array.isArray(value)) return 'an array';
+  return typeof value;
+}
+
 /** Human-readable label for a numeric value that failed a finite check. */
 export function describeNumeric(value: unknown): string {
-  if (typeof value !== 'number') return value === null ? 'null' : typeof value;
+  if (typeof value !== 'number') return describeType(value);
   if (Number.isNaN(value)) return 'NaN';
   if (value === Infinity) return 'Infinity';
   if (value === -Infinity) return '-Infinity';
@@ -50,7 +57,7 @@ function requireFiniteNonNegative(errors: ValidationError[], field: string, valu
 
 export function validateCampaignRecord(record: unknown): ValidationError[] {
   const errors: ValidationError[] = [];
-  if (!record || typeof record !== 'object') {
+  if (!record || typeof record !== 'object' || Array.isArray(record)) {
     return [{ field: 'root', message: 'must be an object' }];
   }
   const r = record as Record<string, unknown>;
@@ -73,6 +80,15 @@ export function validateCampaignRecord(record: unknown): ValidationError[] {
   requireFiniteInRange(errors, 'significance', r.significance, 0, 1);
   if (!Array.isArray(r.witnesses)) {
     errors.push({ field: 'witnesses', message: 'must be an array' });
+  } else {
+    for (let i = 0; i < r.witnesses.length; i++) {
+      if (typeof r.witnesses[i] !== 'string') {
+        errors.push({ field: `witnesses[${i}]`, message: 'must be a string' });
+      }
+    }
+  }
+  if (r.targetId !== undefined && typeof r.targetId !== 'string') {
+    errors.push({ field: 'targetId', message: 'must be a string when provided' });
   }
 
   return errors;
@@ -80,7 +96,7 @@ export function validateCampaignRecord(record: unknown): ValidationError[] {
 
 export function validateRelationshipAxes(axes: unknown): ValidationError[] {
   const errors: ValidationError[] = [];
-  if (!axes || typeof axes !== 'object') {
+  if (!axes || typeof axes !== 'object' || Array.isArray(axes)) {
     return [{ field: 'root', message: 'must be an object' }];
   }
   const a = axes as Record<string, unknown>;
@@ -95,7 +111,7 @@ export function validateRelationshipAxes(axes: unknown): ValidationError[] {
 
 export function validateMemoryFragment(fragment: unknown): ValidationError[] {
   const errors: ValidationError[] = [];
-  if (!fragment || typeof fragment !== 'object') {
+  if (!fragment || typeof fragment !== 'object' || Array.isArray(fragment)) {
     return [{ field: 'root', message: 'must be an object' }];
   }
   const f = fragment as Record<string, unknown>;
@@ -112,6 +128,12 @@ export function validateMemoryFragment(fragment: unknown): ValidationError[] {
   // withinTicks. Missing or non-finite tick used to load, then currentTick -
   // undefined produced NaN salience.
   requireFiniteNonNegative(errors, 'tick', f.tick);
+  if (f.lastDecayedTick !== undefined) {
+    requireFiniteNonNegative(errors, 'lastDecayedTick', f.lastDecayedTick);
+  }
+  if (f.category !== undefined && !(VALID_CATEGORIES as readonly string[]).includes(f.category as string)) {
+    errors.push({ field: 'category', message: `must be one of: ${VALID_CATEGORIES.join(', ')}` });
+  }
 
   return errors;
 }

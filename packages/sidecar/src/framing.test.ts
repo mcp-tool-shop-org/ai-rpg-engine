@@ -10,7 +10,9 @@ import { describe, it, expect } from 'vitest';
 import {
   MessageReader,
   MessageTooLargeError,
+  attachFraming,
   encodeMessage,
+  MAX_HEADER_BYTES,
   MAX_MESSAGE_BYTES,
   type FramingError,
   type RpcMessage,
@@ -148,4 +150,170 @@ describe('C1/P3 — Content-Length framing', () => {
     }
     throw new Error('expected encodeMessage to throw');
   }, 20000);
+
+  it('rejects unterminated headers exceeding MAX_HEADER_BYTES (8 KiB) (F-3c5ffd9f)', () => {
+    expect(MAX_HEADER_BYTES).toBe(8 * 1024);
+    const { reader, errors, messages } = collect();
+    reader.push('X-Padding: ' + 'a'.repeat(MAX_HEADER_BYTES + 16));
+    expect(errors).toHaveLength(1);
+    expect(errors[0].kind).toBe('oversize');
+    // Recovers cleanly for the next frame
+    reader.push(encodeMessage({ jsonrpc: '2.0', id: 77 }));
+    expect(messages).toEqual([{ jsonrpc: '2.0', id: 77 }]);
+  });
+
+  it('enforces anchored Content-Length parsing: rejects fake prefix, duplicates, trailing chars, and discards oversized body (F-7f583e09)', () => {
+    // 1. Substring header name must NOT match
+    {
+      const { reader, errors, messages } = collect();
+      reader.push('X-Fake-Content-Length: 2\r\n\r\n');
+      reader.push(encodeMessage({ jsonrpc: '2.0', id: 1 }));
+      expect(errors[0].kind).toBe('malformed-header');
+      expect(messages).toEqual([{ jsonrpc: '2.0', id: 1 }]);
+    }
+
+    // 2. Duplicate Content-Length headers are rejected
+    {
+      const { reader, errors, messages } = collect();
+      reader.push('Content-Length: 2\r\nContent-Length: 5\r\n\r\n');
+      reader.push(encodeMessage({ jsonrpc: '2.0', id: 2 }));
+      expect(errors[0].kind).toBe('malformed-header');
+      expect(errors[0].detail).toMatch(/duplicate/i);
+      expect(messages).toEqual([{ jsonrpc: '2.0', id: 2 }]);
+    }
+
+    // 3. Trailing non-digits are rejected
+    {
+      const { reader, errors, messages } = collect();
+      reader.push('Content-Length: 12abc\r\n\r\n');
+      reader.push(encodeMessage({ jsonrpc: '2.0', id: 3 }));
+      expect(errors[0].kind).toBe('bad-length');
+      expect(messages).toEqual([{ jsonrpc: '2.0', id: 3 }]);
+    }
+
+    // 4. Oversized frame with actual body bytes discards the body cleanly without spurious errors
+    {
+      const { reader, errors, messages } = collect();
+      const overLen = MAX_MESSAGE_BYTES + 128;
+      reader.push(`Content-Length: ${overLen}\r\n\r\n`);
+      const block = Buffer.alloc(1024 * 1024, 0x78); // 'x'
+      let remaining = overLen;
+      while (remaining > 0) {
+        const piece = Math.min(remaining, block.length);
+        reader.push(piece === block.length ? block : block.subarray(0, piece));
+        remaining -= piece;
+      }
+      reader.push(encodeMessage({ jsonrpc: '2.0', id: 4 }));
+      expect(errors).toHaveLength(1);
+      expect(errors[0].kind).toBe('bad-length');
+      expect(messages).toEqual([{ jsonrpc: '2.0', id: 4 }]);
+    }
+  });
+
+  it('handles multi-byte UTF-8 split mid-sequence in raw Buffer chunks without corruption (F-0114f42c, F-79f618cd)', () => {
+    const { reader, messages, errors } = collect();
+    const raw = Buffer.from(encodeMessage({ jsonrpc: '2.0', id: 11, text: '日本語🚀é' }), 'utf-8');
+    // Push 1 byte at a time so multi-byte UTF-8 sequences are split across chunks
+    for (let i = 0; i < raw.length; i++) {
+      reader.push(raw.subarray(i, i + 1));
+    }
+    expect(errors).toEqual([]);
+    expect(messages).toEqual([{ jsonrpc: '2.0', id: 11, text: '日本語🚀é' }]);
+  });
+
+  it('attachFraming forwards end events and stops delivering after detach() (F-57ce1c23)', () => {
+    const listeners: Record<string, Set<(...args: unknown[]) => void>> = {
+      data: new Set(),
+      end: new Set(),
+    };
+    const fakeIn = {
+      on(event: 'data' | 'end', fn: (...args: unknown[]) => void) {
+        listeners[event].add(fn);
+      },
+      off(event: 'data' | 'end', fn: (...args: unknown[]) => void) {
+        listeners[event].delete(fn);
+      },
+    };
+    const written: string[] = [];
+    const fakeOut = { write: (s: string) => written.push(s) };
+    const msgs: RpcMessage[] = [];
+    let ended = 0;
+    const handle = attachFraming(
+      fakeIn as unknown as Parameters<typeof attachFraming>[0],
+      fakeOut,
+      (m) => msgs.push(m),
+      () => undefined,
+      () => {
+        ended += 1;
+      },
+    );
+    handle.send({ jsonrpc: '2.0', id: 1 });
+    expect(written).toHaveLength(1);
+    for (const fn of listeners.data) fn(encodeMessage({ jsonrpc: '2.0', id: 2 }));
+    expect(msgs).toEqual([{ jsonrpc: '2.0', id: 2 }]);
+    handle.detach();
+    expect(listeners.data.size).toBe(0);
+    expect(listeners.end.size).toBe(0);
+    for (const fn of listeners.end) fn();
+    expect(ended).toBe(0);
+  });
+
+  it('accepts an exact MAX_HEADER_BYTES header split before the final newline and rejects MAX_HEADER_BYTES + 1 (F-01dd6992)', () => {
+    const body = JSON.stringify({ jsonrpc: '2.0', id: 8192 });
+    const clLine = `Content-Length: ${Buffer.byteLength(body, 'utf-8')}\r\n`;
+    const padPrefix = 'X-Pad: ';
+    const padLen = MAX_HEADER_BYTES - clLine.length - padPrefix.length;
+    expect(padLen).toBeGreaterThan(0);
+    const exactHeader = `${clLine}${padPrefix}${'a'.repeat(padLen)}`;
+    expect(Buffer.byteLength(exactHeader, 'utf-8')).toBe(MAX_HEADER_BYTES);
+
+    const { reader, messages, errors } = collect();
+    // 8192-byte header + "\r\n\r" (8195 bytes buffered) must wait, not trigger oversize
+    reader.push(`${exactHeader}\r\n\r`);
+    expect(errors).toEqual([]);
+    expect(messages).toEqual([]);
+    reader.push(`\n${body}`);
+    expect(errors).toEqual([]);
+    expect(messages).toEqual([{ jsonrpc: '2.0', id: 8192 }]);
+
+    // 8193-byte header + "\r\n\r\n" must still be rejected as oversize
+    const over = collect();
+    over.reader.push(`${exactHeader}b\r\n\r\n${body}`);
+    expect(over.errors).toHaveLength(1);
+    expect(over.errors[0].kind).toBe('oversize');
+    expect(over.messages).toEqual([]);
+  });
+
+  it('tags declared Content-Length > MAX_MESSAGE_BYTES with oversizeBody: true while preserving reader resync (F-d4ca3561)', () => {
+    const { reader, errors, messages } = collect();
+    reader.push('Content-Length: 999999999999999\r\n\r\n');
+    reader.push(encodeMessage({ jsonrpc: '2.0', id: 9 }));
+    expect(errors).toHaveLength(1);
+    expect(errors[0].kind).toBe('bad-length');
+    expect(errors[0].oversizeBody).toBe(true);
+    expect(messages).toEqual([{ jsonrpc: '2.0', id: 9 }]);
+  });
+
+  it('flags 16+ digit Content-Length headers with oversizeBody: true and discards trailing body bytes (F-efbbeb4c)', () => {
+    // 1. Direct resync still works when a new Content-Length header follows immediately
+    {
+      const { reader, errors, messages } = collect();
+      reader.push('Content-Length: 9999999999999999\r\n\r\n');
+      reader.push(encodeMessage({ jsonrpc: '2.0', id: 16 }));
+      expect(errors).toHaveLength(1);
+      expect(errors[0].kind).toBe('bad-length');
+      expect(errors[0].oversizeBody).toBe(true);
+      expect(messages).toEqual([{ jsonrpc: '2.0', id: 16 }]);
+    }
+
+    // 2. Trailing body bytes after a 16+ digit header are discarded rather than misparsed as headers
+    {
+      const { reader, errors, messages } = collect();
+      reader.push('Content-Length: 10000000000000000000\r\n\r\n{"fake":"body"}\r\n\r\n');
+      expect(errors).toHaveLength(1);
+      expect(errors[0].kind).toBe('bad-length');
+      expect(errors[0].oversizeBody).toBe(true);
+      expect(messages).toEqual([]);
+    }
+  });
 });

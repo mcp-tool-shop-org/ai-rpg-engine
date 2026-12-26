@@ -136,6 +136,8 @@ export type EquipmentStatusOps = {
 /** Persistence shape: per-entity loadouts, keyed by entity id. */
 export type EquipmentModuleState = {
   loadouts: Record<string, Loadout>;
+  /** Entity ids that have already completed starting-kit auto-wear (F-a5528497). */
+  autoWornIds?: string[];
 };
 
 /**
@@ -178,24 +180,58 @@ export function getEquipmentState(world: WorldState): EquipmentModuleState {
 type AutoWearRuntime = {
   catalog: ItemCatalog;
   statuses: EquipmentStatusOps;
+  onHookError?: EquipmentErrorHook;
   worn: Set<string>;
 };
 
 const AUTO_WEAR = new WeakMap<object, AutoWearRuntime>();
 
-function bindAutoWear(world: WorldState, catalog: ItemCatalog, statuses: EquipmentStatusOps): AutoWearRuntime {
+function bindAutoWear(
+  world: WorldState,
+  catalog: ItemCatalog,
+  statuses: EquipmentStatusOps,
+  onHookError?: EquipmentErrorHook,
+): AutoWearRuntime {
   const existing = AUTO_WEAR.get(world);
-  if (existing) return existing;
-  const runtime: AutoWearRuntime = { catalog, statuses, worn: new Set() };
+  if (existing) {
+    existing.catalog = catalog;
+    existing.statuses = statuses;
+    existing.onHookError = onHookError;
+    return existing;
+  }
+  const runtime: AutoWearRuntime = { catalog, statuses, onHookError, worn: new Set() };
   AUTO_WEAR.set(world, runtime);
   return runtime;
+}
+
+function hasAutoWorn(state: EquipmentModuleState, runtime: AutoWearRuntime, entityId: string): boolean {
+  return (
+    runtime.worn.has(entityId) ||
+    (Array.isArray(state.autoWornIds) && state.autoWornIds.includes(entityId))
+  );
+}
+
+function markAutoWorn(state: EquipmentModuleState, runtime: AutoWearRuntime, entityId: string): void {
+  runtime.worn.add(entityId);
+  if (!Array.isArray(state.autoWornIds)) {
+    state.autoWornIds = [entityId];
+  } else if (!state.autoWornIds.includes(entityId)) {
+    state.autoWornIds.push(entityId);
+  }
+}
+
+function readFiniteResource(resources: Record<string, number>, key: string): number {
+  if (!Object.hasOwn(resources, key)) return 0;
+  const val = resources[key];
+  return typeof val === 'number' && Number.isFinite(val) ? val : 0;
 }
 
 /**
  * Wear catalog items sitting in an entity's inventory whose matching slots
  * are empty. Stable item-id order. requiredTags gate + swap semantics come
  * from equipItem; equipped-<itemId> status is applied through the injected
- * ops. Failures (tag miss, throwing apply) skip that item.
+ * ops. Failures (tag miss, throwing apply) skip that item and surface via
+ * onHookError / console.warn (F-89112cd9).
  */
 function wearIfSlotEmpty(
   world: WorldState,
@@ -203,8 +239,9 @@ function wearIfSlotEmpty(
   item: ItemDefinition,
   catalog: ItemCatalog,
   statuses: EquipmentStatusOps,
+  onHookError?: EquipmentErrorHook,
 ): boolean {
-  if ((actor.resources.hp ?? 0) <= 0) return false;
+  if (readFiniteResource(actor.resources, 'hp') <= 0) return false;
   if (!(actor.inventory ?? []).includes(item.id)) return false;
   const state = getEquipmentState(world);
   const staged = stageLoadout(state, actor);
@@ -223,7 +260,27 @@ function wearIfSlotEmpty(
     applied.payload.description = `Equipped: ${item.name}.${statSummary(item)}`;
     applied.payload.itemId = item.id;
     applied.payload.slot = item.slot;
-  } catch {
+  } catch (err) {
+    if (onHookError) {
+      try {
+        onHookError({
+          hook: 'statuses.apply',
+          entityId: actor.id,
+          itemId: item.id,
+          slot: item.slot,
+          tick,
+          error: err,
+        });
+      } catch {
+        // A faulty error hook must not abort auto-wear.
+      }
+    } else {
+      console.warn(
+        `equipment-core: statuses.apply failed during auto-wear of '${item.id}' for '${actor.id}': ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
     return false;
   }
   applyResourceCarry(actor, item, 1);
@@ -231,12 +288,18 @@ function wearIfSlotEmpty(
   return true;
 }
 
-function autoWearEntity(world: WorldState, actor: EntityState, catalog: ItemCatalog, statuses: EquipmentStatusOps): void {
+function autoWearEntity(
+  world: WorldState,
+  actor: EntityState,
+  catalog: ItemCatalog,
+  statuses: EquipmentStatusOps,
+  onHookError?: EquipmentErrorHook,
+): void {
   const ids = [...new Set(actor.inventory ?? [])].filter((id) => findItem(catalog, id)).sort();
   for (const itemId of ids) {
     const item = findItem(catalog, itemId);
     if (!item) continue;
-    wearIfSlotEmpty(world, actor, item, catalog, statuses);
+    wearIfSlotEmpty(world, actor, item, catalog, statuses, onHookError);
   }
 }
 
@@ -250,14 +313,14 @@ export function ensureStartingLoadouts(world: WorldState): void {
   if (!runtime) return;
   const state = getEquipmentState(world);
   for (const id of Object.keys(world.entities).sort()) {
-    if (runtime.worn.has(id)) continue;
-    runtime.worn.add(id);
+    if (hasAutoWorn(state, runtime, id)) continue;
+    markAutoWorn(state, runtime, id);
     // An existing loadout means the player (or an earlier snapshot) already
     // owns this entity's slots — don't refill emptied ones from inventory.
-    if (state.loadouts[id]) continue;
-    const entity = world.entities[id];
+    if (Object.hasOwn(state.loadouts, id) && state.loadouts[id]) continue;
+    const entity = Object.hasOwn(world.entities, id) ? world.entities[id] : undefined;
     if (!entity) continue;
-    autoWearEntity(world, entity, runtime.catalog, runtime.statuses);
+    autoWearEntity(world, entity, runtime.catalog, runtime.statuses, runtime.onHookError);
   }
 }
 
@@ -265,7 +328,9 @@ export function ensureStartingLoadouts(world: WorldState): void {
 export function getEntityLoadout(world: WorldState, entityId: string): Loadout | undefined {
   // Pure read. First-snapshot auto-wear is ensureStartingLoadouts, called
   // from the session/director snapshot — not from chronicle/HUD readers.
-  return (world.modules[EQUIPMENT_STATE_KEY] as EquipmentModuleState | undefined)?.loadouts?.[entityId];
+  const loadouts = (world.modules[EQUIPMENT_STATE_KEY] as EquipmentModuleState | undefined)?.loadouts;
+  if (!isPlainLoadoutsMap(loadouts)) return undefined;
+  return Object.hasOwn(loadouts, entityId) ? loadouts[entityId] : undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -333,21 +398,31 @@ function applyResourceCarry(actor: EntityState, item: ItemDefinition | undefined
   const mods = item?.resourceModifiers;
   if (!mods) return;
   const resources = actor.resources;
-  const hpBonus = mods.hp;
-  const hpPoolBonus = hpBonus !== undefined && mods.maxHp === undefined && Number.isFinite(hpBonus);
-  if (hpPoolBonus && resources.maxHp === undefined) {
-    resources.maxHp = resources.hp ?? 0;
+  const hpBonus = Object.hasOwn(mods, 'hp') ? mods.hp : undefined;
+  const hasModMaxHp = Object.hasOwn(mods, 'maxHp') && mods.maxHp !== undefined;
+  const hpPoolBonus = hpBonus !== undefined && !hasModMaxHp && Number.isFinite(hpBonus);
+  const hasOwnMaxHp = Object.hasOwn(resources, 'maxHp') && resources.maxHp !== undefined;
+  if (hpPoolBonus && !hasOwnMaxHp) {
+    resources.maxHp = readFiniteResource(resources, 'hp');
   }
   for (const [res, amount] of Object.entries(mods)) {
+    if (res === '__proto__' || res === 'constructor' || res === 'prototype') continue;
     if (!Number.isFinite(amount)) continue;
     if (hpPoolBonus && res === 'hp' && sign === -1) continue;
-    resources[res] = (resources[res] ?? 0) + sign * amount;
+    resources[res] = readFiniteResource(resources, res) + sign * amount;
   }
   if (hpPoolBonus && hpBonus !== undefined) {
-    resources.maxHp = (resources.maxHp ?? 0) + sign * hpBonus;
+    resources.maxHp = readFiniteResource(resources, 'maxHp') + sign * hpBonus;
   }
-  if (resources.maxHp !== undefined && resources.hp !== undefined) {
-    resources.hp = Math.max(0, Math.min(resources.maxHp, resources.hp));
+  const finalMaxHp = Object.hasOwn(resources, 'maxHp') ? resources.maxHp : undefined;
+  const finalHp = Object.hasOwn(resources, 'hp') ? resources.hp : undefined;
+  if (
+    typeof finalMaxHp === 'number' &&
+    Number.isFinite(finalMaxHp) &&
+    typeof finalHp === 'number' &&
+    Number.isFinite(finalHp)
+  ) {
+    resources.hp = Math.max(0, Math.min(finalMaxHp, finalHp));
   }
 }
 
@@ -420,7 +495,7 @@ function equippedEntries(loadout: Loadout): [EquipmentSlot, string][] {
  * working copy synced back after each transition.
  */
 function stageLoadout(state: EquipmentModuleState, actor: EntityState): Loadout {
-  const stored = state.loadouts[actor.id];
+  const stored = Object.hasOwn(state.loadouts, actor.id) ? state.loadouts[actor.id] : undefined;
   const staged: Loadout = stored
     ? { equipped: { ...stored.equipped }, inventory: [...(actor.inventory ?? [])] }
     : { ...createEmptyLoadout(), inventory: [...(actor.inventory ?? [])] };
@@ -464,11 +539,11 @@ function equipHandler(
   readCatalog: () => ItemCatalog,
   statuses: EquipmentStatusOps,
 ): ResolvedEvent[] {
-  const actor = world.entities[action.actorId];
+  const actor = Object.hasOwn(world.entities, action.actorId) ? world.entities[action.actorId] : undefined;
   if (!actor) {
     return reject(action, 'actor not found', 'Only a live entity in the world can equip.');
   }
-  if ((actor.resources.hp ?? 0) <= 0) {
+  if (readFiniteResource(actor.resources, 'hp') <= 0) {
     return reject(action, 'actor is defeated', 'The defeated equip nothing.');
   }
 
@@ -582,27 +657,39 @@ function equipHandler(
   // loadout/inventory/equipment mutated behind a rejected action.
 
   // Swap: retire the displaced item's status first so the log reads in order.
+  // Snapshot actor.statuses before mutating so a throwing statuses.apply
+  // restores the displaced item's status atomically (F-9d9eabe8).
+  const statusesSnapshot =
+    displacedId && displacedId !== item.id ? structuredClone(actor.statuses) : undefined;
   let displaced: ItemDefinition | undefined;
-  if (displacedId && displacedId !== item.id) {
-    displaced = findItem(catalog, displacedId);
-    const removed = statuses.remove(actor, equipStatusId(displacedId), tick);
-    if (removed) {
-      removed.payload.description = `Unequipped: ${displaced?.name ?? displacedId}.`;
-      removed.payload.itemId = displacedId;
-      removed.payload.slot = item.slot;
-      removed.presentation = presentation(['objective'], 'normal');
-      events.push(removed);
+  let applied: ResolvedEvent;
+  try {
+    if (displacedId && displacedId !== item.id) {
+      displaced = findItem(catalog, displacedId);
+      const removed = statuses.remove(actor, equipStatusId(displacedId), tick);
+      if (removed) {
+        removed.payload.description = `Unequipped: ${displaced?.name ?? displacedId}.`;
+        removed.payload.itemId = displacedId;
+        removed.payload.slot = item.slot;
+        removed.presentation = presentation(['objective'], 'normal');
+        events.push(removed);
+      }
     }
-  }
 
-  // The stat carrier: one status per equipped item; effectiveStat aggregates.
-  const applied = statuses.apply(
-    actor,
-    equipStatusId(item.id),
-    tick,
-    { stacking: 'replace', sourceId: actor.id, data: { itemId: item.id, slot: item.slot } },
-    world,
-  );
+    // The stat carrier: one status per equipped item; effectiveStat aggregates.
+    applied = statuses.apply(
+      actor,
+      equipStatusId(item.id),
+      tick,
+      { stacking: 'replace', sourceId: actor.id, data: { itemId: item.id, slot: item.slot } },
+      world,
+    );
+  } catch (err) {
+    if (statusesSnapshot !== undefined) {
+      actor.statuses = statusesSnapshot;
+    }
+    throw err;
+  }
   applied.payload.description = `Equipped: ${item.name}.${statSummary(item)}`;
   applied.payload.itemId = item.id;
   applied.payload.slot = item.slot;
@@ -646,11 +733,11 @@ function unequipHandler(
   readCatalog: () => ItemCatalog,
   statuses: EquipmentStatusOps,
 ): ResolvedEvent[] {
-  const actor = world.entities[action.actorId];
+  const actor = Object.hasOwn(world.entities, action.actorId) ? world.entities[action.actorId] : undefined;
   if (!actor) {
     return reject(action, 'actor not found', 'Only a live entity in the world can unequip.');
   }
-  if ((actor.resources.hp ?? 0) <= 0) {
+  if (readFiniteResource(actor.resources, 'hp') <= 0) {
     return reject(action, 'actor is defeated', 'The defeated carry their gear to the sand.');
   }
 
@@ -706,10 +793,17 @@ function unequipHandler(
   const tick = world.meta.tick;
   const events: ResolvedEvent[] = [];
 
-  // F-8a09a07b: run the fallible statuses.remove BEFORE committing the
-  // loadout — same reasoning as equipHandler. A throw here must not leave the
-  // loadout committed behind a dispatcher-degraded 'action.rejected'.
-  const removed = statuses.remove(actor, equipStatusId(itemId), tick);
+  // F-8a09a07b / F-45a5678e: run the fallible statuses.remove BEFORE committing
+  // the loadout, snapshotting actor.statuses so a throw after partial mutation
+  // restores actor.statuses atomically — mirroring equipHandler.
+  const statusesSnapshot = structuredClone(actor.statuses);
+  let removed: ReturnType<EquipmentStatusOps['remove']>;
+  try {
+    removed = statuses.remove(actor, equipStatusId(itemId), tick);
+  } catch (err) {
+    actor.statuses = statusesSnapshot;
+    throw err;
+  }
   if (removed) {
     removed.payload.description = `Unequipped: ${item?.name ?? itemId}.`;
     removed.payload.itemId = itemId;
@@ -743,11 +837,24 @@ function unequipHandler(
 // Module factory
 // ---------------------------------------------------------------------------
 
+export type EquipmentHookError = {
+  hook: 'statuses.apply';
+  entityId: string;
+  itemId: string;
+  slot: EquipmentSlot;
+  tick: number;
+  error: unknown;
+};
+
+export type EquipmentErrorHook = (info: EquipmentHookError) => void;
+
 export type EquipmentCoreConfig = {
   /** The pack's item catalog — published under EQUIPMENT_CATALOG_FORMULA at construction. */
   catalog: ItemCatalog;
   /** The engine build's status machinery (modules' registerStatusDefinitions / applyStatus / removeStatus). */
   statuses: EquipmentStatusOps;
+  /** Optional hook invoked when injected `statuses.apply` throws during starting-kit auto-wear (F-89112cd9). */
+  onHookError?: EquipmentErrorHook;
 };
 
 /**
@@ -805,23 +912,37 @@ export function createEquipmentCore(config: EquipmentCoreConfig): EngineModule {
       };
 
       ctx.actions.registerVerb('equip', (action, world) => {
-        const runtime = bindAutoWear(world, readCatalog(), config.statuses);
+        const runtime = bindAutoWear(world, readCatalog(), config.statuses, config.onHookError);
         // Explicit loadout verbs mean the player owns this entity's slots —
         // do not auto-wear inventory back into an emptied slot on the next
-        // getEntityLoadout (F-5164895e is first-snapshot only).
-        if (action.actorId) runtime.worn.add(action.actorId);
+        // getEntityLoadout (F-5164895e is first-snapshot only). Persist in
+        // state.autoWornIds so ownership survives save/load even when no
+        // state.loadouts[id] entry is written (F-2d4c607b).
+        if (action.actorId) markAutoWorn(getEquipmentState(world), runtime, action.actorId);
         return equipHandler(action, world, readCatalog, config.statuses);
       });
       ctx.actions.registerVerb('unequip', (action, world) => {
-        const runtime = bindAutoWear(world, readCatalog(), config.statuses);
-        if (action.actorId) runtime.worn.add(action.actorId);
+        const runtime = bindAutoWear(world, readCatalog(), config.statuses, config.onHookError);
+        if (action.actorId) markAutoWorn(getEquipmentState(world), runtime, action.actorId);
         return unequipHandler(action, world, readCatalog, config.statuses);
       });
 
       ctx.persistence.registerNamespace(EQUIPMENT_STATE_KEY, (world: Readonly<WorldState>) => {
-        bindAutoWear(world as WorldState, config.catalog, config.statuses);
+        bindAutoWear(world as WorldState, config.catalog, config.statuses, config.onHookError);
         return { loadouts: {} } satisfies EquipmentModuleState;
       });
+    },
+
+    init(ctx) {
+      // Bind runtime catalog/statuses onto the active world (works on BOTH
+      // fresh Engine construction AND Engine.deserialize where the namespace
+      // already existed in the save and the default factory did not run — F-a5528497).
+      const world = ctx.getWorld?.();
+      if (!world) return;
+      const catalog = ctx.formulas.has(EQUIPMENT_CATALOG_FORMULA)
+        ? ((ctx.formulas.get(EQUIPMENT_CATALOG_FORMULA)() as ItemCatalog | undefined) ?? config.catalog)
+        : config.catalog;
+      bindAutoWear(world, catalog, config.statuses, config.onHookError);
     },
   };
 }

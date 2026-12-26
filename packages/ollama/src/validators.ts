@@ -76,8 +76,14 @@ function parseBlock(lines: YamlishLine[], start: number, indent: number): { valu
     : parseMap(lines, i, indent);
 }
 
+const FORBIDDEN_MAP_KEYS: ReadonlySet<string> = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+]);
+
 function parseMap(lines: YamlishLine[], start: number, indent: number): { value: Record<string, unknown>; next: number } {
-  const map: Record<string, unknown> = {};
+  const map: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
   let i = start;
   while (i < lines.length) {
     const line = lines[i];
@@ -88,8 +94,9 @@ function parseMap(lines: YamlishLine[], start: number, indent: number): { value:
     if (!m) { i++; continue; }                       // unparseable line — garbage tolerance
     const key = m[1];
     const rest = m[2].trim();
+    const isForbidden = FORBIDDEN_MAP_KEYS.has(key);
     if (rest) {
-      map[key] = coerce(rest);
+      if (!isForbidden) map[key] = coerce(rest);
       i++;
       continue;
     }
@@ -97,11 +104,11 @@ function parseMap(lines: YamlishLine[], start: number, indent: number): { value:
     const next = lines[i + 1];
     if (next && next.indent > indent) {
       const child = parseBlock(lines, i + 1, next.indent);
-      map[key] = child.value;
+      if (!isForbidden) map[key] = child.value;
       i = child.next;
     } else if (next && next.indent === indent && isDashItem(next.content)) {
       const child = parseSequence(lines, i + 1, indent);
-      map[key] = child.value;
+      if (!isForbidden) map[key] = child.value;
       i = child.next;
     } else {
       i++; // `key:` with no content — omit the key (legacy behavior)

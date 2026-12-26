@@ -439,7 +439,7 @@ describe('combat-core: stamina cost only enforced when the entity actually autho
 
     const events = engine.submitAction('attack', { targetIds: ['foe'] });
 
-    expect(events.some(e => e.type === 'action.rejected' && e.payload.reason === 'not enough stamina')).toBe(false);
+    expect(events.some(e => e.type === 'action.rejected' && String(e.payload.reason).includes('not enough stamina'))).toBe(false);
     // No resource.changed for a resource this pack never authored.
     expect(events.some(e => e.type === 'resource.changed' && e.payload.resource === 'stamina')).toBe(false);
   });
@@ -454,7 +454,7 @@ describe('combat-core: stamina cost only enforced when the entity actually autho
 
     const events = engine.submitAction('guard', {});
 
-    expect(events.some(e => e.type === 'action.rejected' && e.payload.reason === 'not enough stamina')).toBe(false);
+    expect(events.some(e => e.type === 'action.rejected' && String(e.payload.reason).includes('not enough stamina'))).toBe(false);
     expect(events.some(e => e.type === 'combat.guard.start')).toBe(true);
   });
 
@@ -471,7 +471,7 @@ describe('combat-core: stamina cost only enforced when the entity actually autho
 
     const events = engine.submitAction('disengage', {});
 
-    expect(events.some(e => e.type === 'action.rejected' && e.payload.reason === 'not enough stamina')).toBe(false);
+    expect(events.some(e => e.type === 'action.rejected' && String(e.payload.reason).includes('not enough stamina'))).toBe(false);
   });
 
   it('an authored stamina: 0 is UNCHANGED -- still rejected (only the ABSENCE of the key changes behavior)', () => {
@@ -487,7 +487,7 @@ describe('combat-core: stamina cost only enforced when the entity actually autho
 
     const events = engine.submitAction('attack', { targetIds: ['foe'] });
 
-    expect(events.some(e => e.type === 'action.rejected' && e.payload.reason === 'not enough stamina')).toBe(true);
+    expect(events.some(e => e.type === 'action.rejected' && String(e.payload.reason).includes('not enough stamina'))).toBe(true);
   });
 
   it('an authored stamina resource still deducts exactly as before (byte-identical for the 12 shipped starters)', () => {

@@ -71,12 +71,17 @@ export type Consolidation = 'vivid' | 'faded' | 'dim';
 /** Individual memory fragment held by an NPC */
 export type MemoryFragment = {
   recordId: string;
+  /** Event category copied from the source CampaignRecord (optional for legacy saves, F-c5fb1e9b). */
+  category?: RecordCategory;
   /** 0-1, how vivid/important to this NPC */
   salience: number;
   /** -1 (negative) to 1 (positive) */
   emotionalCharge: number;
   consolidation: Consolidation;
+  /** Creation tick of the remembered event (immutable across consolidate passes). */
   tick: number;
+  /** Tick of the most recent decay pass (defaults to `tick` for legacy saves, F-b5720cb8). */
+  lastDecayedTick?: number;
 };
 
 /** Per-NPC memory about a specific entity */

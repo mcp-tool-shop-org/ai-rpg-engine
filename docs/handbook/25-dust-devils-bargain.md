@@ -1,6 +1,6 @@
 # Chapter 25 — Dust Devil's Bargain (Weird West Demo)
 
-> Part VI — Starter Worlds
+> Part VI — Starter Examples
 
 A walkthrough of the weird west starter.
 

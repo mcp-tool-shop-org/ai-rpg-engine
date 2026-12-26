@@ -60,6 +60,7 @@ export type AbilityTrace = {
 
 export type AbilityReviewConfig = {
   maxTraces?: number;
+  ascii?: boolean;
 };
 
 /**
@@ -76,8 +77,14 @@ type AbilityReviewModuleState = {
   traces: AbilityTrace[];
 };
 
-function getReviewState(world: WorldState): AbilityReviewModuleState {
-  return (world.modules['ability-review'] ?? { traces: [] }) as AbilityReviewModuleState;
+function getReviewState(world: WorldState, attach = false): AbilityReviewModuleState {
+  const existing = world.modules['ability-review'] as AbilityReviewModuleState | undefined;
+  if (existing) return existing;
+  const fresh: AbilityReviewModuleState = { traces: [] };
+  if (attach) {
+    world.modules['ability-review'] = fresh;
+  }
+  return fresh;
 }
 
 // ---------------------------------------------------------------------------
@@ -86,6 +93,7 @@ function getReviewState(world: WorldState): AbilityReviewModuleState {
 
 export function createAbilityReview(config?: AbilityReviewConfig): EngineModule {
   const maxTraces = config?.maxTraces ?? 50;
+  const dash = config?.ascii ? '--' : '—';
   // `pending` is ephemeral, work-in-progress state for the CURRENT synchronous
   // action-dispatch cycle only (built up across the event handlers reacting to
   // one ability resolution, then always flushed into the persisted traces and
@@ -97,9 +105,9 @@ export function createAbilityReview(config?: AbilityReviewConfig): EngineModule 
   function summarize(t: Partial<AbilityTrace>): string {
     switch (t.outcome) {
       case 'success':
-        return `${t.actorName} used ${t.abilityName}${t.targetNames?.length ? ` on ${t.targetNames.join(', ')}` : ''} — ${t.effects?.length ?? 0} effects applied`;
+        return `${t.actorName} used ${t.abilityName}${t.targetNames?.length ? ` on ${t.targetNames.join(', ')}` : ''} ${dash} ${t.effects?.length ?? 0} effects applied`;
       case 'partial':
-        return `${t.actorName} used ${t.abilityName}${t.targetNames?.length ? ` on ${t.targetNames.join(', ')}` : ''} — partial (check failed)`;
+        return `${t.actorName} used ${t.abilityName}${t.targetNames?.length ? ` on ${t.targetNames.join(', ')}` : ''} ${dash} partial (check failed)`;
       case 'aborted':
         return `${t.actorName} tried ${t.abilityName} but check failed (aborted)`;
       case 'rejected':
@@ -150,13 +158,16 @@ export function createAbilityReview(config?: AbilityReviewConfig): EngineModule 
       ctx.events.on('ability.check.failed', (event, world) => {
         if (event.payload.aborted) {
           const checks = ((event.payload.checks as AbilityCheckResult[]) ?? []);
+          const actorName = (event.payload.actorName as string | undefined)
+            ?? (event.actorId ? world.entities[event.actorId]?.name : undefined)
+            ?? event.actorId;
           pending = {
             traceId: genId(world, 'trace'),
             tick: event.tick,
             abilityId: event.payload.abilityId as string,
             abilityName: event.payload.abilityName as string,
             actorId: event.actorId,
-            actorName: event.actorId,
+            actorName,
             targetIds: (event.payload.targetIds as string[]) ?? [],
             targetNames: [],
             costs: [],
@@ -178,13 +189,16 @@ export function createAbilityReview(config?: AbilityReviewConfig): EngineModule 
 
       // 3. ability.rejected
       ctx.events.on('ability.rejected', (event, world) => {
+        const actorName = (event.payload.actorName as string | undefined)
+          ?? (event.actorId ? world.entities[event.actorId]?.name : undefined)
+          ?? event.actorId;
         pending = {
           traceId: genId(world, 'trace'),
           tick: event.tick,
           abilityId: event.payload.abilityId as string ?? 'unknown',
           abilityName: event.payload.abilityName as string ?? 'unknown',
           actorId: event.actorId,
-          actorName: event.actorId,
+          actorName,
           targetIds: [],
           targetNames: [],
           costs: [],
@@ -340,7 +354,7 @@ export function createAbilityReview(config?: AbilityReviewConfig): EngineModule 
     }
 
     const trace = pending as AbilityTrace;
-    const state = getReviewState(world);
+    const state = getReviewState(world, true);
     state.traces.push(trace);
     if (state.traces.length > maxTraces) state.traces.shift();
     pending = null;
@@ -373,16 +387,17 @@ export function getAbilityTraces(world: WorldState): readonly AbilityTrace[] {
 function traceCategory(trace: AbilityTrace): string {
   const types = new Set(trace.effects.map((e) => e.type));
   if (types.has('damage') || types.has('damage-applied')) return 'offensive';
-  if (types.has('heal') || types.has('heal-applied') || types.has('stat-removed')) return 'defensive';
+  if (types.has('heal') || types.has('heal-applied') || types.has('status-removed')) return 'defensive';
   if (types.has('status') || types.has('status-immune') || types.has('status-resisted')) return 'control';
   return 'utility';
 }
 
-export function formatAbilityTrace(trace: AbilityTrace): string {
+export function formatAbilityTrace(trace: AbilityTrace, opts?: { ascii?: boolean }): string {
+  const arrow = opts?.ascii ? '->' : '\u2192';
   const lines: string[] = [];
   const cat = traceCategory(trace);
   lines.push(`--- Ability Trace [tick ${trace.tick}] [${cat}] ---`);
-  lines.push(`${trace.actorName} → ${trace.abilityName} (${trace.abilityId})`);
+  lines.push(`${trace.actorName} ${arrow} ${trace.abilityName} (${trace.abilityId})`);
   lines.push(`Outcome: ${trace.outcome}`);
 
   if (trace.targetNames.length > 0) {
@@ -392,7 +407,7 @@ export function formatAbilityTrace(trace: AbilityTrace): string {
   if (trace.costs.length > 0) {
     lines.push('Costs:');
     for (const cost of trace.costs) {
-      lines.push(`  ${cost.resourceId}: -${cost.amount} (${cost.before} → ${cost.after})`);
+      lines.push(`  ${cost.resourceId}: -${cost.amount} (${cost.before} ${arrow} ${cost.after})`);
     }
   }
 
@@ -400,7 +415,7 @@ export function formatAbilityTrace(trace: AbilityTrace): string {
     lines.push('Checks:');
     for (const check of trace.checks) {
       const status = check.passed ? 'PASS' : 'FAIL';
-      lines.push(`  ${check.stat} vs ${check.difficulty}: roll ${check.roll} → ${status}${check.onFail ? ` (onFail: ${check.onFail})` : ''}`);
+      lines.push(`  ${check.stat} vs ${check.difficulty}: roll ${check.roll} ${arrow} ${status}${check.onFail ? ` (onFail: ${check.onFail})` : ''}`);
     }
   }
 
@@ -412,6 +427,7 @@ export function formatAbilityTrace(trace: AbilityTrace): string {
     }
   }
 
-  lines.push(`Summary: ${trace.summary}`);
+  const summary = opts?.ascii ? trace.summary.replace(/\u2014/g, '--') : trace.summary;
+  lines.push(`Summary: ${summary}`);
   return lines.join('\n');
 }

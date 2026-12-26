@@ -122,8 +122,8 @@ export function buildMacroResult(progress: MacroProgress): MacroResult {
 
 // --- Macro: scaffold-and-critique ---
 
-import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { mkdir } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
 import { createRoom } from './commands/create-room.js';
 import { createFaction } from './commands/create-faction.js';
 import { createDistrict } from './commands/create-district.js';
@@ -131,6 +131,7 @@ import { createLocationPack } from './commands/create-location-pack.js';
 import { createEncounterPack } from './commands/create-encounter-pack.js';
 import { critiqueContent } from './commands/critique-content.js';
 import { suggestNext } from './commands/suggest-next.js';
+import { withinRootReal, writeFileNoFollow } from './apply-preview.js';
 import { assembleContentPack, defaultPackWritePath, formatEmitPackReport, packJson } from './commands/emit-pack.js';
 
 export type ScaffoldKind = 'room' | 'faction' | 'district' | 'location-pack' | 'encounter-pack';
@@ -202,8 +203,20 @@ export async function scaffoldAndCritique(
   // sandbox-confines the path; this macro still never writes without an
   // explicit caller-supplied target.
   if (input.scaffoldWritePath) {
-    await mkdir(dirname(input.scaffoldWritePath), { recursive: true });
-    await writeFile(input.scaffoldWritePath, yaml, 'utf-8');
+    const sandboxRoot = input.projectRoot ?? process.cwd();
+    const resolvedWritePath = resolve(sandboxRoot, input.scaffoldWritePath);
+    if (!(await withinRootReal(resolvedWritePath, sandboxRoot))) {
+      failStep(progress, `Error: scaffoldWritePath escapes project root (${input.scaffoldWritePath})`, onProgress);
+      return buildMacroResult(progress);
+    }
+    await mkdir(dirname(resolvedWritePath), { recursive: true });
+    try {
+      await writeFileNoFollow(resolvedWritePath, yaml, sandboxRoot, 'scaffoldWritePath');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      failStep(progress, msg, onProgress);
+      return buildMacroResult(progress);
+    }
   }
 
   // Step 2: Critique
@@ -262,9 +275,22 @@ export async function scaffoldAndCritique(
       );
     } else if (assembled.load.ok) {
       const writePath = defaultPackWritePath(input.projectRoot);
-      await mkdir(dirname(writePath), { recursive: true });
-      await writeFile(writePath, packJson(assembled.pack), 'utf-8');
-      advanceStep(progress, formatEmitPackReport(assembled), onProgress);
+      if (!(await withinRootReal(writePath, input.projectRoot))) {
+        skipStep(
+          progress,
+          `emit-pack: refused write path escaping project root (${writePath})`,
+          onProgress,
+        );
+      } else {
+        await mkdir(dirname(writePath), { recursive: true });
+        try {
+          await writeFileNoFollow(writePath, packJson(assembled.pack), input.projectRoot, 'emit-pack');
+          advanceStep(progress, formatEmitPackReport(assembled), onProgress);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          skipStep(progress, `emit-pack: ${msg}`, onProgress);
+        }
+      }
     } else {
       // Mirror the CLI's own fail-closed guard (cli.ts emit-pack handler):
       // skip the write and surface the errors instead of persisting an

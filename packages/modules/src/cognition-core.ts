@@ -11,8 +11,10 @@ import type {
 } from '@ai-rpg-engine/core';
 import { genId } from '@ai-rpg-engine/core';
 import { hasStatus, applyStatus } from './status-core.js';
-import { COMBAT_STATES } from './combat-core.js';
+import { COMBAT_STATES } from './state-keys.js';
 import { affiliationOf } from './targeting.js';
+import { checkZoneEntry, getTraversableExits } from './movement-gate.js';
+import { WorldBindingRegistry } from './world-binding.js';
 
 // --- Knowledge Model ---
 
@@ -117,6 +119,8 @@ const DEFAULT_DECAY: BeliefDecayConfig = {
   instabilityFactor: 0.5,
 };
 
+const decayConfigByWorld = new WorldBindingRegistry<BeliefDecayConfig>();
+
 export function createCognitionCore(configOrProfiles?: CognitionCoreConfig | IntentProfile[]): EngineModule {
   // Support both old (profiles array) and new (config object) signatures
   const config: CognitionCoreConfig = Array.isArray(configOrProfiles)
@@ -137,14 +141,19 @@ export function createCognitionCore(configOrProfiles?: CognitionCoreConfig | Int
 
   const decayConfig: BeliefDecayConfig = { ...DEFAULT_DECAY, ...config.decay };
   const moraleFleeThresholds = config.moraleFleeThresholds ?? {};
+  const unbinders: Array<() => void> = [];
 
   return {
     id: 'cognition-core',
     version: '0.2.0',
 
     register(ctx) {
-      ctx.persistence.registerNamespace('cognition-core', {
-        entityCognition: {} as Record<string, CognitionState>,
+      unbinders.push(decayConfigByWorld.bind(ctx, decayConfig));
+      ctx.persistence.registerNamespace('cognition-core', (world: WorldState) => {
+        decayConfigByWorld.setWorld(world, decayConfig);
+        return {
+          entityCognition: {} as Record<string, CognitionState>,
+        };
       });
       ctx.formulas.register(COGNITION_PROFILES_FORMULA, () => registeredProfiles);
 
@@ -229,10 +238,14 @@ export function createCognitionCore(configOrProfiles?: CognitionCoreConfig | Int
       });
 
       ctx.events.on('combat.entity.defeated', (event, world) => {
-        // If perception-filter is loaded, it handles who sees/hears the defeat
-        if (world.modules['perception-filter']) return;
-        const cogState = getModuleState(world);
-        broadcastBelief(world, cogState, event.payload.entityId as string, 'alive', false, event.tick);
+        // F-76f131bd: when perception-filter is loaded, it gates belief/memory
+        // propagation for who sees/hears the defeat, while defeat-morale shifts
+        // (affiliation check, killer boost, will mitigation, per-tick cap,
+        // FLEEING, combat.morale.flee, combat.morale.rout) still run here.
+        if (!world.modules['perception-filter']) {
+          const cogState = getModuleState(world);
+          broadcastBelief(world, cogState, event.payload.entityId as string, 'alive', false, event.tick);
+        }
 
         // Morale shifts for entities in same zone
         const defeatedId = event.payload.entityId as string;
@@ -392,6 +405,15 @@ export function createCognitionCore(configOrProfiles?: CognitionCoreConfig | Int
         processBeliefDecay(world, decayConfig);
         return [];
       });
+    },
+
+    init(ctx) {
+      const world = ctx.getWorld?.();
+      if (world) decayConfigByWorld.setWorld(world, decayConfig);
+    },
+
+    teardown() {
+      for (const unbind of unbinders.splice(0)) unbind();
     },
   };
 }
@@ -558,8 +580,8 @@ export function checkPerception(
   const totalModifier = modifiers.reduce((sum, m) => sum + m.value, 0);
   const threshold = baseDifficulty - totalModifier;
 
-  // Deterministic roll based on tick + IDs
-  const roll = deterministicRoll(world.meta.tick, observer.id, target.id);
+  // Deterministic roll based on tick + IDs + world seed (F-72031a20; seed 0 = back-compatible)
+  const roll = deterministicRoll(world.meta.tick, observer.id, target.id, world.meta.seed);
   const perceptionScore = statValue * 7 + roll;
 
   return {
@@ -983,10 +1005,20 @@ export const passiveProfile: IntentProfile = {
   },
 };
 
+function canFollowerEnterZone(
+  world: WorldState,
+  fromZoneId: string,
+  zoneId: string,
+  entity: EntityState,
+): boolean {
+  return checkZoneEntry(world, fromZoneId, zoneId, entity, { enforceHazards: true }).allowed;
+}
+
 function findNextStepTowardZone(
   world: WorldState,
   fromZoneId: string,
   toZoneId: string,
+  entity?: EntityState,
 ): string | undefined {
   const start = world.zones[fromZoneId];
   if (!start || !world.zones[toZoneId]) return undefined;
@@ -996,6 +1028,7 @@ function findNextStepTowardZone(
 
   for (const neighbor of start.neighbors) {
     if (!world.zones[neighbor] || visited.has(neighbor)) continue;
+    if (entity && !canFollowerEnterZone(world, fromZoneId, neighbor, entity)) continue;
     if (neighbor === toZoneId) return neighbor;
     visited.add(neighbor);
     queue.push({ zoneId: neighbor, firstStep: neighbor });
@@ -1006,6 +1039,7 @@ function findNextStepTowardZone(
     const zone = world.zones[current.zoneId];
     for (const neighbor of zone.neighbors) {
       if (!world.zones[neighbor] || visited.has(neighbor)) continue;
+      if (entity && !canFollowerEnterZone(world, current.zoneId, neighbor, entity)) continue;
       if (neighbor === toZoneId) return current.firstStep;
       visited.add(neighbor);
       queue.push({ zoneId: neighbor, firstStep: current.firstStep });
@@ -1031,7 +1065,7 @@ export const followerProfile: IntentProfile = {
     // Fleeing entities can only disengage — suppress all other intents
     if (hasStatus(entity, COMBAT_STATES.FLEEING)) {
       const zoneState = world.zones[zone ?? ''];
-      if (zoneState?.neighbors.length) {
+      if (getTraversableExits(world, zoneState, entity, { enforceHazards: true }).length > 0) {
         options.push({
           verb: 'disengage',
           priority: 100,
@@ -1044,7 +1078,7 @@ export const followerProfile: IntentProfile = {
     const player = world.entities[world.playerId];
     const playerZone = player?.zoneId ?? world.locationId;
     if (player && entity.id !== world.playerId && zone && playerZone && zone !== playerZone) {
-      const nextZone = findNextStepTowardZone(world, zone, playerZone);
+      const nextZone = findNextStepTowardZone(world, zone, playerZone, entity);
       if (nextZone) {
         options.push({
           verb: 'move',
@@ -1257,8 +1291,8 @@ function broadcastBelief(
   }
 }
 
-function deterministicRoll(tick: number, id1: string, id2: string): number {
-  let hash = tick * 2654435761;
+function deterministicRoll(tick: number, id1: string, id2: string, seed = 0): number {
+  let hash = seed === 0 ? tick * 2654435761 : (tick * 2654435761 + seed * 40503) | 0;
   for (const char of id1 + id2 + 'perception') {
     hash = ((hash << 5) - hash + char.charCodeAt(0)) | 0;
   }
@@ -1308,7 +1342,8 @@ export function reinforceBelief(
 }
 
 /** Process belief decay for all entities */
-export function processBeliefDecay(world: WorldState, decayConfig: BeliefDecayConfig): void {
+export function processBeliefDecay(world: WorldState, decayConfig?: BeliefDecayConfig): void {
+  const effectiveConfig = decayConfig ?? decayConfigByWorld.get(world) ?? DEFAULT_DECAY;
   const cogStates = getModuleState(world);
   const tick = world.meta.tick;
 
@@ -1336,11 +1371,11 @@ export function processBeliefDecay(world: WorldState, decayConfig: BeliefDecayCo
       if (elapsed <= 0) continue;
 
       // Decay formula: confidence -= baseRate * elapsed * (1 + instability * instabilityFactor)
-      const decayAmount = decayConfig.baseRate * elapsed
-        * (1 + instability * decayConfig.instabilityFactor);
+      const decayAmount = effectiveConfig.baseRate * elapsed
+        * (1 + instability * effectiveConfig.instabilityFactor);
       belief.confidence = Math.max(0, belief.confidence - decayAmount);
 
-      if (belief.confidence < decayConfig.pruneThreshold) {
+      if (belief.confidence < effectiveConfig.pruneThreshold) {
         toRemove.push(i);
       }
     }

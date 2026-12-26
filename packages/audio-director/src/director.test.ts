@@ -143,14 +143,18 @@ describe('AudioDirector', () => {
 
   it('should schedule music commands', () => {
     const director = new AudioDirector();
+    director.schedule(makePlan({
+      musicCue: { action: 'play', trackId: 'theme_main', fadeMs: 300 },
+    }), 0);
     const plan = makePlan({
       musicCue: { action: 'intensify', fadeMs: 500 },
     });
 
-    const commands = director.schedule(plan, 0);
+    const commands = director.schedule(plan, 1000);
     const musicCmd = commands.find((c) => c.domain === 'music');
     expect(musicCmd).toBeDefined();
     expect(musicCmd!.action).toBe('intensify');
+    expect(musicCmd!.resourceId).toBe('theme_main');
   });
 
   // PM-01: schedule/isOnCooldown must be deterministic — time is an explicit input.
@@ -646,6 +650,682 @@ describe('AudioDirector', () => {
       const reSorted = [...scheduled].sort(compareAudioCommands);
 
       expect(reSorted).toEqual(scheduled);
+    });
+  });
+
+  describe('music stop without trackId, batch cooldown dedup, clock safety, and speaker timing (F-a9978e13, F-c7d7f1ac, F-0a1719f3)', () => {
+    it('musicCue stop with omitted trackId clears activeMusicId and activeLayers without bogus crossfade stop on next play (F-a9978e13)', () => {
+      const director = new AudioDirector();
+      director.schedule(makePlan({ musicCue: { action: 'play', trackId: 'theme_a', fadeMs: 500 } }), 0);
+      expect(director.getActiveMusic()).toBe('theme_a');
+
+      director.schedule(makePlan({ musicCue: { action: 'stop', fadeMs: 300 } }), 1000);
+      expect(director.getActiveMusic()).toBeNull();
+      expect(director.getActiveLayers().has('theme_a')).toBe(false);
+
+      const next = director.schedule(makePlan({ musicCue: { action: 'play', trackId: 'theme_b', fadeMs: 400 } }), 2000);
+      expect(next.filter((c) => c.domain === 'music' && c.action === 'stop')).toHaveLength(0);
+      expect(director.getActiveMusic()).toBe('theme_b');
+    });
+
+    it('warns and skips musicCue play/crossfade with omitted trackId instead of setting activeMusicId to empty string (F-a9978e13)', () => {
+      const warnings: { field: string; message: string }[] = [];
+      const director = new AudioDirector({ onWarn: (w) => warnings.push(w) });
+      const cmds = director.schedule(makePlan({ musicCue: { action: 'play', fadeMs: 200 } }), 0);
+      expect(cmds.filter((c) => c.domain === 'music')).toHaveLength(0);
+      expect(director.getActiveMusic()).toBeNull();
+      expect(warnings.some((w) => w.field === 'musicCue.trackId')).toBe(true);
+    });
+
+    it('deduplicates duplicate SFX cues within a single NarrationPlan batch and guards NaN/regressing clock (F-c7d7f1ac)', () => {
+      const director = new AudioDirector({ defaultCooldownMs: 2000 });
+      const plan = makePlan({
+        sfx: [
+          { effectId: 'hit', timing: 'immediate', intensity: 0.5 },
+          { effectId: 'hit', timing: 'with-text', intensity: 0.7 },
+        ],
+      });
+      const cmds = director.schedule(plan, 1000);
+      expect(cmds.filter((c) => c.domain === 'sfx' && c.action === 'play')).toHaveLength(1);
+
+      // NaN must not bypass cooldown; clock regression must not permanently lock.
+      expect(director.isOnCooldown('hit', Number.NaN)).toBe(true);
+      expect(director.isOnCooldown('hit', 1500)).toBe(true);
+      expect(director.isOnCooldown('hit', 500)).toBe(false);
+    });
+
+    it('uses speaker.text/speed for after-text timing and trims whitespace in speech duration (F-c7d7f1ac)', () => {
+      const director = new AudioDirector();
+      const plan = makePlan({
+        sceneText: '   short   ',
+        speaker: {
+          entityId: 'npc',
+          voiceId: 'v1',
+          emotion: 'calm',
+          speed: 0.5,
+          text: '  one two three four five six seven eight nine ten  ',
+        },
+        sfx: [{ effectId: 'chime', timing: 'after-text', intensity: 0.5 }],
+      });
+      const cmds = director.schedule(plan, 0);
+      const chime = cmds.find((c) => c.domain === 'sfx');
+      // 10 words at 75 wpm (150 * 0.5) = 8000ms + 100ms = 8100ms
+      expect(chime?.timing).toBe(8100);
+    });
+
+    it('throws structured root error on array plan and does not crash on null sfx element (F-0a1719f3)', () => {
+      const director = new AudioDirector();
+      expect(() => director.schedule([] as unknown as NarrationPlan, 0)).toThrow(/NarrationPlan/);
+      expect(() =>
+        director.schedule(makePlan({ sfx: [null as unknown as NarrationPlan['sfx'][number]] }), 0),
+      ).not.toThrow();
+    });
+
+    it('keys cooldownMs overrides by logical effectId for hash-resolved SFX and blocks NaN on unseen resources (F-5651113e)', () => {
+      const sfxHash = 'e'.repeat(64);
+      const stingHash = 'f'.repeat(64);
+      const director = new AudioDirector({
+        defaultCooldownMs: 2000,
+        cooldownMs: { hit_file: 500, sting_file: 750 },
+        variantRoll: 0,
+        soundRegistry: {
+          get(id: string): ReturnType<SoundLookup['get']> {
+            if (id === 'hit_file') {
+              return { source: 'file', variants: ['hit.wav'], hashes: { 'hit.wav': sfxHash } };
+            }
+            if (id === 'sting_file') {
+              return { source: 'file', variants: ['sting.wav'], hashes: { 'sting.wav': stingHash } };
+            }
+            return undefined;
+          },
+          pickVariant(id) {
+            if (id === 'hit_file') return 'hit.wav';
+            if (id === 'sting_file') return 'sting.wav';
+            return undefined;
+          },
+        },
+      });
+
+      const plan = makePlan({
+        sfx: [{ effectId: 'hit_file', timing: 'immediate', intensity: 0.8 }],
+      });
+
+      // NaN on an unseen resource must be blocked (never play unthrottled)
+      expect(director.isOnCooldown('never_seen', Number.NaN)).toBe(true);
+      expect(director.schedule(plan, Number.NaN).filter((c) => c.domain === 'sfx' && c.action === 'play')).toHaveLength(0);
+
+      // Finite clock: plays once with resolved hash, cooldown stored under logical effectId
+      const first = director.schedule(plan, 0);
+      expect(first.find((c) => c.domain === 'sfx' && c.action === 'play')?.resourceId).toBe(sfxHash);
+      expect(director.isOnCooldown('hit_file', 499)).toBe(true);
+      expect(director.isOnCooldown('hit_file', 500)).toBe(false);
+      // Re-plays after the 500ms override, NOT blocked until 2000ms default
+      const afterOverride = director.schedule(plan, 500);
+      expect(afterOverride.filter((c) => c.domain === 'sfx' && c.action === 'play')).toHaveLength(1);
+
+      // scheduleSting shares the same logical keying
+      expect(director.scheduleSting('sting_file', { now: 0 })?.resourceId).toBe(stingHash);
+      expect(director.isOnCooldown('sting_file', 749)).toBe(true);
+      expect(director.isOnCooldown('sting_file', 750)).toBe(false);
+    });
+  });
+
+  describe('stopping hash/variant-resolved music and ambient cues by logical id (F-b82f6f77)', () => {
+    it('resolves explicit stop cues through soundRegistry so hash-keyed music and ambient state clear cleanly', () => {
+      const musicHash = '1'.repeat(64);
+      const ambientHash = '2'.repeat(64);
+      const director = new AudioDirector({
+        variantRoll: 0,
+        soundRegistry: {
+          get(id: string): ReturnType<SoundLookup['get']> {
+            if (id === 'theme_file') {
+              return { source: 'file', variants: ['theme.ogg'], hashes: { 'theme.ogg': musicHash } };
+            }
+            if (id === 'rain_file') {
+              return { source: 'file', variants: ['rain.ogg'], hashes: { 'rain.ogg': ambientHash } };
+            }
+            if (id === 'wind_variant') {
+              return { source: 'file', variants: ['wind_01.ogg'] };
+            }
+            return undefined;
+          },
+          pickVariant(id) {
+            if (id === 'theme_file') return 'theme.ogg';
+            if (id === 'rain_file') return 'rain.ogg';
+            if (id === 'wind_variant') return 'wind_01.ogg';
+            return undefined;
+          },
+        },
+      });
+
+      // Start music + hash-keyed ambient + variant-only ambient
+      director.schedule(makePlan({
+        musicCue: { action: 'play', trackId: 'theme_file', fadeMs: 300 },
+        ambientLayers: [
+          { layerId: 'rain_file', action: 'start', volume: 0.4, fadeMs: 200 },
+          { layerId: 'wind_variant', action: 'start', volume: 0.2, fadeMs: 200 },
+        ],
+      }), 0);
+      expect(director.getActiveMusic()).toBe(musicHash);
+      expect(director.getActiveLayers().has(musicHash)).toBe(true);
+      expect(director.getActiveLayers().has(ambientHash)).toBe(true);
+      expect(director.getActiveLayers().has('wind_01.ogg')).toBe(true);
+
+      // Stop all three using their logical ids
+      const stopCmds = director.schedule(makePlan({
+        musicCue: { action: 'stop', trackId: 'theme_file', fadeMs: 250 },
+        ambientLayers: [
+          { layerId: 'rain_file', action: 'stop', volume: 0, fadeMs: 150 },
+          { layerId: 'wind_variant', action: 'stop', volume: 0, fadeMs: 150 },
+        ],
+      }), 1000);
+
+      const musicStop = stopCmds.find((c) => c.domain === 'music' && c.action === 'stop');
+      const rainStop = stopCmds.find((c) => c.domain === 'ambient' && c.resourceId === ambientHash);
+      const windStop = stopCmds.find((c) => c.domain === 'ambient' && c.resourceId === 'wind_01.ogg');
+      expect(musicStop?.resourceId).toBe(musicHash);
+      expect(musicStop?.params.effectId).toBe('theme_file');
+      expect(rainStop?.params.effectId).toBe('rain_file');
+      expect(windStop?.params.effectId).toBe('wind_variant');
+
+      expect(director.getActiveMusic()).toBeNull();
+      expect(director.getActiveLayers().size).toBe(0);
+
+      // Next music play must not emit a bogus crossfade stop for the already-stopped track
+      const next = director.schedule(makePlan({
+        musicCue: { action: 'play', trackId: 'theme_plain', fadeMs: 100 },
+      }), 2000);
+      expect(next.filter((c) => c.domain === 'music' && c.action === 'stop')).toHaveLength(0);
+      expect(director.getActiveMusic()).toBe('theme_plain');
+    });
+
+    it('also clears hash-keyed state when stop passes the already-resolved hash directly', () => {
+      const musicHash = '3'.repeat(64);
+      const ambientHash = '4'.repeat(64);
+      const director = new AudioDirector({
+        variantRoll: 0,
+        soundRegistry: {
+          get(id: string): ReturnType<SoundLookup['get']> {
+            if (id === 'theme_file') {
+              return { source: 'file', variants: ['theme.ogg'], hashes: { 'theme.ogg': musicHash } };
+            }
+            if (id === 'rain_file') {
+              return { source: 'file', variants: ['rain.ogg'], hashes: { 'rain.ogg': ambientHash } };
+            }
+            return undefined;
+          },
+          pickVariant(id) {
+            if (id === 'theme_file') return 'theme.ogg';
+            if (id === 'rain_file') return 'rain.ogg';
+            return undefined;
+          },
+        },
+      });
+
+      director.schedule(makePlan({
+        musicCue: { action: 'play', trackId: 'theme_file', fadeMs: 100 },
+        ambientLayers: [{ layerId: 'rain_file', action: 'start', volume: 0.4, fadeMs: 100 }],
+      }), 0);
+      director.schedule(makePlan({
+        musicCue: { action: 'stop', trackId: musicHash, fadeMs: 100 },
+        ambientLayers: [{ layerId: ambientHash, action: 'stop', volume: 0, fadeMs: 100 }],
+      }), 500);
+
+      expect(director.getActiveMusic()).toBeNull();
+      expect(director.getActiveLayers().size).toBe(0);
+    });
+  });
+
+  describe('Wave 9 Stage C fixes (F-3cabf273, F-9dc26e9d, F-da18a721, F-fc98fab3)', () => {
+    it('isolates sting cooldowns from musicCue play and skips empty/whitespace sting ids (F-3cabf273)', () => {
+      const warnings: { field: string; message: string }[] = [];
+      const director = new AudioDirector({
+        defaultCooldownMs: 5000,
+        onWarn: (w) => warnings.push(w),
+      });
+
+      // Empty/whitespace sting id warns, returns undefined, and does not pollute cooldowns
+      expect(director.scheduleSting('', { now: 0 })).toBeUndefined();
+      expect(director.scheduleSting('   ', { now: 0 })).toBeUndefined();
+      expect(director.isOnCooldown('', 0)).toBe(false);
+      expect(warnings.filter((w) => w.field === 'sting.resourceId')).toHaveLength(2);
+
+      // Scheduling a sting whose id matches a music track must NOT suppress musicCue play
+      const sting = director.scheduleSting('shared_theme', { now: 0 });
+      expect(sting?.action).toBe('sting');
+      expect(director.isOnCooldown('shared_theme', 100)).toBe(true);
+
+      const cmds = director.schedule(
+        makePlan({ musicCue: { action: 'play', trackId: 'shared_theme', fadeMs: 300 } }),
+        100,
+      );
+      const musicPlay = cmds.find((c) => c.domain === 'music' && c.action === 'play');
+      expect(musicPlay?.resourceId).toBe('shared_theme');
+      expect(director.getActiveMusic()).toBe('shared_theme');
+    });
+
+    it('normalizes non-finite/negative cooldown configs and resolves intensify/soften via soundRegistry (F-9dc26e9d)', () => {
+      const themeHash = '9'.repeat(64);
+      const director = new AudioDirector({
+        defaultCooldownMs: Number.NaN,
+        cooldownMs: {
+          bad_nan: Number.NaN,
+          bad_inf: Number.POSITIVE_INFINITY,
+          bad_neg: -500,
+          good_short: 400,
+        },
+        soundRegistry: {
+          get(id) {
+            if (id === 'boss_theme') {
+              return { source: 'file', variants: ['boss.ogg'], hashes: { 'boss.ogg': themeHash } };
+            }
+            return undefined;
+          },
+          pickVariant(id) {
+            return id === 'boss_theme' ? 'boss.ogg' : undefined;
+          },
+        },
+      });
+
+      // NaN/Infinity/negative entries fall back to 2000ms default instead of disabling or locking forever
+      director.schedule(
+        makePlan({
+          sfx: [
+            { effectId: 'bad_nan', timing: 'immediate', intensity: 0.5 },
+            { effectId: 'bad_inf', timing: 'immediate', intensity: 0.5 },
+            { effectId: 'bad_neg', timing: 'immediate', intensity: 0.5 },
+            { effectId: 'good_short', timing: 'immediate', intensity: 0.5 },
+          ],
+        }),
+        0,
+      );
+      expect(director.isOnCooldown('bad_nan', 1999)).toBe(true);
+      expect(director.isOnCooldown('bad_nan', 2000)).toBe(false);
+      expect(director.isOnCooldown('bad_inf', 2000)).toBe(false);
+      expect(director.isOnCooldown('bad_neg', 1999)).toBe(true);
+      expect(director.isOnCooldown('bad_neg', 2000)).toBe(false);
+      expect(director.isOnCooldown('good_short', 399)).toBe(true);
+      expect(director.isOnCooldown('good_short', 400)).toBe(false);
+
+      // Music intensify and soften resolve through soundRegistry
+      const intensify = director.schedule(
+        makePlan({ musicCue: { action: 'intensify', trackId: 'boss_theme', fadeMs: 250 } }),
+        3000,
+      );
+      const soften = director.schedule(
+        makePlan({ musicCue: { action: 'soften', trackId: 'boss_theme', fadeMs: 250 } }),
+        4000,
+      );
+      expect(intensify.find((c) => c.domain === 'music' && c.action === 'intensify')?.resourceId).toBe(themeHash);
+      expect(soften.find((c) => c.domain === 'music' && c.action === 'soften')?.resourceId).toBe(themeHash);
+    });
+
+    it('reset() clears cooldowns, stingCooldowns, activeLayers, activeMusicId, and warnings (F-da18a721)', () => {
+      const director = new AudioDirector();
+      director.schedule(
+        makePlan({
+          sfx: [{ effectId: 'hit', timing: 'immediate', intensity: 0.5 }],
+          ambientLayers: [{ layerId: 'rain', action: 'start', volume: 0.3, fadeMs: 500 }],
+          musicCue: { action: 'play', trackId: 'theme_old', fadeMs: 500 },
+        }),
+        0,
+      );
+      director.scheduleSting('victory_sting', { now: 0 });
+      expect(director.isOnCooldown('hit', 100)).toBe(true);
+      expect(director.isOnCooldown('victory_sting', 100)).toBe(true);
+      expect(director.getActiveMusic()).toBe('theme_old');
+      expect(director.getActiveLayers().size).toBe(2);
+
+      director.reset();
+
+      expect(director.isOnCooldown('hit', 100)).toBe(false);
+      expect(director.isOnCooldown('victory_sting', 100)).toBe(false);
+      expect(director.getActiveMusic()).toBeNull();
+      expect(director.getActiveLayers().size).toBe(0);
+
+      // Playing a new theme after reset emits no spurious crossfade stop for theme_old
+      const next = director.schedule(
+        makePlan({ musicCue: { action: 'play', trackId: 'theme_new', fadeMs: 400 } }),
+        100,
+      );
+      expect(next.filter((c) => c.domain === 'music' && c.action === 'stop')).toHaveLength(0);
+    });
+
+    it('deduplicates ducking commands by target domain keeping deepest duckLevel, highest priority, and matching fadeMs (F-fc98fab3)', () => {
+      const director = new AudioDirector();
+      const cmds = director.schedule(
+        makePlan({
+          speaker: {
+            entityId: 'npc',
+            voiceId: 'v1',
+            emotion: 'calm',
+            speed: 1,
+            text: 'Watch out!',
+          },
+          sfx: [{ effectId: 'bang', timing: 'immediate', intensity: 0.9 }],
+        }),
+        0,
+      );
+      const ambientDucks = cmds.filter((c) => c.action === 'duck' && c.domain === 'ambient');
+      expect(ambientDucks).toHaveLength(1);
+      expect(ambientDucks[0].params).toEqual({ duckLevel: 0.3, fadeMs: 300 });
+      expect(ambientDucks[0].priority).toBe(DEFAULT_DOMAIN_PRIORITIES.voice);
+
+      // Even when a lower-priority rule requests a deeper duck, deepest duckLevel + its fadeMs + highest priority win
+      const custom = new AudioDirector({
+        duckingRules: [
+          { trigger: 'voice', target: 'ambient', duckLevel: 0.5, fadeMs: 300 },
+          { trigger: 'sfx', target: 'ambient', duckLevel: 0.2, fadeMs: 120 },
+        ],
+      });
+      const customCmds = custom.schedule(
+        makePlan({
+          speaker: {
+            entityId: 'npc',
+            voiceId: 'v1',
+            emotion: 'calm',
+            speed: 1,
+            text: 'Boom!',
+          },
+          sfx: [{ effectId: 'explosion', timing: 'immediate', intensity: 1.0 }],
+        }),
+        0,
+      );
+      const customAmbient = customCmds.filter((c) => c.action === 'duck' && c.domain === 'ambient');
+      expect(customAmbient).toHaveLength(1);
+      expect(customAmbient[0].params).toEqual({ duckLevel: 0.2, fadeMs: 120 });
+      expect(customAmbient[0].priority).toBe(DEFAULT_DOMAIN_PRIORITIES.voice);
+    });
+  });
+
+  describe('Wave 11 fixes (F-62169c17, F-946786ff, F-e382419b, F-d549d960)', () => {
+    it('rewrites omitted-trackId music stop to activeMusicId and drops stop when nothing is playing (F-62169c17)', () => {
+      const director = new AudioDirector();
+
+      // Stopping when nothing is playing must drop the empty-resource stop command
+      const idleStop = director.schedule(makePlan({ musicCue: { action: 'stop', fadeMs: 200 } }), 0);
+      expect(idleStop.filter((c) => c.domain === 'music')).toHaveLength(0);
+      expect(director.getActiveMusic()).toBeNull();
+
+      // Stopping while a track is playing must emit the stopped track's resourceId
+      director.schedule(makePlan({ musicCue: { action: 'play', trackId: 'theme_a', fadeMs: 500 } }), 100);
+      expect(director.getActiveMusic()).toBe('theme_a');
+
+      const stopCmds = director.schedule(makePlan({ musicCue: { action: 'stop', fadeMs: 300 } }), 1000);
+      const musicStops = stopCmds.filter((c) => c.domain === 'music' && c.action === 'stop');
+      expect(musicStops).toHaveLength(1);
+      expect(musicStops[0].resourceId).toBe('theme_a');
+      expect(musicStops[0].params.fadeMs).toBe(300);
+      expect(director.getActiveMusic()).toBeNull();
+    });
+
+    it('fails closed on non-finite opts.now in scheduleSting() while preserving omitted-now behavior (F-946786ff)', () => {
+      const warnings: { field: string; message: string }[] = [];
+      const director = new AudioDirector({ onWarn: (w) => warnings.push(w) });
+
+      for (const badNow of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+        expect(director.scheduleSting('victory_sting', { now: badNow })).toBeUndefined();
+      }
+      expect(warnings.filter((w) => w.field === 'sting.now')).toHaveLength(3);
+
+      // Omitted now still skips cooldown clock and plays
+      const ok = director.scheduleSting('victory_sting');
+      expect(ok?.action).toBe('sting');
+      expect(director.isOnCooldown('victory_sting', 0)).toBe(false);
+    });
+
+    it('clones duckingRules and domainPriorities in constructor so addDuckingRule/config mutations do not leak (F-e382419b)', () => {
+      const sharedDucking = [{ trigger: 'voice' as const, target: 'music' as const, duckLevel: 0.4, fadeMs: 200 }];
+      const sharedPriorities = { ...DEFAULT_DOMAIN_PRIORITIES };
+
+      const dirA = new AudioDirector({ duckingRules: sharedDucking, domainPriorities: sharedPriorities });
+      const dirB = new AudioDirector({ duckingRules: sharedDucking, domainPriorities: sharedPriorities });
+
+      dirA.addDuckingRule({ trigger: 'voice', target: 'ambient', duckLevel: 0.1, fadeMs: 100 });
+      expect(sharedDucking).toHaveLength(1);
+
+      // Mutating caller's objects after construction must not affect either director
+      sharedDucking[0].duckLevel = 0.99;
+      sharedPriorities.voice = 1;
+
+      const plan = makePlan({
+        speaker: { entityId: 'npc', voiceId: 'v1', emotion: 'calm', speed: 1, text: 'Hi.' },
+      });
+      const cmdsA = dirA.schedule(plan, 0);
+      const cmdsB = dirB.schedule(plan, 0);
+
+      expect(cmdsA.some((c) => c.action === 'duck' && c.domain === 'ambient')).toBe(true);
+      expect(cmdsB.some((c) => c.action === 'duck' && c.domain === 'ambient')).toBe(false);
+      expect(cmdsB.find((c) => c.action === 'duck' && c.domain === 'music')?.params.duckLevel).toBe(0.4);
+      expect(cmdsB.find((c) => c.domain === 'voice')?.priority).toBe(DEFAULT_DOMAIN_PRIORITIES.voice);
+    });
+
+    it('guards entry.hashes lookup with Object.hasOwn so inherited Object.prototype properties are never returned (F-d549d960)', () => {
+      const director = new AudioDirector({
+        variantRoll: 0,
+        soundRegistry: {
+          get(id) {
+            if (id === 'sneaky_sfx') {
+              return { source: 'file', variants: ['toString'], hashes: {} };
+            }
+            return undefined;
+          },
+          pickVariant(id) {
+            return id === 'sneaky_sfx' ? 'toString' : undefined;
+          },
+        },
+      });
+
+      const cmds = director.schedule(
+        makePlan({ sfx: [{ effectId: 'sneaky_sfx', timing: 'immediate', intensity: 0.5 }] }),
+        0,
+      );
+      const sfx = cmds.find((c) => c.domain === 'sfx' && c.action === 'play');
+      expect(typeof sfx?.resourceId).toBe('string');
+      expect(sfx?.resourceId).toBe('toString');
+      expect(sfx?.params.hash).toBeUndefined();
+    });
+
+    it('emits a single structured warning (field: "now") and keeps fail-closed SFX suppression on non-finite now (F-d78782c5)', () => {
+      const warnings: { field: string; message: string }[] = [];
+      const director = new AudioDirector({ onWarn: (w) => warnings.push(w) });
+      const plan = makePlan({
+        sfx: [
+          { effectId: 'hit_a', timing: 'immediate', intensity: 0.7 },
+          { effectId: 'hit_b', timing: 'with-text', intensity: 0.8 },
+        ],
+      });
+
+      for (const badNow of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+        const cmds = director.schedule(plan, badNow);
+        expect(cmds.filter((c) => c.domain === 'sfx' && c.action === 'play')).toHaveLength(0);
+        const last = director.getLastWarnings();
+        expect(last).toHaveLength(1);
+        expect(last[0].field).toBe('now');
+        expect(last[0].message).toMatch(/non-finite/i);
+      }
+      expect(warnings.filter((w) => w.field === 'now')).toHaveLength(3);
+    });
+
+    it('rewrites omitted/empty trackId on intensify/soften to activeMusicId, or warns and drops when idle (F-c0609f86)', () => {
+      const warnings: { field: string; message: string }[] = [];
+      const director = new AudioDirector({ onWarn: (w) => warnings.push(w) });
+
+      for (const action of ['intensify', 'soften'] as const) {
+        const idleCmds = director.schedule(makePlan({ musicCue: { action, fadeMs: 300 } }), 0);
+        expect(idleCmds.filter((c) => c.domain === 'music')).toHaveLength(0);
+        expect(director.getActiveMusic()).toBeNull();
+      }
+      expect(warnings.filter((w) => w.field === 'musicCue.trackId')).toHaveLength(2);
+
+      director.schedule(makePlan({ musicCue: { action: 'play', trackId: 'theme_boss', fadeMs: 400 } }), 100);
+      expect(director.getActiveMusic()).toBe('theme_boss');
+
+      const intensified = director.schedule(makePlan({ musicCue: { action: 'intensify', fadeMs: 250 } }), 200);
+      const intensifyCmd = intensified.find((c) => c.domain === 'music' && c.action === 'intensify');
+      expect(intensifyCmd?.resourceId).toBe('theme_boss');
+      expect(intensifyCmd?.params.fadeMs).toBe(250);
+      expect(director.getActiveMusic()).toBe('theme_boss');
+
+      const softened = director.schedule(makePlan({ musicCue: { action: 'soften', trackId: '', fadeMs: 200 } }), 300);
+      const softenCmd = softened.find((c) => c.domain === 'music' && c.action === 'soften');
+      expect(softenCmd?.resourceId).toBe('theme_boss');
+      expect(softenCmd?.params.fadeMs).toBe(200);
+      expect(director.getActiveMusic()).toBe('theme_boss');
+    });
+  });
+
+  describe('transient sting ducking (F-eff561e0)', () => {
+    it('appends a timing: 0 music duck command when scheduleStingInto receives valid duck options (default target music)', () => {
+      const director = new AudioDirector();
+      const plan = makePlan({
+        sceneText: 'You shatter the guardian shield with a heavy strike across the chamber.',
+        sfx: [{ effectId: 'combat_break', timing: 'after-text', intensity: 0.95 }],
+      });
+      const commands = director.schedule(plan, 0);
+      const sfxCmd = commands.find((c) => c.domain === 'sfx');
+      expect(sfxCmd!.timing).toBeGreaterThan(0);
+
+      director.scheduleStingInto(commands, 'music_break_sting', {
+        now: 0,
+        duck: { duckLevel: 0.35, fadeMs: 120 },
+      });
+
+      const sting = commands.find((c) => c.action === 'sting');
+      const duck = commands.find((c) => c.action === 'duck' && c.domain === 'music');
+      expect(sting).toBeDefined();
+      expect(sting!.params.duck).toEqual({ target: 'music', duckLevel: 0.35, fadeMs: 120 });
+      expect(duck).toEqual({
+        domain: 'music',
+        action: 'duck',
+        resourceId: '__all__',
+        priority: DEFAULT_DOMAIN_PRIORITIES.music,
+        timing: 0,
+        params: { duckLevel: 0.35, fadeMs: 120, reason: 'sting' },
+      });
+      expect(commands.indexOf(duck!)).toBeLessThan(commands.indexOf(sfxCmd!));
+      expect([...commands].sort(compareAudioCommands)).toEqual(commands);
+    });
+
+    it('supports targeting ambient domain and omits duck when sting is suppressed by cooldown', () => {
+      const director = new AudioDirector({ cooldownMs: { music_interrupt_sting: 500 } });
+      const commands1 = director.schedule(makePlan(), 0);
+      director.scheduleStingInto(commands1, 'music_interrupt_sting', {
+        now: 0,
+        duck: { target: 'ambient', duckLevel: 0.4, fadeMs: 100 },
+      });
+      expect(commands1.filter((c) => c.action === 'sting')).toHaveLength(1);
+      expect(commands1.filter((c) => c.action === 'duck' && c.domain === 'ambient')).toHaveLength(1);
+
+      // Suppressed by cooldown at t=200 -> neither sting nor duck appended.
+      const commands2 = director.schedule(makePlan(), 200);
+      director.scheduleStingInto(commands2, 'music_interrupt_sting', {
+        now: 200,
+        duck: { target: 'ambient', duckLevel: 0.4, fadeMs: 100 },
+      });
+      expect(commands2.filter((c) => c.action === 'sting')).toHaveLength(0);
+      expect(commands2.filter((c) => c.action === 'duck')).toHaveLength(0);
+    });
+
+    it('degrades safely with a ScheduleWarning on non-finite or out-of-range duckLevel/fadeMs without dropping the sting', () => {
+      const warnings: { field: string; message: string }[] = [];
+      const director = new AudioDirector({ onWarn: (w) => warnings.push(w) });
+
+      const cmds1 = director.schedule(makePlan(), 0);
+      director.scheduleStingInto(cmds1, 'music_break_sting', {
+        duck: { duckLevel: Number.NaN, fadeMs: 100 },
+      });
+      expect(cmds1.filter((c) => c.action === 'sting')).toHaveLength(1);
+      expect(cmds1.filter((c) => c.action === 'duck')).toHaveLength(0);
+      expect(warnings.some((w) => w.field === 'sting.duck.duckLevel')).toBe(true);
+
+      const cmds2 = director.schedule(makePlan(), 1000);
+      director.scheduleStingInto(cmds2, 'music_break_sting', {
+        duck: { duckLevel: 0.5, fadeMs: Number.POSITIVE_INFINITY },
+      });
+      expect(cmds2.filter((c) => c.action === 'sting')).toHaveLength(1);
+      expect(cmds2.filter((c) => c.action === 'duck')).toHaveLength(0);
+      expect(warnings.some((w) => w.field === 'sting.duck.fadeMs')).toBe(true);
+
+      const direct = director.scheduleSting('music_break_sting', {
+        duck: { target: 'bogus' as unknown as 'music', duckLevel: 0.5, fadeMs: 100 },
+      });
+      expect(direct).toBeDefined();
+      expect(direct!.params.duck).toBeUndefined();
+      expect(warnings.some((w) => w.field === 'sting.duck.target')).toBe(true);
+    });
+
+    it('coalesces timing: 0 duck commands on the same domain so a shallower sting never overwrites a deeper duck (F-a538a9b6)', () => {
+      const director = new AudioDirector();
+
+      // Case 1: voice->music (priority 100, duckLevel 0.4, fadeMs 300) + shallower sting (priority 50, duckLevel 0.8, fadeMs 120)
+      const shallowVoice = director.schedule(
+        makePlan({
+          speaker: { entityId: 'npc', voiceId: 'v1', emotion: 'calm', speed: 1, text: 'Listen.' },
+        }),
+        0,
+      );
+      director.scheduleStingInto(shallowVoice, 'music_soft_sting', {
+        duck: { duckLevel: 0.8, fadeMs: 120 },
+      });
+      const voiceMusicDucks = shallowVoice.filter((c) => c.action === 'duck' && c.domain === 'music');
+      expect(voiceMusicDucks).toHaveLength(1);
+      expect(voiceMusicDucks[0].priority).toBe(DEFAULT_DOMAIN_PRIORITIES.voice);
+      expect(voiceMusicDucks[0].params).toEqual({ duckLevel: 0.4, fadeMs: 300 });
+
+      // Case 2: voice->music (priority 100, duckLevel 0.4, fadeMs 300) + deeper sting (priority 50, duckLevel 0.35, fadeMs 120)
+      const deeperVoice = director.schedule(
+        makePlan({
+          speaker: { entityId: 'npc', voiceId: 'v1', emotion: 'calm', speed: 1, text: 'Break!' },
+        }),
+        0,
+      );
+      director.scheduleStingInto(deeperVoice, 'music_break_sting', {
+        duck: { duckLevel: 0.35, fadeMs: 120 },
+      });
+      const deeperDucks = deeperVoice.filter((c) => c.action === 'duck' && c.domain === 'music');
+      expect(deeperDucks).toHaveLength(1);
+      expect(deeperDucks[0].priority).toBe(DEFAULT_DOMAIN_PRIORITIES.voice);
+      expect(deeperDucks[0].params).toEqual({ duckLevel: 0.35, fadeMs: 120, reason: 'sting' });
+
+      // Case 3: sfx->ambient (priority 75, duckLevel 0.6, fadeMs 150) + shallower ambient sting (priority 50, duckLevel 0.85, fadeMs 90)
+      const sfxAmbient = director.schedule(
+        makePlan({ sfx: [{ effectId: 'boom', timing: 'immediate', intensity: 0.9 }] }),
+        0,
+      );
+      director.scheduleStingInto(sfxAmbient, 'ambient_sting', {
+        duck: { target: 'ambient', duckLevel: 0.85, fadeMs: 90 },
+      });
+      const ambientDucks = sfxAmbient.filter((c) => c.action === 'duck' && c.domain === 'ambient');
+      expect(ambientDucks).toHaveLength(1);
+      expect(ambientDucks[0].priority).toBe(DEFAULT_DOMAIN_PRIORITIES.sfx);
+      expect(ambientDucks[0].params).toEqual({ duckLevel: 0.6, fadeMs: 150 });
+
+      // Case 4: equal duckLevel with higher sting priority adopts sting priority + fadeMs (mirrors buildDuckingCommands)
+      const tieCommands: AudioCommand[] = [
+        {
+          domain: 'music',
+          action: 'duck',
+          resourceId: '__all__',
+          priority: 50,
+          timing: 0,
+          params: { duckLevel: 0.4, fadeMs: 300 },
+        },
+      ];
+      director.scheduleStingInto(tieCommands, 'music_tie_sting', {
+        priority: 90,
+        duck: { duckLevel: 0.4, fadeMs: 100 },
+      });
+      const tieDucks = tieCommands.filter((c) => c.action === 'duck' && c.domain === 'music');
+      expect(tieDucks).toHaveLength(1);
+      expect(tieDucks[0].priority).toBe(90);
+      expect(tieDucks[0].params).toEqual({ duckLevel: 0.4, fadeMs: 100, reason: 'sting' });
+
+      // Ordering contract preserved after merge
+      expect([...shallowVoice].sort(compareAudioCommands)).toEqual(shallowVoice);
+      expect([...deeperVoice].sort(compareAudioCommands)).toEqual(deeperVoice);
+      expect([...sfxAmbient].sort(compareAudioCommands)).toEqual(sfxAmbient);
+      expect([...tieCommands].sort(compareAudioCommands)).toEqual(tieCommands);
     });
   });
 });

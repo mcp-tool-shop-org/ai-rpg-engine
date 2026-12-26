@@ -44,16 +44,68 @@ export function clampTimeoutMs(raw: number | undefined): number {
   return Math.min(Math.floor(raw), MAX_OLLAMA_TIMEOUT_MS);
 }
 
+const CLOUD_MODEL_RE = /-cloud\b|:cloud\b/i;
+
+function trimTrailingChar(s: string, chCode: number): string {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === chCode) end--;
+  return end === s.length ? s : s.slice(0, end);
+}
+
+export function validateOllamaBaseUrl(raw: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new Error('Invalid Ollama baseUrl: expected an http:// or https:// URL');
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(
+      `Invalid Ollama baseUrl scheme "${parsed.protocol}": only http: and https: are allowed`,
+    );
+  }
+  if (parsed.username !== '' || parsed.password !== '') {
+    throw new Error(
+      'Invalid Ollama baseUrl: embedded URL credentials are not allowed (credentials redacted)',
+    );
+  }
+  if (parsed.search !== '' || parsed.hash !== '' || raw.includes('?') || raw.includes('#')) {
+    throw new Error(
+      'Invalid Ollama baseUrl: query strings and fragments are not allowed (redacted). Remove any "?..." or "#..." suffix from AI_RPG_ENGINE_OLLAMA_URL / --url.',
+    );
+  }
+  const host = trimTrailingChar(parsed.hostname.toLowerCase(), 46);
+  if (host === 'ollama.com' || host.endsWith('.ollama.com')) {
+    throw new Error(
+      `Refusing Ollama Cloud endpoint "${host}" (zero Ollama Cloud spend policy). Point AI_RPG_ENGINE_OLLAMA_URL / --url at a local Ollama daemon.`,
+    );
+  }
+  return trimTrailingChar(raw, 47);
+}
+
+export function validateOllamaModel(model: string): string {
+  if (CLOUD_MODEL_RE.test(model)) {
+    throw new Error(
+      `Refusing cloud-routed Ollama model "${model}" (matches -cloud / :cloud; zero Ollama Cloud spend policy). Pick a local model instead.`,
+    );
+  }
+  return model;
+}
+
 export function resolveConfig(overrides?: Partial<OllamaConfig>): OllamaConfig {
+  const baseUrl = validateOllamaBaseUrl(
+    overrides?.baseUrl
+    ?? process.env['AI_RPG_ENGINE_OLLAMA_URL']
+    ?? DEFAULTS.baseUrl,
+  );
+  const model = validateOllamaModel(
+    overrides?.model
+    ?? process.env['AI_RPG_ENGINE_OLLAMA_MODEL']
+    ?? DEFAULTS.model,
+  );
   return {
-    baseUrl:
-      overrides?.baseUrl
-      ?? process.env['AI_RPG_ENGINE_OLLAMA_URL']
-      ?? DEFAULTS.baseUrl,
-    model:
-      overrides?.model
-      ?? process.env['AI_RPG_ENGINE_OLLAMA_MODEL']
-      ?? DEFAULTS.model,
+    baseUrl,
+    model,
     timeoutMs: clampTimeoutMs(
       overrides?.timeoutMs
       ?? resolveTimeoutMs(process.env['AI_RPG_ENGINE_OLLAMA_TIMEOUT_MS']),

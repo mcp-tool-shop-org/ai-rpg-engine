@@ -14,7 +14,7 @@
 
 # @ai-rpg-engine/starter-merchant
 
-> **Composition Example** — This starter demonstrates how to build a game whose loop is obligation rather than combat. It is an example to learn from, not a template to copy. See the [Composition Guide](../../docs/handbook/57-composition-guide.md) to build your own game.
+> **Composition Example** — This starter demonstrates how to build a game whose loop is obligation rather than combat. It is an example to learn from, not a template to copy. See the [Composition Guide](https://mcp-tool-shop-org.github.io/ai-rpg-engine/handbook/57-composition-guide/) to build your own game.
 
 **Salt Road Ledger** — Every coin you are owed is a knife someone else is holding.
 
@@ -97,7 +97,7 @@ Combat maps `attack → tongue`, `precision → ledger`, `resolve → standing`:
 
 ## On-Ledger Play (optional)
 
-This is the reference pack for `@ai-rpg-engine/ledger-adapter`. It carries no dependency on it — a test asserts that it never will — but its mechanics are the ones the adapter was built to meet: `consign` is a settlement primitive wearing a plot device, `audit` is the external verifier as a playable verb, and a lien seizure is the named burn compensator arriving in fiction. See [Chapter 60](../../docs/handbook/60-xrpl-ledger-adapter.md) and [Chapter 61](../../docs/handbook/61-xrpl-nft-gear.md).
+This is the reference pack for `@ai-rpg-engine/ledger-adapter`. It carries no dependency on it — a test asserts that it never will — but its mechanics are the ones the adapter was built to meet: `consign` is a settlement primitive wearing a plot device, `audit` is the external verifier as a playable verb, and a lien seizure is the named burn compensator arriving in fiction. See [Chapter 60](https://mcp-tool-shop-org.github.io/ai-rpg-engine/handbook/60-xrpl-ledger-adapter/) and [Chapter 61](https://mcp-tool-shop-org.github.io/ai-rpg-engine/handbook/61-xrpl-nft-gear/).
 
 ## What to Borrow
 

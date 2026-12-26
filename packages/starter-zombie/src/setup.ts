@@ -1,6 +1,7 @@
 // Game setup — wire content into engine
 
-import { Engine } from '@ai-rpg-engine/core';
+import {
+  Engine } from '@ai-rpg-engine/core';
 import {
   traversalCore,
   statusCore,
@@ -19,21 +20,16 @@ import {
   registerStatusDefinitions,
   applyStatus,
   removeStatus,
-  aggressiveProfile,
-} from '@ai-rpg-engine/modules';
+  BUILTIN_INTENT_PROFILES,
+  getRegisteredIntentProfiles,
+  } from '@ai-rpg-engine/modules';
 import { createEquipmentCore } from '@ai-rpg-engine/equipment';
-import type { PresentationRule, CombatResourceProfile, IntentProfile } from '@ai-rpg-engine/modules';
+import type { PresentationRule,
+  CombatResourceProfile,
+  IntentProfile } from '@ai-rpg-engine/modules';
 import {
   manifest,
-  player,
-  medic,
-  scavenger,
-  leader,
-  shambler,
-  runner,
-  bloaterAlpha,
   bloaterAlphaBoss,
-  zones,
   districts,
   medicDialogue,
   antibioticsEffect,
@@ -44,9 +40,12 @@ import {
   encounterSpawnContent,
   zombieQuests,
   itemCatalog,
+  pack,
 } from './content.js';
 import { zombieMinimalRuleset } from './ruleset.js';
-import { seedWorldFactionsFromMembership } from '@ai-rpg-engine/content-schema';
+import { seedWorldFactionsFromMembership,
+  applyContentPack,
+} from '@ai-rpg-engine/content-schema';
 
 // Zombie-specific: undead hunt by noise — perceive all living as prey
 const undeadHunger: PresentationRule = {
@@ -93,7 +92,7 @@ const zombieCombatProfile: CombatResourceProfile = {
  * - shambler / runner / bloater-alpha → aggressive (mindless hunger; the dead
  *   do not stalk or scheme — they swarm whatever lives)
  */
-export const zombieIntentProfiles: IntentProfile[] = [aggressiveProfile];
+export const zombieIntentProfiles: IntentProfile[] = [...BUILTIN_INTENT_PROFILES];
 
 export function createGame(seed?: number): Engine {
   registerStatusDefinitions(zombieStatusDefinitions);
@@ -207,24 +206,12 @@ export function createGame(seed?: number): Engine {
     ],
   });
 
-  // Add zones
-  for (const zone of zones) {
-    engine.store.addZone(zone);
+    const applied = applyContentPack(engine, pack, { profiles: getRegisteredIntentProfiles(engine), unresolvedAiProfile: 'fail' });
+  if (!applied.ok) {
+    const detail = applied.errors.map((e) => `${e.path}: ${e.message}`).join('\n');
+    throw new Error(`applyContentPack failed:\n${detail}`);
   }
-
-  // Add entities
-  engine.store.addEntity(player);
-  engine.store.addEntity(medic);
-  engine.store.addEntity(scavenger);
-  engine.store.addEntity(leader);
-  engine.store.addEntity(shambler);
-  engine.store.addEntity(runner);
-  engine.store.addEntity(bloaterAlpha);
-
-  // Set player
-  engine.store.state.playerId = 'survivor';
-  engine.store.state.locationId = 'safehouse-lobby';
-  seedWorldFactionsFromMembership(engine.store.state, factions);
+    seedWorldFactionsFromMembership(engine.store.state, factions);
 
   // Give antibiotics after accepting hospital mission
   engine.store.events.on('dialogue.ended', (event) => {

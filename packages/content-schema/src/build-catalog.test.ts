@@ -168,4 +168,22 @@ describe('validateBuildCatalog — structural validation', () => {
     expect(r.ok).toBe(false);
     expect(r.errors.some((e) => e.message.includes('duplicate trait id'))).toBe(true);
   });
+
+  it('F-e8614cda: rejects fractional requiredFlaws/maxTraits and negative maxTraits', () => {
+    expect(validateBuildCatalog(catalog({ requiredFlaws: 1.5 })).ok).toBe(false);
+    expect(validateBuildCatalog(catalog({ maxTraits: 2.5 })).ok).toBe(false);
+    expect(validateBuildCatalog(catalog({ requiredFlaws: 0, maxTraits: -1 })).ok).toBe(false);
+  });
+
+  it('F-e06ded62: sanitizes ANSI/control sequences in duplicate trait id errors', () => {
+    const dirty = 'grim\x1b[31m\nfake';
+    const r = validateBuildCatalog(catalog({
+      requiredFlaws: 1,
+      traits: [trait(dirty, 'flaw'), trait(dirty, 'flaw')],
+    }));
+    expect(r.ok).toBe(false);
+    expect(r.errors[0].message).not.toContain('\x1b');
+    expect(r.errors[0].message).not.toContain('\n');
+    expect(r.errors[0].message).toContain('grim\\x1b[31m\\nfake');
+  });
 });

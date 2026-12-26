@@ -164,9 +164,63 @@ import {
 import { computeFallout, type PressureFallout } from './pressure-resolution.js';
 import { grantTitleToEntity } from './player-titles.js';
 import { NPC_RUMOR_CONFIDENCE, CHAINED_OPPORTUNITY_URGENCY } from './opportunity-resolution.js';
-import { getDistrictForZone, getDistrictState, getDistrictDefinition, modifyDistrictMetric, type DistrictMetrics } from './district-core.js';
+import {
+  getDistrictForZone,
+  getDistrictState,
+  getDistrictDefinition,
+  getDistrictDynamicsVersion,
+  getDistrictEffectiveStability,
+  processDistrictTick,
+} from './district-core.js';
 import { makeEvent } from './make-event.js';
-import { getFactionCognition } from './faction-cognition.js';
+import { checkZoneEntry, applyZoneMove } from './movement-gate.js';
+import { runWorldSpawnStep } from './world-spawns.js';
+import {
+  HEAT_KEY,
+  CHAIN_TURNS_REMAINING,
+  RESOLVED_PRESSURES_KEPT,
+} from './state-keys.js';
+import {
+  runningPressures,
+  freshWorldTickState,
+  getWorldTickState,
+  hasWorldTickState,
+  getActivePressures,
+  getResolvedPressures,
+  getWorldMilestones,
+  recordMilestone,
+  pushActivePressure,
+  applyDistrictMetricEffect,
+  applyFallout,
+  resolvePressureByPlayer,
+  resolvePressureByFaction,
+  type WorldTickState,
+  type PlayerPressureResolution,
+  type FactionPressureResolution,
+} from './pressure-lifecycle.js';
+
+export {
+  HEAT_KEY,
+  CHAIN_TURNS_REMAINING,
+  RESOLVED_PRESSURES_KEPT,
+  getWorldTickState,
+  hasWorldTickState,
+  getActivePressures,
+  getResolvedPressures,
+  getWorldMilestones,
+  recordMilestone,
+  pushActivePressure,
+  applyDistrictMetricEffect,
+  resolvePressureByPlayer,
+  resolvePressureByFaction,
+};
+export type {
+  WorldTickState,
+  PlayerPressureResolution,
+  FactionPressureResolution,
+};
+import { getFactionCognition, processFactionTick } from './faction-cognition.js';
+import { runEnvironmentTickStep } from './environment-core.js';
 import {
   runFactionAgencyTick,
   buildFactionProfile,
@@ -180,7 +234,7 @@ import {
 import { runEncounterSpawnStep, type SpawnedEncounterReport } from './encounter-spawn.js';
 import { runTypedHazardStep, runTypedHazardEntryStep } from './hazard-interpreter.js';
 import { processPeriodicStatuses } from './status-effects.js';
-import { runZoneStateStep } from './zone-state.js';
+import { runZoneStateStep, getZoneCondition } from './zone-state.js';
 import { getEconomyCoreState, setDistrictEconomy, tickDistrictEconomy, getDistrictEconomy, applyEconomyShift, type SupplyCategory } from './economy-core.js';
 import {
   COMPANION_TAG,
@@ -247,7 +301,7 @@ import {
 import { getCurrency } from './progression-core.js';
 import { buildStrategicMap, formatStrategicMapForPlayer } from './strategic-map.js';
 import { recommendMoves, setPersistedMoveRecommendation } from './move-advisor.js';
-import { getCognition, setBelief, addMemory } from './cognition-core.js';
+import { getCognition, setBelief, addMemory, processBeliefDecay } from './cognition-core.js';
 import {
   spawnNpcOriginatedRumor,
   propagateRumor,
@@ -255,13 +309,16 @@ import {
   setPlayerRumorState,
   type NpcRumorSource,
 } from './player-rumor.js';
+import {
+  applyCompactionToCursor,
+  latestCompactedEventId,
+  syncCursorWithCompactions,
+} from './event-cursor.js';
+import { WorldBindingRegistry } from './world-binding.js';
 
 // ---------------------------------------------------------------------------
 // Tuning constants (exported so tests pin the thresholds, not magic numbers)
 // ---------------------------------------------------------------------------
-
-/** The global defeat-fallout accrues heat into (+5 per kill by default). */
-export const HEAT_KEY = 'player_heat';
 
 /**
  * Heat at which the world starts REACTING (2 kills at the default +5/kill).
@@ -313,19 +370,6 @@ export const QUIET_ROUNDS_BEFORE_DECAY = 37;
  */
 export const DISTRICT_STABILITY_BASE = 50;
 
-/** Turns a fallout-chained pressure lives (spawn-pressure effects carry none). */
-export const CHAIN_TURNS_REMAINING = 10;
-
-/**
- * Most recent resolved-pressure fallout records kept in persisted state
- * (oldest dropped past the cap). Bounded on purpose: the ledger rides every
- * save, and its consumers are display surfaces — the Director's Ledger
- * PRESSURE FALLOUT section and endgame's resolvedPressures input (declared in
- * ArcInputs, read by no threshold today) — which want the recent history, not
- * an unbounded archive.
- */
-export const RESOLVED_PRESSURES_KEPT = 20;
-
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -343,102 +387,21 @@ export function urgencyBand(urgency: number): UrgencyBand {
   return 'distant';
 }
 
-/**
- * Serialized driver state. Rides world.modules like sibling module state
- * (defeat-fallout's violenceHistory precedent) so active pressures, the heat
- * watermark, and the milestone ledger all survive save/reload.
- */
-export type WorldTickState = {
-  /** Active pressures (the pressure-system lifecycle's working set). */
-  pressures: WorldPressure[];
-  /** Heat at the end of the previous tick — quiet-round decay detection. */
-  lastHeat: number;
-  /** Consecutive rounds without new heat — decay starts past the grace window. */
-  quietRounds: number;
-  /** eventLog scan cursor — milestone accumulation reads only the delta. */
-  lastEventIndex: number;
-  /** Milestones accumulated from defeat.fallout.milestone events + fallout tags. */
-  milestones: Array<{ label: string; tags: string[] }>;
-  /**
-   * Fallout records of pressures that resolved (expired) — most recent
-   * RESOLVED_PRESSURES_KEPT, oldest dropped. Read via getResolvedPressures.
-   * OPTIONAL because saves written before this field existed persist the
-   * namespace without it — the tick lazy-initializes it and every reader
-   * tolerates absence (the module ships no migrateState; tolerant readers ARE
-   * its drift policy).
-   */
-  resolvedPressures?: PressureFallout[];
-  /**
-   * Tick of the last opportunity SPAWN, so the min-interval guard survives the
-   * offer being resolved and removed from the live list. OPTIONAL for the same
-   * reason `resolvedPressures` is: saves written before it existed simply lack
-   * it, and an absent value means "no spawn yet", which is the correct reading
-   * for both a fresh world and a legacy save.
-   */
-  lastOpportunitySpawnTick?: number;
-  /**
-   * The player's district's mood tone as of the END of the last tick that
-   * observed it, keyed by districtId (F-e5817c7c-adjacent rider). Read/written
-   * only by step 0c below; a district never yet observed (or a save from
-   * before this field existed) is simply absent from the map — the first
-   * observation establishes a silent baseline rather than firing a spurious
-   * "transition" from nothing. OPTIONAL for the same pre-field-save reason
-   * resolvedPressures is.
-   */
-  districtTones?: Record<string, DistrictMood['tone']>;
-  /**
-   * Count of `milestones` entries already fed to computeLeverageGains by the
-   * leverage-income step (v3.0 wave 2, step 5a2 below) — a cursor into the
-   * SAME ever-growing, never-cleared array collectMilestones/applyFallout's
-   * milestone-tag effect push into, exactly like lastEventIndex is a cursor
-   * into the eventLog. Only `milestones.slice(cursor)` counts as NEW each
-   * round; without it, a milestone would re-grant its leverage gain on every
-   * subsequent tick forever. OPTIONAL and lazily written — SEED-0 IDENTITY:
-   * a world that never triggers the leverage-income step (see
-   * runLeverageIncomeStep's own gate) never gains this key at all, not even
-   * at 0 — this is a stricter posture than resolvedPressures?/districtTones?
-   * (which freshWorldTickState seeds unconditionally) because THIS field's
-   * mere presence would itself be an observable side effect the SEED-0
-   * contract forbids for an otherwise-untouched world.
-   */
-  leverageMilestoneCursor?: number;
-  /**
-   * The player's 'xp' progression-core currency balance as of the end of the
-   * previous tick this step ran — the SAME tick-over-tick delta pattern
-   * lastHeat already uses, read via progression-core's getCurrency. Feeds
-   * computeLeverageGains' xpGained hint. OPTIONAL/lazily-written for the
-   * identical SEED-0 reason leverageMilestoneCursor documents above.
-   */
-  lastXp?: number;
-  /**
-   * Per-faction reputation snapshot as of the end of the previous tick this
-   * step ran — the SAME tick-over-tick delta pattern lastXp uses. Feeds
-   * computeLeverageGains' reputationDelta hint (largest-magnitude faction
-   * delta this round). OPTIONAL/lazily-written for the identical SEED-0
-   * reason lastXp documents above (F-9b836ed9).
-   */
-  lastReputation?: Record<string, number>;
-  /**
-   * resolvedAtTick of the last player-resolved pressure already fed to
-   * computeLeverageGains' pressureResolution axis (F-bdd030b2). The
-   * resolvedPressures ledger is append-only (bounded) and a later quiet
-   * tick would otherwise re-find the same record. OPTIONAL/lazily-written
-   * for the identical SEED-0 reason lastXp documents above.
-   */
-  leveragePressureResolutionTick?: number;
-};
-
 export type WorldTickOptions = {
   /** PackMetadata.genres[0] — selects the genre spawn/fallout tables. */
   genre?: string;
-  /** Sink for the one bounded line a failed tick logs. Default console.log. */
+  /** Sink for the one bounded line a failed tick logs. Default console.error. */
   log?: (msg: string) => void;
+  /** Use plain ASCII punctuation (e.g. '...' instead of '…') in logged error summaries. */
+  ascii?: boolean;
 };
 
 /** What one world tick did — returned for tests and optional debug output. */
 export type WorldTickResult = {
   /** False when the guarded tick threw (session survived; round's tick lost). */
   ok: boolean;
+  /** Bounded failure message populated when `ok` is false (F-5bf2e75a). */
+  error?: string;
   /** Heat after this tick (post-decay). */
   heat: number;
   /** Pressures that spawned this tick (evaluate spawns + fallout chains). */
@@ -470,34 +433,6 @@ export type WorldTickResult = {
 const STATE_KEY = 'world-tick';
 
 /**
- * Fresh driver state for the world it joins. `lastEventIndex` baselines to
- * the CURRENT eventLog length (P8-WL-006): on a fresh world the log is empty
- * so the cursor starts at 0 exactly as before, but on a restored pre-v2.7
- * save whose namespace is absent, a 0 cursor made the first tick re-scan the
- * old session's entire log. Nothing historical is re-consumed; the delta
- * discipline starts from "now".
- */
-function freshWorldTickState(world: WorldState): WorldTickState {
-  return {
-    pressures: [],
-    lastHeat: 0,
-    quietRounds: 0,
-    lastEventIndex: world.eventLog.length,
-    milestones: [],
-    resolvedPressures: [],
-    districtTones: {},
-  };
-}
-
-export function getWorldTickState(world: WorldState): WorldTickState {
-  const existing = world.modules[STATE_KEY] as WorldTickState | undefined;
-  if (existing) return existing;
-  const fresh = freshWorldTickState(world);
-  world.modules[STATE_KEY] = fresh;
-  return fresh;
-}
-
-/**
  * The world-tick driver's EngineModule identity (P8-SP-003). The driver
  * itself stays a per-round function call (runWorldTick — the CLI drives it;
  * registration order can't), but its persisted slice is the most actively
@@ -513,21 +448,58 @@ export function getWorldTickState(world: WorldState): WorldTickState {
  * migrateState hook: present slices load as-is across versions because every
  * reader (the tick, the accessors below) tolerates absent fields.
  */
-export function createWorldTick(): EngineModule {
+const decayTicksByWorld = new WorldBindingRegistry<boolean>();
+
+export type WorldTickModuleOptions = {
+  /** Automatically drive environment, district, cognition, and faction decay ticks at the end of each world round (default: false to preserve v4.1 calibrated pacing). */
+  runDecayTicks?: boolean;
+};
+
+export function createWorldTick(options?: WorldTickModuleOptions): EngineModule {
+  const runDecayTicks = options?.runDecayTicks === true;
+  const unbinders: Array<() => void> = [];
   return {
     id: STATE_KEY,
     version: '1.0.0',
 
     register(ctx) {
-      ctx.persistence.registerNamespace(STATE_KEY, (world: WorldState) =>
-        freshWorldTickState(world),
-      );
+      unbinders.push(decayTicksByWorld.bind(ctx, runDecayTicks));
+      ctx.persistence.registerNamespace(STATE_KEY, (world: WorldState) => {
+        decayTicksByWorld.setWorld(world, runDecayTicks);
+        return freshWorldTickState(world);
+      });
+      // F-01a0af2b / F-2606b318: rebase lastEventIndex when core compacts
+      // eventLog and record event.id so fallback checks never double-subtract.
+      ctx.events.on('event.log.compacted', (event, world) => {
+        const dropped = typeof event.payload.droppedCount === 'number' ? event.payload.droppedCount : 0;
+        const existing = world.modules[STATE_KEY] as WorldTickState | undefined;
+        if (!existing) return;
+        const next = applyCompactionToCursor(
+          existing.lastEventIndex,
+          existing.lastCompactedEventId,
+          dropped,
+          event.id,
+          { event, log: world.eventLog },
+        );
+        if (!next.applied) return;
+        existing.lastEventIndex = next.cursor;
+        if (next.lastCompactedEventId) existing.lastCompactedEventId = next.lastCompactedEventId;
+      });
       // F-04dece4f: the player resolve op. Expiry still passes
       // 'expired-ignored'; this verb is the live 'resolved-by-player' path
       // that earns pressure titles (bounty-survivor and siblings).
       ctx.actions.registerVerb('resolve-pressure', (action, world) =>
         resolvePressureHandler(action, world),
       );
+    },
+
+    init(ctx) {
+      const world = ctx.getWorld?.();
+      if (world) decayTicksByWorld.setWorld(world, runDecayTicks);
+    },
+
+    teardown() {
+      for (const unbind of unbinders.splice(0)) unbind();
     },
   };
 }
@@ -554,179 +526,12 @@ export function createWorldTick(): EngineModule {
 //     callers get the module's own types back without re-narrowing.
 // ---------------------------------------------------------------------------
 
-/** Narrow an unknown to an array of plain objects (persisted-state reads). */
-function objectArray<T>(value: unknown): T[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter((v): v is T => typeof v === 'object' && v !== null);
-}
-
-/** Peek the persisted namespace WITHOUT attaching (see accessor contract). */
-function peekState(world: WorldState): WorldTickState | undefined {
-  const ns = world.modules[STATE_KEY];
-  return typeof ns === 'object' && ns !== null && !Array.isArray(ns)
-    ? (ns as WorldTickState)
-    : undefined;
-}
-
-/**
- * True when this world carries a world-tick namespace at all — the driver has
- * run (or the module initialized it). Lets inspection surfaces distinguish
- * "no pressure system in this world" (hide the line) from "pressure system
- * live, zero active" (render 0), which getActivePressures alone cannot.
- */
-export function hasWorldTickState(world: WorldState): boolean {
-  return peekState(world) !== undefined;
-}
-
-/**
- * Active pressures persisted by the world tick — the array evaluateEndgame's
- * activePressures axis, the Director's ACTIVE PRESSURES section, and
- * inspect-save's pressure count must read. [] when the namespace is absent or
- * malformed. Non-attaching; see the accessor contract above.
- */
-export function getActivePressures(world: WorldState): WorldPressure[] {
-  return objectArray<WorldPressure>(peekState(world)?.pressures);
-}
-
-/**
- * Fallout records of resolved (expired) pressures, most recent last, bounded
- * to RESOLVED_PRESSURES_KEPT by the tick. Feeds the Director's PRESSURE
- * FALLOUT section and endgame's resolvedPressures input. [] when the
- * namespace is absent, predates the field, or is malformed. Non-attaching;
- * see the accessor contract above.
- */
-export function getResolvedPressures(world: WorldState): PressureFallout[] {
-  return objectArray<PressureFallout>(peekState(world)?.resolvedPressures);
-}
-
-/**
- * Milestones this world has accumulated — boss kills scraped off the event log
- * (collectMilestones), pressure fallout's `milestone-tag` effect, and (v3.8)
- * opportunity fallout's. Most recent last, never cleared.
- *
- * NEW IN v3.8 and the reason it exists: the milestone ledger had real writers
- * and real INTERNAL readers (the genre spawn rules' milestone conditions,
- * runLeverageIncomeStep's cursor) but no public accessor, so no consumer
- * outside this file could tell whether an announced milestone had been
- * recorded. A consequence with no public read API is indistinguishable from a
- * consequence that was never written (FSA-1). Non-attaching; same contract as
- * getActivePressures/getResolvedPressures above.
- */
-export function getWorldMilestones(world: WorldState): Array<{ label: string; tags: string[] }> {
-  return objectArray<{ label: string; tags: string[] }>(peekState(world)?.milestones);
-}
-
-/**
- * Record one milestone against this world.
- *
- * The SHARED writer for both fallout appliers. `applyFallout` below (pressure
- * side) has pushed straight into `state.milestones` since v2.x; opportunity
- * fallout announced `milestone-tag` and wrote nothing, because
- * opportunity-resolution.ts lives in another file and this array had no
- * exported writer to reach. That asymmetry — same effect type, same
- * vocabulary, one path recording and one path forgetting — is the whole shape
- * FSA-1 was built to find.
- *
- * Attaches the namespace, deliberately: a milestone exists only because
- * something happened, so a world that gains one is a world that changed. The
- * SEED-0 contract is about worlds where NOTHING happened, and this is never
- * called on one.
- */
-export function recordMilestone(world: WorldState, label: string, tags: string[]): void {
-  getWorldTickState(world).milestones.push({ label, tags });
-}
-
-/**
- * Add `pressure` to this world's live pressure list, honouring the
- * one-active-per-kind invariant every other spawner holds. Returns true when
- * it landed, false when a pressure of that kind was already live.
- *
- * ⚠ THE SUBTLETY THIS FUNCTION EXISTS FOR. `tickWorld` derives its round's
- * `active` array from `tickPressures(state.pressures, …)` — a NEW array — and
- * reassigns `state.pressures = active` at the very END of the round. Anything
- * written into the namespace's array in between is therefore DISCARDED, which
- * is why opportunity fallout's `spawn-pressure` sink cannot simply push
- * through getActivePressures. Mutating the array `state.pressures` currently
- * holds is correct OUTSIDE a tick (the verb path, where that array is the
- * live one); INSIDE a tick it would vanish.
- *
- * So the write goes to BOTH: the persisted array, and — when a tick is
- * mid-round — the working array it will persist. `runningPressures` below is
- * how the tick lends its working array to this function for the duration of
- * its own round; outside a tick it is undefined and only the persisted array
- * is touched.
- */
-export function pushActivePressure(world: WorldState, pressure: WorldPressure): boolean {
-  const persisted = getWorldTickState(world);
-  const working = runningPressures.get(world);
-  const target = working ?? persisted.pressures;
-  if (target.some((p) => p.kind === pressure.kind)) return false;
-  target.push(pressure);
-  // Keep the namespace in step when a tick is running, so a read taken
-  // between now and the end of the round sees the same world the tick does.
-  if (working && persisted.pressures !== working) {
-    if (!persisted.pressures.some((p) => p.kind === pressure.kind)) persisted.pressures.push(pressure);
-  }
-  return true;
-}
-
-/**
- * The working pressure array of an in-flight `tickWorld`, per world.
- *
- * A WeakMap keyed on the world rather than a module-global single slot: two
- * engines can tick in the same process (every test file does), and a shared
- * slot would let one world's fallout push a pressure into another's round.
- * Cleared in a `finally` so a throwing tick cannot leave a stale array behind
- * for the verb path to write into.
- */
-const runningPressures = new WeakMap<WorldState, WorldPressure[]>();
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 function num(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }
 
 function addGlobal(world: WorldState, key: string, delta: number): void {
   world.globals[key] = num(world.globals[key]) + delta;
-}
-
-const DISTRICT_LIVE_METRICS = new Set<keyof DistrictMetrics>([
-  'alertPressure', 'rumorDensity', 'intruderLikelihood', 'surveillance',
-  'stability', 'commerce', 'morale',
-]);
-
-/**
- * Route a district / district-metric fallout effect to the store that actually
- * has a reader (F-59e9be66).
- *
- * `stability` (and the alias `safety`) land on `district_<id>_safety` — the
- * key family defeat-fallout writes and the one buildPressureInputs / encounter-
- * spawn already read. Interpolating an unbound metric name into that family
- * (`district_<id>_commerce`, `district_<id>_surveillance`) was a ghost write:
- * nothing consumed it.
- *
- * commerce / surveillance / morale / alertPressure / rumorDensity /
- * intruderLikelihood go through modifyDistrictMetric onto district-core's
- * live DistrictState. `stability` is NOT also written there: district-core's
- * own stability is a ~0–10 zone-property aggregate, a different scale from
- * the 0–100 safety-derived figure evaluatePressures consumes.
- */
-export function applyDistrictMetricEffect(
-  world: WorldState,
-  districtId: string,
-  metric: string,
-  delta: number,
-): void {
-  if (metric === 'stability' || metric === 'safety') {
-    addGlobal(world, `district_${districtId}_safety`, delta);
-    return;
-  }
-  if (DISTRICT_LIVE_METRICS.has(metric as keyof DistrictMetrics)) {
-    modifyDistrictMetric(world, districtId, metric as keyof DistrictMetrics, delta);
-  }
 }
 
 function clamp(min: number, max: number, value: number): number {
@@ -778,20 +583,44 @@ function getPlayerDistrictId(world: WorldState): string | undefined {
  */
 function tickDistrictEconomies(world: WorldState, currentTick: number): void {
   const { districts } = getEconomyCoreState(world);
+  const dynamicsV2 = getDistrictDynamicsVersion(world) >= 1;
   for (const districtId of Object.keys(districts)) {
     const district = getDistrictState(world, districtId);
     const commerce = district?.commerce ?? 50;
-    const stability = (district?.stability ?? 5) * 10;
+    const stability = dynamicsV2
+      ? getDistrictEffectiveStability(world, districtId)
+      : (district?.stability ?? 5) * 10;
+    const def = dynamicsV2 ? getDistrictDefinition(world, districtId) : undefined;
+    const sampleZoneId = def?.zoneIds[0];
+    const dynamics = dynamicsV2 && district
+      ? {
+          wearQ: district.wearQ,
+          condition: sampleZoneId ? getZoneCondition(world, sampleZoneId) : undefined,
+        }
+      : undefined;
     setDistrictEconomy(
       world,
       districtId,
-      tickDistrictEconomy(districts[districtId], commerce, stability, currentTick),
+      tickDistrictEconomy(districts[districtId], commerce, stability, currentTick, dynamics),
     );
   }
 }
 
+/** Clamp/rebase world-tick's eventLog cursor for unapplied compactions without double-subtracting. */
+function syncWorldTickEventCursor(world: WorldState, state: WorldTickState): void {
+  const synced = syncCursorWithCompactions(
+    world.eventLog,
+    state.lastEventIndex,
+    state.lastCompactedEventId,
+  );
+  if (!synced.changed) return;
+  state.lastEventIndex = synced.cursor;
+  if (synced.lastCompactedEventId) state.lastCompactedEventId = synced.lastCompactedEventId;
+}
+
 /** Accumulate milestones from the eventLog delta since the last tick. */
 function collectMilestones(world: WorldState, state: WorldTickState): void {
+  syncWorldTickEventCursor(world, state);
   const log = world.eventLog;
   for (let i = state.lastEventIndex; i < log.length; i++) {
     const event = log[i];
@@ -996,7 +825,7 @@ type FactionCognitionCarrier = {
 };
 
 type DistrictCoreCarrier = {
-  districts?: Record<string, { alertPressure?: number; rumorDensity?: number }>;
+  districts?: Record<string, { alertPressure?: number; rumorDensity?: number; stability?: number }>;
 };
 
 /**
@@ -1118,311 +947,6 @@ function pressurePayload(pressure: WorldPressure): Record<string, unknown> {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Fallout application
-// ---------------------------------------------------------------------------
-
-/**
- * Apply an expired pressure's fallout to the same ledger defeat-fallout
- * accrues into, and mint any chain pressures. Chains spawn 'rumored' (fallout
- * is word getting around by nature) and respect the system's one-active-per-
- * kind invariant. Effects with no wired store (rumor, title-trigger,
- * economy-shift, spawn-opportunity) are carried by the pressure.expired
- * payload instead — see file header.
- */
-function applyFallout(
-  world: WorldState,
-  state: WorldTickState,
-  fallout: PressureFallout,
-  currentTick: number,
-): WorldPressure[] {
-  const chains: WorldPressure[] = [];
-  for (const effect of fallout.effects) {
-    switch (effect.type) {
-      case 'reputation':
-        addGlobal(world, `reputation_${effect.factionId}`, effect.delta);
-        break;
-      case 'alert':
-        addGlobal(world, `faction_alert_${effect.factionId}`, effect.delta);
-        break;
-      case 'district':
-        applyDistrictMetricEffect(world, effect.districtId, effect.metric, effect.delta);
-        break;
-      case 'milestone-tag':
-        // Feeds back into the genre spawn rules' milestone conditions. Routed
-        // through recordMilestone (v3.8) so this path and opportunity
-        // fallout's write the same ledger through the same door — `state` is
-        // the attached namespace object, so this is the identical write.
-        recordMilestone(world, `pressure:${fallout.resolution.pressureKind}`, [effect.tag]);
-        break;
-      case 'title-trigger': {
-        // v3.8. Six authored tags live on this side — bounty-survivor,
-        // trade-broker, faith-tested, iron-captain, steadfast, ghost — one per
-        // pressure kind's own resolution, and every one of them rode the
-        // pressure.expired payload into nothing. Wired here rather than left
-        // for a later wave because it is the SAME store the opportunity-side
-        // sink writes: closing one and leaving the other is exactly the
-        // asymmetry that made milestone-tag worth finding.
-        const player = world.entities[world.playerId];
-        if (player) grantTitleToEntity(player, effect.tag, currentTick);
-        break;
-      }
-      case 'spawn-pressure': {
-        const chain = makePressure(
-          {
-            kind: effect.kind,
-            sourceFactionId: effect.sourceFactionId,
-            description: effect.description,
-            triggeredBy: `chain:${fallout.resolution.pressureId}`,
-            urgency: effect.urgency,
-            visibility: 'rumored',
-            turnsRemaining: CHAIN_TURNS_REMAINING,
-            potentialOutcomes: [],
-            tags: effect.tags,
-            currentTick,
-          },
-          world,
-        );
-        chain.chainedFrom = fallout.resolution.pressureId;
-        chains.push(chain);
-        break;
-      }
-
-      // ── The last three, closed by P4's own audit (v3.8) ─────────────────
-      //
-      // FLA-1 reads BOTH event families and reported an `economy-shift`
-      // announced by a pressure resolution that no read could find. It was
-      // right: this applier handled six of its nine effect types and dropped
-      // rumor, economy-shift and spawn-opportunity onto the
-      // "rides the pressure.expired payload" default — the exact class this
-      // release spent itself closing, sitting on the other applier the whole
-      // time. Every writer below already existed and was already in use by
-      // opportunity fallout; none of this is new machinery, only the same
-      // door opened from the second room.
-
-      case 'economy-shift': {
-        const economy = getDistrictEconomy(world, effect.districtId);
-        if (economy) {
-          setDistrictEconomy(world, effect.districtId, applyEconomyShift(economy, {
-            districtId: effect.districtId,
-            category: effect.category as SupplyCategory,
-            delta: effect.delta,
-            cause: effect.cause,
-          }));
-        }
-        break;
-      }
-
-      case 'rumor': {
-        // Same origin discipline opportunity fallout uses: a rumor about the
-        // player still comes from SOMEONE. A pressure's own source faction is
-        // that someone, and with no faction there is no honest origin — so it
-        // is skipped rather than invented, and the player is never stamped as
-        // the source.
-        const origin = effect.spreadTo[0] ?? pressureSourceFaction(world, fallout.resolution.pressureId);
-        if (!origin) break;
-        const rumorState = getPlayerRumorState(world);
-        let rumor = spawnNpcOriginatedRumor(
-          effect.claim,
-          effect.valence,
-          effect.valence === 'fearsome' ? 'npc-accusation' : 'npc-gossip',
-          origin,
-          effect.spreadTo[0] ?? origin,
-          undefined,
-          currentTick,
-          NPC_RUMOR_CONFIDENCE,
-          world,
-        );
-        for (const extra of effect.spreadTo.slice(1)) rumor = propagateRumor(rumor, extra);
-        setPlayerRumorState(world, { rumors: [...rumorState.rumors, rumor] });
-        break;
-      }
-
-      case 'spawn-opportunity': {
-        // Both of the spawner's guards, for the reason the opportunity-side
-        // sink states: POP-1's cap is a measured argument, and a chain that
-        // could push past it would undo that argument by the back door.
-        const opportunities = getPersistedOpportunities(world);
-        const live = opportunities.filter((o) => o.status === 'available' || o.status === 'accepted');
-        if (live.length >= MAX_ACTIVE_OPPORTUNITIES) break;
-        const source = effect.sourceNpcId ?? effect.sourceFactionId ?? 'none';
-        if (live.some((o) => `${o.kind}:${o.sourceNpcId ?? o.sourceFactionId ?? 'none'}` === `${effect.kind}:${source}`)) break;
-        setPersistedOpportunities(world, [
-          ...opportunities,
-          makeOpportunity({
-            kind: effect.kind,
-            sourceNpcId: effect.sourceNpcId,
-            sourceFactionId: effect.sourceFactionId,
-            title: effect.description,
-            description: effect.description,
-            objectiveDescription: 'Follow the thread this opened.',
-            urgency: CHAINED_OPPORTUNITY_URGENCY,
-            turnsRemaining: deadlineFor(effect.kind),
-            visibility: 'offered',
-            rewards: [],
-            risks: [],
-            genre: '',
-            currentTick,
-            tags: ['chained', `from:pressure:${fallout.resolution.pressureKind}`],
-          }),
-        ]);
-        break;
-      }
-
-      default:
-        break;
-    }
-  }
-  return chains;
-}
-
-/** The faction a live pressure names as its source, for rumor attribution. */
-function pressureSourceFaction(world: WorldState, pressureId: string): string | undefined {
-  return getActivePressures(world).find((p) => p.id === pressureId)?.sourceFactionId;
-}
-
-export type PlayerPressureResolution = {
-  pressure: WorldPressure;
-  fallout: PressureFallout;
-  chains: WorldPressure[];
-  companionEvents: ResolvedEvent[];
-};
-
-/**
- * Apply the 'pressure-resolved-well' companion reaction on the live player-
- * resolve path (F-f4c2fa00). Mirrors player-leverage.ts's
- * dispatchLeverageCompanionReactions: VerbHandler has world-only access, so
- * events are returned for the caller's recordEvent loop rather than emitted
- * via engine.store. Empty party → no-op. `action` is optional so a direct
- * resolvePressureByPlayer call still moves morale even when no verb events
- * will be recorded.
- */
-function dispatchPressureResolvedWell(
-  world: WorldState,
-  currentTick: number,
-  action?: ActionIntent,
-): ResolvedEvent[] {
-  let party = getPartyState(world);
-  if (party.companions.length === 0) return [];
-
-  const events: ResolvedEvent[] = [];
-  let changed = false;
-  const reactions = evaluateCompanionReactions(party.companions, 'pressure-resolved-well', { tick: currentTick });
-  for (const reaction of reactions) {
-    const companion = getCompanion(party, reaction.npcId);
-    if (!companion) continue;
-
-    party = adjustCompanionMorale(party, reaction.npcId, reaction.moraleDelta);
-    changed = true;
-    const newMorale = getCompanion(party, reaction.npcId)?.morale ?? 0;
-    const entityForSync = world.entities[reaction.npcId];
-    if (entityForSync) syncCompanionCustomFields(entityForSync, companion.role, newMorale);
-
-    if (action) {
-      events.push(makeEvent(action, 'companion.reaction', {
-        npcId: reaction.npcId,
-        trigger: reaction.trigger,
-        moraleDelta: reaction.moraleDelta,
-        morale: newMorale,
-        narratorHint: reaction.narratorHint,
-      }, {
-        targetIds: [reaction.npcId],
-        presentation: { channels: ['narrator'], priority: 'low' },
-      }));
-    }
-
-    if (reaction.departure) {
-      const removal = removeCompanion(party, reaction.npcId);
-      party = removal.party;
-      const entity = world.entities[reaction.npcId];
-      if (entity) removeCompanionTags(entity, companion.role);
-      if (action) {
-        events.push(makeEvent(action, 'companion.departed', {
-          npcId: reaction.npcId,
-          npcName: entity?.name ?? reaction.npcId,
-          role: companion.role,
-          reason: reaction.departureReason ?? 'left the party',
-        }, {
-          targetIds: [reaction.npcId],
-          presentation: { channels: ['objective', 'narrator'], priority: 'high' },
-        }));
-      }
-    }
-  }
-
-  if (!changed) return events;
-  setPartyState(world, party);
-
-  const player = world.entities[world.playerId];
-  if (player) {
-    const statusEvent = refreshCompanionAbilityStatus(world, party, player, currentTick);
-    if (statusEvent && action) events.push(statusEvent);
-  }
-
-  return events;
-}
-
-/**
- * Resolve a live pressure as `resolved-by-player` (F-04dece4f).
- *
- * Removes it from the live list (honouring the in-tick working array the same
- * way pushActivePressure does), computes fallout with resolutionType
- * 'resolved-by-player', applies it through applyFallout (titles, rumours,
- * economy, district metrics — the same door expiry uses), records the
- * fallout on the resolvedPressures ledger, pushes any chain pressures, and
- * dispatches 'pressure-resolved-well' companion reactions (F-f4c2fa00) so
- * the verb and the opportunity-complete mapping both move morale.
- *
- * `action` is the originating verb (resolve-pressure or opportunity-complete)
- * when one exists — companion.reaction events ride that action's recordEvent
- * loop. Direct callers may omit it; morale still moves.
- *
- * Returns undefined when `pressureId` is not currently live.
- */
-export function resolvePressureByPlayer(
-  world: WorldState,
-  pressureId: string,
-  currentTick: number,
-  genre: string,
-  action?: ActionIntent,
-): PlayerPressureResolution | undefined {
-  const state = getWorldTickState(world);
-  const working = runningPressures.get(world);
-  const list = working ?? state.pressures;
-  const idx = list.findIndex((p) => p.id === pressureId);
-  if (idx < 0) return undefined;
-  const [pressure] = list.splice(idx, 1);
-  if (!pressure) return undefined;
-  if (working && state.pressures !== working) {
-    const persistedIdx = state.pressures.findIndex((p) => p.id === pressureId);
-    if (persistedIdx >= 0) state.pressures.splice(persistedIdx, 1);
-  }
-
-  const fallout = computeFallout(pressure, 'resolved-by-player', genre, {
-    resolvedBy: 'player',
-    currentTick,
-    playerDistrictId: getPlayerDistrictId(world),
-    resolutionVisibility: pressure.visibility,
-  });
-  const chains = applyFallout(world, state, fallout, currentTick);
-  for (const chain of chains) {
-    pushActivePressure(world, chain);
-  }
-  const ledger = (state.resolvedPressures ??= []);
-  ledger.push(fallout);
-  if (ledger.length > RESOLVED_PRESSURES_KEPT) {
-    ledger.splice(0, ledger.length - RESOLVED_PRESSURES_KEPT);
-  }
-  const companionEvents = dispatchPressureResolvedWell(world, currentTick, action);
-  return { pressure, fallout, chains, companionEvents };
-}
-
-export type FactionPressureResolution = {
-  pressure: WorldPressure;
-  fallout: PressureFallout;
-  chains: WorldPressure[];
-};
-
 /**
  * Verbs that close a live pressure of the acting faction's own (F-35aa8ed0).
  * investigate wraps investigation-opened; bribe/open-trade (the truce-shaped
@@ -1434,50 +958,6 @@ export const FACTION_PRESSURE_CLOSERS: Partial<Record<FactionActionVerb, Pressur
   'open-trade': 'trade-war',
   patrol: 'bounty-issued',
 };
-
-/**
- * Resolve a live pressure as `resolved-by-faction` (F-35aa8ed0).
- *
- * Mirrors resolvePressureByPlayer: splice from the live list, computeFallout
- * with resolutionType 'resolved-by-faction', applyFallout, ledger, chains.
- * Does not dispatch pressure-resolved-well (that is the player verb).
- */
-export function resolvePressureByFaction(
-  world: WorldState,
-  pressureId: string,
-  factionId: string,
-  currentTick: number,
-  genre: string,
-): FactionPressureResolution | undefined {
-  const state = getWorldTickState(world);
-  const working = runningPressures.get(world);
-  const list = working ?? state.pressures;
-  const idx = list.findIndex((p) => p.id === pressureId);
-  if (idx < 0) return undefined;
-  const [pressure] = list.splice(idx, 1);
-  if (!pressure) return undefined;
-  if (working && state.pressures !== working) {
-    const persistedIdx = state.pressures.findIndex((p) => p.id === pressureId);
-    if (persistedIdx >= 0) state.pressures.splice(persistedIdx, 1);
-  }
-
-  const fallout = computeFallout(pressure, 'resolved-by-faction', genre, {
-    resolvedBy: factionId,
-    currentTick,
-    playerDistrictId: getPlayerDistrictId(world),
-    resolutionVisibility: pressure.visibility,
-  });
-  const chains = applyFallout(world, state, fallout, currentTick);
-  for (const chain of chains) {
-    pushActivePressure(world, chain);
-  }
-  const ledger = (state.resolvedPressures ??= []);
-  ledger.push(fallout);
-  if (ledger.length > RESOLVED_PRESSURES_KEPT) {
-    ledger.splice(0, ledger.length - RESOLVED_PRESSURES_KEPT);
-  }
-  return { pressure, fallout, chains };
-}
 
 function resolvePressureHandler(action: ActionIntent, world: WorldState): ResolvedEvent[] {
   const pressureId =
@@ -1730,11 +1210,18 @@ function runNpcAgencyStep(
           addGlobal(world, `faction_alert_${effect.factionId}`, effect.delta);
           break;
 
-        case 'zone-change':
-          if (world.entities[effect.entityId]) {
-            world.entities[effect.entityId].zoneId = effect.toZoneId;
+        case 'zone-change': {
+          const movingNpc = world.entities[effect.entityId];
+          if (movingNpc) {
+            const check = checkZoneEntry(world, movingNpc.zoneId, effect.toZoneId, movingNpc, {
+              enforceHazards: true,
+            });
+            if (check.allowed) {
+              applyZoneMove(world, movingNpc, effect.toZoneId);
+            }
           }
           break;
+        }
 
         case 'pressure': {
           if (activeKinds.has(effect.kind)) break; // one active pressure per kind (applyFallout's own invariant)
@@ -2377,20 +1864,23 @@ function runMoveAdvisorStep(
  * applied — the same partial-round contract NPC turns already have.)
  */
 export function runWorldTick(engine: Engine, opts: WorldTickOptions = {}): WorldTickResult {
-  const log = opts.log ?? console.log;
+  const log = opts.log ?? console.error;
   try {
     return tickWorld(engine, opts.genre ?? '');
   } catch (err) {
     const raw = err instanceof Error ? err.message : String(err);
     let line = raw.replace(/\s+/g, ' ').trim();
     if (!line) line = 'unknown error';
-    if (line.length > 200) line = line.slice(0, 199) + '…';
+    if (line.length > 200) {
+      line = opts.ascii ? line.slice(0, 197) + '...' : line.slice(0, 199) + '…';
+    }
     log(`  (the world's pressures slip out of focus this round: ${line})`);
     // Partial-round application is real (heat/pressures may already have
     // moved). Report the live ledger, not fabricated zeros (F-39229b3b).
     const world = engine.store.state;
     return {
       ok: false,
+      error: line,
       heat: num(world.globals[HEAT_KEY]),
       spawned: [],
       revealed: [],
@@ -2457,7 +1947,19 @@ function tickWorld(engine: Engine, genre: string): WorldTickResult {
   for (const ev of processPeriodicStatuses(world, currentTick)) {
     engine.store.recordEvent(ev);
   }
+  syncWorldTickEventCursor(world, state);
   reactionTriggers.push(...collectCombatReactionTriggers(world, state.lastEventIndex, world.eventLog.length));
+
+  // 0a2. DYNAMIC CONDITIONAL SPAWNS (Pillar 2B, F-a07b72f4): materialize deferred
+  // placements[].spawnCondition and hidden/conditional itemPlacements[]. SEED-0
+  // no-op when world.modules['world-spawns'] is absent.
+  runWorldSpawnStep(engine);
+
+  // 0a3. PILLAR 3 DISTRICT DYNAMICS (F-a55af12f): when districtDynamicsVersion >= 1,
+  // relax/convert rational q1e6 pressureQ & wearQ before zone-state derives conditions.
+  if (getDistrictDynamicsVersion(world) >= 1) {
+    processDistrictTick(world);
+  }
 
   // 0b. ZONE STATE (C3/P4) — the moat bridge. Re-derives each zone's condition
   // from district stability/morale and economy tone, and emits
@@ -2824,6 +2326,25 @@ function tickWorld(engine: Engine, genre: string): WorldTickResult {
   state.lastHeat = finalHeat;
 
   state.pressures = active;
+  // 6b. Core simulation decay steps (F-2fd996d8): drive district, environment,
+  // cognition, and faction decay ticks when opted in via createWorldTick({ runDecayTicks: true })
+  // or world.globals['__enable_world_decay_ticks'] === true.
+  if (decayTicksByWorld.get(world) === true || world.globals['__enable_world_decay_ticks'] === true) {
+    if (world.modules['environment-core']) {
+      for (const ev of runEnvironmentTickStep(world, currentTick)) {
+        engine.store.recordEvent(ev);
+      }
+    }
+    if (world.modules['district-core']) {
+      processDistrictTick(world);
+    }
+    if (world.modules['cognition-core']) {
+      processBeliefDecay(world);
+    }
+    if (world.modules['faction-cognition']) {
+      processFactionTick(world);
+    }
+  }
   // 7. Move advisor — after the round's ledgers are persisted so
   // getActivePressures / buildStrategicMap read THIS tick. SEED-0: a world
   // with no leverage keys, no active pressures, and no factions writes

@@ -1,4 +1,6 @@
-> Part VI — Starter Worlds
+# Chapter 23 — Black Flag Requiem (Pirate Demo)
+
+> Part VI — Starter Examples
 
 A walkthrough of the pirate starter.
 

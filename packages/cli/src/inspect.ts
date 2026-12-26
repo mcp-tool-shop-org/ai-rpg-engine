@@ -25,8 +25,17 @@ import {
   type WorldState,
   type EntityState,
 } from '@ai-rpg-engine/core';
+import { sanitizeDiagnosticText } from '@ai-rpg-engine/content-schema';
 import { hasWorldTickState, getActivePressures } from '@ai-rpg-engine/modules';
-import { renderEventLog, frameRule, clipToWidth, SCREEN_WIDTH, glyphsFor } from '@ai-rpg-engine/terminal-ui';
+import {
+  renderEventLog,
+  frameRule,
+  clipToWidth,
+  glyphsFor,
+  resolveRenderWidth,
+  wrapToWidth,
+} from '@ai-rpg-engine/terminal-ui';
+import { SAVE_FILE_MAX_BYTES, readBoundedRegularFileSync } from './bounded-read.js';
 import { allPacks } from './packs.js';
 import { derivePlayerLevel } from './menu.js';
 import type { LoadedPack } from './external-pack.js';
@@ -63,11 +72,9 @@ const GLOBAL_VALUE_MAX = 80;
 /** Event lines in the RECENT EVENTS tail (renderEventLog's `limit`). */
 export const EVENT_TAIL = 5;
 
-/** Section rule — same flush-left SCREEN_WIDTH frame as the play closer. */
-const RULE = frameRule();
-
-function sectionHeader(title: string): string[] {
-  return [RULE, `  ${clipToWidth(title, SCREEN_WIDTH - 2)}`, RULE, ''];
+function sectionHeader(title: string, width: number): string[] {
+  const rule = frameRule({ width });
+  return [rule, `  ${clipToWidth(title, Math.max(1, width - 2))}`, rule, ''];
 }
 
 // --- Module-namespace reads (display-only) -----------------------------------
@@ -202,49 +209,54 @@ function formatSavedAt(savedAt: unknown): string | null {
  *                           log truth the game itself renders
  */
 export function renderSaveReport(state: WorldState, opts: SaveReportOptions = {}): string {
+  const width = resolveRenderWidth();
   const lines: string[] = [''];
   const meta = state.meta;
 
   // --- Header ---
-  lines.push(...sectionHeader('SAVE SUMMARY'));
+  lines.push(...sectionHeader('SAVE SUMMARY', width));
   const gameLine = opts.packName
     ? `${opts.packName} (${meta.gameId})`
     : `${meta.gameId} (pack not installed)`;
-  lines.push(`  Game: ${gameLine}`);
-  lines.push(`  Save Version: ${meta.saveVersion}`);
-  lines.push(`  Seed: ${meta.seed}`);
-  lines.push(`  Tick: ${meta.tick}`);
+  lines.push(...wrapToWidth(`  Game: ${gameLine}`, width));
+  lines.push(...wrapToWidth(`  Save Version: ${meta.saveVersion}`, width));
+  lines.push(...wrapToWidth(`  Seed: ${meta.seed}`, width));
+  lines.push(...wrapToWidth(`  Tick: ${meta.tick}`, width));
   const savedAt = formatSavedAt(opts.savedAt);
-  if (savedAt !== null) lines.push(`  Saved At: ${savedAt}`);
+  if (savedAt !== null) lines.push(...wrapToWidth(`  Saved At: ${savedAt}`, width));
   lines.push('');
 
   // --- Player line ---
+  const g = glyphsFor();
   const player = state.entities[state.playerId];
   if (player) {
     const zone = state.zones[player.zoneId ?? '']?.name ?? player.zoneId ?? state.locationId;
     lines.push(
-      `  Player: ${player.name} — ${formatHp(player)} — ${zone} — Level ${derivePlayerLevel(state)}`,
+      ...wrapToWidth(
+        `  Player: ${player.name} ${g.emDash} ${formatHp(player)} ${g.emDash} ${zone} ${g.emDash} Level ${derivePlayerLevel(state)}`,
+        width,
+      ),
     );
   } else {
-    lines.push('  Player: (none — no player entity in this save)');
+    lines.push(...wrapToWidth(`  Player: (none ${g.emDash} no player entity in this save)`, width));
   }
   lines.push('');
 
   // --- World summary ---
-  lines.push(...sectionHeader('THE WORLD IN NUMBERS'));
-  lines.push(`  Entities: ${Object.keys(state.entities).length}`);
-  lines.push(`  Zones: ${Object.keys(state.zones).length}`);
+  lines.push(...sectionHeader('THE WORLD IN NUMBERS', width));
+  lines.push(...wrapToWidth(`  Entities: ${Object.keys(state.entities).length}`, width));
+  lines.push(...wrapToWidth(`  Zones: ${Object.keys(state.zones).length}`, width));
   const pressures = readActivePressures(state);
-  if (pressures !== null) lines.push(`  Active Pressures: ${pressures}`);
+  if (pressures !== null) lines.push(...wrapToWidth(`  Active Pressures: ${pressures}`, width));
   const encounters = readLiveEncounters(state);
-  if (encounters !== null) lines.push(`  Live Encounters: ${encounters}`);
+  if (encounters !== null) lines.push(...wrapToWidth(`  Live Encounters: ${encounters}`, width));
   const loadout = readLoadoutLine(state);
-  if (loadout !== null) lines.push(`  Loadout: ${loadout}`);
+  if (loadout !== null) lines.push(...wrapToWidth(`  Loadout: ${loadout}`, width));
   const districtEconomies = readDistrictEconomyCount(state);
-  if (districtEconomies !== null) lines.push(`  District Economies: ${districtEconomies}`);
+  if (districtEconomies !== null) lines.push(...wrapToWidth(`  District Economies: ${districtEconomies}`, width));
   const partySize = readPartySize(state);
-  if (partySize !== null) lines.push(`  Party Size: ${partySize}`);
-  lines.push(`  Events Logged: ${state.eventLog.length}`);
+  if (partySize !== null) lines.push(...wrapToWidth(`  Party Size: ${partySize}`, width));
+  lines.push(...wrapToWidth(`  Events Logged: ${state.eventLog.length}`, width));
   // Absent/null degrades to 0 exactly like restoreSessionFromSave; a present
   // non-array is called out rather than counted as nothing.
   const actionCount =
@@ -254,26 +266,33 @@ export function renderSaveReport(state: WorldState, opts: SaveReportOptions = {}
         ? opts.actionLog.length
         : null;
   lines.push(
-    actionCount === null
-      ? '  Actions Logged: (invalid — actionLog is not an array)'
-      : `  Actions Logged: ${actionCount}`,
+    ...wrapToWidth(
+      actionCount === null
+        ? `  Actions Logged: (invalid ${g.emDash} actionLog is not an array)`
+        : `  Actions Logged: ${actionCount}`,
+      width,
+    ),
   );
   lines.push('');
 
   // --- Globals, bounded ---
   const globalKeys = Object.keys(state.globals).sort();
-  lines.push(...sectionHeader(`GLOBALS (${globalKeys.length})`));
+  lines.push(...sectionHeader(`GLOBALS (${globalKeys.length})`, width));
   if (globalKeys.length === 0) {
     lines.push('  (none)');
   } else {
     for (const key of globalKeys.slice(0, GLOBALS_SHOWN)) {
       const rendered = JSON.stringify(state.globals[key]) ?? 'undefined';
       const ellipsis = glyphsFor().ellipsis;
+      const prefix = `  ${key}: `;
+      const maxVal = rendered.length > GLOBAL_VALUE_MAX
+        ? Math.min(GLOBAL_VALUE_MAX, Math.max(ellipsis.length, width - prefix.length))
+        : GLOBAL_VALUE_MAX;
       const bounded =
-        rendered.length > GLOBAL_VALUE_MAX
-          ? `${rendered.slice(0, Math.max(0, GLOBAL_VALUE_MAX - ellipsis.length))}${ellipsis}`
+        rendered.length > maxVal
+          ? `${rendered.slice(0, Math.max(0, maxVal - ellipsis.length))}${ellipsis}`
           : rendered;
-      lines.push(`  ${key}: ${bounded}`);
+      lines.push(...wrapToWidth(`${prefix}${bounded}`, width));
     }
     if (globalKeys.length > GLOBALS_SHOWN) {
       lines.push(`  +${globalKeys.length - GLOBALS_SHOWN} more`);
@@ -282,13 +301,13 @@ export function renderSaveReport(state: WorldState, opts: SaveReportOptions = {}
   lines.push('');
 
   // --- Recent events — the game's own log renderer ---
-  lines.push(...sectionHeader('RECENT EVENTS'));
+  lines.push(...sectionHeader('RECENT EVENTS', width));
   const tail = renderEventLog(
     state.eventLog,
     EVENT_TAIL,
     opts.color === undefined
-      ? { playerId: state.playerId }
-      : { color: opts.color, playerId: state.playerId },
+      ? { playerId: state.playerId, width }
+      : { color: opts.color, playerId: state.playerId, width },
   );
   if (tail === '') {
     lines.push('  (no renderable events)');
@@ -371,6 +390,16 @@ function emitInspectJson(deps: InspectDeps, payload: unknown): void {
 export function runInspectSave(savePath?: string, deps: InspectDeps = defaultDeps): number {
   const file = savePath ?? DEFAULT_SAVE_FILE;
   const json = deps.json === true;
+  const error = (msg: string) => deps.error(sanitizeDiagnosticText(msg, 1024));
+  const log = json
+    ? deps.log
+    : (msg: string) =>
+        deps.log(
+          msg
+            .split('\n')
+            .map((line) => sanitizeDiagnosticText(line, 1024))
+            .join('\n'),
+        );
 
   if (!fs.existsSync(file)) {
     if (json) {
@@ -382,22 +411,19 @@ export function runInspectSave(savePath?: string, deps: InspectDeps = defaultDep
       });
       return 1;
     }
-    deps.error(`  No save file found at ${path.resolve(file)}.`);
-    deps.error(
+    error(`  No save file found at ${path.resolve(file)}.`);
+    error(
       '  Hint: play and use "save" in a running session first, or pass a path: ai-rpg-engine inspect-save <path>.',
     );
     return 1;
   }
 
-  // P8-SEC-002: the read itself can fail on a foreseeable input even after
-  // existsSync passed — a DIRECTORY at the path (EISDIR), a permission-denied
-  // file (EACCES), or a TOCTOU delete (ENOENT). Each previously raw-threw a
-  // bare Node fs error out of this function, breaking the docstring's promise
-  // that every failure renders as the structured `Cannot load save [CODE]` +
-  // `Hint:` frame. Same voice as the authority's verdicts below.
+  // P8-SEC-002 & F-1c1e48bb: stat-check regular file + size cap before read so
+  // directories (EISDIR), FIFOs/devices, oversized files, EACCES, or TOCTOU
+  // deletes render as the structured `Cannot load save [SAVE_UNREADABLE]` frame.
   let raw: string;
   try {
-    raw = fs.readFileSync(file, 'utf-8');
+    raw = readBoundedRegularFileSync(file, SAVE_FILE_MAX_BYTES);
   } catch (e) {
     const reason = e instanceof Error ? e.message : String(e);
     if (json) {
@@ -409,8 +435,8 @@ export function runInspectSave(savePath?: string, deps: InspectDeps = defaultDep
       });
       return 1;
     }
-    deps.error(`  Cannot load save [SAVE_UNREADABLE]: ${reason}`);
-    deps.error(
+    error(`  Cannot load save [SAVE_UNREADABLE]: ${reason}`);
+    error(
       '  Hint: the path must be a readable save FILE. Check that it is not a directory and that you have permission to read it.',
     );
     return 1;
@@ -455,8 +481,8 @@ export function runInspectSave(savePath?: string, deps: InspectDeps = defaultDep
         emitInspectJson(deps, { ok: false, code: e.code, message: e.message, hint: e.hint });
         return 1;
       }
-      deps.error(`  Cannot load save [${e.code}]: ${e.message}`);
-      deps.error(`  Hint: ${e.hint}`);
+      error(`  Cannot load save [${e.code}]: ${e.message}`);
+      error(`  Hint: ${e.hint}`);
       return 1;
     }
     throw e;
@@ -468,6 +494,7 @@ export function runInspectSave(savePath?: string, deps: InspectDeps = defaultDep
     packName: pack?.meta.name ?? null,
     actionLog: parsed ? (envelope as { actionLog?: unknown } | null)?.actionLog : undefined,
     savedAt: envelopeSavedAt ?? metaSavedAt,
+    color: false,
   };
 
   if (json) {
@@ -475,6 +502,6 @@ export function runInspectSave(savePath?: string, deps: InspectDeps = defaultDep
     return 0;
   }
 
-  deps.log(renderSaveReport(store.state, reportOpts));
+  log(renderSaveReport(store.state, reportOpts));
   return 0;
 }

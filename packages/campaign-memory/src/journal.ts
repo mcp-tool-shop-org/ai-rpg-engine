@@ -2,7 +2,7 @@
 
 import type { CampaignRecord, RecordCategory, SerializedJournal } from './types.js';
 import { CAMPAIGN_MEMORY_VERSION } from './types.js';
-import { validateCampaignRecord } from './validate.js';
+import { describeNumeric, describeType, validateCampaignRecord } from './validate.js';
 
 export type JournalQueryFilters = {
   actorId?: string;
@@ -39,15 +39,16 @@ export class CampaignJournal {
     // spread would alias caller-owned witnesses[] / data into the Map.
     const record = cloneCampaignRecord({ id: this.generateId(), ...entry });
     this.records.set(record.id, record);
-    return record;
+    return cloneCampaignRecord(record);
   }
 
-  /** Get a specific record by ID */
+  /** Get a specific record by ID (cloned so callers cannot mutate internal state, F-0a380aca). */
   get(id: string): CampaignRecord | undefined {
-    return this.records.get(id);
+    const record = this.records.get(id);
+    return record ? cloneCampaignRecord(record) : undefined;
   }
 
-  /** Query records by filters. All filters are ANDed together. */
+  /** Query records by filters. All filters are ANDed together. Returns clones (F-0a380aca). */
   query(filters: JournalQueryFilters): CampaignRecord[] {
     let results = Array.from(this.records.values());
 
@@ -67,14 +68,15 @@ export class CampaignJournal {
       results = results.filter((r) => r.tick > filters.afterTick!);
     }
 
-    return results.sort((a, b) => a.tick - b.tick);
+    return results.sort((a, b) => a.tick - b.tick).map(cloneCampaignRecord);
   }
 
-  /** Get all records involving an entity (as actor or target) */
+  /** Get all records involving an entity (as actor or target). Returns clones (F-0a380aca). */
   getInvolving(entityId: string): CampaignRecord[] {
     return Array.from(this.records.values())
       .filter((r) => r.actorId === entityId || r.targetId === entityId)
-      .sort((a, b) => a.tick - b.tick);
+      .sort((a, b) => a.tick - b.tick)
+      .map(cloneCampaignRecord);
   }
 
   /** Number of records in the journal */
@@ -123,7 +125,7 @@ export class CampaignJournal {
       const version = (input as { version?: unknown }).version;
       if (typeof version !== 'number' || !Number.isFinite(version)) {
         throw new Error(
-          `CampaignJournal.deserialize: envelope version must be a number (got ${typeof version}) — expected the { version, records } value returned by serialize(), or a legacy array of records`,
+          `CampaignJournal.deserialize: envelope version must be a finite number (got ${describeNumeric(version)}) — expected the { version, records } value returned by serialize(), or a legacy array of records`,
         );
       }
       if (version > CAMPAIGN_MEMORY_VERSION) {
@@ -134,13 +136,13 @@ export class CampaignJournal {
       const envRecords = (input as { records?: unknown }).records;
       if (!Array.isArray(envRecords)) {
         throw new Error(
-          `CampaignJournal.deserialize: envelope records must be an array (got ${envRecords === null ? 'null' : typeof envRecords})`,
+          `CampaignJournal.deserialize: envelope records must be an array (got ${describeType(envRecords)})`,
         );
       }
       records = envRecords;
     } else {
       throw new Error(
-        `CampaignJournal.deserialize: expected an array of records or a { version, records } envelope (got ${input === null ? 'null' : typeof input}) — pass the value returned by serialize()`,
+        `CampaignJournal.deserialize: expected an array of records or a { version, records } envelope (got ${describeType(input)}) — pass the value returned by serialize()`,
       );
     }
 
@@ -148,9 +150,9 @@ export class CampaignJournal {
     const restored: CampaignRecord[] = [];
     for (let i = 0; i < records.length; i++) {
       const record = records[i];
-      if (typeof record !== 'object' || record === null) {
+      if (typeof record !== 'object' || record === null || Array.isArray(record)) {
         throw new Error(
-          `CampaignJournal.deserialize: record[${i}] must be an object (got ${record === null ? 'null' : typeof record})`,
+          `CampaignJournal.deserialize: record[${i}] must be an object (got ${describeType(record)})`,
         );
       }
       if (typeof (record as { id?: unknown }).id !== 'string') {

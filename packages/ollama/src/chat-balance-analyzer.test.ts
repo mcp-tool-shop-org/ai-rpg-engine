@@ -1184,3 +1184,62 @@ describe('edge cases', () => {
     }
   });
 });
+
+// ========================================
+// Wave 20 — F-785bdba0 dotted engine events & tick.encounterActive
+// ========================================
+
+describe('extractMetrics — dotted engine events & tick.encounterActive (F-785bdba0)', () => {
+  it('counts rumorSpreadReach from dotted engine rumor.* and defeat.fallout.rumor events', () => {
+    const replay = parseReplayData(JSON.stringify({
+      ticks: [
+        {
+          tick: 0,
+          events: [
+            { type: 'rumor.belief.propagated', payload: { targetFactionId: 'watch' } },
+            { type: 'rumor.seeded', payload: { factionId: 'guild' } },
+          ],
+        },
+        {
+          tick: 1,
+          events: [
+            { type: 'rumor.belief.propagated', payload: { targetFactionId: 'watch' } },
+            { type: 'defeat.fallout.rumor', payload: { districtId: 'docks' } },
+          ],
+        },
+      ],
+      metadata: { source: 'simulation' },
+    }))!;
+
+    const metrics = extractMetrics(replay);
+    expect(metrics.rumorSpreadReach).toBe(3);
+  });
+
+  it('counts encounterTicks and encounterDuration from tick.encounterActive and encounter.spawned', () => {
+    const replay = parseReplayData(JSON.stringify({
+      ticks: [
+        { tick: 0, encounterActive: false, events: [] },
+        { tick: 1, encounterActive: false, events: [{ type: 'encounter.spawned' }] },
+        { tick: 2, encounterActive: true, events: [] },
+        { tick: 3, encounterActive: true, events: [] },
+        { tick: 4, encounterActive: false, events: [{ type: 'combat.ambush.triggered' }] },
+      ],
+    }))!;
+
+    const metrics = extractMetrics(replay);
+    expect(metrics.encounterTicks).toBe(4);
+    expect(metrics.encounterDuration).toBe(4);
+  });
+
+  it('reads top-level alertPressure and hostility scalars when tick.metrics is omitted', () => {
+    const replay = parseReplayData(JSON.stringify([
+      { tick: 0, alertPressure: 0.2, hostility: 0.1 },
+      { tick: 1, alertPressure: 0.6, hostility: 0.7 },
+      { tick: 2, alertPressure: 0.4, hostility: 0.5 },
+    ]))!;
+
+    const metrics = extractMetrics(replay);
+    expect(metrics.escalationTick).toBe(1);
+    expect(metrics.factionHostilityPeak).toBe(0.7);
+  });
+});

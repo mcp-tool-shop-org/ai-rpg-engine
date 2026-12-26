@@ -1,6 +1,6 @@
 {
   "name": "@ai-rpg-engine/modules",
-  "version": "4.1.1",
+  "version": "4.2.0",
   "description": "AI RPG Engine built-in modules: combat, dialogue, inventory, traversal, status",
   "type": "module",
   "main": "./dist/index.js",
@@ -9,6 +9,78 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./host": {
+      "types": "./dist/host.d.ts",
+      "import": "./dist/host.js"
+    },
+    "./simulation": {
+      "types": "./dist/simulation.d.ts",
+      "import": "./dist/simulation.js"
+    },
+    "./traversal": {
+      "types": "./dist/traversal.d.ts",
+      "import": "./dist/traversal.js"
+    },
+    "./dialogue": {
+      "types": "./dist/dialogue.d.ts",
+      "import": "./dist/dialogue.js"
+    },
+    "./inventory": {
+      "types": "./dist/inventory.d.ts",
+      "import": "./dist/inventory.js"
+    },
+    "./status": {
+      "types": "./dist/status.d.ts",
+      "import": "./dist/status.js"
+    },
+    "./combat": {
+      "types": "./dist/combat.d.ts",
+      "import": "./dist/combat.js"
+    },
+    "./abilities": {
+      "types": "./dist/abilities.d.ts",
+      "import": "./dist/abilities.js"
+    },
+    "./cognition": {
+      "types": "./dist/cognition.d.ts",
+      "import": "./dist/cognition.js"
+    },
+    "./districts": {
+      "types": "./dist/districts.d.ts",
+      "import": "./dist/districts.js"
+    },
+    "./economy": {
+      "types": "./dist/economy.d.ts",
+      "import": "./dist/economy.js"
+    },
+    "./agency": {
+      "types": "./dist/agency.d.ts",
+      "import": "./dist/agency.js"
+    },
+    "./quests": {
+      "types": "./dist/quests.d.ts",
+      "import": "./dist/quests.js"
+    },
+    "./progression": {
+      "types": "./dist/progression.d.ts",
+      "import": "./dist/progression.js"
+    },
+    "./world-tick": {
+      "types": "./dist/world-tick.d.ts",
+      "import": "./dist/world-tick.js"
+    },
+    "./world-stack": {
+      "types": "./dist/world-stack.d.ts",
+      "import": "./dist/world-stack.js"
+    },
+    "./profiles": {
+      "types": "./dist/profiles.d.ts",
+      "import": "./dist/profiles.js"
+    },
+    "./inspector": {
+      "types": "./dist/inspector.d.ts",
+      "import": "./dist/inspector.js"
     }
   },
   "files": [

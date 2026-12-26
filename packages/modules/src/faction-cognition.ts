@@ -48,23 +48,32 @@ type ModuleState = {
 // --- Module ---
 
 export function createFactionCognition(config: FactionCognitionConfig): EngineModule {
-  const membershipMap: Record<string, string> = {};
-  const factionMembersMap: Record<string, string[]> = {};
-  const explicitMap: Record<string, true> = {};
-  const initialCognition: Record<string, FactionCognitionState> = {};
+  const buildInitialState = (): ModuleState => {
+    const membershipMap: Record<string, string> = {};
+    const factionMembersMap: Record<string, string[]> = {};
+    const explicitMap: Record<string, true> = {};
+    const initialCognition: Record<string, FactionCognitionState> = {};
 
-  for (const faction of config.factions) {
-    factionMembersMap[faction.factionId] = [...faction.entityIds];
-    initialCognition[faction.factionId] = {
-      beliefs: [],
-      alertLevel: 0,
-      cohesion: faction.cohesion ?? 0.8,
-    };
-    for (const entityId of faction.entityIds) {
-      membershipMap[entityId] = faction.factionId;
-      explicitMap[entityId] = true;
+    for (const faction of config.factions) {
+      factionMembersMap[faction.factionId] = [...faction.entityIds];
+      initialCognition[faction.factionId] = {
+        beliefs: [],
+        alertLevel: 0,
+        cohesion: faction.cohesion ?? 0.8,
+      };
+      for (const entityId of faction.entityIds) {
+        membershipMap[entityId] = faction.factionId;
+        explicitMap[entityId] = true;
+      }
     }
-  }
+
+    return {
+      factionCognition: initialCognition,
+      membership: membershipMap,
+      factionMembers: factionMembersMap,
+      explicit: explicitMap,
+    };
+  };
 
   return {
     id: 'faction-cognition',
@@ -72,12 +81,7 @@ export function createFactionCognition(config: FactionCognitionConfig): EngineMo
     dependsOn: ['cognition-core'],
 
     register(ctx) {
-      ctx.persistence.registerNamespace('faction-cognition', {
-        factionCognition: initialCognition,
-        membership: membershipMap,
-        factionMembers: factionMembersMap,
-        explicit: explicitMap,
-      } as ModuleState);
+      ctx.persistence.registerNamespace('faction-cognition', () => buildInitialState());
 
       // Handle rumor propagation events → update faction beliefs
       ctx.events.on('rumor.belief.propagated', (event, world) => {
@@ -322,7 +326,7 @@ function handleRumorArrival(event: ResolvedEvent, world: WorldState): void {
   }
 }
 
-function processFactionTick(world: WorldState): void {
+export function processFactionTick(world: WorldState): void {
   const state = getModuleState(world);
   for (const factionCog of Object.values(state.factionCognition)) {
     // Alert level decays slowly

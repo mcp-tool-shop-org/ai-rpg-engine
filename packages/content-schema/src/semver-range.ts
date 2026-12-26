@@ -78,7 +78,15 @@ export function parseVersion(input: string): SemVer {
         hint: 'Each of major, minor and patch must be a plain integer.',
       });
     }
-    return Number(p);
+    const parsed = Number(p);
+    if (!Number.isSafeInteger(parsed)) {
+      throw new SemVerError({
+        code: 'SEMVER_INVALID',
+        message: `Version "${input}" has an out-of-range numeric part "${p}".`,
+        hint: 'Each of major, minor and patch must be a safe integer.',
+      });
+    }
+    return parsed;
   });
   return { major: nums[0], minor: nums[1], patch: nums[2], ...(prerelease ? { prerelease } : {}) };
 }
@@ -146,7 +154,27 @@ function expand(token: string): Bound[] {
         hint: 'Version parts must be integers, "x", or "*".',
       });
     }
-    return Number(p);
+    const parsed = Number(p);
+    if (!Number.isSafeInteger(parsed)) {
+      throw new SemVerError({
+        code: 'SEMVER_RANGE_INVALID',
+        message: `Range comparator "${token}" has an out-of-range numeric part "${p}".`,
+        hint: 'Version parts must be safe integers, "x", or "*".',
+      });
+    }
+    return parsed;
+  };
+
+  const safeNext = (n: number): number => {
+    const next = n + 1;
+    if (!Number.isSafeInteger(next)) {
+      throw new SemVerError({
+        code: 'SEMVER_RANGE_INVALID',
+        message: `Range comparator "${token}" overflows safe integer upper bound.`,
+        hint: 'Use version numbers well within Number.MAX_SAFE_INTEGER.',
+      });
+    }
+    return next;
   };
 
   const lower: SemVer = { major: num(parts[0]), minor: num(parts[1]), patch: num(parts[2]) };
@@ -157,8 +185,8 @@ function expand(token: string): Bound[] {
     if (level === 0) return [];
     const upper: SemVer =
       level === 1
-        ? { major: lower.major + 1, minor: 0, patch: 0 }
-        : { major: lower.major, minor: lower.minor + 1, patch: 0 };
+        ? { major: safeNext(lower.major), minor: 0, patch: 0 }
+        : { major: lower.major, minor: safeNext(lower.minor), patch: 0 };
     return [{ op: '>=', version: lower }, { op: '<', version: upper }];
   }
 
@@ -167,16 +195,16 @@ function expand(token: string): Bound[] {
       // Caret follows npm's leftmost-nonzero rule: ^0.2.3 → >=0.2.3 <0.3.0.
       const upper: SemVer =
         lower.major > 0
-          ? { major: lower.major + 1, minor: 0, patch: 0 }
+          ? { major: safeNext(lower.major), minor: 0, patch: 0 }
           : lower.minor > 0
-            ? { major: 0, minor: lower.minor + 1, patch: 0 }
-            : { major: 0, minor: 0, patch: lower.patch + 1 };
+            ? { major: 0, minor: safeNext(lower.minor), patch: 0 }
+            : { major: 0, minor: 0, patch: safeNext(lower.patch) };
       return [{ op: '>=', version: lower }, { op: '<', version: upper }];
     }
     case '~':
       return [
         { op: '>=', version: lower },
-        { op: '<', version: { major: lower.major, minor: lower.minor + 1, patch: 0 } },
+        { op: '<', version: { major: lower.major, minor: safeNext(lower.minor), patch: 0 } },
       ];
     default:
       return [{ op, version: lower }];

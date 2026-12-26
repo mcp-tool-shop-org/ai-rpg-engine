@@ -30,10 +30,11 @@ export const merchantMinimalRuleset: RulesetDefinition = {
     // ledger layer reads (snapshotFromWorld reads entity.resources.coin), so it
     // is declared here AND carried on the player entity.
     { id: 'coin', name: 'Coin', min: 0, max: 9999, default: 40 },
-    // `liquidity` is what you can DEPLOY without calling in a debt. Selling on
-    // terms raises coin while consuming liquidity — the pack's central economic
-    // idea and its rubric-distinct pressure. At 0 you do not die; every `haggle`
-    // fails and every `consign` is refused.
+    // `liquidity` is what you can DEPLOY without calling in a debt. Contesting
+    // prices with `haggle` requires at least 5 liquidity — below 5 you do not
+    // die, but every `haggle` is refused until you raise capital (e.g. via
+    // `underwrite`, honouring a consignment, or regen). `consign` is gated by
+    // your Guild Seal and `lien` (< 70), not by liquidity.
     { id: 'liquidity', name: 'Liquidity', min: 0, max: 100, default: 45, regenRate: 1 },
     // `lien` is INVERSE — it accrues toward ruin, like Weird West's Dust, but
     // aimed at your assets rather than at you. Overdue consignments, lost

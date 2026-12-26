@@ -371,6 +371,14 @@ describe('buildNarrationPlan: robustness + determinism', () => {
     expect(validateNarrationPlan(plan)).toEqual([]);
   });
 
+  it('non-string sceneText from untyped JS callers degrades cleanly to placeholder without throwing (F-3542b7a7)', () => {
+    for (const bad of [undefined, null, 42, {}]) {
+      const plan = buildNarrationPlan({ sceneText: bad as unknown as string });
+      expect(plan.sceneText).toBe('…');
+      expect(validateNarrationPlan(plan)).toEqual([]);
+    }
+  });
+
   it('voiceProfile passes through untouched', () => {
     const plan = buildNarrationPlan({
       sceneText: 'A voice narrates.',
@@ -597,7 +605,7 @@ describe('buildNarrationPlan: dialogue asides (TTS pipeline expansion)', () => {
     expect(plan.speaker).toBeUndefined();
   });
 
-  it('multiple dialogue nodes in one turn contribute their surrounding fragments in event order (F-f1c74adc: spoken lines excluded from both)', () => {
+  it('multiple dialogue nodes in one turn align asides to the active final dialogue node matching plan.speaker (F-cee40c31)', () => {
     const first: NarrationSourceEvent = {
       type: 'dialogue.node.entered',
       payload: { nodeId: 'entry', speaker: 'Weary Pilgrim', text: 'Turn back, traveler.', textureHint: 'The pilgrim raises a hand.' },
@@ -609,7 +617,112 @@ describe('buildNarrationPlan: dialogue asides (TTS pipeline expansion)', () => {
       presentation: { priority: 'high' },
     };
     const plan = buildNarrationPlan({ sceneText: 'ignored', events: [first, later] });
-    expect(plan.asides).toEqual(['The pilgrim raises a hand.', 'His voice drops.']);
+    expect(plan.speaker?.text).toBe('The crypt hungers.');
+    expect(plan.asides).toEqual(['His voice drops.']);
+
+    const laterPlain: NarrationSourceEvent = {
+      type: 'dialogue.node.entered',
+      payload: { nodeId: 'final', speaker: 'Weary Pilgrim', text: 'Leave now.' },
+      presentation: { priority: 'high' },
+    };
+    const planPlain = buildNarrationPlan({ sceneText: 'ignored', events: [first, laterPlain] });
+    expect(planPlain.speaker?.text).toBe('Leave now.');
+    expect(planPlain.asides).toBeUndefined();
+  });
+
+  it('trim-checks dialogue text, speaker, dialogueHint, and asides, and normalizes voiceId separators (F-dbe5e8a0)', () => {
+    const whitespaceText: NarrationSourceEvent = {
+      type: 'dialogue.node.entered',
+      payload: { nodeId: 'blank', speaker: 'Ghost', text: '   \t\n  ', textureHint: 'a chill' },
+      presentation: { priority: 'high' },
+    };
+    const blankPlan = buildNarrationPlan({ sceneText: 'Silence.', events: [whitespaceText] });
+    expect(blankPlan.speaker).toBeUndefined();
+    expect(blankPlan.asides).toBeUndefined();
+
+    const whitespaceMeta: NarrationSourceEvent = {
+      type: 'dialogue.node.entered',
+      payload: {
+        nodeId: 'meta',
+        speaker: '   ',
+        text: 'Hello there.',
+        dialogueHint: '  \t ',
+        textureHint: '   ',
+        dialogueBias: 'Cautious tone.',
+      },
+      presentation: { priority: 'high' },
+    };
+    const metaPlan = buildNarrationPlan({ sceneText: 'A voice speaks.', events: [whitespaceMeta] });
+    expect(metaPlan.speaker).toEqual({
+      entityId: 'narrator',
+      voiceId: 'voice.narrator',
+      emotion: 'neutral',
+      speed: 1,
+      text: 'Hello there.',
+    });
+    expect(metaPlan.asides).toEqual(['Cautious tone.']);
+
+    const paddedSpeaker: NarrationSourceEvent = {
+      type: 'dialogue.node.entered',
+      payload: { nodeId: 'pad', speaker: ' -- Weary   --  Pilgrim -- ', text: 'Step lightly.' },
+      presentation: { priority: 'high' },
+    };
+    const paddedPlan = buildNarrationPlan({ sceneText: 'Step lightly.', events: [paddedSpeaker] });
+    expect(paddedPlan.speaker?.voiceId).toBe('voice.weary-pilgrim');
+
+    const dashOnlySpeaker: NarrationSourceEvent = {
+      type: 'dialogue.node.entered',
+      payload: { nodeId: 'dash', speaker: '---', text: 'Whisper.' },
+      presentation: { priority: 'high' },
+    };
+    const dashPlan = buildNarrationPlan({ sceneText: 'Whisper.', events: [dashOnlySpeaker] });
+    expect(dashPlan.speaker?.voiceId).toBe('voice.narrator');
+  });
+
+  it('trims sceneText, SpeakerCue.text, and asides entries while preserving internal spacing (F-00f2bfc3)', () => {
+    const paddedEvent: NarrationSourceEvent = {
+      type: 'dialogue.node.entered',
+      payload: {
+        nodeId: 'padded',
+        speaker: 'Mira',
+        text: '  Hold  fast.\n',
+        textureHint: '\t She steadies  her blade.  ',
+        dialogueBias: '  Old ally.\n',
+      },
+      presentation: { priority: 'high' },
+    };
+    const plan = buildNarrationPlan({
+      sceneText: '\n  Dust hangs  in the hall.  \t',
+      events: [paddedEvent],
+    });
+    expect(plan.sceneText).toBe('Dust hangs  in the hall.');
+    expect(plan.speaker?.text).toBe('Hold  fast.');
+    expect(plan.asides).toEqual(['She steadies  her blade.', 'Old ally.']);
+    expect(validateNarrationPlan(plan)).toEqual([]);
+  });
+
+  it('strips punctuation cleanly when slugifying SpeakerCue.voiceId while keeping raw entityId (F-1aa1f2f7)', () => {
+    const cases: Array<{ speaker: string; voiceId: string }> = [
+      { speaker: 'Dr. Vance', voiceId: 'voice.dr-vance' },
+      { speaker: "Guard's Ghost", voiceId: 'voice.guard-s-ghost' },
+      { speaker: 'Captain: (Old) Marlowe!', voiceId: 'voice.captain-old-marlowe' },
+      { speaker: '...', voiceId: 'voice.narrator' },
+      { speaker: "René O'Connor", voiceId: 'voice.rené-o-connor' },
+    ];
+    for (const c of cases) {
+      const plan = buildNarrationPlan({
+        sceneText: 'A voice speaks.',
+        events: [
+          {
+            type: 'dialogue.node.entered',
+            payload: { nodeId: 'p', speaker: c.speaker, text: 'Speak.' },
+            presentation: { priority: 'high' },
+          },
+        ],
+      });
+      expect(plan.speaker?.entityId).toBe(c.speaker);
+      expect(plan.speaker?.voiceId).toBe(c.voiceId);
+    }
   });
 
   describe('deriveSpeaker emotion (dialogueHint -> SpeakerCue.emotion, verbatim)', () => {
@@ -778,5 +891,243 @@ describe('buildNarrationPlan: zone-entry actor gate', () => {
     });
     expect(plan.musicCue).toEqual({ action: 'play', trackId: 'music_wonder', fadeMs: 1000 });
     expect(plan.ambientLayers).toEqual([{ layerId: 'ambient_chimes', action: 'start', volume: 0.3, fadeMs: 1000 }]);
+  });
+
+  it('aligns non-presentable player defeat with presentable() and picks the LAST player zone entry (F-63c8293c)', () => {
+    const bookkeepingDefeat: NarrationSourceEvent = {
+      type: 'combat.entity.defeated',
+      payload: { entityId: 'player', entityName: 'You', defeatedBy: 'ghoul' },
+    };
+    const defeatPlan = buildNarrationPlan({
+      sceneText: 'Quiet.',
+      events: [bookkeepingDefeat],
+      playerId: 'player',
+    });
+    expect(defeatPlan.tone).toBe('calm');
+    expect(defeatPlan.uiEffects).toEqual([]);
+
+    const firstZone: NarrationSourceEvent = {
+      type: 'world.zone.entered',
+      actorId: 'player',
+      payload: { zoneId: 'hall', tone: 'dread' },
+      presentation: { priority: 'normal' },
+    };
+    const secondZone: NarrationSourceEvent = {
+      type: 'world.zone.entered',
+      actorId: 'player',
+      payload: { zoneId: 'garden', tone: 'wonder' },
+      presentation: { priority: 'normal' },
+    };
+    const multiZonePlan = buildNarrationPlan({
+      sceneText: 'You pass through the hall into the garden.',
+      events: [firstZone, secondZone],
+      playerId: 'player',
+      resolveZoneMood: (tone) =>
+        tone === 'wonder'
+          ? { trackId: 'music_wonder', layerId: 'ambient_chimes' }
+          : { trackId: 'music_dread', layerId: 'ambient_drone' },
+    });
+    expect(multiZonePlan.musicCue?.trackId).toBe('music_wonder');
+    expect(multiZonePlan.ambientLayers[0]?.layerId).toBe('ambient_chimes');
+  });
+
+  it('trims tone and zoneId and treats whitespace-only values as absent before resolveZoneMood (F-98830297)', () => {
+    const seen: Array<{ tone: string; zoneId?: string }> = [];
+    const resolve = (tone: string, zoneId?: string) => {
+      seen.push({ tone, zoneId });
+      return { trackId: 'music_dread', layerId: 'ambient_drone' };
+    };
+
+    const blankTone = buildNarrationPlan({
+      sceneText: 'Entered.',
+      events: [
+        {
+          type: 'world.zone.entered',
+          actorId: 'player',
+          payload: { zoneId: 'crypt', tone: '   \t  ' },
+          presentation: { priority: 'normal' },
+        },
+      ],
+      playerId: 'player',
+      resolveZoneMood: resolve,
+    });
+    expect(seen).toEqual([]);
+    expect(blankTone.musicCue?.trackId).toBe('music_calm');
+
+    buildNarrationPlan({
+      sceneText: 'Entered.',
+      events: [
+        {
+          type: 'world.zone.entered',
+          actorId: 'player',
+          payload: { zoneId: '   ', tone: '  dread  ' },
+          presentation: { priority: 'normal' },
+        },
+      ],
+      playerId: 'player',
+      resolveZoneMood: resolve,
+    });
+    expect(seen).toEqual([{ tone: 'dread', zoneId: undefined }]);
+
+    buildNarrationPlan({
+      sceneText: 'Entered.',
+      events: [
+        {
+          type: 'world.zone.entered',
+          actorId: 'player',
+          payload: { zoneId: '  crypt-hall  ', tone: '\ndread\t' },
+          presentation: { priority: 'normal' },
+        },
+      ],
+      playerId: 'player',
+      resolveZoneMood: resolve,
+    });
+    expect(seen).toEqual([
+      { tone: 'dread', zoneId: undefined },
+      { tone: 'dread', zoneId: 'crypt-hall' },
+    ]);
+  });
+});
+
+describe('buildNarrationPlan: C2 combat timeline beats (F-fea46832)', () => {
+  const telegraphEvent: NarrationSourceEvent = {
+    type: 'combat.intent.telegraphed',
+    payload: {
+      actorId: 'ogre',
+      intentId: 'int-1',
+      label: 'Crushing Overhead',
+      targetIds: ['player'],
+      countdown: 2,
+      interruptTags: ['stun', 'heavy'],
+    },
+    presentation: { priority: 'high', soundCues: ['combat.intent.telegraphed'] },
+  };
+
+  const interruptedEvent: NarrationSourceEvent = {
+    type: 'combat.intent.interrupted',
+    payload: {
+      targetId: 'ogre',
+      byActorId: 'player',
+      intentId: 'int-1',
+      label: 'Crushing Overhead',
+      matchedTag: 'heavy',
+    },
+    presentation: { priority: 'high', soundCues: ['combat.intent.interrupted'] },
+  };
+
+  const shieldDamagedEvent: NarrationSourceEvent = {
+    type: 'combat.shield.damaged',
+    payload: {
+      targetId: 'ogre',
+      attackerId: 'player',
+      shieldBefore: 3,
+      shieldAfter: 2,
+      maxShield: 3,
+    },
+    presentation: { priority: 'high', soundCues: ['combat.shield.damaged'] },
+  };
+
+  const brokenEvent: NarrationSourceEvent = {
+    type: 'combat.entity.broken',
+    payload: {
+      targetId: 'ogre',
+      attackerId: 'player',
+      stunTurns: 2,
+    },
+    presentation: { priority: 'high', soundCues: ['combat.entity.broken'] },
+  };
+
+  const recoveredEvent: NarrationSourceEvent = {
+    type: 'combat.entity.break_recovered',
+    payload: {
+      entityId: 'ogre',
+      restoredShield: 3,
+    },
+    presentation: { priority: 'normal', soundCues: ['combat.entity.break_recovered'] },
+  };
+
+  it('telegraphed intent alone yields tense tone, elevated urgency, border-pulse, and no sting', () => {
+    const plan = buildNarrationPlan({
+      sceneText: 'The ogre raises its maul.',
+      events: [telegraphEvent],
+      playerId: 'player',
+    });
+    expect(validateNarrationPlan(plan)).toEqual([]);
+    expect(plan.tone).toBe('tense');
+    expect(plan.urgency).toBe('elevated');
+    expect(plan.interruptibility).toBe('free');
+    expect(plan.uiEffects).toEqual([{ type: 'border-pulse', durationMs: 400 }]);
+    expect(deriveStingCue([telegraphEvent], 'player')).toBeUndefined();
+  });
+
+  it('combat impact outranks tense telegraph tone', () => {
+    expect(deriveTone([telegraphEvent, hitEvent], 'player')).toBe('combat');
+    expect(deriveTone([telegraphEvent, shieldDamagedEvent], 'player')).toBe('combat');
+    expect(deriveTone([telegraphEvent, recoveredEvent], 'player')).toBe('combat');
+  });
+
+  it('Break stun yields critical urgency, soft-lock, shake effect, and combat.entity.broken sting', () => {
+    const plan = buildNarrationPlan({
+      sceneText: 'The ogre staggers, guard shattered!',
+      events: [brokenEvent],
+      playerId: 'player',
+    });
+    expect(validateNarrationPlan(plan)).toEqual([]);
+    expect(plan.tone).toBe('combat');
+    expect(plan.urgency).toBe('critical');
+    expect(plan.interruptibility).toBe('soft-lock');
+    expect(plan.uiEffects).toEqual([{ type: 'shake', durationMs: 350 }]);
+    expect(deriveStingCue([brokenEvent], 'player')).toBe('combat.entity.broken');
+  });
+
+  it('telegraph interruption yields shake effect and combat.intent.interrupted sting', () => {
+    const plan = buildNarrationPlan({
+      sceneText: 'You disrupt the ogre mid-swing!',
+      events: [interruptedEvent],
+      playerId: 'player',
+    });
+    expect(validateNarrationPlan(plan)).toEqual([]);
+    expect(plan.tone).toBe('combat');
+    expect(plan.uiEffects).toEqual([{ type: 'shake', durationMs: 220 }]);
+    expect(deriveStingCue([interruptedEvent], 'player')).toBe('combat.intent.interrupted');
+  });
+
+  it('enforces strict sting precedence: defeat > victory > retreat > break > interrupted', () => {
+    const retreatEvent: NarrationSourceEvent = {
+      type: 'combat.encounter.cleared',
+      payload: { outcome: 'retreat' },
+      presentation: { priority: 'high' },
+    };
+    expect(deriveStingCue([interruptedEvent, brokenEvent], 'player')).toBe('combat.entity.broken');
+    expect(deriveStingCue([interruptedEvent, brokenEvent, retreatEvent], 'player')).toBe('combat.retreat');
+    expect(deriveStingCue([interruptedEvent, brokenEvent, retreatEvent, encounterClearedEvent], 'player')).toBe('combat.victory');
+    expect(
+      deriveStingCue([interruptedEvent, brokenEvent, retreatEvent, encounterClearedEvent, playerDefeatEvent], 'player'),
+    ).toBe('combat.defeat');
+  });
+
+  it('preserves player-defeat fade-out precedence over Break shake and telegraph border-pulse', () => {
+    const plan = buildNarrationPlan({
+      sceneText: 'You shatter the guard as darkness takes you.',
+      events: [telegraphEvent, brokenEvent, playerDefeatEvent],
+      playerId: 'player',
+    });
+    expect(validateNarrationPlan(plan)).toEqual([]);
+    expect(plan.tone).toBe('sorrow');
+    expect(plan.uiEffects).toEqual([{ type: 'fade-out', durationMs: 600 }]);
+  });
+
+  it('ignores non-presentable bookkeeping C2 events', () => {
+    const rawTelegraph: NarrationSourceEvent = { type: 'combat.intent.telegraphed', payload: {} };
+    const rawBroken: NarrationSourceEvent = { type: 'combat.entity.broken', payload: {} };
+    const plan = buildNarrationPlan({
+      sceneText: 'Quiet.',
+      events: [rawTelegraph, rawBroken],
+      playerId: 'player',
+    });
+    expect(plan.tone).toBe('calm');
+    expect(plan.urgency).toBe('normal');
+    expect(plan.uiEffects).toEqual([]);
+    expect(deriveStingCue([rawTelegraph, rawBroken], 'player')).toBeUndefined();
   });
 });

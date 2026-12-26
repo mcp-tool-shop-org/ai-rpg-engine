@@ -6,10 +6,11 @@ export const config: SiteConfig = {
   logoBadge: 'AR',
   brandName: 'AI RPG Engine',
   repoUrl: 'https://github.com/mcp-tool-shop-org/ai-rpg-engine',
+  npmUrl: 'https://www.npmjs.com/package/@ai-rpg-engine/cli',
   footerText: 'MIT Licensed — built by <a href="https://github.com/mcp-tool-shop-org" style="color:var(--color-muted);text-decoration:underline">mcp-tool-shop-org</a>',
 
   hero: {
-    badge: 'v4.1.1',
+    badge: 'v4.2.0',
     headline: 'AI RPG Engine',
     headlineAccent: 'Build worlds. Simulate them. Improve them.',
     description: 'A TypeScript toolkit for deterministic RPG simulation: a composable module runtime, six-pillar tactical combat, and an optional AI-assisted design library. Every run replays exactly.',
@@ -60,6 +61,10 @@ export const config: SiteConfig = {
         {
           title: 'Genre-Agnostic',
           desc: 'Same core runs dark fantasy, cyberpunk, detective noir, or any setting. 12 starter worlds show composition patterns to learn from and remix. Genre belongs to content packs, not the engine.',
+        },
+        {
+          title: 'Visual Clients & Sidecar',
+          desc: 'Drive Godot 4, Web, or neural room stages over @ai-rpg-engine/sidecar JSON-RPC 2.0 (stdio or localhost TCP) with canonical state digests, incremental patches, and felt narration plans.',
         },
         {
           title: 'Optional On-Ledger Play',
@@ -141,7 +146,7 @@ export const config: SiteConfig = {
         },
         {
           title: 'Validate & explain',
-          code: `ai-rpg-engine validate my-world/content.json\n// or programmatically: explainValidationError(client, err)`,
+          code: `ai-rpg-engine validate my-world/content.json\n# or programmatically: explainValidationError(client, err)`,
         },
         {
           title: 'Simulate & replay',

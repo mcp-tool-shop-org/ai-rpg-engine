@@ -23,7 +23,7 @@ Actors and objects in the world.
 
 **NPC — The Pilgrim**
 
-```
+```yaml
 id: pilgrim
 name: The Pilgrim
 type: npc
@@ -34,7 +34,7 @@ tags: [friendly, mysterious]
 
 **Enemy — Ash Ghoul**
 
-```
+```yaml
 id: ash_ghoul
 name: Ash Ghoul
 type: enemy
@@ -48,7 +48,7 @@ ai:
 
 **Item — Healing Draught**
 
-```
+```yaml
 id: healing_draught
 name: Healing Draught
 type: item

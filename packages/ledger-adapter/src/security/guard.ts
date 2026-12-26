@@ -63,7 +63,12 @@ export function assertTestnetLedgerIdentity(info: {
     );
   }
 
-  if (idOk || nameOk) return;
+  const hasId = info.network_id !== undefined && info.network_id !== null && String(info.network_id).trim() !== '';
+  const hasName = typeof info.network === 'string' && info.network.trim() !== '';
+  const idMismatch = hasId && !idOk;
+  const nameMismatch = hasName && !nameOk;
+
+  if (!idMismatch && !nameMismatch && (idOk || nameOk)) return;
 
   throw new Error(
     `ledger-adapter refuses unrecognized ledger identity (network_id=${String(info.network_id)}, ` +
@@ -91,32 +96,56 @@ function allowedHostsList(): string {
   return [...TESTNET_HOSTS].sort().join(', ');
 }
 
+const ALLOWED_ENDPOINT_SCHEMES: ReadonlySet<string> = new Set([
+  'ws:',
+  'wss:',
+  'http:',
+  'https:',
+]);
+
 /**
  * Parse `url`'s host and throw a clear, actionable `Error` if it is not on
  * `TESTNET_HOSTS`. Accepts `ws://`, `wss://`, `http://`, `https://` — all four
  * are "special schemes" under the WHATWG URL Standard, so `URL#hostname`
  * parses the authority correctly for each (port is stripped automatically).
  *
- * An unparseable `url` is refused too (never silently treated as "not
- * obviously mainnet, so allow it") — the guard fails closed on garbage input
- * exactly as it fails closed on a real mainnet host.
+ * Refuses non-allowlisted schemes, embedded URL credentials (userinfo), and
+ * unparseable URLs (fail closed), without attaching Node's raw URL `TypeError`
+ * cause or echoing unredacted URLs/query strings in error messages.
  */
 export function assertTestnetHost(url: string): void {
-  let host: string;
+  let parsed: URL;
   try {
-    host = new URL(url).hostname.toLowerCase();
-  } catch (cause) {
+    parsed = new URL(url);
+  } catch {
     throw new Error(
-      `ledger-adapter refuses unparseable endpoint ${JSON.stringify(url)}: the "no real value ` +
+      `ledger-adapter refuses unparseable endpoint: the "no real value ` +
         `at risk" guarantee requires a well-formed ws(s)/http(s) testnet URL. ` +
         `Allowed hosts: ${allowedHostsList()}.`,
-      { cause },
     );
   }
 
-  if (!TESTNET_HOSTS.has(host)) {
+  if (!ALLOWED_ENDPOINT_SCHEMES.has(parsed.protocol)) {
     throw new Error(
-      `ledger-adapter refuses non-testnet host ${JSON.stringify(host)} (from ${JSON.stringify(url)}): ` +
+      `ledger-adapter refuses endpoint scheme ${JSON.stringify(parsed.protocol)}: ` +
+        `only ws:, wss:, http:, and https: are allowed. ` +
+        `Allowed hosts: ${allowedHostsList()}.`,
+    );
+  }
+
+  if (parsed.username !== '' || parsed.password !== '') {
+    throw new Error(
+      `ledger-adapter refuses endpoint with embedded URL credentials (credentials redacted): ` +
+        `supply a clean ws(s)/http(s) testnet URL without userinfo. ` +
+        `Allowed hosts: ${allowedHostsList()}.`,
+    );
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (!TESTNET_HOSTS.has(host)) {
+    const safeOrigin = `${parsed.protocol}//${parsed.host}`;
+    throw new Error(
+      `ledger-adapter refuses non-testnet host ${JSON.stringify(host)} (from ${JSON.stringify(safeOrigin)}): ` +
         `the "no real value at risk" guarantee is testnet-only and is enforced in code, not by ` +
         `configuration. Allowed hosts: ${allowedHostsList()}. There is no override in this package ` +
         `— point the transport at one of the allowed hosts.`,

@@ -120,8 +120,14 @@ type CombatReviewModuleState = {
   traces: CombatTrace[];
 };
 
-function getReviewState(world: WorldState): CombatReviewModuleState {
-  return (world.modules['combat-review'] ?? { traces: [] }) as CombatReviewModuleState;
+function getReviewState(world: WorldState, attach = false): CombatReviewModuleState {
+  const existing = world.modules['combat-review'] as CombatReviewModuleState | undefined;
+  if (existing) return existing;
+  const fresh: CombatReviewModuleState = { traces: [] };
+  if (attach) {
+    world.modules['combat-review'] = fresh;
+  }
+  return fresh;
 }
 
 export function createCombatReview(config: CombatReviewConfig): {
@@ -303,7 +309,7 @@ export function createCombatReview(config: CombatReviewConfig): {
       case 'hit':
         if (t.damagePipeline) {
           const dp = t.damagePipeline;
-          return `${t.actorName} hit ${t.targetName} for ${dp.finalDamage} damage (${dp.previousHp}\u2192${dp.currentHp} HP)${dp.defeated ? ' [DEFEATED]' : ''}`;
+          return `${t.actorName} hit ${t.targetName} for ${dp.finalDamage} damage (${dp.previousHp}->${dp.currentHp} HP)${dp.defeated ? ' [DEFEATED]' : ''}`;
         }
         return `${t.actorName} hit ${t.targetName}`;
       case 'miss':
@@ -518,7 +524,7 @@ export function createCombatReview(config: CombatReviewConfig): {
         pending.summary = summarize(pending);
 
         const trace = pending as CombatTrace;
-        const state = getReviewState(world);
+        const state = getReviewState(world, true);
         state.traces.push(trace);
         if (state.traces.length > maxTraces) state.traces.shift();
         pending = null;
@@ -563,10 +569,12 @@ export function getReviewTraces(world: WorldState): readonly CombatTrace[] {
 // Text formatter
 // ---------------------------------------------------------------------------
 
-export function formatCombatTrace(trace: CombatTrace): string {
+export function formatCombatTrace(trace: CombatTrace, opts?: { ascii?: boolean }): string {
+  const arrow = opts?.ascii ? '->' : '\u2192';
+  const lte = opts?.ascii ? '<=' : '\u2264';
   const lines: string[] = [];
   lines.push(`--- Combat Trace [tick ${trace.tick}] ---`);
-  lines.push(`${trace.actorName} ${trace.verb}${trace.targetName ? ` \u2192 ${trace.targetName}` : ''}`);
+  lines.push(`${trace.actorName} ${trace.verb}${trace.targetName ? ` ${arrow} ${trace.targetName}` : ''}`);
   lines.push(`Outcome: ${trace.outcome}`);
 
   if (trace.actorStatuses.length > 0) {
@@ -578,9 +586,9 @@ export function formatCombatTrace(trace: CombatTrace): string {
 
   for (const ft of trace.formulas) {
     const rollInfo = ft.name === 'hitChance' && trace.roll != null
-      ? `  (roll ${trace.roll} ${trace.roll <= ft.final ? '\u2264' : '>'} ${ft.final}% \u2192 ${trace.outcome === 'hit' || trace.outcome === 'intercepted' ? 'HIT' : 'MISS'})`
+      ? `  (roll ${trace.roll} ${trace.roll <= ft.final ? lte : '>'} ${ft.final}% ${arrow} ${trace.outcome === 'hit' || trace.outcome === 'intercepted' ? 'HIT' : 'MISS'})`
       : ft.name === 'disengageChance' && trace.roll != null
-        ? `  (roll ${trace.roll} ${trace.roll <= ft.final ? '\u2264' : '>'} ${ft.final}% \u2192 ${trace.outcome === 'disengage-success' ? 'SUCCESS' : 'FAIL'})`
+        ? `  (roll ${trace.roll} ${trace.roll <= ft.final ? lte : '>'} ${ft.final}% ${arrow} ${trace.outcome === 'disengage-success' ? 'SUCCESS' : 'FAIL'})`
         : '';
     lines.push(`${ft.name}: ${ft.final}${ft.name.includes('Chance') || ft.name === 'hitChance' || ft.name === 'disengageChance' ? '%' : ''}${rollInfo}`);
     for (const step of ft.steps) {
@@ -592,11 +600,11 @@ export function formatCombatTrace(trace: CombatTrace): string {
   if (trace.damagePipeline) {
     const dp = trace.damagePipeline;
     const parts = [`Raw: ${dp.rawDamage}`];
-    if (dp.guardReduction !== null) parts.push(`Guard: ${(dp.guardReduction * 100).toFixed(0)}% \u2192 ${dp.guardedDamage}`);
+    if (dp.guardReduction !== null) parts.push(`Guard: ${(dp.guardReduction * 100).toFixed(0)}% ${arrow} ${dp.guardedDamage}`);
     if (dp.exposedBonus > 0) parts.push(`EXPOSED +${dp.exposedBonus}`);
     parts.push(`Final: ${dp.finalDamage}`);
-    lines.push(`Damage: ${parts.join('  \u2192  ')}`);
-    lines.push(`HP: ${dp.previousHp} \u2192 ${dp.currentHp}${dp.defeated ? '  [DEFEATED]' : ''}`);
+    lines.push(`Damage: ${parts.join(`  ${arrow}  `)}`);
+    lines.push(`HP: ${dp.previousHp} ${arrow} ${dp.currentHp}${dp.defeated ? '  [DEFEATED]' : ''}`);
   }
 
   if (trace.interception) {

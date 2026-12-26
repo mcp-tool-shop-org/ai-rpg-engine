@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { MemoryAssetStore } from './memory-store.js';
-import { OverQuotaError } from './quota.js';
+import { OverQuotaError, sortOldestFirst, validateStoreQuota } from './quota.js';
 import type { AssetInput } from './types.js';
 
 const testInput: AssetInput = {
@@ -367,5 +367,120 @@ describe('MemoryAssetStore accessedAt / evict-lru (F-caad5a4d)', () => {
     expect(again.hash).toBe(first.hash);
     expect(again.tags).toContain('extra');
     expect(await rejectStore.count()).toBe(1);
+  });
+
+  it('F-9076c282: infeasible put throws OverQuotaError without evicting unpinned assets', async () => {
+    const store = new MemoryAssetStore({ maxBytes: 10, policy: 'evict-oldest' });
+    const kept = await store.put(new Uint8Array([1, 2, 3, 4]), testInput);
+    await expect(store.put(new Uint8Array(20), testInput)).rejects.toBeInstanceOf(OverQuotaError);
+    expect(await store.has(kept.hash)).toBe(true);
+    expect(await store.count()).toBe(1);
+
+    const pinned = await store.put(new Uint8Array([10, 11, 12, 13, 14, 15]), { ...testInput, tags: ['pinned'] });
+    await expect(store.put(new Uint8Array([20, 21, 22, 23, 24, 25]), testInput)).rejects.toBeInstanceOf(OverQuotaError);
+    expect(await store.has(kept.hash)).toBe(true);
+    expect(await store.has(pinned.hash)).toBe(true);
+  });
+
+  it('F-f794b4c8: hash-hit put adding pinned/keep tag sets pinned/keep boolean flags', async () => {
+    const store = new MemoryAssetStore();
+    const first = await store.put(testData, { ...testInput, tags: ['plain'] });
+    expect(first.pinned).toBeUndefined();
+    const second = await store.put(testData, { ...testInput, tags: ['keep'] });
+    expect(second.pinned).toBe(true);
+    expect(second.keep).toBe(true);
+    expect((await store.getMeta(first.hash))?.pinned).toBe(true);
+  });
+
+  it('F-6b0db040: concurrent puts serialize under StoreQuota (reject and evict-oldest)', async () => {
+    const rejectStore = new MemoryAssetStore({ maxCount: 1, policy: 'reject' });
+    const results = await Promise.allSettled([
+      rejectStore.put(new Uint8Array([1]), testInput),
+      rejectStore.put(new Uint8Array([2]), testInput),
+    ]);
+    const fulfilled = results.filter((r) => r.status === 'fulfilled');
+    const rejected = results.filter((r) => r.status === 'rejected');
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0] as PromiseRejectedResult).reason).toBeInstanceOf(OverQuotaError);
+    expect(await rejectStore.count()).toBe(1);
+
+    const evictStore = new MemoryAssetStore({ maxBytes: 4, policy: 'evict-oldest' });
+    const evictResults = await Promise.allSettled([
+      evictStore.put(new Uint8Array([1, 2, 3]), testInput),
+      evictStore.put(new Uint8Array([4, 5, 6]), testInput),
+    ]);
+    expect(evictResults.every((r) => r.status === 'fulfilled')).toBe(true);
+    expect(await evictStore.count()).toBe(1);
+    expect(await evictStore.totalBytes()).toBe(3);
+
+    // Concurrent hash-hit tag unions preserve all tags
+    const sameBytes = new Uint8Array([99, 98, 97]);
+    const free = new MemoryAssetStore();
+    await Promise.all([
+      free.put(sameBytes, { ...testInput, tags: ['tag-a'] }),
+      free.put(sameBytes, { ...testInput, tags: ['tag-b'] }),
+      free.put(sameBytes, { ...testInput, tags: ['tag-c'] }),
+    ]);
+    const listed = await free.list({ tag: 'tag-a' });
+    expect(listed).toHaveLength(1);
+    expect(listed[0].tags).toEqual(expect.arrayContaining(['tag-a', 'tag-b', 'tag-c']));
+  });
+
+  it('F-4cbe01a7: rejects invalid AssetInput upfront without touching quota or store', async () => {
+    const s = new MemoryAssetStore({ maxCount: 1, policy: 'reject' });
+    await expect(s.put(testData, { ...testInput, kind: 'bogus' as unknown as AssetInput['kind'] })).rejects.toThrow(RangeError);
+    await expect(s.put(testData, { ...testInput, mimeType: 42 as unknown as string })).rejects.toThrow(TypeError);
+    await expect(s.put(testData, { ...testInput, tags: ['ok', 99 as unknown as string] })).rejects.toThrow(TypeError);
+    await expect(s.put(testData, { ...testInput, width: -1 })).rejects.toThrow(RangeError);
+    await expect(s.put(testData, { ...testInput, height: Number.NaN })).rejects.toThrow(RangeError);
+    expect(await s.count()).toBe(0);
+  });
+
+  it('F-4ec34fbc: rejects malformed StoreQuota in constructor and evictUntil()', async () => {
+    expect(() => new MemoryAssetStore({ maxBytes: Number.NaN, policy: 'reject' })).toThrow(RangeError);
+    expect(() => new MemoryAssetStore({ maxBytes: -5, policy: 'reject' })).toThrow(RangeError);
+    expect(() => new MemoryAssetStore({ maxCount: 1.5, policy: 'reject' })).toThrow(RangeError);
+    expect(() => new MemoryAssetStore({ maxCount: -1, policy: 'reject' })).toThrow(RangeError);
+    expect(() => new MemoryAssetStore({ maxCount: 1, policy: 'unknown' as unknown as 'reject' })).toThrow(RangeError);
+    expect(() => validateStoreQuota(null as unknown as Parameters<typeof validateStoreQuota>[0])).toThrow(TypeError);
+
+    const s = new MemoryAssetStore();
+    await expect(
+      s.evictUntil({ maxBytes: Number.NaN, policy: 'evict-oldest' }),
+    ).rejects.toThrow(RangeError);
+    await expect(
+      s.evictUntil({ maxCount: 1, policy: 'bogus' as unknown as 'reject' }),
+    ).rejects.toThrow(RangeError);
+  });
+
+  it('F-4e83938e: sortOldestFirst compares ISO timezone offsets chronologically and breaks ties by code-unit hash', () => {
+    // 2026-01-01T02:00:00+05:00 == 2025-12-31T21:00:00Z (EARLIER than 2026-01-01T00:00:00Z)
+    const earlierOffset = {
+      hash: 'b'.repeat(64),
+      kind: 'portrait' as const,
+      mimeType: 'image/png',
+      sizeBytes: 10,
+      tags: [],
+      createdAt: '2026-01-01T02:00:00+05:00',
+    };
+    const laterUtc = {
+      hash: 'a'.repeat(64),
+      kind: 'portrait' as const,
+      mimeType: 'image/png',
+      sizeBytes: 10,
+      tags: [],
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const sameInstantA = {
+      hash: '0'.repeat(64),
+      kind: 'portrait' as const,
+      mimeType: 'image/png',
+      sizeBytes: 10,
+      tags: [],
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const ordered = sortOldestFirst([laterUtc, earlierOffset, sameInstantA]);
+    expect(ordered.map((m) => m.hash)).toEqual([earlierOffset.hash, sameInstantA.hash, laterUtc.hash]);
   });
 });

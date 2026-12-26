@@ -1,6 +1,6 @@
-# Chapter 25 — Observability
+# Chapter 34 — Observability
 
-> Part VII — Debugging and Tools
+> Part VIII — Debugging and Tools
 
 How to inspect the simulation.
 
@@ -19,7 +19,7 @@ Every event the engine produces is recorded. Event logs can be filtered by domai
 
 Query an entity's cognition state to see their current beliefs:
 
-```
+```text
 entity: ash_ghoul
 beliefs:
   player_hostile: 0.7 (source: combat.contact.hit)
@@ -32,7 +32,7 @@ morale: 0.4
 
 Check what an entity perceived and what they missed:
 
-```
+```text
 entity: ash_ghoul
 perceived: combat.contact.hit (clarity: 0.9, sense: sight)
 missed: world.zone.entered (clarity: 0.3, sense: hearing)
@@ -42,7 +42,7 @@ missed: world.zone.entered (clarity: 0.3, sense: hearing)
 
 Inspect dynamic zone properties at any point:
 
-```
+```text
 zone: crypt
 noise: 3 (baseline: 0, decaying)
 light: low
@@ -54,7 +54,7 @@ hazards: 0 active
 
 Inspect the spatial memory of district-level aggregates:
 
-```
+```text
 district: crypt-depths
 alertPressure: 15 / 100
 intruderLikelihood: 10 / 100
@@ -72,7 +72,7 @@ A district is "on alert" when alertPressure exceeds 30. Threat level is a weight
 
 Answer "why does this entity believe that?" with end-to-end trace reconstruction:
 
-```
+```text
 Belief Trace: Entity ash-ghoul
   Subject: player
   Key: hostile
@@ -91,7 +91,7 @@ Traces work for both entities (`traceEntityBelief`) and factions (`traceFactionB
 
 See how the same event was described differently to different observers:
 
-```
+```text
 event: world.zone.entered (player enters crypt-chamber)
   ash-ghoul: "warm blood encroaches upon the sacred dead" [rules: undead-threat-framing]
   (player sees: objective event — no distortion)

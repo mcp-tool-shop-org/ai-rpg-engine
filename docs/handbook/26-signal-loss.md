@@ -1,6 +1,6 @@
 # Chapter 26 — Signal Loss (Sci-Fi Colony Demo)
 
-> Part VI — Starter Worlds
+> Part VI — Starter Examples
 
 A walkthrough of the sci-fi colony starter.
 

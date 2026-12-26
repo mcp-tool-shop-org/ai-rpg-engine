@@ -1,6 +1,6 @@
 # Chapter 31 — Character Profiles
 
-> Part VII — Systems
+> Part VII — Character Systems
 
 Persistent character identity with progression, injuries, milestones, and save/load.
 
@@ -14,7 +14,7 @@ npm install @ai-rpg-engine/character-profile
 
 ## Architecture
 
-```
+```text
 CharacterBuild + Stats + Resources + Tags
         ↓
   createProfile()

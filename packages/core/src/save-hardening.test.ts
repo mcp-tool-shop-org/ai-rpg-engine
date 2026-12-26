@@ -29,7 +29,8 @@ import {
   SaveLoadError,
   migrateSaveState,
 } from './world.js';
-import type { EngineModule, ActionIntent, ResolvedEvent, WorldState } from './types.js';
+import { stateHash, canonicalStateHash } from './state-hash.js';
+import type { EngineModule, ActionIntent, ResolvedEvent, WorldState, ZoneEntryGate } from './types.js';
 
 const testManifest = {
   id: 'save-hardening-game',
@@ -369,11 +370,17 @@ describe('core-spine — Engine.deserialize validates actionLog shape (F-e53d5e9
     expect(loaded.getActionLog()).toEqual([]);
   });
 
-  it('accepts a null actionLog (defaults to [])', () => {
+  it('rejects a null actionLog with SAVE_MALFORMED (F-ae62e975)', () => {
     const parsed = JSON.parse(savedGame(21));
     parsed.actionLog = null;
-    const loaded = Engine.deserialize(JSON.stringify(parsed), { modules: [echoModule()] });
-    expect(loaded.getActionLog()).toEqual([]);
+    try {
+      Engine.deserialize(JSON.stringify(parsed), { modules: [echoModule()] });
+      throw new Error('should have thrown');
+    } catch (e) {
+      expect(e).toBeInstanceOf(SaveLoadError);
+      expect((e as SaveLoadError).code).toBe('SAVE_MALFORMED');
+      expect((e as SaveLoadError).message).toContain('actionLog');
+    }
   });
 
   it('control — a valid actionLog array still round-trips through deserialize', () => {
@@ -526,5 +533,249 @@ describe('core-spine — WorldStore.deserialize validates bulk state shape (F-71
     const saved = savedGame(35);
     const loaded = Engine.deserialize(saved, { modules: [echoModule()] });
     expect(loaded.serialize()).toBe(saved);
+  });
+});
+
+describe('Wave 14 — F-b3865c63 deserialize root/nested errors & modifyResource infinity clamp', () => {
+  it('F-b3865c63: WorldStore.deserialize distinguishes non-object/array roots from missing state and state.meta', () => {
+    for (const [input, expectedGot] of [
+      ['null', 'got null'],
+      ['[]', 'got an array'],
+      ['123', 'got number'],
+      ['"str"', 'got string'],
+    ] as const) {
+      try {
+        WorldStore.deserialize(input);
+        throw new Error(`should have thrown for ${input}`);
+      } catch (e) {
+        expect(e).toBeInstanceOf(SaveLoadError);
+        expect((e as SaveLoadError).code).toBe('SAVE_MALFORMED');
+        expect((e as SaveLoadError).message).toContain(expectedGot);
+        expect((e as SaveLoadError).message).toContain('root');
+      }
+    }
+
+    try {
+      WorldStore.deserialize('{"rngState":1}');
+      throw new Error('should have thrown');
+    } catch (e) {
+      expect(e).toBeInstanceOf(SaveLoadError);
+      expect((e as SaveLoadError).message).toContain('world state');
+      expect((e as SaveLoadError).message).toContain('undefined (missing)');
+    }
+
+    try {
+      WorldStore.deserialize('{"state":{},"rngState":1}');
+      throw new Error('should have thrown');
+    } catch (e) {
+      expect(e).toBeInstanceOf(SaveLoadError);
+      expect((e as SaveLoadError).message).toContain('state.meta');
+      expect((e as SaveLoadError).message).toContain('undefined (missing)');
+    }
+  });
+
+  it('F-b3865c63: Engine.deserialize distinguishes non-object/array roots from missing world, world.state, and world.state.meta', () => {
+    for (const [input, expectedGot] of [
+      ['null', 'got null'],
+      ['[]', 'got an array'],
+      ['42', 'got number'],
+    ] as const) {
+      try {
+        Engine.deserialize(input);
+        throw new Error(`should have thrown for ${input}`);
+      } catch (e) {
+        expect(e).toBeInstanceOf(SaveLoadError);
+        expect((e as SaveLoadError).code).toBe('SAVE_MALFORMED');
+        expect((e as SaveLoadError).message).toContain(expectedGot);
+        expect((e as SaveLoadError).message).toContain('root');
+      }
+    }
+
+    try {
+      Engine.deserialize('{"world":{}}');
+      throw new Error('should have thrown');
+    } catch (e) {
+      expect(e).toBeInstanceOf(SaveLoadError);
+      expect((e as SaveLoadError).message).toContain('world.state');
+    }
+
+    try {
+      Engine.deserialize('{"world":{"state":{}}}');
+      throw new Error('should have thrown');
+    } catch (e) {
+      expect(e).toBeInstanceOf(SaveLoadError);
+      expect((e as SaveLoadError).message).toContain('world.state.meta');
+    }
+  });
+
+  it('WorldStore.modifyResource clamps unbounded overflow sums to finite bounds', () => {
+    const store = new WorldStore({ manifest: testManifest, seed: 1 });
+    store.addEntity({
+      id: 'hero',
+      blueprintId: 'bp',
+      type: 'player',
+      name: 'Hero',
+      tags: [],
+      stats: {},
+      resources: { gold: Number.MAX_VALUE },
+      statuses: [],
+    });
+    const result = store.modifyResource('hero', 'gold', Number.MAX_VALUE);
+    expect(Number.isFinite(result)).toBe(true);
+    expect(result).toBe(Number.MAX_VALUE);
+    expect(Number.isFinite(store.getResource('hero', 'gold'))).toBe(true);
+  });
+});
+
+describe('Wave 20 — F-b40c2837 ZoneState.edgeGates contract & save hardening', () => {
+  it('preserves byte-identical serialize(), stateHash(), and canonicalStateHash() for legacy neighbors-only worlds when edgeGates is omitted', () => {
+    const storeA = new WorldStore({ manifest: testManifest, seed: 42 });
+    const storeB = new WorldStore({ manifest: testManifest, seed: 42 });
+
+    storeA.addZone({
+      id: 'courtyard',
+      roomId: 'room-1',
+      name: 'Courtyard',
+      tags: ['exterior'],
+      neighbors: ['sanctum', 'cellar'],
+    });
+    storeB.addZone({
+      id: 'courtyard',
+      roomId: 'room-1',
+      name: 'Courtyard',
+      tags: ['exterior'],
+      neighbors: ['sanctum', 'cellar'],
+    });
+
+    const jsonA = storeA.serialize();
+    const jsonB = storeB.serialize();
+    expect(jsonA).toBe(jsonB);
+    expect(jsonA).not.toContain('edgeGates');
+    expect(stateHash(storeA.state)).toBe(stateHash(storeB.state));
+    expect(canonicalStateHash(storeA.state)).toBe(canonicalStateHash(storeB.state));
+
+    // Re-serializing after deserialize also stays 100% byte-identical and hash-identical.
+    const restored = WorldStore.deserialize(jsonA);
+    expect(restored.serialize()).toBe(jsonA);
+    expect(stateHash(restored.state)).toBe(stateHash(storeA.state));
+    expect(canonicalStateHash(restored.state)).toBe(canonicalStateHash(storeA.state));
+    expect(restored.getZone('courtyard')?.edgeGates).toBeUndefined();
+  });
+
+  it('round-trips populated ZoneState.edgeGates cleanly through WorldStore and Engine deserialize', () => {
+    const engine = new Engine({ manifest: testManifest, seed: 77, modules: [echoModule()] });
+    engine.store.addEntity({
+      id: 'hero',
+      blueprintId: 'bp',
+      type: 'player',
+      name: 'Hero',
+      tags: [],
+      stats: {},
+      resources: {},
+      statuses: [],
+      zoneId: 'courtyard',
+    });
+    engine.store.state.playerId = 'hero';
+    engine.store.state.locationId = 'courtyard';
+
+    const hardGate: ZoneEntryGate = {
+      conditions: [{ type: 'has-item', params: { itemId: 'iron-key', minQty: 1 } }],
+      mode: 'hard',
+      reason: 'The sanctum door is bolted shut.',
+    };
+    const softGate: ZoneEntryGate = {
+      conditions: [{ type: 'flag', params: { key: 'torch_lit', value: true } }],
+      mode: 'soft',
+      reason: 'Darkness gathers on the cellar stairs.',
+    };
+    engine.store.addZone({
+      id: 'courtyard',
+      roomId: 'room-1',
+      name: 'Courtyard',
+      tags: ['exterior'],
+      neighbors: ['sanctum', 'cellar'],
+      edgeGates: {
+        sanctum: hardGate,
+        cellar: softGate,
+      },
+    });
+
+    const saved = engine.serialize();
+    const restoredEngine = Engine.deserialize(saved, { modules: [echoModule()] });
+    expect(restoredEngine.serialize()).toBe(saved);
+    expect(restoredEngine.store.getZone('courtyard')?.edgeGates).toEqual({
+      sanctum: hardGate,
+      cellar: softGate,
+    });
+    expect(restoredEngine.hash()).toBe(engine.hash());
+  });
+
+  it('rejects polluted or malformed ZoneState.edgeGates with structured SAVE_MALFORMED', () => {
+    const baseStore = new WorldStore({ manifest: testManifest, seed: 19 });
+    baseStore.addZone({
+      id: 'hub',
+      roomId: 'r-hub',
+      name: 'Hub',
+      tags: [],
+      neighbors: ['vault'],
+      edgeGates: {
+        vault: {
+          conditions: [{ type: 'flag', params: { key: 'open', value: true } }],
+          mode: 'hard',
+          reason: 'Locked',
+        },
+      },
+    });
+    const baseJson = baseStore.serialize();
+
+    const mutate = (fn: (parsed: { state: { zones: Record<string, Record<string, unknown>> } }) => void): string => {
+      const parsed = JSON.parse(baseJson) as { state: { zones: Record<string, Record<string, unknown>> } };
+      fn(parsed);
+      return JSON.stringify(parsed);
+    };
+
+    const cases: Array<[string, string, RegExp]> = [
+      ['non-object edgeGates (null)', mutate((p) => { p.state.zones.hub.edgeGates = null; }), /edgeGates/],
+      ['array edgeGates', mutate((p) => { p.state.zones.hub.edgeGates = []; }), /edgeGates/],
+      ['empty target zone key', mutate((p) => { p.state.zones.hub.edgeGates = { '': { conditions: [], mode: 'hard' } }; }), /edgeGates/],
+      ['non-object gate entry', mutate((p) => { p.state.zones.hub.edgeGates = { vault: 'hard' }; }), /edgeGates\["vault"\]/],
+      ['invalid gate mode', mutate((p) => { p.state.zones.hub.edgeGates = { vault: { conditions: [], mode: 'maybe' } }; }), /\.mode/],
+      ['non-array conditions', mutate((p) => { p.state.zones.hub.edgeGates = { vault: { conditions: {}, mode: 'hard' } }; }), /\.conditions/],
+      ['non-object condition item', mutate((p) => { p.state.zones.hub.edgeGates = { vault: { conditions: ['flag'], mode: 'hard' } }; }), /\.conditions\[0\]/],
+      ['empty condition type', mutate((p) => { p.state.zones.hub.edgeGates = { vault: { conditions: [{ type: '' }], mode: 'hard' } }; }), /\.conditions\[0\]\.type/],
+      ['non-object condition params', mutate((p) => { p.state.zones.hub.edgeGates = { vault: { conditions: [{ type: 'flag', params: [] }], mode: 'hard' } }; }), /\.conditions\[0\]\.params/],
+      ['non-string reason', mutate((p) => { p.state.zones.hub.edgeGates = { vault: { conditions: [], mode: 'soft', reason: 123 } }; }), /\.reason/],
+      [
+        '__proto__ key on edgeGates',
+        baseJson.replace('"edgeGates":{', '"edgeGates":{"__proto__":{"conditions":[],"mode":"hard"},'),
+        /__proto__/,
+      ],
+      [
+        'constructor key on edgeGates',
+        baseJson.replace('"edgeGates":{', '"edgeGates":{"constructor":{"conditions":[],"mode":"hard"},'),
+        /constructor/,
+      ],
+      [
+        'prototype key on condition params',
+        baseJson.replace('"params":{', '"params":{"prototype":true,'),
+        /prototype/,
+      ],
+      [
+        '__proto__ key on gate object',
+        baseJson.replace('"mode":"hard"', '"__proto__":{},"mode":"hard"'),
+        /__proto__/,
+      ],
+    ];
+
+    for (const [label, payload, pattern] of cases) {
+      try {
+        WorldStore.deserialize(payload);
+        throw new Error(`expected SAVE_MALFORMED for ${label}`);
+      } catch (e) {
+        expect(e, label).toBeInstanceOf(SaveLoadError);
+        expect((e as SaveLoadError).code, label).toBe('SAVE_MALFORMED');
+        expect((e as SaveLoadError).message, label).toMatch(pattern);
+      }
+    }
   });
 });

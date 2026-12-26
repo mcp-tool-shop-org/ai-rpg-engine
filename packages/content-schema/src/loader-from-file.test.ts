@@ -142,4 +142,90 @@ describe('loadContentFromFile', () => {
     expect(JSON.stringify(a.advisories)).toBe(JSON.stringify(b.advisories));
     expect(a.summary).toBe(b.summary);
   });
+
+  it('F-4dd861cb: rejects non-regular files (directories) and oversized files via lstatSync', () => {
+    const dirResult = loadContentFromFile(tmpDir);
+    expect(dirResult.ok).toBe(false);
+    expect(dirResult.errors.some((e) => e.path === 'file' && e.message.includes('not a regular file'))).toBe(true);
+
+    const file = writePack('big.json', JSON.stringify({ zones: [{ id: 'z', name: 'Z' }] }));
+    const tooBig = loadContentFromFile(file, { maxBytes: 10 });
+    expect(tooBig.ok).toBe(false);
+    expect(tooBig.errors.some((e) => e.path === 'file' && e.message.includes('exceeds maximum allowed file size'))).toBe(true);
+  });
+
+  it('F-8213f39e: forwards structural dialogue advisories in loadContentFromFile', () => {
+    const file = writePack(
+      'orphan-dialogue.json',
+      JSON.stringify({
+        entities: [{ id: 'npc', type: 'npc', name: 'NPC' }],
+        dialogues: [
+          {
+            id: 'd1',
+            speakers: ['npc'],
+            entryNodeId: 'start',
+            nodes: {
+              start: { id: 'start', text: 'Hi.' },
+              orphan: { id: 'orphan', text: 'Lost.' },
+            },
+          },
+        ],
+      }),
+    );
+    const r = loadContentFromFile(file);
+    expect(r.ok).toBe(true);
+    expect(r.advisories.some((a) => a.message.includes('unreachable'))).toBe(true);
+  });
+
+  it('F-2ba531fe: rejects invalid options.maxBytes (NaN, <= 0, Infinity) with a structured boundary error', () => {
+    const file = writePack('valid.json', JSON.stringify({ zones: [{ id: 'z', name: 'Z' }] }));
+    for (const badMax of [Number.NaN, 0, -100, Number.POSITIVE_INFINITY]) {
+      const r = loadContentFromFile(file, { maxBytes: badMax });
+      expect(r.ok).toBe(false);
+      expect(r.errors.some((e) => e.path === 'options.maxBytes' && e.message.includes('positive finite number'))).toBe(true);
+    }
+  });
+
+  it('F-3603ce56: returns a structured boundary error (never TypeError) when options is null or non-object', () => {
+    const file = writePack('valid.json', JSON.stringify({ zones: [{ id: 'z', name: 'Z' }] }));
+    for (const badOpts of [null, 42, 'bad', []]) {
+      let r!: ReturnType<typeof loadContentFromFile>;
+      expect(() => {
+        r = loadContentFromFile(file, badOpts as unknown as Parameters<typeof loadContentFromFile>[1]);
+      }).not.toThrow();
+      expect(r.ok).toBe(false);
+      expect(r.errors.some((e) => e.path === 'options')).toBe(true);
+    }
+  });
+
+  it('F-71e9625a: oversized-file error hints options.maxBytes and sanitizes control/ANSI characters in filePath and reasons', () => {
+    const file = writePack('big-hint.json', JSON.stringify({ zones: [{ id: 'z', name: 'Z' }] }));
+    const tooBig = loadContentFromFile(file, { maxBytes: 10 });
+    expect(tooBig.ok).toBe(false);
+    expect(tooBig.errors[0].message).toContain('exceeds maximum allowed file size');
+    expect(tooBig.errors[0].message).toContain('options.maxBytes');
+
+    const badPath = path.join(tmpDir, 'missing\x1b[31m\npack.json');
+    const missing = loadContentFromFile(badPath);
+    expect(missing.ok).toBe(false);
+    expect(missing.errors[0].message).not.toContain('\x1b');
+    expect(missing.errors[0].message).not.toContain('\n');
+    expect(missing.errors[0].message).toContain('missing\\x1b[31m\\npack.json');
+    expect(missing.summary).not.toContain('\x1b');
+    expect(missing.summary).not.toContain('\n');
+  });
+
+  it('F-d738389c: singularizes "(1 error)" vs plural "(N errors)" in loadContentFromFile summary', () => {
+    const singleFile = writePack('single-err.json', JSON.stringify({ verbs: [{ id: 'a' }, { id: 'a' }] }));
+    const singleRes = loadContentFromFile(singleFile);
+    expect(singleRes.ok).toBe(false);
+    expect(singleRes.errors).toHaveLength(1);
+    expect(singleRes.summary).toContain('Content invalid (1 error):');
+
+    const pluralFile = writePack('plural-err.json', JSON.stringify({ verbs: [{ id: 'a' }, { id: 'a' }, { id: 'a' }] }));
+    const pluralRes = loadContentFromFile(pluralFile);
+    expect(pluralRes.ok).toBe(false);
+    expect(pluralRes.errors).toHaveLength(2);
+    expect(pluralRes.summary).toContain('Content invalid (2 errors):');
+  });
 });

@@ -107,7 +107,7 @@ describe('brace action', () => {
     });
 
     const events = engine.submitAction('brace');
-    expect(events.some(e => e.type === 'action.rejected' && e.payload.reason === 'not enough stamina')).toBe(true);
+    expect(events.some(e => e.type === 'action.rejected' && String(e.payload.reason).includes('not enough stamina'))).toBe(true);
   });
 
   it('rejects when actor is defeated', () => {
@@ -163,7 +163,7 @@ describe('reposition action', () => {
     });
 
     const events = engine.submitAction('reposition');
-    expect(events.some(e => e.type === 'action.rejected' && e.payload.reason === 'not enough stamina')).toBe(true);
+    expect(events.some(e => e.type === 'action.rejected' && String(e.payload.reason).includes('not enough stamina'))).toBe(true);
   });
 
   it('rejects when actor is defeated', () => {
@@ -288,7 +288,7 @@ describe('brace/reposition: stamina cost only enforced when the entity actually 
 
     const events = engine.submitAction('brace');
 
-    expect(events.some(e => e.type === 'action.rejected' && e.payload.reason === 'not enough stamina')).toBe(false);
+    expect(events.some(e => e.type === 'action.rejected' && String(e.payload.reason).includes('not enough stamina'))).toBe(false);
     expect(events.some(e => e.type === 'combat.brace.start')).toBe(true);
     expect(events.some(e => e.type === 'resource.changed' && e.payload.resource === 'stamina')).toBe(false);
   });
@@ -302,7 +302,7 @@ describe('brace/reposition: stamina cost only enforced when the entity actually 
 
     const events = engine.submitAction('brace');
 
-    expect(events.some(e => e.type === 'action.rejected' && e.payload.reason === 'not enough stamina')).toBe(true);
+    expect(events.some(e => e.type === 'action.rejected' && String(e.payload.reason).includes('not enough stamina'))).toBe(true);
   });
 
   it('reposition succeeds against an entity with no authored stamina resource', () => {
@@ -314,7 +314,7 @@ describe('brace/reposition: stamina cost only enforced when the entity actually 
 
     const events = engine.submitAction('reposition', { targetIds: ['orc-1'] });
 
-    expect(events.some(e => e.type === 'action.rejected' && e.payload.reason === 'not enough stamina')).toBe(false);
+    expect(events.some(e => e.type === 'action.rejected' && String(e.payload.reason).includes('not enough stamina'))).toBe(false);
     expect(events.some(e => e.type === 'resource.changed' && e.payload.resource === 'stamina')).toBe(false);
   });
 
@@ -327,7 +327,7 @@ describe('brace/reposition: stamina cost only enforced when the entity actually 
 
     const events = engine.submitAction('reposition');
 
-    expect(events.some(e => e.type === 'action.rejected' && e.payload.reason === 'not enough stamina')).toBe(true);
+    expect(events.some(e => e.type === 'action.rejected' && String(e.payload.reason).includes('not enough stamina'))).toBe(true);
   });
 });
 

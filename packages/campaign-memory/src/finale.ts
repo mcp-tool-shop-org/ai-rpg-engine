@@ -175,11 +175,13 @@ function buildEpilogueSeeds(
   legacy: LegacyEntry[],
   playerTitle?: string,
   playerLevel?: number,
+  options?: FormatFinaleOptions,
 ): string[] {
   const seeds: string[] = [];
+  const dash = options?.ascii ? '-' : '—';
 
   // Resolution seed
-  const label = resolutionClass.replace(/-/g, ' ');
+  const label = resolutionClass.replace(/[-_]+/g, ' ');
   seeds.push(`The campaign concluded in ${label}.`);
 
   // F-c453f8da: player identity was threaded into buildFinaleOutline and then
@@ -197,21 +199,22 @@ function buildEpilogueSeeds(
 
   // Faction seeds
   for (const f of factionFates) {
+    const factionName = humanizeId(f.factionId);
     switch (f.outcome) {
       case 'allied':
-        seeds.push(`${f.factionId} stands with the player, their bond forged through shared struggle.`);
+        seeds.push(`${factionName} stands with the player, their bond forged through shared struggle.`);
         break;
       case 'hostile':
-        seeds.push(`${f.factionId} remembers only enmity. Their grudge will outlast this tale.`);
+        seeds.push(`${factionName} remembers only enmity. Their grudge will outlast this tale.`);
         break;
       case 'destroyed':
-        seeds.push(`${f.factionId} is no more — scattered, broken, dissolved.`);
+        seeds.push(`${factionName} is no more ${dash} scattered, broken, dissolved.`);
         break;
       case 'weakened':
-        seeds.push(`${f.factionId} endures, diminished, a shadow of what they were.`);
+        seeds.push(`${factionName} endures, diminished, a shadow of what they were.`);
         break;
       case 'dominant':
-        seeds.push(`${f.factionId} emerges as the dominant power.`);
+        seeds.push(`${factionName} emerges as the dominant power.`);
         break;
       // F-ac4df69b: 'neutral' is one of FactionFate['outcome']'s six values
       // (factionOutcome's final fallthrough) and was previously silently
@@ -220,7 +223,7 @@ function buildEpilogueSeeds(
       // terminal section, so leaving it out of the LLM-narration seeds was
       // an inconsistency between the two presentations of the same data.
       case 'neutral':
-        seeds.push(`${f.factionId} neither aided nor opposed the player in any lasting way.`);
+        seeds.push(`${factionName} neither aided nor opposed the player in any lasting way.`);
         break;
       default: {
         // Exhaustiveness guard: if FactionFate['outcome'] ever grows a new
@@ -269,7 +272,7 @@ function buildEpilogueSeeds(
 
   // Arc seed
   if (dominantArc) {
-    const arcLabel = dominantArc.replace(/-/g, ' ');
+    const arcLabel = dominantArc.replace(/[-_]+/g, ' ');
     seeds.push(`The story's dominant thread was one of ${arcLabel}.`);
   }
 
@@ -298,6 +301,7 @@ export function buildFinaleOutline(
   campaignDuration: number,
   playerTitle?: string,
   playerLevel?: number,
+  options?: FormatFinaleOptions,
 ): FinaleOutline {
   // Top 10 most significant events
   const allRecords = journal.query({});
@@ -316,15 +320,27 @@ export function buildFinaleOutline(
       ? npcRecords[npcRecords.length - 1].description
       : undefined;
 
-    // Check if NPC died in chronicle
-    const diedRecord = npcRecords.find((r) => r.category === 'death' && r.targetId === npc.npcId);
-    const departedRecord = npcRecords.find((r) =>
-      r.category === 'companion-departed' && (r.actorId === npc.npcId || r.targetId === npc.npcId),
+    // Check if NPC died in chronicle, and resolve companion-joined vs
+    // companion-departed history so departed companions reach companionFates
+    // and buildEpilogueSeeds' 'departed' branch (F-b5775251).
+    const diedRecord = npcRecords.find(
+      (r) =>
+        (r.category === 'death' && r.targetId === npc.npcId) ||
+        (r.category === 'companion-died' &&
+          (r.targetId !== undefined ? r.targetId === npc.npcId : r.actorId === npc.npcId)),
     );
+    let lastJoinedIdx = -1;
+    let lastDepartedIdx = -1;
+    for (let i = 0; i < npcRecords.length; i++) {
+      const r = npcRecords[i];
+      if (r.category === 'companion-joined') lastJoinedIdx = i;
+      else if (r.category === 'companion-departed') lastDepartedIdx = i;
+    }
+    const departedLast = lastDepartedIdx !== -1 && lastDepartedIdx > lastJoinedIdx;
 
     let outcome = breakpointToOutcome(npc.breakpoint);
     if (diedRecord) outcome = 'dead';
-    else if (departedRecord && !npc.isCompanion) outcome = 'departed';
+    else if (departedLast) outcome = 'departed';
 
     const fate: NpcFate = {
       npcId: npc.npcId,
@@ -335,7 +351,7 @@ export function buildFinaleOutline(
     };
 
     npcFates.push(fate);
-    if (npc.isCompanion) {
+    if (npc.isCompanion || departedLast) {
       companionFates.push(fate);
     }
   }
@@ -363,7 +379,7 @@ export function buildFinaleOutline(
   // Epilogue seeds
   const epilogueSeeds = buildEpilogueSeeds(
     resolutionClass, factionFates, companionFates, dominantArc, legacy,
-    playerTitle, playerLevel,
+    playerTitle, playerLevel, options,
   );
 
   return {
@@ -389,10 +405,21 @@ export function buildFinaleOutline(
 const SCREEN_WIDTH = 60;
 const HEAVY_DIVIDER = '═'.repeat(SCREEN_WIDTH);
 const DIVIDER = '─'.repeat(SCREEN_WIDTH);
+const ASCII_HEAVY_DIVIDER = '='.repeat(SCREEN_WIDTH);
+const ASCII_DIVIDER = '-'.repeat(SCREEN_WIDTH);
+
+export type FormatFinaleOptions = {
+  /** Use plain ASCII dividers ('=' / '-') and punctuation for screen readers and restricted terminals. */
+  ascii?: boolean;
+};
+
+function pluralize(count: number, singular: string, plural: string): string {
+  return `${count} ${count === 1 ? singular : plural}`;
+}
 
 /** Title-case a kebab/snake id the same way terminal-ui humanizeStateId does. */
 function humanizeId(id: string): string {
-  const base = id.includes(':') ? id.slice(id.indexOf(':') + 1) : id;
+  const base = id.includes(':') ? id.slice(id.lastIndexOf(':') + 1) : id;
   return base
     .split(/[_\-\s]+/)
     .filter(Boolean)
@@ -413,13 +440,19 @@ function humanizeArc(id: string): string {
 /**
  * Format finale for director mode.
  */
-export function formatFinaleForDirector(outline: FinaleOutline): string {
+export function formatFinaleForDirector(
+  outline: FinaleOutline,
+  options?: FormatFinaleOptions,
+): string {
+  const dash = options?.ascii ? '-' : '—';
   const lines: string[] = [];
   lines.push(`  Resolution: ${humanizeResolution(outline.resolutionClass)}`);
   if (outline.playerTitle) lines.push(`  Player: ${outline.playerTitle}`);
   if (outline.playerLevel !== undefined) lines.push(`  Level: ${outline.playerLevel}`);
   if (outline.dominantArc) lines.push(`  Dominant Arc: ${humanizeArc(outline.dominantArc)}`);
-  lines.push(`  Duration: ${outline.campaignDuration} turns, ${outline.totalChronicleEvents} events`);
+  lines.push(
+    `  Duration: ${pluralize(outline.campaignDuration, 'turn', 'turns')}, ${pluralize(outline.totalChronicleEvents, 'event', 'events')}`,
+  );
   // Always emit the four structured trailer labels (F-2bf933bd). Empty
   // sections still get the header so the end-screen director summary is
   // a stable shape; 60-col + kebab humanize stay (F-498ec3b1).
@@ -441,7 +474,7 @@ export function formatFinaleForDirector(outline: FinaleOutline): string {
   lines.push('');
   lines.push('  Legacy:');
   for (const l of outline.legacy) {
-    lines.push(`    ${l.label} — ${l.category}`);
+    lines.push(`    ${l.label} ${dash} ${l.category}`);
   }
   return lines.join('\n');
 }
@@ -449,13 +482,18 @@ export function formatFinaleForDirector(outline: FinaleOutline): string {
 /**
  * Format finale for terminal display — full-width epilogue.
  */
-export function formatFinaleForTerminal(outline: FinaleOutline): string {
+export function formatFinaleForTerminal(
+  outline: FinaleOutline,
+  options?: FormatFinaleOptions,
+): string {
+  const heavyDivider = options?.ascii ? ASCII_HEAVY_DIVIDER : HEAVY_DIVIDER;
+  const divider = options?.ascii ? ASCII_DIVIDER : DIVIDER;
   const lines: string[] = [];
 
   lines.push('');
-  lines.push(`  ${HEAVY_DIVIDER}`);
+  lines.push(`  ${heavyDivider}`);
   lines.push('  CAMPAIGN CONCLUSION');
-  lines.push(`  ${HEAVY_DIVIDER}`);
+  lines.push(`  ${heavyDivider}`);
   lines.push('');
 
   lines.push(`  Resolution: ${humanizeResolution(outline.resolutionClass)}`);
@@ -471,7 +509,7 @@ export function formatFinaleForTerminal(outline: FinaleOutline): string {
   if (outline.dominantArc) {
     lines.push(`  Dominant Arc: ${humanizeArc(outline.dominantArc)}`);
   }
-  lines.push(`  Campaign Duration: ${outline.campaignDuration} turns`);
+  lines.push(`  Campaign Duration: ${pluralize(outline.campaignDuration, 'turn', 'turns')}`);
   lines.push(`  Chronicle Events: ${outline.totalChronicleEvents}`);
 
   // Conditional like every other section below (F1b polish): a short campaign
@@ -479,9 +517,9 @@ export function formatFinaleForTerminal(outline: FinaleOutline): string {
   // nothing — an empty shrine to events that never happened.
   if (outline.keyMoments.length > 0) {
     lines.push('');
-    lines.push(`  ${DIVIDER}`);
+    lines.push(`  ${divider}`);
     lines.push('  KEY MOMENTS');
-    lines.push(`  ${DIVIDER}`);
+    lines.push(`  ${divider}`);
     lines.push('');
     for (const m of outline.keyMoments) {
       lines.push(`  Turn ${m.tick}: ${m.description}`);
@@ -490,9 +528,9 @@ export function formatFinaleForTerminal(outline: FinaleOutline): string {
 
   if (outline.factionFates.length > 0) {
     lines.push('');
-    lines.push(`  ${DIVIDER}`);
+    lines.push(`  ${divider}`);
     lines.push('  FACTION OUTCOMES');
-    lines.push(`  ${DIVIDER}`);
+    lines.push(`  ${divider}`);
     lines.push('');
     for (const f of outline.factionFates) {
       lines.push(`  ${humanizeId(f.factionId)}: ${f.outcome}`);
@@ -501,9 +539,9 @@ export function formatFinaleForTerminal(outline: FinaleOutline): string {
 
   if (outline.companionFates.length > 0) {
     lines.push('');
-    lines.push(`  ${DIVIDER}`);
+    lines.push(`  ${divider}`);
     lines.push('  COMPANIONS');
-    lines.push(`  ${DIVIDER}`);
+    lines.push(`  ${divider}`);
     lines.push('');
     for (const c of outline.companionFates) {
       lines.push(`  ${c.name}: ${c.outcome}`);
@@ -512,9 +550,9 @@ export function formatFinaleForTerminal(outline: FinaleOutline): string {
 
   if (outline.districtFates.length > 0) {
     lines.push('');
-    lines.push(`  ${DIVIDER}`);
+    lines.push(`  ${divider}`);
     lines.push('  DISTRICTS');
-    lines.push(`  ${DIVIDER}`);
+    lines.push(`  ${divider}`);
     lines.push('');
     for (const d of outline.districtFates) {
       lines.push(`  ${d.name}: stability ${d.stability}, ${d.economyTone}`);
@@ -523,9 +561,9 @@ export function formatFinaleForTerminal(outline: FinaleOutline): string {
 
   if (outline.legacy.length > 0) {
     lines.push('');
-    lines.push(`  ${DIVIDER}`);
+    lines.push(`  ${divider}`);
     lines.push('  LEGACY');
-    lines.push(`  ${DIVIDER}`);
+    lines.push(`  ${divider}`);
     lines.push('');
     for (const l of outline.legacy) {
       lines.push(`  ${l.label}`);
@@ -533,7 +571,7 @@ export function formatFinaleForTerminal(outline: FinaleOutline): string {
   }
 
   lines.push('');
-  lines.push(`  ${HEAVY_DIVIDER}`);
+  lines.push(`  ${heavyDivider}`);
   lines.push('');
 
   return lines.join('\n');

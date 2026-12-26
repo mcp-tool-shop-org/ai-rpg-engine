@@ -141,6 +141,11 @@
       "description": "Optional faction registry keyed by EntityBlueprint.faction and districts[].controllingFaction. Overlay packs omit this; apply then keeps copy-the-string on EntityState.faction. applyContentPack MERGES it onto WorldState.factions — never replaces. districts[].controllingFaction is walked against the post-merge registry whenever the pointer exists, not only when this key is present. Not sim-affecting.",
       "additionalProperties": { "$ref": "#/$defs/FactionRecord" }
     },
+    "_debug": {
+      "type": "object",
+      "description": "Optional non-sim-affecting exporter/authoring debug metadata.",
+      "additionalProperties": true
+    },
     "factionPresences": {
       "description": "Evaluated, not mapped by intake. Allowed so a forge export is not refused."
     },
@@ -148,7 +153,9 @@
       "description": "Evaluated, not mapped by intake. Allowed so a forge export is not refused."
     },
     "connections": {
-      "description": "Evaluated, not mapped by intake. Allowed so a forge export is not refused."
+      "type": "array",
+      "description": "Directed or bidirectional zone connections hydrated into ZoneState.neighbors and ZoneState.edgeGates.",
+      "items": { "$ref": "#/$defs/ConnectionRecord" }
     },
     "spawnPoints": {
       "description": "Evaluated, not mapped by intake. Allowed so a forge export is not refused."
@@ -258,7 +265,10 @@
             "required": ["targetZoneId"],
             "properties": {
               "targetZoneId": { "type": "string", "minLength": 1 },
-              "label": { "type": "string" }
+              "label": { "type": "string" },
+              "condition": { "$ref": "#/$defs/ConditionSpec" },
+              "mode": { "type": "string", "enum": ["hard", "soft"] },
+              "reason": { "type": "string" }
             },
             "additionalProperties": true
           }
@@ -457,7 +467,23 @@
       "additionalProperties": true,
       "properties": {
         "itemId": { "type": "string", "minLength": 1 },
-        "entityId": { "type": "string", "minLength": 1 }
+        "entityId": { "type": "string", "minLength": 1 },
+        "hidden": { "type": "boolean" },
+        "spawnCondition": { "$ref": "#/$defs/ConditionSpec" }
+      }
+    },
+    "ConnectionRecord": {
+      "type": "object",
+      "required": ["fromZoneId", "toZoneId"],
+      "additionalProperties": true,
+      "properties": {
+        "fromZoneId": { "type": "string", "minLength": 1 },
+        "toZoneId": { "type": "string", "minLength": 1 },
+        "kind": { "type": "string" },
+        "bidirectional": { "type": "boolean" },
+        "condition": { "$ref": "#/$defs/ConditionSpec" },
+        "mode": { "type": "string", "enum": ["hard", "soft"] },
+        "reason": { "type": "string" }
       }
     },
     "EntityAiState": {

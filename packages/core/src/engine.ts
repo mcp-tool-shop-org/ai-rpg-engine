@@ -12,13 +12,83 @@ import type {
   ChannelFilter,
   EventChannel,
 } from './types.js';
-import { WorldStore, SaveLoadError, migrateModuleStates, type EventQuery, type EventLogRetention } from './world.js';
-import { ActionDispatcher } from './actions.js';
+import {
+  WorldStore,
+  SaveLoadError,
+  describeJsonValue,
+  migrateModuleStates,
+  compactEventLogState,
+  type EventQuery,
+  type EventLogRetention,
+} from './world.js';
+import { ActionDispatcher, type ActionExpanderErrorHook } from './actions.js';
 import { ModuleManager, type ModuleLifecycleErrorHook } from './modules.js';
 import type { FormulaRegistry } from './formulas.js';
-import type { EventBus, EventBusListenerErrorHook } from './events.js';
+import { EventBus, type EventBusListenerErrorHook } from './events.js';
 import { PresentationChannels, type PresentedEvent } from './channels.js';
 import { stateHash } from './state-hash.js';
+
+/**
+ * Action-log retention policy (F-b0ed71a6). Default `keep-all` preserves full
+ * replay compatibility; `keep-last` caps the in-memory and serialized log to
+ * the most recent `maxEntries` actions.
+ */
+export type ActionLogRetention =
+  | { mode: 'keep-all' }
+  | { mode: 'keep-last'; maxEntries: number };
+
+/** Options for {@link createBrowserHostRetentionPreset}. */
+export type BrowserHostRetentionPresetOptions = {
+  /** Number of recent ticks to retain in `eventLog`. Default: `16`. */
+  keepTicks?: number;
+  /** Maximum recent entries to retain in `actionLog`. Default: `256`. */
+  maxActionLog?: number;
+};
+
+/** Bounded retention policies returned by {@link createBrowserHostRetentionPreset}. */
+export type BrowserHostRetentionPreset = {
+  eventLogRetention: EventLogRetention;
+  actionLogRetention: ActionLogRetention;
+};
+
+/**
+ * Strictly opt-in bounded retention preset for browser/client hosts (keeping
+ * core's default at `{ mode: 'keep-all' }`). Spread into `new Engine({ ... })`
+ * or `Engine.deserialize(json, { ... })`.
+ */
+export const BROWSER_HOST_RETENTION: Readonly<{
+  readonly eventLogRetention: Readonly<Extract<EventLogRetention, { mode: 'keep-last-ticks' }>>;
+  readonly actionLogRetention: Readonly<Extract<ActionLogRetention, { mode: 'keep-last' }>>;
+}> = Object.freeze({
+  eventLogRetention: Object.freeze({ mode: 'keep-last-ticks' as const, ticks: 16 }),
+  actionLogRetention: Object.freeze({ mode: 'keep-last' as const, maxEntries: 256 }),
+});
+
+/**
+ * Build an opt-in bounded retention preset (`eventLogRetention` +
+ * `actionLogRetention`) for browser/client hosts without altering core's
+ * `{ mode: 'keep-all' }` default.
+ */
+export function createBrowserHostRetentionPreset(
+  options?: BrowserHostRetentionPresetOptions,
+): BrowserHostRetentionPreset {
+  const rawTicks = options?.keepTicks ?? 16;
+  if (typeof rawTicks !== 'number' || !Number.isFinite(rawTicks) || rawTicks < 0) {
+    throw new Error(
+      `Invalid BrowserHostRetentionPreset keepTicks (${String(rawTicks)}): expected a finite non-negative number.`,
+    );
+  }
+  const rawMaxActions = options?.maxActionLog ?? 256;
+  if (typeof rawMaxActions !== 'number' || !Number.isFinite(rawMaxActions) || rawMaxActions < 0) {
+    throw new Error(
+      `Invalid BrowserHostRetentionPreset maxActionLog (${String(rawMaxActions)}): expected a finite non-negative number.`,
+    );
+  }
+  return {
+    eventLogRetention: { mode: 'keep-last-ticks', ticks: Math.floor(rawTicks) },
+    actionLogRetention: { mode: 'keep-last', maxEntries: Math.floor(rawMaxActions) },
+  };
+}
 
 export type EngineOptions = {
   manifest: GameManifest;
@@ -38,18 +108,71 @@ export type EngineOptions = {
    */
   onModuleError?: ModuleLifecycleErrorHook;
   /**
+   * Optional hook to observe isolated action-expander failures (throws or
+   * non-array returns). When omitted, {@link onListenerError} is used as a
+   * fallback so hosts still see broken expanders.
+   */
+  onExpanderError?: ActionExpanderErrorHook;
+  /**
    * Event-log retention. Default keep-all (byte-identical replay). Applied by
-   * {@link Engine.serialize} and {@link Engine.advanceRound}, never by a
+   * {@link Engine.advanceRound} (live) and on a cloned snapshot in
+   * {@link Engine.serialize} (side-effect-free on live state), never by a
    * preview clone snapshot.
    */
   eventLogRetention?: EventLogRetention;
+  /**
+   * Action-log retention policy. Default keep-all (full replay compatibility).
+   */
+  actionLogRetention?: ActionLogRetention;
+  /**
+   * Convenience cap for action-log entries (shorthand for
+   * `{ mode: 'keep-last', maxEntries }`). Ignored when `actionLogRetention`
+   * is explicitly provided.
+   */
+  maxActionLog?: number;
 };
 
-/** Options accepted by {@link Engine.deserialize} — code plus observability hooks. */
+/** Options accepted by {@link Engine.deserialize} — code plus observability & retention hooks. */
 export type EngineDeserializeOptions = Pick<
   EngineOptions,
-  'modules' | 'ruleset' | 'onListenerError' | 'onModuleError'
+  | 'modules'
+  | 'ruleset'
+  | 'onListenerError'
+  | 'onModuleError'
+  | 'onExpanderError'
+  | 'eventLogRetention'
+  | 'actionLogRetention'
+  | 'maxActionLog'
 >;
+
+function assertValidActionLogRetention(retention: ActionLogRetention): void {
+  const mode = (retention as { mode?: unknown })?.mode;
+  if (mode === 'keep-all' || mode === 'keep-last') return;
+  const hint =
+    mode === 'keep-last-ticks' || mode === 'checkpoint-compact'
+      ? ' Did you mean to pass this policy to eventLogRetention instead of actionLogRetention?'
+      : '';
+  throw new Error(
+    `Invalid actionLogRetention mode "${String(mode)}". Expected one of: keep-all, keep-last.${hint}`,
+  );
+}
+
+function resolveActionLogRetention(
+  options: Pick<EngineOptions, 'actionLogRetention' | 'maxActionLog'>,
+): ActionLogRetention {
+  if (options.actionLogRetention) {
+    assertValidActionLogRetention(options.actionLogRetention);
+    return options.actionLogRetention;
+  }
+  if (
+    typeof options.maxActionLog === 'number' &&
+    Number.isFinite(options.maxActionLog) &&
+    options.maxActionLog >= 0
+  ) {
+    return { mode: 'keep-last', maxEntries: Math.floor(options.maxActionLog) };
+  }
+  return { mode: 'keep-all' };
+}
 
 /** Emit due pending effects with the same isolation processAction uses. */
 function emitDuePending(store: WorldStore): void {
@@ -81,18 +204,27 @@ export class Engine {
   private readonly presentation: PresentationChannels;
 
   private actionLog: ActionIntent[] = [];
+  private actionLogRetention: ActionLogRetention;
   private closed = false;
+  /** Internal handoff so Engine.deserialize constructs directly around the restored store (F-68af2673). */
+  private static hydrateStore: WorldStore | null = null;
 
   constructor(options: EngineOptions) {
-    this.ruleset = options.ruleset;
+    const restoredStore = Engine.hydrateStore;
+    Engine.hydrateStore = null;
 
-    this.store = new WorldStore({
-      manifest: options.manifest,
-      seed: options.seed,
-      ruleset: options.ruleset,
-      onListenerError: options.onListenerError,
-      eventLogRetention: options.eventLogRetention,
-    });
+    this.ruleset = options.ruleset;
+    this.actionLogRetention = resolveActionLogRetention(options);
+
+    this.store =
+      restoredStore ??
+      new WorldStore({
+        manifest: options.manifest,
+        seed: options.seed,
+        ruleset: options.ruleset,
+        onListenerError: options.onListenerError,
+        eventLogRetention: options.eventLogRetention,
+      });
 
     this.presentation = new PresentationChannels({
       onFilterError: options.onListenerError
@@ -100,7 +232,25 @@ export class Engine {
         : undefined,
     });
 
-    this.dispatcher = new ActionDispatcher();
+    const expanderErrorHook: ActionExpanderErrorHook | undefined =
+      options.onExpanderError ??
+      (options.onListenerError
+        ? (err, verb, actorId) => {
+            options.onListenerError!(err, {
+              id: '',
+              tick: this.store.tick,
+              type: 'action.rejected',
+              actorId,
+              payload: {
+                verb,
+                actorId,
+                phase: 'expand',
+                reason: err instanceof Error ? err.message : String(err),
+              },
+            });
+          }
+        : undefined);
+    this.dispatcher = new ActionDispatcher({ onExpanderError: expanderErrorHook });
     this.moduleManager = new ModuleManager(
       this.dispatcher,
       this.store.events,
@@ -109,9 +259,13 @@ export class Engine {
           ? (err, phase, moduleId) => {
               options.onListenerError!(err, {
                 id: '',
-                tick: 0,
+                tick: this.store.tick,
                 type: `module.${phase}.failed`,
-                payload: { moduleId },
+                payload: {
+                  moduleId,
+                  phase,
+                  reason: err instanceof Error ? err.message : String(err),
+                },
               });
             }
           : undefined),
@@ -126,23 +280,26 @@ export class Engine {
       for (const mod of options.modules) {
         this.moduleManager.register(mod, this.store);
       }
-      // Stamp each registered module's save-format version into meta (ENG-009)
-      // so every serialize carries meta.moduleVersions and a later restore can
-      // detect per-module drift. Values are filled into the map the WorldStore
-      // constructor literal created — never a fresh object — so meta key order
-      // (and byte-identical serialize between same-seed engines) is preserved.
-      const moduleVersions = (this.store.state.meta.moduleVersions ??= {});
-      for (const mod of options.modules) {
-        moduleVersions[mod.id] = mod.version;
-      }
-      this.moduleManager.initializeNamespaces(this.store);
-      try {
-        this.moduleManager.initAll();
-      } catch (err) {
-        // A broken init must not leave a half-registered world: teardown
-        // already-inited modules (isolated) before the constructor throw.
-        this.moduleManager.teardownAll();
-        throw err;
+      if (!restoredStore) {
+        // Stamp each registered module's save-format version into meta (ENG-009)
+        // so every serialize carries meta.moduleVersions and a later restore can
+        // detect per-module drift. Values are filled into the map the WorldStore
+        // constructor literal created — never a fresh object — so meta key order
+        // (and byte-identical serialize between same-seed engines) is preserved.
+        const moduleVersions = (this.store.state.meta.moduleVersions ??= {});
+        for (const mod of options.modules) {
+          moduleVersions[mod.id] = mod.version;
+        }
+        try {
+          this.moduleManager.initializeNamespaces(this.store);
+          this.moduleManager.initAll();
+        } catch (err) {
+          // A broken namespace default factory or init must not leave a
+          // half-registered world: teardown already-registered modules
+          // (isolated) before the constructor throw (F-ae62e975).
+          this.moduleManager.teardownAll();
+          throw err;
+        }
       }
     }
 
@@ -150,7 +307,10 @@ export class Engine {
     this.dispatcher.registerValidator((action, world) => {
       const result = this.moduleManager.checkRules(action, world);
       if (!result.pass) {
-        return { valid: false, reason: `rule check failed: ${result.failedCheck}` };
+        return {
+          valid: false,
+          reason: result.reason ?? `rule check failed: ${result.failedCheck}`,
+        };
       }
       return { valid: true };
     });
@@ -177,7 +337,7 @@ export class Engine {
     // no action id is minted for the ghost attempt (same as submitActionAs);
     // the tick still advances, matching every other rejected action.
     const playerId = this.store.state.playerId;
-    if (!this.store.state.entities[playerId]) {
+    if (!Object.hasOwn(this.store.state.entities, playerId)) {
       this.store.emitEvent('action.rejected', {
         verb,
         actorId: playerId,
@@ -210,7 +370,7 @@ export class Engine {
     // structured action.rejected naming the actor instead. The tick still
     // advances so the rejected attempt is recorded in the same lifecycle as any
     // other rejected action.
-    if (!this.store.state.entities[entityId]) {
+    if (!Object.hasOwn(this.store.state.entities, entityId)) {
       this.store.emitEvent('action.rejected', {
         verb,
         actorId: entityId,
@@ -238,7 +398,7 @@ export class Engine {
     // validated here too. Guarded BEFORE the actionLog push so a ghost action
     // never enters the replay log — matching submitActionAs, whose guard
     // fires before the action is even created.
-    if (!this.store.state.entities[action.actorId]) {
+    if (!Object.hasOwn(this.store.state.entities, action.actorId)) {
       this.store.emitEvent('action.rejected', {
         verb: action.verb,
         actorId: action.actorId,
@@ -249,6 +409,7 @@ export class Engine {
     }
 
     this.actionLog.push(action);
+    this.trimActionLog();
     const events = this.dispatcher.dispatch(action, this.store);
 
     // Process pending effects that are due. Isolate each emit the way dispatch
@@ -273,12 +434,41 @@ export class Engine {
   ): ResolvedEvent[] {
     if (this.closed) return [];
     const liveStore = this.store;
-    const clone = WorldStore.deserialize(liveStore.serialize(), undefined, this.ruleset);
+    // Guard missing/removed playerId BEFORE cloning/deserializing so preview()
+    // returns a structured action.rejected matching submitAction() instead of
+    // throwing SaveLoadError out of WorldStore.deserialize (F-5ec2389f).
+    const playerId = liveStore.state.playerId;
+    if (!Object.hasOwn(liveStore.state.entities, playerId)) {
+      const nextIdCounter = liveStore.state.meta.idCounter + 1;
+      return [
+        {
+          id: `evt_${nextIdCounter.toString(36)}`,
+          tick: liveStore.tick,
+          type: 'action.rejected',
+          actorId: playerId,
+          payload: {
+            verb,
+            actorId: playerId,
+            reason:
+              playerId === ''
+                ? 'unknown actor: state.playerId is not set. Set world.playerId to the player entity\'s id (and add that entity) before submitting player actions.'
+                : `unknown actor: no entity "${playerId}" in world state for state.playerId. Add the player entity before acting, or check the id for a typo.`,
+          },
+        },
+      ];
+    }
+    // Wire module-registered listeners onto an isolated preview EventBus so
+    // reactive cascades run during preview without firing external host
+    // listeners or mutating live subscriptions (F-551c7dc0).
+    const previewBus = this.moduleManager.createPreviewEventBus();
+    const clone = WorldStore.deserialize(liveStore.serialize(), previewBus, this.ruleset);
+    const prevBus = this.moduleManager.rebindEventBus(previewBus);
     this.moduleManager.rebindStore(clone);
     try {
       return this.runPlayerIntentOnStore(clone, verb, options);
     } finally {
       this.moduleManager.rebindStore(liveStore);
+      this.moduleManager.rebindEventBus(prevBus);
     }
   }
 
@@ -357,7 +547,7 @@ export class Engine {
   ): ResolvedEvent[] {
     const playerId = store.state.playerId;
     const logBefore = store.state.eventLog.length;
-    if (!store.state.entities[playerId]) {
+    if (!Object.hasOwn(store.state.entities, playerId)) {
       store.emitEvent('action.rejected', {
         verb,
         actorId: playerId,
@@ -417,9 +607,15 @@ export class Engine {
     const logBefore = this.store.state.eventLog.length;
     emitDuePending(this.store);
     this.moduleManager.runRound();
-    this.store.compactEventLog();
+    // Capture newly emitted round events BEFORE compaction trims the prefix
+    // (F-46653feb); append event.log.compacted when compaction drops events.
+    const roundEvents = this.store.state.eventLog.slice(logBefore);
+    const compacted = this.store.compactEventLog();
+    if (compacted) {
+      roundEvents.push(compacted);
+    }
     this.store.advanceTick();
-    return this.store.state.eventLog.slice(logBefore);
+    return roundEvents;
   }
 
   /** Get debug inspectors registered by modules (thin pass-through). */
@@ -458,11 +654,56 @@ export class Engine {
     return this.actionLog;
   }
 
-  /** Serialize full engine state */
+  setActionLogRetention(retention: ActionLogRetention): void {
+    assertValidActionLogRetention(retention);
+    this.actionLogRetention = retention;
+    this.trimActionLog();
+  }
+
+  getActionLogRetention(): ActionLogRetention {
+    return this.actionLogRetention;
+  }
+
+  private trimActionLog(): void {
+    const policy = this.actionLogRetention;
+    if (!policy) return;
+    assertValidActionLogRetention(policy);
+    if (policy.mode === 'keep-all') return;
+    if (policy.mode !== 'keep-last') return;
+    if (
+      typeof policy.maxEntries !== 'number' ||
+      !Number.isFinite(policy.maxEntries) ||
+      policy.maxEntries < 0
+    ) {
+      return;
+    }
+    const cap = Math.floor(policy.maxEntries);
+    if (this.actionLog.length > cap) {
+      this.actionLog.splice(0, this.actionLog.length - cap);
+    }
+  }
+
+  /**
+   * Serialize full engine state. Side-effect-free on live state (F-545fea94):
+   * when `eventLogRetention` is active, compaction runs on a detached snapshot
+   * clone so `this.store.state`, `meta.idCounter`, `this.hash()`, and live
+   * EventBus subscribers are never mutated by saving. Compacts the parsed
+   * snapshot directly rather than re-running `WorldStore.deserialize` so
+   * saving succeeds consistently even if `state.playerId` references a removed
+   * entity (F-9acb4693).
+   */
   serialize(): string {
-    this.store.compactEventLog();
+    const retention = this.store.getEventLogRetention();
+    const worldData = JSON.parse(this.store.serialize()) as {
+      state: WorldState;
+      rngState: number;
+      rngDomains?: Record<string, number>;
+    };
+    if (retention && retention.mode !== 'keep-all') {
+      compactEventLogState(worldData.state, retention);
+    }
     return JSON.stringify({
-      world: JSON.parse(this.store.serialize()),
+      world: worldData,
       actionLog: this.actionLog,
     });
   }
@@ -506,41 +747,93 @@ export class Engine {
         hint: 'The save may be truncated or corrupted. Restore from a backup.',
       });
     }
-    if (!data || !data.world || !data.world.state || !data.world.state.meta) {
+    if (typeof data !== 'object' || data === null || Array.isArray(data)) {
       throw new SaveLoadError({
         code: 'SAVE_MALFORMED',
-        message: 'Engine save is missing required world state.',
+        message: `Engine save root must be a plain object, got ${describeJsonValue(data)}.`,
+        hint: 'Expected an object with { world: { state, rngState }, actionLog }.',
+      });
+    }
+    if (
+      !Object.hasOwn(data, 'world') ||
+      typeof data.world !== 'object' ||
+      data.world === null ||
+      Array.isArray(data.world)
+    ) {
+      throw new SaveLoadError({
+        code: 'SAVE_MALFORMED',
+        message: `Engine save is missing required world container (world must be a plain object, got ${describeJsonValue(data.world)}).`,
+        hint: 'Expected an object with { world: { state, rngState }, actionLog }.',
+      });
+    }
+    if (
+      !Object.hasOwn(data.world, 'state') ||
+      typeof data.world.state !== 'object' ||
+      data.world.state === null ||
+      Array.isArray(data.world.state)
+    ) {
+      throw new SaveLoadError({
+        code: 'SAVE_MALFORMED',
+        message: `Engine save is missing required world state (world.state must be a plain object, got ${describeJsonValue(data.world.state)}).`,
+        hint: 'Expected an object with { world: { state, rngState }, actionLog }.',
+      });
+    }
+    if (
+      !Object.hasOwn(data.world.state, 'meta') ||
+      typeof data.world.state.meta !== 'object' ||
+      data.world.state.meta === null ||
+      Array.isArray(data.world.state.meta)
+    ) {
+      throw new SaveLoadError({
+        code: 'SAVE_MALFORMED',
+        message: `Engine save is missing required world state.meta (world.state.meta must be a plain object, got ${describeJsonValue(data.world.state.meta)}).`,
         hint: 'Expected an object with { world: { state, rngState }, actionLog }.',
       });
     }
 
-    // Restore the world FIRST. WorldStore.deserialize is the single load
-    // authority: it validates rngState (C3), runs the save-version migration
-    // chain, and asserts the reconstruction-critical meta shape AFTER the
-    // migrations — so a future SAVE_MIGRATIONS entry may backfill meta fields
-    // for legacy saves (v2.5 PC-2). This path previously asserted the
-    // PRE-migration meta, which foreclosed exactly those backfill migrations
-    // and made the two public load paths disagree; the guard itself is intact,
-    // it just runs where WorldStore.deserialize runs it. A nice side effect:
-    // every save-rejection now fires before any module code executes. The
-    // caller's ruleset is threaded through so stat/resource bounds (C7)
-    // survive the load — like modules, rulesets are code, never serialized.
-    const restored = WorldStore.deserialize(JSON.stringify(data.world), undefined, options.ruleset);
+    if (data.actionLog !== undefined) {
+      if (!Array.isArray(data.actionLog)) {
+        throw new SaveLoadError({
+          code: 'SAVE_MALFORMED',
+          message: `Save actionLog must be an array, got ${data.actionLog === null ? 'null' : typeof data.actionLog}.`,
+          hint: 'The save file is corrupt or was not produced by this engine. Restore from a backup.',
+        });
+      }
+      for (let i = 0; i < data.actionLog.length; i++) {
+        const entry = data.actionLog[i] as unknown;
+        if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+          throw new SaveLoadError({
+            code: 'SAVE_MALFORMED',
+            message: `Save actionLog[${i}] must be a plain object, got ${entry === null ? 'null' : Array.isArray(entry) ? 'an array' : typeof entry}.`,
+            hint: 'Each actionLog entry must be an ActionIntent object with string verb and actorId. Restore from a backup.',
+          });
+        }
+        const rec = entry as Record<string, unknown>;
+        if (typeof rec.verb !== 'string' || typeof rec.actorId !== 'string') {
+          throw new SaveLoadError({
+            code: 'SAVE_MALFORMED',
+            message: `Save actionLog[${i}] must have string verb and actorId (got verb: ${typeof rec.verb}, actorId: ${typeof rec.actorId}).`,
+            hint: 'Each actionLog entry must be a valid ActionIntent. Restore from a backup.',
+          });
+        }
+      }
+    }
 
-    // Module-level save-migration seam (ENG-009): after the world-level chain
-    // + shape asserts, before ANY module code runs and before the world swaps
-    // in, each registered module whose persisted namespace version
-    // (meta.moduleVersions — absent means the pre-versioning sentinel) differs
-    // from its registered version gets migrateState() on its own slice. A
-    // throwing hook rejects the load with a structured
-    // SAVE_MODULE_MIGRATION_FAILED here — consistent with "every
-    // save-rejection fires before any module code executes" below.
-    migrateModuleStates(restored.state, options.modules ?? []);
+    // Restore the world FIRST with a live EventBus carrying onListenerError so
+    // Engine construction wires directly against the restored store (no
+    // throwaway WorldStore — F-68af2673).
+    const restoredBus = new EventBus({ onListenerError: options.onListenerError });
+    const restored = WorldStore.deserialize(JSON.stringify(data.world), restoredBus, options.ruleset);
+    if (options.eventLogRetention) {
+      restored.setEventLogRetention(options.eventLogRetention);
+    }
 
     // Reconstruct the manifest from the RESTORED (post-migration, shape-
-    // asserted) meta — not the raw save blob — and build the engine normally
-    // so dispatcher + moduleManager + namespaces are registered and modules
-    // subscribe to this.store.events (the live bus).
+    // asserted) meta — not the raw save blob — and wire dispatcher +
+    // moduleManager directly against `restored`. Module `register(ctx)` runs
+    // here (populating persistence namespace key mappings for F-ff2f7c01),
+    // while `initializeNamespaces` and `initAll` are deferred until AFTER
+    // `migrateModuleStates` succeeds.
     const meta = restored.state.meta;
     const manifest: GameManifest = {
       id: meta.gameId,
@@ -551,59 +844,58 @@ export class Engine {
       modules: meta.activeModules,
       contentPacks: [],
     };
-    const engine = new Engine({
-      manifest,
-      seed: meta.seed,
-      modules: options.modules,
-      ruleset: options.ruleset,
-      onListenerError: options.onListenerError,
-      onModuleError: options.onModuleError,
-    });
-
-    // Swap the fresh construction store for the restored one, threading the
-    // live EventBus (the bus modules subscribed to during construction above)
-    // into the restored store so subscriptions survive the swap (core-004).
-    (restored as { events: EventBus }).events = engine.store.events;
-    (engine as { store: WorldStore }).store = restored;
-
-    // The module contexts' event-emit path (ctx.events.emit -> store.recordEvent)
-    // captured the throwaway store during construction above; rebind it to the
-    // restored store so post-load reactive emits (status reflect/DoT, cognition,
-    // defeat cascades) land in the live eventLog with the live idCounter instead
-    // of the orphaned construction store (v2.5 PC-1). The EventBus reuse
-    // (core-004) already preserved the subscribe side; this fixes the emit side.
-    engine.moduleManager.rebindStore(restored);
-
-    // Namespace-init guarantee (ENG-009): the constructor's
-    // initializeNamespaces call above ran against the THROWAWAY store — the
-    // restored store never got one, so a module registered AFTER the save was
-    // written (its namespace absent from the save) previously had to hand-roll
-    // lazy defaults or crash on first read. Run it against the restored store:
-    // ABSENT namespaces get the module's registered defaults (cloned);
-    // PRESENT namespaces are never touched — initializeNamespaces only writes
-    // when getModuleState() is undefined, so loaded (or just-migrated) module
-    // state is never clobbered back to defaults.
-    engine.moduleManager.initializeNamespaces(restored);
-
-    // Restore the action log so getActionLog()/serialize() round-trip. Every
-    // other field this method reads from a save is validated with a
-    // structured SaveLoadError before use (assertSaveMetaShape, the rngState
-    // guard in world.ts) — actionLog had none of that (dogfood/v2.6
-    // core-spine amend). A non-iterable truthy actionLog (a number, boolean,
-    // or plain object) would raw-throw a TypeError out of
-    // `[...data.actionLog]` instead of this method's documented `@throws
-    // SaveLoadError` contract; a JSON STRING would silently succeed and
-    // spread into an array of single characters, accepted as the action log
-    // with zero error — the same "corrupt input silently accepted as valid"
-    // failure class the rest of this file was hardened to eliminate.
-    if (data.actionLog !== undefined && data.actionLog !== null && !Array.isArray(data.actionLog)) {
-      throw new SaveLoadError({
-        code: 'SAVE_MALFORMED',
-        message: `Save actionLog must be an array, got ${typeof data.actionLog}.`,
-        hint: 'The save file is corrupt or was not produced by this engine. Restore from a backup.',
+    let engine: Engine;
+    Engine.hydrateStore = restored;
+    try {
+      engine = new Engine({
+        manifest,
+        seed: meta.seed,
+        modules: options.modules,
+        ruleset: options.ruleset,
+        onListenerError: options.onListenerError,
+        onModuleError: options.onModuleError,
+        onExpanderError: options.onExpanderError,
+        eventLogRetention: options.eventLogRetention,
+        actionLogRetention: options.actionLogRetention,
+        maxActionLog: options.maxActionLog,
       });
+    } finally {
+      Engine.hydrateStore = null;
     }
+
+    // Module-level save-migration seam (ENG-009 / F-ff2f7c01): pass the
+    // registered `mod.id -> persistence namespace key(s)` map so modules whose
+    // namespace key differs from `mod.id` (e.g. character-profile-core ->
+    // 'character-profile') migrate their actual persisted slice.
+    try {
+      migrateModuleStates(
+        restored.state,
+        options.modules ?? [],
+        engine.moduleManager.getModuleNamespaces(),
+      );
+    } catch (err) {
+      engine.moduleManager.teardownAll();
+      throw err;
+    }
+
+    // Namespace-init guarantee (ENG-009): ABSENT namespaces get registered
+    // defaults against the restored store; PRESENT (or migrated) slices are
+    // never clobbered. Run module init(ctx) ONCE against the restored
+    // WorldStore (F-68af2673). Both sit inside try/catch -> teardownAll() so a
+    // throwing or non-cloneable NamespaceDefaultsFactory cleans up registered
+    // modules (F-ae62e975).
+    try {
+      engine.moduleManager.initializeNamespaces(restored);
+      if (options.modules && options.modules.length > 0) {
+        engine.moduleManager.initAll();
+      }
+    } catch (err) {
+      engine.moduleManager.teardownAll();
+      throw err;
+    }
+
     engine.actionLog = Array.isArray(data.actionLog) ? [...data.actionLog] : [];
+    engine.trimActionLog();
 
     return engine;
   }

@@ -2361,4 +2361,410 @@ describe('capability-scoped digest validation: non-canonical vs canonicalHashes 
   });
 });
 
+describe('Server hardening (F-7a70eeec, F-d4fab52a, F-9e7393cc)', () => {
+  it('tracks emitted events via bounded cursor + recent set without unbounded growth (F-7a70eeec)', () => {
+    const { server, engine, call } = boot();
+    call(METHODS.SNAPSHOT);
+    // Append > 2048 events across turns and ensure recentEmitted stays bounded and no event re-emits
+    const seen = new Set<string>();
+    for (let i = 0; i < 60; i++) {
+      const res = call(METHODS.SUBMIT_ACTION, { verb: 'brand' })?.result as SubmitActionResult;
+      for (const e of res.events) {
+        expect(seen.has(e.id)).toBe(false);
+        seen.add(e.id);
+      }
+    }
+    const recent = (server as unknown as { recentEmitted: Set<string> }).recentEmitted;
+    const cursor = (server as unknown as { emittedLogCursor: number }).emittedLogCursor;
+    expect(cursor).toBe(engine.world.eventLog.length);
+    expect(recent.size).toBeLessThanOrEqual(2048);
+  });
+
+  it('detach() prevents queued writes from executing and sorts string request IDs deterministically (F-d4fab52a)', async () => {
+    const engine = createTestEngine({
+      modules: [brandModule()],
+      playerId: 'hero',
+      startZone: 'room',
+      entities: [
+        {
+          id: 'hero',
+          blueprintId: 'hero',
+          type: 'player',
+          name: 'Hero',
+          tags: ['player'],
+          stats: {},
+          resources: { hp: 10 },
+          statuses: [],
+          zoneId: 'room',
+        },
+      ],
+      zones: [{ id: 'room', roomId: 'room', name: 'Room', tags: [], neighbors: [] }],
+    });
+    const a = new SidecarServer({ engine, engineVersion: '4.1.1-test' }, () => undefined);
+    const b = new SidecarServer({ engine, engineVersion: '4.1.1-test' }, () => undefined);
+    a.handle({ jsonrpc: '2.0', id: 1, method: METHODS.INITIALIZE, params: {} });
+    b.handle({ jsonrpc: '2.0', id: 1, method: METHODS.INITIALIZE, params: {} });
+
+    const order: string[] = [];
+    // Queue out-of-order string IDs on session A, plus one write on session B that detaches before flush
+    a.queueWrite('req-b', () => order.push('a:req-b'));
+    a.queueWrite('req-a', () => order.push('a:req-a'));
+    b.queueWrite('req-1', () => order.push('b:req-1'));
+    b.detach();
+    expect(b.isClosed).toBe(true);
+
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(order).toEqual(['a:req-a', 'a:req-b']);
+  });
+
+  it('refuses invalid JSON-RPC id types, sanitizes INTERNAL_ERROR, and guards fallback send in outbound (F-9e7393cc)', () => {
+    const sent: RpcMessage[] = [];
+    const engine = createTestEngine({
+      modules: [],
+      playerId: 'hero',
+      startZone: 'room',
+      entities: [
+        {
+          id: 'hero',
+          blueprintId: 'hero',
+          type: 'player',
+          name: 'Hero',
+          tags: ['player'],
+          stats: {},
+          resources: { hp: 10 },
+          statuses: [],
+          zoneId: 'room',
+        },
+      ],
+      zones: [{ id: 'room', roomId: 'room', name: 'Room', tags: [], neighbors: [] }],
+    });
+    const server = new SidecarServer({ engine, engineVersion: '4.1.1-test' }, (m) => sent.push(m));
+    server.handle({ jsonrpc: '2.0', id: { bad: true }, method: METHODS.INITIALIZE, params: {} });
+    expect(sent.at(-1)).toMatchObject({
+      id: null,
+      error: { code: ERROR_CODES.INVALID_REQUEST },
+    });
+
+    server.handle({ jsonrpc: '2.0', id: 1, method: METHODS.INITIALIZE, params: {} });
+    // Trigger an INTERNAL_ERROR containing ANSI escape + newline
+    const origSerialize = engine.serialize.bind(engine);
+    engine.serialize = () => {
+      throw new Error('boom\x1b[31m\nsecret-line');
+    };
+    try {
+      server.handle({ jsonrpc: '2.0', id: 2, method: METHODS.SAVE, params: {} });
+    } finally {
+      engine.serialize = origSerialize;
+    }
+    const errReply = sent.find((m) => m.id === 2)?.error as { code: number; message: string };
+    expect(errReply.code).toBe(ERROR_CODES.INTERNAL_ERROR);
+    expect(errReply.message).not.toContain('\x1b');
+    expect(errReply.message).not.toContain('\n');
+    expect(errReply.message).toContain('\\u001b');
+
+    // Guarded fallback send in outbound() when SNAPSHOT_TOO_LARGE secondary send also throws
+    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation((() => true) as typeof process.stderr.write);
+    try {
+      let calls = 0;
+      const brokenServer = new SidecarServer({ engine, engineVersion: '4.1.1-test' }, () => {
+        calls += 1;
+        if (calls === 1) return; // allow initialize reply
+        if (calls === 2) throw new MessageTooLargeError(20_000_000);
+        throw new Error('socket destroyed during fallback');
+      });
+      brokenServer.handle({ jsonrpc: '2.0', id: 1, method: METHODS.INITIALIZE, params: {} });
+      expect(() =>
+        brokenServer.handle({ jsonrpc: '2.0', id: 2, method: METHODS.SNAPSHOT, params: {} }),
+      ).not.toThrow();
+    } finally {
+      stderrSpy.mockRestore();
+    }
+  });
+
+  it('skips historical replay and emits sim/resyncRequired on cursor mismatch for logs > 2048 entries (F-2d634719)', () => {
+    const { server, engine, sent, call } = boot();
+    call(METHODS.SNAPSHOT);
+
+    const bigLog = Array.from({ length: 2060 }, (_, i) => ({
+      id: `old-${i}`,
+      tick: i,
+      type: 'test.old',
+      payload: {},
+    }));
+    (engine.world as { eventLog: unknown[] }).eventLog = bigLog;
+    // Force cursor mismatch (cursor points to index 500 with a non-matching id)
+    (server as unknown as { emittedLogCursor: number; emittedLogLastId: string | undefined }).emittedLogCursor = 500;
+    (server as unknown as { emittedLogCursor: number; emittedLogLastId: string | undefined }).emittedLogLastId =
+      'missing-id';
+
+    const res = call(METHODS.SUBMIT_ACTION, { verb: 'brand' })?.result as SubmitActionResult;
+    expect(res.events.some((e) => e.id.startsWith('old-'))).toBe(false);
+    expect(sent.some((m) => m.method === NOTIFICATIONS.RESYNC_REQUIRED)).toBe(true);
+  });
+
+  it('emits sim/resyncRequired with SNAPSHOT_TOO_LARGE when outbound sim/tick exceeds MAX_MESSAGE_BYTES (F-accd372f)', () => {
+    const engine = createTestEngine({
+      modules: [brandModule()],
+      playerId: 'hero',
+      startZone: 'room',
+      entities: [
+        {
+          id: 'hero',
+          blueprintId: 'hero',
+          type: 'player',
+          name: 'Hero',
+          tags: ['player'],
+          stats: {},
+          resources: { hp: 10 },
+          statuses: [],
+          zoneId: 'room',
+        },
+      ],
+      zones: [{ id: 'room', roomId: 'room', name: 'Room', tags: [], neighbors: [] }],
+    });
+    const sent: RpcMessage[] = [];
+    const server = new SidecarServer({ engine, engineVersion: '4.1.1-test' }, (msg) => {
+      if (msg.method === NOTIFICATIONS.TICK) {
+        throw new MessageTooLargeError(17_000_000);
+      }
+      sent.push(msg);
+    });
+    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation((() => true) as typeof process.stderr.write);
+    try {
+      server.handle({ jsonrpc: '2.0', id: 1, method: METHODS.INITIALIZE, params: {} });
+      server.handle({ jsonrpc: '2.0', id: 2, method: METHODS.SNAPSHOT, params: {} });
+      server.handle({ jsonrpc: '2.0', id: 3, method: METHODS.SUBMIT_ACTION, params: { verb: 'brand' } });
+
+      const notice = sent.find((m) => m.method === NOTIFICATIONS.RESYNC_REQUIRED);
+      expect(notice).toBeDefined();
+      expect(notice?.params).toMatchObject({
+        reason: 'tick_skipped',
+        code: 'SNAPSHOT_TOO_LARGE',
+      });
+      expect((notice?.params as { message?: string })?.message).toMatch(/omitEventLog/);
+    } finally {
+      stderrSpy.mockRestore();
+    }
+  });
+
+  it('sanitizes non-StateDigestError messages in LOAD refusal responses (F-3b9d727a)', () => {
+    const { server, sent } = boot();
+    const longBad = `bad\x1b[31m\n${'x'.repeat(400)}`;
+    server.handle({ jsonrpc: '2.0', id: 77, method: METHODS.LOAD, params: { serialized: longBad } });
+    const reply = sent.find((m) => m.id === 77);
+    const err = reply?.error as { code: number; message: string } | undefined;
+    expect(err?.code).toBe(ERROR_CODES.INVALID_PARAMS);
+    expect(err?.message).toMatch(/^load refused: /);
+    expect(err?.message).not.toContain('\x1b');
+    expect(err?.message).not.toContain('\n');
+    expect(err!.message.length).toBeLessThanOrEqual('load refused: '.length + 256);
+  });
+
+  it('resets FeltPresenter on LOAD rebase so prior timeline music does not trigger a stale crossfade stop (F-da18a721)', async () => {
+    const zoneModule: EngineModule = {
+      id: 'zone-enter-probe',
+      version: '1.0.0',
+      register(ctx) {
+        ctx.actions.registerVerb('enter-zone', (action, world) => {
+          const zoneId = String(action.parameters?.zoneId ?? 'crypt');
+          const tone = String(action.parameters?.tone ?? 'dread');
+          return [
+            {
+              id: `evt-zone-${zoneId}-${world.meta.tick}`,
+              tick: world.meta.tick,
+              type: 'world.zone.entered',
+              actorId: world.playerId,
+              payload: { zoneId, tone },
+              presentation: { channels: ['objective'] },
+            },
+          ];
+        });
+      },
+    };
+    const engine = createTestEngine({
+      modules: [zoneModule],
+      playerId: 'hero',
+      startZone: 'room',
+      entities: [
+        {
+          id: 'hero',
+          blueprintId: 'hero',
+          type: 'player',
+          name: 'Hero',
+          tags: ['player'],
+          stats: {},
+          resources: { hp: 10 },
+          statuses: [],
+          zoneId: 'room',
+        },
+      ],
+      zones: [{ id: 'room', roomId: 'room', name: 'Room', tags: [], neighbors: [] }],
+    });
+    const box: { server?: SidecarServer; client?: SidecarClient } = {};
+    box.server = new SidecarServer({ engine, engineVersion: '4.1.1-test' }, (m) => {
+      box.client!.handle(JSON.parse(JSON.stringify(m)) as RpcMessage);
+    });
+    box.client = new SidecarClient((m) => box.server!.handle(m));
+
+    await box.client.initialize({ notifications: true, hashes: true, audio: true });
+    await box.client.snapshot();
+    const initialSave = await box.client.save();
+
+    // Enter dread zone to populate activeMusicId on FeltPresenter
+    const firstTurn = (await box.client.request(METHODS.SUBMIT_ACTION, {
+      verb: 'enter-zone',
+      parameters: { zoneId: 'crypt', tone: 'dread' },
+    })) as SubmitActionResult;
+    expect(firstTurn.felt?.audio.some((cmd) => cmd.domain === 'music' && cmd.action === 'play')).toBe(true);
+
+    // LOAD initial save -> must reset FeltPresenter
+    await box.client.load(initialSave.serialized);
+
+    // Enter wonder zone -> must NOT emit a stale crossfade stop for the pre-LOAD dread track
+    const postLoadTurn = (await box.client.request(METHODS.SUBMIT_ACTION, {
+      verb: 'enter-zone',
+      parameters: { zoneId: 'sanctuary', tone: 'wonder' },
+    })) as SubmitActionResult;
+    expect(postLoadTurn.felt?.audio.filter((cmd) => cmd.domain === 'music' && cmd.action === 'stop')).toEqual([]);
+    box.server.detach();
+  });
+
+  it('tailors SNAPSHOT_TOO_LARGE messages and retry hints by originating method (F-12f74353)', () => {
+    const engine = createTestEngine({
+      modules: [brandModule()],
+      playerId: 'hero',
+      startZone: 'room',
+      entities: [
+        {
+          id: 'hero',
+          blueprintId: 'hero',
+          type: 'player',
+          name: 'Hero',
+          tags: ['player'],
+          stats: {},
+          resources: { hp: 10 },
+          statuses: [],
+          zoneId: 'room',
+        },
+      ],
+      zones: [{ id: 'room', roomId: 'room', name: 'Room', tags: [], neighbors: [] }],
+    });
+    const sent: RpcMessage[] = [];
+    const oversizedIds = new Set<unknown>([2, 3, 4]);
+    const server = new SidecarServer({ engine, engineVersion: '4.1.1-test' }, (msg) => {
+      if (oversizedIds.has(msg.id) && msg.error === undefined) {
+        throw new MessageTooLargeError(MAX_MESSAGE_BYTES + 128);
+      }
+      sent.push(msg);
+    });
+    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation((() => true) as typeof process.stderr.write);
+    try {
+      server.handle({ jsonrpc: '2.0', id: 1, method: METHODS.INITIALIZE, params: {} });
+      server.handle({ jsonrpc: '2.0', id: 2, method: METHODS.SNAPSHOT, params: {} });
+      server.handle({ jsonrpc: '2.0', id: 3, method: METHODS.REPLAY, params: {} });
+      server.handle({ jsonrpc: '2.0', id: 4, method: METHODS.SAVE, params: {} });
+
+      const snapErr = sent.find((m) => m.id === 2)?.error as {
+        code: number;
+        message: string;
+        data?: { byteLength: number; method?: string; retry?: Record<string, unknown> };
+      };
+      expect(snapErr.code).toBe(ERROR_CODES.SNAPSHOT_TOO_LARGE);
+      expect(snapErr.message).toMatch(/omitEventLog/);
+      expect(snapErr.data?.retry).toEqual({ omitEventLog: true });
+
+      const replayErr = sent.find((m) => m.id === 3)?.error as {
+        code: number;
+        message: string;
+        data?: { byteLength: number; method?: string; retry?: Record<string, unknown> };
+      };
+      expect(replayErr.code).toBe(ERROR_CODES.SNAPSHOT_TOO_LARGE);
+      expect(replayErr.message).not.toMatch(/omitEventLog/);
+      expect(replayErr.message).toMatch(/fromTick\/toTick|limit/i);
+      expect(replayErr.data?.method).toBe(METHODS.REPLAY);
+      expect(replayErr.data?.retry?.omitEventLog).toBeUndefined();
+
+      const saveErr = sent.find((m) => m.id === 4)?.error as {
+        code: number;
+        message: string;
+        data?: { byteLength: number; method?: string; retry?: Record<string, unknown> };
+      };
+      expect(saveErr.code).toBe(ERROR_CODES.SNAPSHOT_TOO_LARGE);
+      expect(saveErr.message).not.toMatch(/omitEventLog/);
+      expect(saveErr.message).toMatch(/"save"/);
+      expect(saveErr.data?.method).toBe(METHODS.SAVE);
+      expect(saveErr.data?.retry).toBeUndefined();
+    } finally {
+      stderrSpy.mockRestore();
+      server.detach();
+    }
+  });
+
+  it('includes structured code and reason on sim/closing during orderly SHUTDOWN (F-3ddfc995)', () => {
+    const { sent, call } = boot();
+    call(METHODS.SHUTDOWN);
+    const closing = sent.find((m) => m.method === NOTIFICATIONS.CLOSING);
+    expect(closing).toBeDefined();
+    expect(closing?.params).toEqual({
+      code: 'SHUTDOWN',
+      reason: 'server shutting down',
+    });
+  });
+
+  it('includes submitted fromTick and toTick values when REPLAY window is inverted (F-47f9cc6b)', () => {
+    const { call } = boot();
+    const err = errorOf(call(METHODS.REPLAY, { fromTick: 10, toTick: 3 }));
+    expect(err.code).toBe(ERROR_CODES.INVALID_PARAMS);
+    expect(err.message).toBe('"fromTick" (10) must be <= "toTick" (3).');
+  });
+
+  it('deletes inherited Object.prototype-colliding own keys during failed mutation rollback (F-7e5574c4)', () => {
+    const engine = createTestEngine({
+      modules: [brandModule()],
+      playerId: 'hero',
+      startZone: 'room',
+      entities: [
+        {
+          id: 'hero',
+          blueprintId: 'hero',
+          type: 'player',
+          name: 'Hero',
+          tags: ['player'],
+          stats: {},
+          resources: { hp: 10 },
+          statuses: [],
+          zoneId: 'room',
+        },
+      ],
+      zones: [{ id: 'room', roomId: 'room', name: 'Room', tags: [], neighbors: [] }],
+    });
+    const sent: RpcMessage[] = [];
+    const server = new SidecarServer(
+      {
+        engine,
+        engineVersion: '4.1.1-test',
+        advanceRound: (eng) => {
+          Object.defineProperty(eng.store.state, 'toString', {
+            value: 'corrupted-own-key',
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          });
+          throw new Error('advance exploded');
+        },
+      },
+      (m) => sent.push(m),
+    );
+    server.handle({ jsonrpc: '2.0', id: 1, method: METHODS.INITIALIZE, params: {} });
+    server.handle({ jsonrpc: '2.0', id: 2, method: METHODS.ADVANCE, params: { rounds: 1 } });
+
+    const err = errorOf(sent.find((m) => m.id === 2));
+    expect(err.code).toBe(ERROR_CODES.INTERNAL_ERROR);
+    expect(Object.hasOwn(engine.store.state as unknown as Record<string, unknown>, 'toString')).toBe(false);
+    expect(typeof (engine.store.state as unknown as { toString: unknown }).toString).toBe('function');
+    server.detach();
+  });
+});
+
+
 

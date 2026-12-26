@@ -1,6 +1,7 @@
 // Game setup — wire content into engine
 
-import { Engine } from '@ai-rpg-engine/core';
+import {
+  Engine } from '@ai-rpg-engine/core';
 import {
   traversalCore,
   statusCore,
@@ -20,23 +21,16 @@ import {
   applyStatus,
   removeStatus,
   COMBAT_STATES,
-  aggressiveProfile,
-} from '@ai-rpg-engine/modules';
+  BUILTIN_INTENT_PROFILES,
+  getRegisteredIntentProfiles,
+  } from '@ai-rpg-engine/modules';
 import { createEquipmentCore } from '@ai-rpg-engine/equipment';
-import * as engineModules from '@ai-rpg-engine/modules';
-import type { PresentationRule, CombatResourceProfile, IntentProfile } from '@ai-rpg-engine/modules';
+import type { PresentationRule,
+  CombatResourceProfile,
+  IntentProfile } from '@ai-rpg-engine/modules';
 import {
   manifest,
-  player,
-  quartermaster,
-  cartographer,
-  governor,
-  navySailor,
-  navyBosun,
-  seaBeast,
-  boardingMarine,
   drownedGuardianBoss,
-  zones,
   districts,
   cartographerDialogue,
   rumBarrelEffect,
@@ -47,9 +41,13 @@ import {
   encounterSpawnContent,
   itemCatalog,
   pirateQuests,
+  pack,
 } from './content.js';
 import { pirateMinimalRuleset } from './ruleset.js';
-import { seedWorldFactionsFromMembership, type AuthoredFactionMembership } from '@ai-rpg-engine/content-schema';
+import { seedWorldFactionsFromMembership,
+  type AuthoredFactionMembership,
+  applyContentPack,
+} from '@ai-rpg-engine/content-schema';
 
 // Pirate-specific: cursed creatures perceive all visitors as trespassers
 const cursedGuardianPerception: PresentationRule = {
@@ -94,36 +92,15 @@ const pirateCombatProfile: CombatResourceProfile = {
   ],
 };
 
-// ─── Intent profiles (F1-cs-a) ──────────────────────────────────────────────
-// Every hostile entity in content.ts declares an ai.profileId. The cognition
-// config must supply an IntentProfile for each declared id — with an empty
-// profileMap no enemy ever resolves an intent, so enemies never act.
-// `territorial` is a newer built-in; resolve it from the installed modules
-// build when present, otherwise back the same id with the closest established
-// behavior so every declared id still resolves.
-function resolveBuiltinProfile(
-  id: 'territorial' | 'calculating',
-  fallbackEvaluate: IntentProfile['evaluate'],
-): IntentProfile {
-  const candidate = (engineModules as unknown as Record<string, unknown>)[`${id}Profile`] as
-    | IntentProfile
-    | undefined;
-  if (candidate && candidate.id === id && typeof candidate.evaluate === 'function') {
-    return candidate;
-  }
-  return { id, evaluate: fallbackEvaluate };
-}
-
 /**
- * Intent profiles wired into this pack's cognition config:
+ * All six built-in intent profiles from @ai-rpg-engine/modules (aggressive,
+ * cautious, territorial, calculating, passive, follower), spread from
+ * BUILTIN_INTENT_PROFILES. Authored entity assignments in content.ts:
  * - navy-sailor / boarding-marine → aggressive (colonial enforcers who press
  *   the attack on sight)
  * - drowned-guardian → territorial (shrine-bound boss that punishes trespass)
  */
-export const pirateIntentProfiles: IntentProfile[] = [
-  aggressiveProfile,
-  resolveBuiltinProfile('territorial', aggressiveProfile.evaluate),
-];
+export const pirateIntentProfiles: IntentProfile[] = [...BUILTIN_INTENT_PROFILES];
 
 export function createGame(seed?: number): Engine {
   registerStatusDefinitions(pirateStatusDefinitions);
@@ -277,26 +254,12 @@ export function createGame(seed?: number): Engine {
     ],
   });
 
-  // Add zones
-  for (const zone of zones) {
-    engine.store.addZone(zone);
+    const applied = applyContentPack(engine, pack, { profiles: getRegisteredIntentProfiles(engine), unresolvedAiProfile: 'fail' });
+  if (!applied.ok) {
+    const detail = applied.errors.map((e) => `${e.path}: ${e.message}`).join('\n');
+    throw new Error(`applyContentPack failed:\n${detail}`);
   }
-
-  // Add entities
-  engine.store.addEntity(player);
-  engine.store.addEntity(quartermaster);
-  engine.store.addEntity(cartographer);
-  engine.store.addEntity(governor);
-  engine.store.addEntity(navySailor);
-  engine.store.addEntity(navyBosun);
-  engine.store.addEntity(seaBeast);
-  engine.store.addEntity(boardingMarine);
-
-  // Set player
-  engine.store.state.playerId = 'captain';
-  engine.store.state.locationId = 'ship-deck';
-
-  seedWorldFactionsFromMembership(engine.store.state, factions);
+    seedWorldFactionsFromMembership(engine.store.state, factions);
   engine.store.state.globals['faction_alert_colonial-navy'] = 30;
 
   // Give rum barrel after cartographer deal

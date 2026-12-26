@@ -20,10 +20,6 @@ import {
 // real array also picks up bloodPurge, which the old hand-copied list
 // (bloodDrain/mesmerize/crimsonFury only) silently omitted.
 import {
-  bloodDrain,
-  mesmerize,
-  crimsonFury,
-  bloodPurge,
   vampireAbilities as allVampireAbilities,
 } from './content.js';
 

@@ -1,6 +1,7 @@
 // Game setup — wire content into engine
 
-import { Engine } from '@ai-rpg-engine/core';
+import {
+  Engine } from '@ai-rpg-engine/core';
 import {
   traversalCore,
   statusCore,
@@ -20,23 +21,16 @@ import {
   applyStatus,
   removeStatus,
   COMBAT_STATES,
-  aggressiveProfile,
-  cautiousProfile,
-} from '@ai-rpg-engine/modules';
+  BUILTIN_INTENT_PROFILES,
+  getRegisteredIntentProfiles,
+  } from '@ai-rpg-engine/modules';
 import { createEquipmentCore } from '@ai-rpg-engine/equipment';
-import * as engineModules from '@ai-rpg-engine/modules';
-import type { PresentationRule, CombatResourceProfile, IntentProfile } from '@ai-rpg-engine/modules';
+import type { PresentationRule,
+  CombatResourceProfile,
+  IntentProfile } from '@ai-rpg-engine/modules';
 import {
   manifest,
-  player,
-  widow,
-  constable,
-  servant,
-  thug,
-  hiredMuscle,
-  crimeBoss,
   crimeBossDef,
-  zones,
   districts,
   widowDialogue,
   smellingSaltsEffect,
@@ -47,9 +41,12 @@ import {
   encounterSpawnContent,
   itemCatalog,
   detectiveQuests,
+  pack,
 } from './content.js';
 import { detectiveMinimalRuleset } from './ruleset.js';
-import { seedWorldFactionsFromMembership } from '@ai-rpg-engine/content-schema';
+import { seedWorldFactionsFromMembership,
+  applyContentPack,
+} from '@ai-rpg-engine/content-schema';
 
 // Detective-specific: suspects perceive investigation as threatening
 const suspectParanoia: PresentationRule = {
@@ -92,35 +89,14 @@ const detectiveCombatProfile: CombatResourceProfile = {
   ],
 };
 
-// ─── Intent profiles (F1-cs-a) ──────────────────────────────────────────────
-// Every hostile entity in content.ts declares an ai.profileId. The cognition
-// config must supply an IntentProfile for each declared id — with an empty
-// profileMap no enemy ever resolves an intent, so enemies never act.
-// `calculating` is a newer built-in; resolve it from the installed modules
-// build when present, otherwise back the same id with the closest established
-// behavior so every declared id still resolves.
-function resolveBuiltinProfile(
-  id: 'territorial' | 'calculating',
-  fallbackEvaluate: IntentProfile['evaluate'],
-): IntentProfile {
-  const candidate = (engineModules as unknown as Record<string, unknown>)[`${id}Profile`] as
-    | IntentProfile
-    | undefined;
-  if (candidate && candidate.id === id && typeof candidate.evaluate === 'function') {
-    return candidate;
-  }
-  return { id, evaluate: fallbackEvaluate };
-}
-
 /**
- * Intent profiles wired into this pack's cognition config:
+ * All six built-in intent profiles from @ai-rpg-engine/modules (aggressive,
+ * cautious, territorial, calculating, passive, follower), spread from
+ * BUILTIN_INTENT_PROFILES. Authored entity assignments in content.ts:
  * - dock-thug / hired-muscle → aggressive (enforcers who lead with fists)
  * - Mr. Hargreaves → calculating (mastermind who strikes only when certain)
  */
-export const detectiveIntentProfiles: IntentProfile[] = [
-  aggressiveProfile,
-  resolveBuiltinProfile('calculating', cautiousProfile.evaluate),
-];
+export const detectiveIntentProfiles: IntentProfile[] = [...BUILTIN_INTENT_PROFILES];
 
 export function createGame(seed?: number): Engine {
   registerStatusDefinitions(detectiveStatusDefinitions);
@@ -217,24 +193,12 @@ export function createGame(seed?: number): Engine {
     ],
   });
 
-  // Add zones
-  for (const zone of zones) {
-    engine.store.addZone(zone);
+    const applied = applyContentPack(engine, pack, { profiles: getRegisteredIntentProfiles(engine), unresolvedAiProfile: 'fail' });
+  if (!applied.ok) {
+    const detail = applied.errors.map((e) => `${e.path}: ${e.message}`).join('\n');
+    throw new Error(`applyContentPack failed:\n${detail}`);
   }
-
-  // Add entities
-  engine.store.addEntity(player);
-  engine.store.addEntity(widow);
-  engine.store.addEntity(constable);
-  engine.store.addEntity(servant);
-  engine.store.addEntity(thug);
-  engine.store.addEntity(hiredMuscle);
-  engine.store.addEntity(crimeBoss);
-
-  // Set player
-  engine.store.state.playerId = 'inspector';
-  engine.store.state.locationId = 'crime-scene';
-  seedWorldFactionsFromMembership(engine.store.state, factions);
+    seedWorldFactionsFromMembership(engine.store.state, factions);
 
   // Give smelling salts after interrogating the widow
   engine.store.events.on('dialogue.ended', (event) => {

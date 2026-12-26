@@ -5,8 +5,6 @@ sidebar:
   order: 42.5
 ---
 
-# Chapter 42a — Social Leverage & Opportunities
-
 The combat layer lets you act on entities. The economy lets you act on goods. This layer lets you act on **factions and standing** — leaning on reputation, coin, threat, and rumor to bend the strategic board without drawing a weapon. It arrived in v2.9 with four verbs and a currency economy that funds them, and grew in v3.0 into a full surface — twenty-five verbs across social / rumor / diplomacy / sabotage, passive leverage income that earns between opportunities, and dialogue that reads and writes this social state.
 
 > **Shipped in v2.9.** The player-leverage verbs and the opportunity spawn/resolution loop were authored across the v2.8–v2.9 arc; v2.9 connected the write side end to end — most importantly the earning path (opportunity completion grants leverage), without which the verbs were unaffordable in play.

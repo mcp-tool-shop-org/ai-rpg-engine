@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { FileAssetStore } from './file-store.js';
+import { FileAssetStore, type FileAssetStoreDiagnostic } from './file-store.js';
 import { OverQuotaError } from './quota.js';
 import type { AssetInput } from './types.js';
 
@@ -445,5 +445,410 @@ describe('FileAssetStore accessedAt / evict-lru (F-caad5a4d)', () => {
     expect(await limited.has(junk.hash)).toBe(false);
     expect(await limited.has(later.hash)).toBe(true);
     expect(await limited.touch(portrait.hash)).toBe(true);
+  });
+});
+
+describe('FileAssetStore Wave 2 security, quota feasibility, atomicity & browser split', () => {
+  it('F-a920595e: rejects crafted sidecar with traversal hash, wrong shard, or mismatched filename', async () => {
+    const valid = await store.put(testData, testInput);
+    const badShard = path.join(tmpDir, 'ab');
+    await fs.mkdir(badShard, { recursive: true });
+    // Crafted traversal hash inside a valid-named sidecar
+    const spoofHash = 'ab' + '0'.repeat(62);
+    await fs.writeFile(
+      path.join(badShard, `${spoofHash}.json`),
+      JSON.stringify({
+        hash: '../../outside',
+        kind: 'portrait',
+        mimeType: 'image/png',
+        sizeBytes: 10,
+        tags: [],
+        createdAt: new Date().toISOString(),
+      }),
+    );
+    // Sidecar with valid hash that does NOT match filename / shard
+    await fs.writeFile(
+      path.join(badShard, 'not-a-hash.json'),
+      JSON.stringify({
+        ...valid,
+      }),
+    );
+    // Invalid shard directory name
+    const weirdShard = path.join(tmpDir, 'zz');
+    await fs.mkdir(weirdShard, { recursive: true });
+    await fs.writeFile(path.join(weirdShard, `${valid.hash}.json`), JSON.stringify(valid));
+    await fs.writeFile(path.join(weirdShard, `${valid.hash}.bin`), testData);
+
+    expect(await store.getMeta(spoofHash)).toBeNull();
+    const listed = await store.list();
+    expect(listed).toHaveLength(1);
+    expect(listed[0].hash).toBe(valid.hash);
+  });
+
+  it('F-e2508f74: oversized or infeasible put throws OverQuotaError WITHOUT evicting unpinned cache', async () => {
+    const limited = new FileAssetStore(tmpDir, { maxBytes: 10, policy: 'evict-oldest' });
+    const kept = await limited.put(new Uint8Array([1, 2, 3, 4]), testInput);
+    // Incoming 20 bytes > maxBytes 10 — impossible even after evicting everything
+    await expect(limited.put(new Uint8Array(20), testInput)).rejects.toBeInstanceOf(OverQuotaError);
+    expect(await limited.has(kept.hash)).toBe(true);
+    expect(await limited.count()).toBe(1);
+
+    // Pinned asset (6 bytes) + incoming (6 bytes) > maxBytes (10), while an unpinned 4-byte asset exists:
+    // evicting unpinned STILL cannot fit 6+6=12 > 10, so unpinned must survive!
+    const pinned = await limited.put(new Uint8Array([10, 11, 12, 13, 14, 15]), { ...testInput, tags: ['pinned'] });
+    expect(await limited.count()).toBe(2);
+    await expect(limited.put(new Uint8Array([20, 21, 22, 23, 24, 25]), testInput)).rejects.toBeInstanceOf(OverQuotaError);
+    expect(await limited.has(kept.hash)).toBe(true);
+    expect(await limited.has(pinned.hash)).toBe(true);
+  });
+
+  it('F-6876faf5: concurrent puts serialize without overshooting quota or losing tag updates', async () => {
+    const limited = new FileAssetStore(tmpDir, { maxCount: 2, policy: 'evict-oldest' });
+    await Promise.all([
+      limited.put(new Uint8Array([1]), testInput),
+      limited.put(new Uint8Array([2]), testInput),
+      limited.put(new Uint8Array([3]), testInput),
+      limited.put(new Uint8Array([4]), testInput),
+    ]);
+    expect(await limited.count()).toBe(2);
+
+    // Concurrent hash-hit tag unions do not lose writes
+    const sameBytes = new Uint8Array([99, 98, 97]);
+    const free = new FileAssetStore(tmpDir);
+    await Promise.all([
+      free.put(sameBytes, { ...testInput, tags: ['tag-a'] }),
+      free.put(sameBytes, { ...testInput, tags: ['tag-b'] }),
+      free.put(sameBytes, { ...testInput, tags: ['tag-c'] }),
+    ]);
+    const listed = await free.list({ tag: 'tag-a' });
+    expect(listed).toHaveLength(1);
+    expect(listed[0].tags).toEqual(expect.arrayContaining(['tag-a', 'tag-b', 'tag-c']));
+  });
+
+  it('F-fa70326c: rejects non-string tags / negative dimensions and uses actual .bin size for quota', async () => {
+    const meta = await store.put(new Uint8Array([1, 2, 3, 4, 5]), testInput);
+    const metaPath = path.join(tmpDir, meta.hash.slice(0, 2), `${meta.hash}.json`);
+
+    // Tampered sidecar sizeBytes = 1 while actual .bin is 5 bytes
+    await fs.writeFile(metaPath, JSON.stringify({ ...meta, sizeBytes: 1 }));
+    expect(await store.totalBytes()).toBe(5);
+
+    // Non-string tag rejected
+    await fs.writeFile(metaPath, JSON.stringify({ ...meta, tags: ['ok', 42] }));
+    expect(await store.getMeta(meta.hash)).toBeNull();
+    expect(await store.list()).toHaveLength(0);
+
+    // Negative width rejected
+    await fs.writeFile(metaPath, JSON.stringify({ ...meta, width: -10 }));
+    expect(await store.getMeta(meta.hash)).toBeNull();
+  });
+
+  it('F-f794b4c8: hash-hit put adding pinned/keep tag sets pin flags on disk', async () => {
+    const first = await store.put(testData, { ...testInput, tags: ['plain'] });
+    expect(first.pinned).toBeUndefined();
+    const second = await store.put(testData, { ...testInput, tags: ['pinned'] });
+    expect(second.pinned).toBe(true);
+    expect(second.keep).toBe(true);
+    const persisted = await store.getMeta(first.hash);
+    expect(persisted?.pinned).toBe(true);
+    expect(persisted?.keep).toBe(true);
+  });
+
+  it('F-fae05ab2: refuses directory junction / symlink shard pointing outside root', async () => {
+    const outsideDir = await fs.mkdtemp(path.join(os.tmpdir(), 'asset-outside-'));
+    try {
+      const fakeHash = 'ff' + 'a'.repeat(62);
+      await fs.writeFile(path.join(outsideDir, `${fakeHash}.bin`), Buffer.from('secret'));
+      await fs.writeFile(
+        path.join(outsideDir, `${fakeHash}.json`),
+        JSON.stringify({
+          hash: fakeHash,
+          kind: 'document',
+          mimeType: 'text/plain',
+          sizeBytes: 6,
+          tags: [],
+          createdAt: new Date().toISOString(),
+        }),
+      );
+      const linkShard = path.join(tmpDir, 'ff');
+      await fs.symlink(outsideDir, linkShard, process.platform === 'win32' ? 'junction' : 'dir');
+
+      expect(await store.has(fakeHash)).toBe(false);
+      expect(await store.get(fakeHash)).toBeNull();
+      expect(await store.getMeta(fakeHash)).toBeNull();
+      expect(await store.list()).toEqual([]);
+      expect(await store.delete(fakeHash)).toBe(false);
+      // Outside file must remain untouched
+      await expect(fs.access(path.join(outsideDir, `${fakeHash}.bin`))).resolves.toBeUndefined();
+    } finally {
+      await fs.rm(outsideDir, { recursive: true, force: true });
+    }
+  });
+
+  it('F-27aba1cf: browser barrel is free of node:* imports and matches node:crypto SHA-256', async () => {
+    const { createHash } = await import('node:crypto');
+    const browserBarrel = await import('./browser.js');
+    expect(browserBarrel.hashBytes(testData)).toBe(
+      createHash('sha256').update(testData).digest('hex'),
+    );
+    expect(browserBarrel.hashBytes(new Uint8Array(0))).toBe(
+      createHash('sha256').update(new Uint8Array(0)).digest('hex'),
+    );
+    expect(typeof browserBarrel.MemoryAssetStore).toBe('function');
+    expect('FileAssetStore' in browserBarrel).toBe(false);
+
+    // Static check: browser entrypoints and their transitive pure modules have zero node:* imports
+    const srcDir = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')));
+    for (const f of ['browser.ts', 'hash.ts', 'sha256.ts', 'memory-store.ts', 'quota.ts', 'filter.ts', 'types.ts']) {
+      const content = await fs.readFile(path.join(srcDir, f), 'utf-8');
+      expect(content, `${f} must not import node:*`).not.toMatch(/from\s+['"]node:/);
+    }
+  });
+});
+
+describe('FileAssetStore Wave 4 quota & actual size consistency', () => {
+  it('F-18051725: ghost repair enforces quota for missing .bin and byte delta for corrupt .bin', async () => {
+    // Missing .bin under maxCount: 1, policy: 'reject'
+    const limitedReject = new FileAssetStore(tmpDir, { maxCount: 1, policy: 'reject' });
+    const a = await limitedReject.put(new Uint8Array([1, 2, 3]), testInput);
+    const aBin = path.join(tmpDir, a.hash.slice(0, 2), `${a.hash}.bin`);
+    await fs.unlink(aBin);
+    const b = await limitedReject.put(new Uint8Array([4, 5, 6]), testInput);
+    await expect(limitedReject.put(new Uint8Array([1, 2, 3]), testInput)).rejects.toBeInstanceOf(OverQuotaError);
+    expect(await limitedReject.has(b.hash)).toBe(true);
+    expect(await limitedReject.has(a.hash)).toBe(false);
+
+    // Missing .bin under maxCount: 1, policy: 'evict-oldest' evicts B to restore A
+    const limitedEvict = new FileAssetStore(tmpDir, { maxCount: 1, policy: 'evict-oldest' });
+    await limitedEvict.put(new Uint8Array([1, 2, 3]), testInput);
+    expect(await limitedEvict.has(a.hash)).toBe(true);
+    expect(await limitedEvict.has(b.hash)).toBe(false);
+
+    // Corrupt .bin growing past maxBytes rejects without dropping the entry
+    const byteDir = await fs.mkdtemp(path.join(os.tmpdir(), 'asset-corrupt-quota-'));
+    try {
+      const byteStore = new FileAssetStore(byteDir, { maxBytes: 5, policy: 'reject' });
+      const orig = new Uint8Array([10, 11, 12, 13, 14]);
+      const meta = await byteStore.put(orig, testInput);
+      const binPath = path.join(byteDir, meta.hash.slice(0, 2), `${meta.hash}.bin`);
+      // Shrink corrupt blob to 2 bytes and add a 3-byte neighbor (total = 5)
+      await fs.writeFile(binPath, new Uint8Array([99, 98]));
+      await byteStore.put(new Uint8Array([20, 21, 22]), testInput);
+      await expect(byteStore.put(orig, testInput)).rejects.toBeInstanceOf(OverQuotaError);
+
+      // Under evict-oldest, restoring the 5-byte corrupt blob evicts the 3-byte neighbor
+      const byteEvict = new FileAssetStore(byteDir, { maxBytes: 5, policy: 'evict-oldest' });
+      await byteEvict.put(orig, testInput);
+      expect(await byteEvict.totalBytes()).toBe(5);
+      expect(await byteEvict.get(meta.hash, { verify: true })).toEqual(orig);
+    } finally {
+      await fs.rm(byteDir, { recursive: true, force: true });
+    }
+  });
+
+  it('F-23cea5ca: list() overlays actual .bin sizeBytes and filters on actual size', async () => {
+    const meta = await store.put(new Uint8Array([1, 2, 3, 4, 5]), testInput);
+    const metaPath = path.join(tmpDir, meta.hash.slice(0, 2), `${meta.hash}.json`);
+    await fs.writeFile(metaPath, JSON.stringify({ ...meta, sizeBytes: 1 }));
+
+    const listed = await store.list();
+    expect(listed).toHaveLength(1);
+    expect(listed[0].sizeBytes).toBe(5);
+    expect(await store.list({ minSize: 4 })).toHaveLength(1);
+    expect(await store.list({ maxSize: 2 })).toHaveLength(0);
+  });
+
+  it('F-fb8ce52f: getMeta() overlays actual .bin sizeBytes matching list() and totalBytes()', async () => {
+    const meta = await store.put(new Uint8Array([1, 2, 3, 4, 5]), testInput);
+    const metaPath = path.join(tmpDir, meta.hash.slice(0, 2), `${meta.hash}.json`);
+    await fs.writeFile(metaPath, JSON.stringify({ ...meta, sizeBytes: 1 }));
+
+    const fetched = await store.getMeta(meta.hash);
+    expect(fetched).not.toBeNull();
+    expect(fetched!.sizeBytes).toBe(5);
+    expect((await store.list())[0].sizeBytes).toBe(5);
+    expect(await store.totalBytes()).toBe(5);
+
+    // Still returns null if the .bin is removed
+    const binPath = path.join(tmpDir, meta.hash.slice(0, 2), `${meta.hash}.bin`);
+    await fs.unlink(binPath);
+    expect(await store.getMeta(meta.hash)).toBeNull();
+  });
+
+  it('F-4cbe01a7: FileAssetStore rejects invalid AssetInput upfront without writing .bin or .json', async () => {
+    await expect(store.put(testData, { ...testInput, kind: 'video' as unknown as AssetInput['kind'] })).rejects.toThrow(RangeError);
+    await expect(store.put(testData, { ...testInput, mimeType: null as unknown as string })).rejects.toThrow(TypeError);
+    await expect(store.put(testData, { ...testInput, tags: 'not-array' as unknown as string[] })).rejects.toThrow(TypeError);
+    await expect(store.put(testData, { ...testInput, width: Number.POSITIVE_INFINITY })).rejects.toThrow(RangeError);
+    await expect(store.put(testData, { ...testInput, height: -10 })).rejects.toThrow(RangeError);
+    expect(await store.count()).toBe(0);
+    expect(await fs.readdir(tmpDir)).toEqual([]);
+  });
+
+  it('F-4ec34fbc: FileAssetStore rejects malformed StoreQuota in constructor and evictUntil()', async () => {
+    expect(() => new FileAssetStore(tmpDir, { maxBytes: Number.NaN, policy: 'reject' })).toThrow(RangeError);
+    expect(() => new FileAssetStore(tmpDir, { maxCount: 2.2, policy: 'evict-oldest' })).toThrow(RangeError);
+    expect(() => new FileAssetStore(tmpDir, { maxCount: 1, policy: 'drop-all' as unknown as 'reject' })).toThrow(RangeError);
+    await expect(store.evictUntil({ maxBytes: -1, policy: 'evict-lru' })).rejects.toThrow(RangeError);
+  });
+
+  it('F-a949500c: rolls back newly written .bin blob if sidecar .json write fails', async () => {
+    const payload = new Uint8Array([42, 43, 44, 45]);
+    const { hashBytes } = await import('./hash.js');
+    const hash = hashBytes(payload);
+    const shardDir = path.join(tmpDir, hash.slice(0, 2));
+    await fs.mkdir(shardDir, { recursive: true });
+    // Pre-create a directory at `<hash>.json` so writeFileAtomic rejects the .json write
+    await fs.mkdir(path.join(shardDir, `${hash}.json`));
+
+    await expect(store.put(payload, testInput)).rejects.toThrow(/non-file|symlink/i);
+    // The .bin written immediately before .json must be unlinked (no orphaned blob)
+    expect(await store.has(hash)).toBe(false);
+    expect(await store.getMeta(hash)).toBeNull();
+    expect(await store.count()).toBe(0);
+  });
+
+  it('F-b2578956: enforces maxSidecarBytes and emits diagnostics on oversized/corrupt/unsafe sidecars', async () => {
+    const diagnostics: FileAssetStoreDiagnostic[] = [];
+    const bounded = new FileAssetStore(tmpDir, undefined, {
+      maxSidecarBytes: 256,
+      onDiagnostic: (d) => diagnostics.push(d),
+    });
+
+    // Valid small asset works
+    const meta = await bounded.put(testData, { kind: 'icon', mimeType: 'image/png', tags: [] });
+    expect(await bounded.getMeta(meta.hash)).not.toBeNull();
+
+    // Oversized sidecar (> 256 bytes) is rejected without reading the full file and emits diagnostic
+    const sidecarPath = path.join(tmpDir, meta.hash.slice(0, 2), `${meta.hash}.json`);
+    await fs.writeFile(sidecarPath, JSON.stringify({ ...meta, source: 'x'.repeat(500) }));
+    expect(await bounded.getMeta(meta.hash)).toBeNull();
+    expect(await bounded.list()).toEqual([]);
+    expect(diagnostics.some((d) => d.code === 'oversized_sidecar')).toBe(true);
+
+    // Corrupt JSON emits corrupt_sidecar diagnostic
+    diagnostics.length = 0;
+    await fs.writeFile(sidecarPath, '{not valid json');
+    expect(await bounded.getMeta(meta.hash)).toBeNull();
+    expect(diagnostics.some((d) => d.code === 'corrupt_sidecar')).toBe(true);
+
+    // Rejects invalid maxSidecarBytes option
+    expect(() => new FileAssetStore(tmpDir, undefined, { maxSidecarBytes: 0 })).toThrow(RangeError);
+    expect(() => new FileAssetStore(tmpDir, undefined, { maxSidecarBytes: Number.NaN })).toThrow(RangeError);
+  });
+
+  it('F-0b8918bb: put() overlays actual data.length onto returned metadata and stale sidecar on hash-hit and corrupt-blob repair', async () => {
+    const payload = new Uint8Array([1, 2, 3, 4, 5]);
+    const orig = await store.put(payload, testInput);
+    const shardDir = path.join(tmpDir, orig.hash.slice(0, 2));
+    const sidecarPath = path.join(shardDir, `${orig.hash}.json`);
+    const binPath = path.join(shardDir, `${orig.hash}.bin`);
+
+    // 1. Intact hash-hit with tampered sidecar sizeBytes = 1 (no new tags)
+    await fs.writeFile(sidecarPath, JSON.stringify({ ...orig, sizeBytes: 1 }));
+    const hit = await store.put(payload, testInput);
+    expect(hit.sizeBytes).toBe(5);
+    expect((await store.getMeta(orig.hash))?.sizeBytes).toBe(5);
+    expect((await store.list())[0].sizeBytes).toBe(5);
+    const repairedSidecar = JSON.parse(await fs.readFile(sidecarPath, 'utf-8')) as { sizeBytes: number };
+    expect(repairedSidecar.sizeBytes).toBe(5);
+
+    // 2. Corrupt-blob repair with stale sidecar sizeBytes = 1 and tag union
+    await fs.writeFile(binPath, new Uint8Array([99, 98]));
+    await fs.writeFile(sidecarPath, JSON.stringify({ ...orig, sizeBytes: 1 }));
+    const repaired = await store.put(payload, { ...testInput, tags: ['repaired'] });
+    expect(repaired.sizeBytes).toBe(5);
+    expect(repaired.tags).toContain('repaired');
+    const afterRepairSidecar = JSON.parse(await fs.readFile(sidecarPath, 'utf-8')) as { sizeBytes: number };
+    expect(afterRepairSidecar.sizeBytes).toBe(5);
+    expect(await store.get(orig.hash, { verify: true })).toEqual(payload);
+  });
+
+  it('F-92d035bc: OverQuotaError carries accurate reason, incomingBytes, protected counts, and tailored remediation', async () => {
+    // 1. zero_capacity (maxCount < 1)
+    const zeroStore = new FileAssetStore(tmpDir, { maxCount: 0, policy: 'evict-oldest' });
+    let errZero: OverQuotaError | undefined;
+    try {
+      await zeroStore.put(new Uint8Array([1, 2]), testInput);
+    } catch (err) {
+      errZero = err as OverQuotaError;
+    }
+    expect(errZero).toBeInstanceOf(OverQuotaError);
+    expect(errZero!.reason).toBe('zero_capacity');
+    expect(errZero!.incomingBytes).toBe(2);
+    expect(errZero!.message).toContain('maxCount');
+    expect(errZero!.message).toContain('at least 1');
+
+    // 2. single_item_too_large (incomingBytes > maxBytes)
+    const smallStore = new FileAssetStore(tmpDir, { maxBytes: 4, policy: 'evict-lru' });
+    let errLarge: OverQuotaError | undefined;
+    try {
+      await smallStore.put(new Uint8Array(10), testInput);
+    } catch (err) {
+      errLarge = err as OverQuotaError;
+    }
+    expect(errLarge).toBeInstanceOf(OverQuotaError);
+    expect(errLarge!.reason).toBe('single_item_too_large');
+    expect(errLarge!.incomingBytes).toBe(10);
+    expect(errLarge!.message).toContain('exceeds quota.maxBytes');
+
+    // 3. pinned_saturation
+    const pinnedDir = await fs.mkdtemp(path.join(os.tmpdir(), 'asset-pinned-quota-'));
+    try {
+      const pinnedStore = new FileAssetStore(pinnedDir, { maxBytes: 6, policy: 'evict-oldest' });
+      const pinned = await pinnedStore.put(new Uint8Array([1, 2, 3, 4]), testInput);
+      await pinnedStore.pin(pinned.hash);
+      let errPinned: OverQuotaError | undefined;
+      try {
+        await pinnedStore.put(new Uint8Array([5, 6, 7]), testInput);
+      } catch (err) {
+        errPinned = err as OverQuotaError;
+      }
+      expect(errPinned).toBeInstanceOf(OverQuotaError);
+      expect(errPinned!.reason).toBe('pinned_saturation');
+      expect(errPinned!.protectedCount).toBe(1);
+      expect(errPinned!.protectedBytes).toBe(4);
+      expect(errPinned!.message).toContain('unpin');
+    } finally {
+      await fs.rm(pinnedDir, { recursive: true, force: true });
+    }
+  });
+
+  it('F-2b377ad9, F-f26e95c8, F-123d0787: emits blob_hash_mismatch, missing_blob for ghost sidecars, and field-specific invalid_sidecar_shape', async () => {
+    const diagnostics: FileAssetStoreDiagnostic[] = [];
+    const diagStore = new FileAssetStore(tmpDir, undefined, {
+      onDiagnostic: (d) => diagnostics.push(d),
+    });
+
+    const a = await diagStore.put(new Uint8Array([1, 2, 3, 4]), testInput);
+    const b = await diagStore.put(new Uint8Array([5, 6, 7, 8]), testInput);
+    const c = await diagStore.put(new Uint8Array([9, 10, 11, 12]), testInput);
+
+    // 1. Tamper blob a -> get(a.hash, { verify: true }) emits blob_hash_mismatch
+    const binA = path.join(tmpDir, a.hash.slice(0, 2), `${a.hash}.bin`);
+    await fs.writeFile(binA, new Uint8Array([99, 99, 99, 99]));
+    expect(await diagStore.get(a.hash, { verify: true })).toBeNull();
+    expect(diagnostics.some((d) => d.code === 'blob_hash_mismatch' && d.path === binA)).toBe(true);
+
+    // 2. Delete blob b only -> list() emits missing_blob for ghost sidecar
+    diagnostics.length = 0;
+    const binB = path.join(tmpDir, b.hash.slice(0, 2), `${b.hash}.bin`);
+    await fs.unlink(binB);
+    const listed = await diagStore.list();
+    expect(listed.map((m) => m.hash)).not.toContain(b.hash);
+    const ghostDiag = diagnostics.find((d) => d.code === 'missing_blob' && d.path === binB);
+    expect(ghostDiag).toBeDefined();
+    expect(ghostDiag!.message).toContain('ghost sidecar');
+
+    // 3. Corrupt sidecar c field (negative sizeBytes) -> invalid_sidecar_shape names exact field + hint
+    diagnostics.length = 0;
+    const jsonC = path.join(tmpDir, c.hash.slice(0, 2), `${c.hash}.json`);
+    await fs.writeFile(jsonC, JSON.stringify({ ...c, sizeBytes: -5 }));
+    expect(await diagStore.getMeta(c.hash)).toBeNull();
+    const shapeDiag = diagnostics.find((d) => d.code === 'invalid_sidecar_shape');
+    expect(shapeDiag).toBeDefined();
+    expect(shapeDiag!.message).toContain('sizeBytes');
+    expect(shapeDiag!.message).toContain('finite non-negative number');
+    expect(shapeDiag!.message).toContain('remove the corrupt sidecar');
   });
 });

@@ -27,14 +27,36 @@ import { applyRelationshipEffect } from './relationship-effects.js';
 /** Persisted module-state namespace key (world.modules[CAMPAIGN_MEMORY_STATE_KEY]). */
 export const CAMPAIGN_MEMORY_STATE_KEY = 'campaign-memory';
 
+export type CampaignMemoryCorruptionEntry = {
+  module: typeof CAMPAIGN_MEMORY_STATE_KEY;
+  slice: 'journal' | 'bank';
+  entityId?: string;
+  error: string;
+  tick: number;
+  quarantined: unknown;
+};
+
+export type CampaignMemoryCorruptionHook = (entry: CampaignMemoryCorruptionEntry) => void;
+
 export type CampaignMemoryModuleState = {
   journal: SerializedJournal;
   banks: Record<string, NpcMemoryState>;
+  /**
+   * Unparseable persisted slices preserved instead of silently overwritten on
+   * write (F-33ae9122). Omitted on healthy worlds.
+   */
+  quarantined?: CampaignMemoryCorruptionEntry[];
 };
 
 export type CampaignMemoryCoreConfig = {
   /** Optional decay/cap config forwarded to each NpcMemoryBank. */
   memory?: CampaignMemoryConfig;
+  /**
+   * Optional diagnostic hook invoked when persisted journal or NPC memory bank
+   * state fails deserialization and is quarantined rather than silently wiped
+   * (F-33ae9122).
+   */
+  onCorruption?: CampaignMemoryCorruptionHook;
 };
 
 /**
@@ -134,7 +156,7 @@ function categoriesFor(event: ResolvedEvent): RecordCategory[] {
     if (stringPayload(event.payload ?? {}, 'outcome') === 'retreat') return [];
     return ['combat'];
   }
-  const mapped = EVENT_CATEGORY[event.type];
+  const mapped = Object.hasOwn(EVENT_CATEGORY, event.type) ? EVENT_CATEGORY[event.type] : undefined;
   if (!mapped) return [];
   return typeof mapped === 'string' ? [mapped] : [...mapped];
 }
@@ -145,25 +167,115 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function getEntity(world: WorldState, entityId: string | undefined): EntityState | undefined {
+  if (!entityId) return undefined;
+  return Object.hasOwn(world.entities, entityId) ? world.entities[entityId] : undefined;
+}
+
+function cloneForQuarantine(value: unknown): unknown {
+  try {
+    return structuredClone(value);
+  } catch {
+    try {
+      return JSON.parse(JSON.stringify(value));
+    } catch {
+      return String(value);
+    }
+  }
+}
+
+function reportCorruption(
+  config: CampaignMemoryCoreConfig,
+  quarantined: CampaignMemoryCorruptionEntry[],
+  entry: CampaignMemoryCorruptionEntry,
+): void {
+  quarantined.push(entry);
+  if (config.onCorruption) {
+    try {
+      config.onCorruption(cloneForQuarantine(entry) as CampaignMemoryCorruptionEntry);
+    } catch {
+      // A faulty diagnostic hook must not abort event recording.
+    }
+    return;
+  }
+  const target = entry.entityId ? `bank[${entry.entityId}]` : entry.slice;
+  console.warn(
+    `[${entry.module}] quarantined corrupt persisted ${target} at tick ${entry.tick}: ${entry.error}`,
+  );
+}
+
 function peekState(world: WorldState): CampaignMemoryModuleState | undefined {
-  const ns = world.modules[CAMPAIGN_MEMORY_STATE_KEY];
+  const ns = Object.hasOwn(world.modules, CAMPAIGN_MEMORY_STATE_KEY)
+    ? world.modules[CAMPAIGN_MEMORY_STATE_KEY]
+    : undefined;
   if (!isPlainObject(ns)) return undefined;
   return ns as CampaignMemoryModuleState;
 }
 
-function emptyState(): CampaignMemoryModuleState {
-  return { journal: { ...EMPTY_JOURNAL, records: [] }, banks: {} };
-}
+type LoadedModuleState = {
+  rawJournal: unknown;
+  hasRawJournal: boolean;
+  banks: Record<string, NpcMemoryState>;
+  quarantined: CampaignMemoryCorruptionEntry[];
+};
 
-function readState(world: WorldState): CampaignMemoryModuleState {
-  const existing = peekState(world);
-  if (!existing) return emptyState();
-  const journal =
-    existing.journal && isPlainObject(existing.journal)
-      ? existing.journal
-      : { ...EMPTY_JOURNAL, records: [] };
-  const banks = isPlainObject(existing.banks) ? existing.banks : {};
-  return { journal, banks };
+function readStateForWrite(
+  world: WorldState,
+  tick: number,
+  config: CampaignMemoryCoreConfig,
+): LoadedModuleState {
+  const hasNs = Object.hasOwn(world.modules, CAMPAIGN_MEMORY_STATE_KEY);
+  const rawNs = hasNs ? world.modules[CAMPAIGN_MEMORY_STATE_KEY] : undefined;
+  if (rawNs === undefined) {
+    return {
+      rawJournal: { ...EMPTY_JOURNAL, records: [] },
+      hasRawJournal: false,
+      banks: {},
+      quarantined: [],
+    };
+  }
+  if (!isPlainObject(rawNs)) {
+    const quarantined: CampaignMemoryCorruptionEntry[] = [];
+    reportCorruption(config, quarantined, {
+      module: CAMPAIGN_MEMORY_STATE_KEY,
+      slice: 'journal',
+      error: `namespace '${CAMPAIGN_MEMORY_STATE_KEY}' must be a plain object (got ${Array.isArray(rawNs) ? 'array' : rawNs === null ? 'null' : typeof rawNs})`,
+      tick,
+      quarantined: cloneForQuarantine(rawNs),
+    });
+    return {
+      rawJournal: { ...EMPTY_JOURNAL, records: [] },
+      hasRawJournal: false,
+      banks: {},
+      quarantined,
+    };
+  }
+
+  const existing = rawNs as Record<string, unknown>;
+  const quarantined: CampaignMemoryCorruptionEntry[] = Array.isArray(existing.quarantined)
+    ? [...(existing.quarantined as CampaignMemoryCorruptionEntry[])]
+    : [];
+
+  const hasRawJournal = Object.hasOwn(existing, 'journal') && existing.journal !== undefined;
+  const rawJournal = hasRawJournal ? existing.journal : { ...EMPTY_JOURNAL, records: [] };
+
+  let banks: Record<string, NpcMemoryState>;
+  if (!Object.hasOwn(existing, 'banks') || existing.banks === undefined) {
+    banks = {};
+  } else if (isPlainObject(existing.banks)) {
+    banks = existing.banks as Record<string, NpcMemoryState>;
+  } else {
+    reportCorruption(config, quarantined, {
+      module: CAMPAIGN_MEMORY_STATE_KEY,
+      slice: 'bank',
+      error: `persisted banks map must be a plain object (got ${Array.isArray(existing.banks) ? 'array' : existing.banks === null ? 'null' : typeof existing.banks})`,
+      tick,
+      quarantined: cloneForQuarantine(existing.banks),
+    });
+    banks = {};
+  }
+
+  return { rawJournal, hasRawJournal, banks, quarantined };
 }
 
 function writeState(world: WorldState, state: CampaignMemoryModuleState): void {
@@ -179,35 +291,65 @@ export function getCampaignJournal(world: WorldState): CampaignJournal {
 
 /** One NPC's memory bank, or undefined when they have never remembered anything. */
 export function getNpcMemory(world: WorldState, entityId: string): NpcMemoryBank | undefined {
-  const raw = peekState(world)?.banks?.[entityId];
+  const banks = peekState(world)?.banks;
+  if (!isPlainObject(banks) || !Object.hasOwn(banks, entityId)) return undefined;
+  const raw = banks[entityId];
   if (!raw) return undefined;
   return NpcMemoryBank.deserialize(raw);
 }
 
-function loadJournal(state: CampaignMemoryModuleState): CampaignJournal {
+/** Quarantined corrupt slices preserved instead of overwritten on write (F-33ae9122). Snapshot. */
+export function getQuarantinedMemory(world: WorldState): CampaignMemoryCorruptionEntry[] {
+  const quarantined = peekState(world)?.quarantined;
+  if (!Array.isArray(quarantined)) return [];
+  return cloneForQuarantine(quarantined) as CampaignMemoryCorruptionEntry[];
+}
+
+function loadJournal(
+  loaded: LoadedModuleState,
+  tick: number,
+  config: CampaignMemoryCoreConfig,
+): CampaignJournal {
+  if (!loaded.hasRawJournal) return new CampaignJournal();
   try {
-    return CampaignJournal.deserialize(state.journal);
-  } catch {
+    return CampaignJournal.deserialize(loaded.rawJournal as SerializedJournal);
+  } catch (err) {
+    reportCorruption(config, loaded.quarantined, {
+      module: CAMPAIGN_MEMORY_STATE_KEY,
+      slice: 'journal',
+      error: err instanceof Error ? err.message : String(err),
+      tick,
+      quarantined: cloneForQuarantine(loaded.rawJournal),
+    });
     return new CampaignJournal();
   }
 }
 
 function loadBank(
-  state: CampaignMemoryModuleState,
+  loaded: LoadedModuleState,
   entityId: string,
-  config?: CampaignMemoryConfig,
+  tick: number,
+  config: CampaignMemoryCoreConfig,
 ): NpcMemoryBank {
-  const raw = state.banks[entityId];
-  if (!raw) return new NpcMemoryBank(entityId, config);
+  const raw = Object.hasOwn(loaded.banks, entityId) ? loaded.banks[entityId] : undefined;
+  if (raw === undefined) return new NpcMemoryBank(entityId, config.memory);
   try {
-    return NpcMemoryBank.deserialize(raw, config);
-  } catch {
-    return new NpcMemoryBank(entityId, config);
+    return NpcMemoryBank.deserialize(raw, config.memory);
+  } catch (err) {
+    reportCorruption(config, loaded.quarantined, {
+      module: CAMPAIGN_MEMORY_STATE_KEY,
+      slice: 'bank',
+      entityId,
+      error: err instanceof Error ? err.message : String(err),
+      tick,
+      quarantined: cloneForQuarantine(raw),
+    });
+    return new NpcMemoryBank(entityId, config.memory);
   }
 }
 
 function stringPayload(payload: Record<string, unknown>, key: string): string | undefined {
-  const value = payload[key];
+  const value = Object.hasOwn(payload, key) ? payload[key] : undefined;
   return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
 
@@ -428,7 +570,7 @@ function resolveActorTarget(
  * is trust; the other axes live under custom['rel.<subject>.<axis>'].
  */
 function copyAttitude(bank: NpcMemoryBank, world: WorldState): void {
-  const entity = world.entities[bank.entityId];
+  const entity = getEntity(world, bank.entityId);
   if (!entity) return;
   const relations: Record<string, ScalarValue> = { ...(entity.relations ?? {}) };
   const custom: Record<string, ScalarValue> = { ...(entity.custom ?? {}) };
@@ -444,20 +586,43 @@ function copyAttitude(bank: NpcMemoryBank, world: WorldState): void {
   entity.custom = custom;
 }
 
+function humanizeEntityId(id: string): string {
+  const base = id.includes(':') ? id.slice(id.lastIndexOf(':') + 1) : id;
+  return base
+    .split(/[_\-\s]+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+}
+
+function formatAxis(n: number): string {
+  const formatted = n.toFixed(2);
+  return formatted === '-0.00' ? '0.00' : formatted;
+}
+
+export type FormatNpcAttitudesOptions = {
+  /** Use ASCII arrow ('->') instead of Unicode ('→') for screen readers and restricted terminals. */
+  ascii?: boolean;
+};
+
 /** Compact PEOPLE lines: "Guard → Aldric: trust -0.15, fear 0.25". */
-export function formatNpcAttitudes(world: WorldState): string[] {
+export function formatNpcAttitudes(
+  world: WorldState,
+  options?: FormatNpcAttitudesOptions,
+): string[] {
   const state = peekState(world);
-  if (!state) return [];
+  if (!state || !isPlainObject(state.banks)) return [];
+  const arrow = options?.ascii ? '->' : '→';
   const lines: string[] = [];
   for (const entityId of Object.keys(state.banks).sort()) {
     const bank = getNpcMemory(world, entityId);
     if (!bank) continue;
-    const name = world.entities[entityId]?.name ?? entityId;
+    const name = getEntity(world, entityId)?.name ?? humanizeEntityId(entityId);
     for (const subjectId of bank.knownSubjects().sort()) {
       const rel = bank.getRelationship(subjectId);
-      const subject = world.entities[subjectId]?.name ?? subjectId;
+      const subject = getEntity(world, subjectId)?.name ?? humanizeEntityId(subjectId);
       lines.push(
-        `${name} → ${subject}: trust ${rel.trust.toFixed(2)}, fear ${rel.fear.toFixed(2)}, admiration ${rel.admiration.toFixed(2)}, familiarity ${rel.familiarity.toFixed(2)}`,
+        `${name} ${arrow} ${subject}: trust ${formatAxis(rel.trust)}, fear ${formatAxis(rel.fear)}, admiration ${formatAxis(rel.admiration)}, familiarity ${formatAxis(rel.familiarity)}`,
       );
     }
   }
@@ -494,8 +659,8 @@ function recordLiveEvent(
       ? factionRouteCompanion(world, stringPayload(payload, 'targetFactionId') ?? targetId)
       : undefined;
 
-  const actor = world.entities[actorId];
-  const target = targetId ? world.entities[targetId] : undefined;
+  const actor = getEntity(world, actorId);
+  const target = getEntity(world, targetId);
   const zoneId =
     stringPayload(payload, 'defeatZoneId') ??
     stringPayload(payload, 'zoneId') ??
@@ -523,8 +688,8 @@ function recordLiveEvent(
     .filter((e) => !exclude.has(e.id) && isAlive(e))
     .map((e) => e.id);
 
-  const state = readState(world);
-  const journal = loadJournal(state);
+  const loaded = readStateForWrite(world, event.tick, config);
+  const journal = loadJournal(loaded, event.tick, config);
   const actorName = (stringPayload(payload, 'defeatedByName') ?? actor?.name ?? actorId);
   const targetName =
     category === 'discovery'
@@ -574,14 +739,14 @@ function recordLiveEvent(
     },
   });
 
-  const banks: Record<string, NpcMemoryState> = { ...state.banks };
+  const banks: Record<string, NpcMemoryState> = { ...loaded.banks };
 
   const persistBank = (bank: NpcMemoryBank) => {
     banks[bank.entityId] = bank.serialize();
   };
 
   if (targetId && target && target.type !== 'player') {
-    const bank = loadBank(state, targetId, config.memory);
+    const bank = loadBank(loaded, targetId, event.tick, config);
     bank.remember(record, record.significance, emotionalCharge(category, 'target'));
     applyRelationshipEffect(bank, record, 'target');
     copyAttitude(bank, world);
@@ -589,14 +754,18 @@ function recordLiveEvent(
   }
 
   for (const witnessId of witnesses) {
-    const bank = loadBank(state, witnessId, config.memory);
+    const bank = loadBank(loaded, witnessId, event.tick, config);
     bank.remember(record, record.significance * 0.8, emotionalCharge(category, 'witness'));
     applyRelationshipEffect(bank, record, 'witness');
     copyAttitude(bank, world);
     persistBank(bank);
   }
 
-  writeState(world, { journal: journal.serialize(), banks });
+  writeState(world, {
+    journal: journal.serialize(),
+    banks,
+    ...(loaded.quarantined.length > 0 ? { quarantined: loaded.quarantined } : {}),
+  });
 }
 
 /**

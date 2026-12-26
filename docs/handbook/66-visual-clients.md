@@ -1,6 +1,6 @@
 # Chapter 66 — Visual Clients
 
-> Part VIII — Debugging and Tools / Hosts
+> Part XIII — Engine Practice & Hosts
 
 The engine is a **composition simulation**. It does not draw pixels. A host attaches over the sidecar, submits intents, and renders events. The terminal `run` loop is one host. The Godot 4 client [`ai-rpg-stage`](https://github.com/mcp-tool-shop-org/ai-rpg-stage) is another.
 

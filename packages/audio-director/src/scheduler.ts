@@ -21,9 +21,11 @@ export function compareAudioCommands(a: AudioCommand, b: AudioCommand): number {
 
 /** Estimate speech duration in ms from text length. */
 function estimateSpeechDurationMs(text: string, speed: number): number {
-  const safeSpeed = Math.max(0.1, speed);
+  const safeSpeed = Number.isFinite(speed) ? Math.max(0.1, speed) : 1.0;
   const wordsPerMinute = 150 * safeSpeed;
-  const wordCount = text.split(/\s+/).length;
+  const trimmed = text.trim();
+  if (trimmed.length === 0) return 0;
+  const wordCount = trimmed.split(/\s+/).length;
   return Math.round((wordCount / wordsPerMinute) * 60_000);
 }
 
@@ -105,9 +107,11 @@ export function scheduleAll(
   domainPriorities: Record<AudioDomain, number>,
 ): AudioCommand[] {
   const commands: AudioCommand[] = [];
-  const speechMs = plan.voiceProfile
-    ? estimateSpeechDurationMs(plan.sceneText, plan.voiceProfile.speed)
-    : estimateSpeechDurationMs(plan.sceneText, 1.0);
+  const speechText = plan.speaker ? plan.speaker.text : plan.sceneText;
+  const speechSpeed = plan.speaker
+    ? plan.speaker.speed
+    : (plan.voiceProfile ? plan.voiceProfile.speed : 1.0);
+  const speechMs = estimateSpeechDurationMs(speechText, speechSpeed);
 
   // Voice (narrator or speaker)
   if (plan.speaker) {

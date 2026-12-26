@@ -61,9 +61,10 @@ export function applyRelationshipEffect(
   const scale = perspective === 'witness' ? 0.5 : 1.0;
   const scaled: Partial<RelationshipAxes> = {};
 
-  for (const [key, value] of Object.entries(baseDelta)) {
+  for (const key of Object.keys(baseDelta) as Array<keyof RelationshipAxes>) {
+    const value = baseDelta[key];
     if (value !== undefined) {
-      (scaled as any)[key] = value * scale;
+      scaled[key] = value * scale;
     }
   }
 

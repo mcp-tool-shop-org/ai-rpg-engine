@@ -43,16 +43,22 @@ async function ledgerBalancesOf(
 async function onchainMemosOf(
   transport: LedgerTransport,
   addresses: readonly string[],
+  requiredTxids: ReadonlySet<string>,
 ): Promise<Record<string, string>> {
   const memos: Record<string, string> = {};
+  const remaining = new Set(requiredTxids);
   for (const address of addresses) {
     if (!address) continue;
-    const entries = await transport.accountTx(address, 50);
+    // Omit the hardcoded 50-tx cap so older settlement memos are never dropped;
+    // TestnetTransport.accountTx() paginates all marker pages (and throws if truncated).
+    const entries = await transport.accountTx(address);
     for (const entry of entries) {
       if (entry.memo !== undefined && !(entry.hash in memos)) {
         memos[entry.hash] = entry.memo;
       }
+      remaining.delete(entry.hash);
     }
+    if (remaining.size === 0 && requiredTxids.size > 0) break;
   }
   return memos;
 }
@@ -69,11 +75,17 @@ export async function reconcileAgainstLedger(
   const ledgerBalances = state.playerAddress
     ? await ledgerBalancesOf(transport, state.playerAddress)
     : {};
-  const onchainMemos = await onchainMemosOf(transport, [
-    state.issuerAddress,
-    state.playerAddress,
-    state.merchantAddress,
-  ]);
+  const requiredTxids = new Set<string>();
+  for (const rec of state.settlements) {
+    for (const txid of rec.txids) {
+      if (txid) requiredTxids.add(txid);
+    }
+  }
+  const onchainMemos = await onchainMemosOf(
+    transport,
+    [state.issuerAddress, state.playerAddress, state.merchantAddress],
+    requiredTxids,
+  );
 
   const nftRefs = Object.values(state.nfts ?? {});
   let ledgerNfts: Record<string, { owner: string; uri: string }> | undefined;

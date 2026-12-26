@@ -61,7 +61,7 @@ describe('attack/guard/disengage validation', () => {
     });
 
     const events = engine.submitAction('guard');
-    expect(events.some(e => e.type === 'action.rejected' && e.payload.reason === 'not enough stamina')).toBe(true);
+    expect(events.some(e => e.type === 'action.rejected' && String(e.payload.reason).includes('not enough stamina'))).toBe(true);
   });
 
   it('guard rejects when actor is defeated', () => {
@@ -111,7 +111,7 @@ describe('attack/guard/disengage validation', () => {
     });
 
     const events = engine.submitAction('disengage');
-    expect(events.some(e => e.type === 'action.rejected' && e.payload.reason === 'not enough stamina')).toBe(true);
+    expect(events.some(e => e.type === 'action.rejected' && String(e.payload.reason).includes('not enough stamina'))).toBe(true);
   });
 });
 

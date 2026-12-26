@@ -25,7 +25,7 @@ Status effects are timed conditions applied to entities.
 
 ### Example
 
-```
+```yaml
 id: bleeding
 duration: 3 ticks
 effect: -2 hp per tick

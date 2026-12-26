@@ -40,7 +40,8 @@ import {
   ledgerNetworkQualifier,
   txExplorerUrl,
 } from '../contracts.js';
-import { assignTokenCode } from '../state/index.js';
+import { redactSeedsInText } from '../security/index.js';
+import { assignTokenCode, getTokenCode } from '../state/index.js';
 import { settleEquipmentNFTs } from './nft.js';
 import type { NFTSettlementResult } from './nft.js';
 
@@ -153,7 +154,7 @@ function amountsOf(snapshot: TradeableSnapshot): Record<string, number> {
 }
 
 function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+  return redactSeedsInText(err instanceof Error ? err.message : String(err));
 }
 
 function networkOf(transport: LedgerTransport): string {
@@ -294,7 +295,7 @@ export function createLedgerAdapter(
   }
 
   function currencyCodeFor(state: LedgerAdapterState, key: string): string {
-    const existing = state.tokenMap[key];
+    const existing = getTokenCode(state, key);
     if (existing) return existing;
     // assignTokenCode (state-impl) produces a VALID 3-char, collision-safe XRPL
     // currency code and records it in state.tokenMap — the SINGLE code source
@@ -344,6 +345,7 @@ export function createLedgerAdapter(
       let best: number | undefined;
       for (const entry of entries) {
         if (entry.type !== 'EscrowCreate' || typeof entry.sequence !== 'number') continue;
+        if (entry.result !== 'tesSUCCESS') continue;
         const hashHit = Boolean(opts.hash) && entry.hash === opts.hash;
         const spendHit =
           entry.destination === opts.destination &&
@@ -675,7 +677,14 @@ export function createLedgerAdapter(
         const recordLabel = `checkpoint ${record.checkpoint} at ${record.location}`;
         const txids = config.mode === 'diary'
           ? await anchorDeltas(state, memo)
-          : await executeDeltas(state, record.deltas, memo, config.settlement, record.receipts, recordLabel);
+          : await executeDeltas(
+              state,
+              record.deltas,
+              memo,
+              record.primitive ?? config.settlement,
+              record.receipts,
+              recordLabel,
+            );
 
         record.txids = txids;
         record.status = 'settled';
@@ -994,6 +1003,7 @@ export function createLedgerAdapter(
         memo,
         timestamp: now(),
         verb,
+        primitive,
         receipts,
         ...(stateHash ? { stateHash } : {}),
       };
@@ -1022,8 +1032,9 @@ export function createLedgerAdapter(
         memo,
         timestamp: now(),
         // Carried onto the pending record so retryPending can replay the
-        // ORIGINAL verb instead of flattening it to 'settle'.
+        // ORIGINAL verb and settlement primitive instead of flattening them.
         verb,
+        primitive,
         // Per-key receipts so retryPending skips writes that already landed.
         receipts,
         lastError: errorMessage(err),

@@ -1,7 +1,7 @@
 name: Deploy site to GitHub Pages
 
-# Kept separate from ci.yml/release.yml (dogfood-swarm F-a160dfa6, one of 4
-# workflow files vs the org's 2-file guideline): this is the only workflow
+# Kept separate from ci.yml/release.yml (dogfood-swarm F-a160dfa6, one of 5
+# workflow files vs the org's 2-file guideline, including scorecard.yml): this is the only workflow
 # that needs `pages: write` + `id-token: write` for the GitHub Pages OIDC
 # deploy. Pull requests compile the Astro handbook (build job, contents: read);
 # deploy stays main-only. Folding this into ci.yml/release.yml would grant
@@ -35,7 +35,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 

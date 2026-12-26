@@ -58,6 +58,8 @@ export type PerceptionFilterConfig = {
   senseStats?: Partial<Record<SenseType, string>>;
   /** Max perception log entries kept PER ENTITY (default: 200). See F-c68e150a. */
   maxLogSize?: number;
+  /** Mix world.meta.seed into perception rolls (default: false for legacy replay parity). */
+  seedPerception?: boolean;
 };
 
 // --- Module ---
@@ -81,6 +83,7 @@ export function createPerceptionFilter(config?: PerceptionFilterConfig): EngineM
   const senseStats = config?.senseStats ?? {};
   const customLayers = config?.layers ?? [];
   const maxLogSize = config?.maxLogSize ?? DEFAULT_MAX_PERCEPTION_LOG;
+  const seedPerception = config?.seedPerception === true;
 
   // Combine built-in layers with custom ones
   const allLayers: PerceptionLayer[] = [
@@ -100,7 +103,7 @@ export function createPerceptionFilter(config?: PerceptionFilterConfig): EngineM
 
       // Catch-all listener that routes events through perception layers
       ctx.events.on('*', (event, world) => {
-        processEvent(event, world, allLayers, perceptionStat, senseStats, maxLogSize);
+        processEvent(event, world, allLayers, perceptionStat, senseStats, maxLogSize, seedPerception);
       });
     },
   };
@@ -130,6 +133,7 @@ function processEvent(
   defaultStat: string,
   senseStats: Partial<Record<SenseType, string>>,
   maxLogSize: number,
+  seedPerception = false,
 ): void {
   // Find matching layers for this event type
   const matchingLayers = layers.filter((layer) =>
@@ -169,7 +173,7 @@ function processEvent(
       const difficulty = layer.baseDifficulty + (isAdjacent ? 15 : 0);
       const targetEntity = actorId ? world.entities[actorId] : undefined;
 
-      const result = runPerceptionCheck(entity, targetEntity, world, stat, difficulty, layer.sense);
+      const result = runPerceptionCheck(entity, targetEntity, world, stat, difficulty, layer.sense, seedPerception);
 
       // Calculate clarity
       let clarity: number;
@@ -314,9 +318,10 @@ function getBuiltinLayers(): PerceptionLayer[] {
         setBelief(cog, defeatedId, 'alive', false, clarity, 'observed', event.tick);
         addMemory(world, cog, 'saw-defeat', event.tick,
           { entityId: defeatedId as ScalarValue }, defeatedId, entity.zoneId);
-
-        // Seeing an ally fall tanks morale
-        cog.morale = Math.max(0, cog.morale - Math.round(15 * clarity));
+        // F-76f131bd: defeat morale shifts (ally vs enemy affiliation, killer boost,
+        // will mitigation, per-tick cap, combat.morale.shift -> FLEEING / rout) are
+        // processed authoritatively by cognition-core so they never double-apply or
+        // bypass combat.morale.shift.
       },
     },
   ];
@@ -331,6 +336,7 @@ function runPerceptionCheck(
   stat: string,
   baseDifficulty: number,
   sense: SenseType,
+  seedPerception = false,
 ): { detected: boolean; roll: number; threshold: number } {
   const zone = world.zones[observer.zoneId ?? ''];
   let threshold = baseDifficulty;
@@ -354,14 +360,20 @@ function runPerceptionCheck(
 
   const statValue = observer.stats[stat] ?? 5;
   const targetId = target?.id ?? 'env';
-  const roll = perceptionRoll(world.meta.tick, observer.id, targetId, sense);
+  const roll = perceptionRoll(world.meta.tick, observer.id, targetId, sense, seedPerception ? world.meta.seed : 0);
   const score = statValue * 7 + roll;
 
   return { detected: score >= threshold, roll: score, threshold };
 }
 
-function perceptionRoll(tick: number, observerId: string, targetId: string, sense: SenseType): number {
-  let hash = tick * 2654435761;
+function perceptionRoll(
+  tick: number,
+  observerId: string,
+  targetId: string,
+  sense: SenseType,
+  seed = 0,
+): number {
+  let hash = seed === 0 ? tick * 2654435761 : (tick * 2654435761 + seed * 40503) | 0;
   for (const char of observerId + targetId + sense) {
     hash = ((hash << 5) - hash + char.charCodeAt(0)) | 0;
   }

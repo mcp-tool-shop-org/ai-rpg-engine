@@ -197,4 +197,78 @@ describe('PackRegistry', () => {
     expect(() => filterPacks({ tone: 'dark' })).not.toThrow();
     expect(filterPacks({ tone: 'dark' })).toHaveLength(0);
   });
+
+  it('F-14659fe8: genreLabel and getPackSummaries do not leak Object.prototype properties', async () => {
+    const { genreLabel } = await import('./types.js');
+    expect(genreLabel('toString' as any)).toBe('toString');
+    expect(genreLabel('constructor' as any)).toBe('constructor');
+    expect(genreLabel('__proto__' as any)).toBe('__proto__');
+
+    registerPack(makePack({ id: 'proto-genre', genres: ['toString' as any, 'fantasy'] }));
+    const [summary] = getPackSummaries();
+    expect(summary.genreLabels).toEqual(['toString', 'Fantasy']);
+  });
+
+  it('F-a962d232: registerPack checks manifest.id === meta.id & string arrays; getPackSummaries copies arrays', () => {
+    const mismatch = makePack({ id: 'pack-a' });
+    mismatch.manifest.id = 'pack-b';
+    expect(() => registerPack(mismatch)).toThrow(/manifest\.id.*must match meta\.id/);
+
+    const badTags = makePack({ id: 'bad-tags', tags: ['ok', 42 as any] });
+    expect(() => registerPack(badTags)).toThrow(/meta\.tags\[1\] must be a string/);
+
+    const good = makePack({ id: 'immutable-summary', genres: ['fantasy'], tones: ['dark'] });
+    registerPack(good);
+    const [summary] = getPackSummaries();
+    summary.genres.push('horror');
+    summary.tones.push('noir');
+    expect(getPack('immutable-summary')!.meta.genres).toEqual(['fantasy']);
+    expect(getPack('immutable-summary')!.meta.tones).toEqual(['dark']);
+  });
+
+  it('F-f9250c50: rejects manifest objects with missing or non-string manifest.id', () => {
+    const missingId = makePack({ id: 'missing-manifest-id' });
+    delete (missingId.manifest as { id?: unknown }).id;
+    expect(() => registerPack(missingId)).toThrow(/manifest\.id \(undefined\) must match meta\.id/);
+
+    const numericId = makePack({ id: 'numeric-manifest-id' });
+    (numericId.manifest as { id?: unknown }).id = 42;
+    expect(() => registerPack(numericId)).toThrow(/manifest\.id \(number\) must match meta\.id/);
+  });
+
+  it('F-67a7b469: filterPacks guards null/undefined filters and registerPack validates meta.name and entry.ruleset', () => {
+    registerPack(makePack({ id: 'safe-pack' }));
+    expect(filterPacks(null as unknown as Parameters<typeof filterPacks>[0])).toHaveLength(1);
+    expect(filterPacks(undefined as unknown as Parameters<typeof filterPacks>[0])).toHaveLength(1);
+
+    const blankName = makePack({ id: 'blank-name', name: '' });
+    expect(() => registerPack(blankName)).toThrow(/meta\.name must be a non-empty string/);
+
+    const missingRuleset = makePack({ id: 'no-ruleset' });
+    (missingRuleset as { ruleset?: unknown }).ruleset = null;
+    expect(() => registerPack(missingRuleset)).toThrow(/entry\.ruleset must be an object/);
+  });
+
+  it('F-92dbad60 & F-57d83b1a: rejects whitespace-only id/name, adds duplicate-ID fix hint, and sanitizes control chars', () => {
+    expect(() => registerPack(makePack({ id: '   ' }))).toThrow(/meta\.id must be a non-empty string/);
+    expect(() => registerPack(makePack({ id: 'valid-id', name: '   \t ' }))).toThrow(
+      /meta\.name must be a non-empty string/,
+    );
+
+    const dirtyId = 'dup\x1b[31m\npack';
+    registerPack(makePack({ id: dirtyId }));
+    let caught: Error | undefined;
+    try {
+      registerPack(makePack({ id: dirtyId }));
+    } catch (err) {
+      caught = err as Error;
+    }
+    expect(caught).toBeInstanceOf(Error);
+    expect(caught!.message).toContain('already registered');
+    expect(caught!.message).toContain('unregisterPack');
+    expect(caught!.message).toContain('clearRegistry');
+    expect(caught!.message).toContain('dup\\x1b[31m\\npack');
+    expect(caught!.message).not.toContain('\x1b');
+    expect(caught!.message).not.toContain('\n');
+  });
 });

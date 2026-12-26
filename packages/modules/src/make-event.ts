@@ -22,3 +22,15 @@ export function makeEvent(
     ...extra,
   };
 }
+
+/**
+ * Build an `action.rejected` event that consistently carries `verb: action.verb`
+ * alongside `reason` and any optional extra payload fields (F-ecdf84a7).
+ */
+export function rejectAction(
+  action: ActionIntent,
+  reason: string,
+  extra?: Record<string, unknown>,
+): ResolvedEvent {
+  return makeEvent(action, 'action.rejected', { verb: action.verb, reason, ...extra });
+}

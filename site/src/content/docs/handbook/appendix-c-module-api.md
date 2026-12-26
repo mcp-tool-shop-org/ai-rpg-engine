@@ -2,8 +2,6 @@
 title: Module API Reference
 ---
 
-# Appendix C — Module API Reference
-
 Function signatures and hooks for built-in modules.
 
 ## Core Engine
@@ -262,3 +260,134 @@ Compute fallout effects when opportunities resolve. Pure functions, deterministi
 | formatEntityInspection | `(inspection) → string` | Text format for entity |
 | formatFactionInspection | `(inspection) → string` | Text format for faction |
 | formatDistrictInspection | `(inspection) → string` | Text format for district |
+
+## Combat Core — `createCombatCore(formulas)`
+
+Registers the 5 combat verbs (attack, guard, disengage, brace, reposition) and resolves them using the provided formulas.
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| buildCombatFormulas | `(mapping: CombatStatMapping) → CombatFormulas` | Generate standard formulas from stat names |
+| buildCombatStack | `(config: CombatStackConfig) → CombatStack` | Wire complete combat module stack from config |
+
+**CombatStackConfig fields:**
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| statMapping | `CombatStatMapping` | Yes | Maps attack, precision, resolve to world stat names |
+| playerId | `string` | No | Default: `'player'` |
+| engagement | `Partial<EngagementConfig>` | No | backlineTags, protectorTags, chokepointTag |
+| resourceProfile | `CombatResourceProfile` | No | Stamina/mana/ammo costs, gains, drains, caps |
+| biasTags | `string[]` | No | Filter BUILTIN_PACK_BIASES by tag |
+| recovery | `Partial<CombatRecoveryConfig>` | No | Recovery config overrides |
+| formulaOverrides | `Partial<CombatFormulas>` | No | Override individual formulas |
+| tacticsConfig | `Partial<CombatTacticsConfig>` | No | braceStabilizeChance, etc. |
+
+**CombatResourceProfile.resourceCaps:** Optional `Record<string, number>` for per-resource maximum values. Defaults to 100 for any resource not specified.
+
+**Note:** `buildCombatStack` auto-includes `createCognitionCore()` — no need to add it separately.
+
+## Unified Decision — `selectBestAction(entity, world, abilities, config?)`
+
+Merges combat intent and ability intent into a single decision per entity.
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| selectBestAction | `(entity, world, abilities, config?) → UnifiedDecision` | Combined combat + ability scoring |
+| formatUnifiedDecision | `(decision) → string` | Human-readable decision summary |
+
+**UnifiedDecisionConfig fields:**
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| abilityAdvantageThreshold | `number` | 5 | Ability must outscore combat by this much to win |
+| combatConfig | `CombatIntentConfig` | — | Pass-through to combat intent scorer |
+
+Returns a `UnifiedDecision` with `chosen` (verb, targetId, score, source, abilityId?), `combatDecision`, and `abilityDecision`.
+
+## Tag Taxonomy — `tag-taxonomy.ts`
+
+Canonical tag categories and validation utilities.
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| classifyTag | `(tag: string) → TagCategory` | Classify a tag into a canonical category |
+| validateEntityTags | `(tags: string[]) → TagWarning[]` | Validate entity tags, warn on multi-role or contradictions |
+| validateZoneTags | `(tags: string[]) → TagWarning[]` | Validate zone tags, warn on entity-level tags |
+
+**Tag categories:** `role`, `companion`, `engagement`, `pack-bias`, `zone`, `status`, `custom`
+
+**Prefix conventions:** `role:*`, `companion:*`, `engagement:*` are recognized prefixes. Unprefixed tags are classified by lookup table or marked `custom`.
+
+## Engine — `submitActionAs`
+
+Convenience method on the Engine class for submitting actions on behalf of non-player entities.
+
+```typescript
+engine.submitActionAs(entityId: string, verb: string, options?): ResolvedEvent[]
+```
+
+Uses `source: 'ai'`. Equivalent to manually calling `dispatcher.createAction()` + `engine.processAction()` but eliminates the boilerplate.
+
+## Core v4.2.0 Helpers — `@ai-rpg-engine/core`
+
+| Function / Method | Signature | Description |
+|-------------------|-----------|-------------|
+| `store.rngFor` | `(domain: string) → SeededRNG` | Deterministically derive a domain-partitioned child RNG stream from `(initialSeed, domain)` via pure-JS SHA-256; omitted from `serialize()` when unused |
+| `createBrowserHostRetentionPreset` | `(options?: { keepTicks?: number; maxActionLog?: number }) → { eventLogRetention, actionLogRetention }` | Bounded browser retention preset (default `keepTicks: 16`, `maxActionLog: 256`); core's default stays `{ mode: 'keep-all' }` |
+
+## Named ESM Subpaths & Browser Entry Points (v4.2.0)
+
+`@ai-rpg-engine/modules` keeps `"."` backward-compatible and exports 18 named ESM subpaths (each with `"types"` preceding `"import"`):
+
+| Subpath | Contents |
+|---------|----------|
+| `@ai-rpg-engine/modules/host` | `bootContentPack`, `BootContentPackOptions`, `BootContentPackResult`, `KeyLedgerEntry`, `ModuleBootContext` |
+| `@ai-rpg-engine/modules/simulation` | `runSimulationBatch`, `runParameterSweep`, `analyzeSimulationBalance`, `compareSimulations` |
+| `@ai-rpg-engine/modules/traversal` | `traversalCore`, `createTraversalCore`, `emitZoneEnteredForPlacement`, `movement-gate` |
+| `@ai-rpg-engine/modules/dialogue` | `createDialogueCore` |
+| `@ai-rpg-engine/modules/inventory` | `inventoryCore`, `createInventoryCore`, `giveItem` |
+| `@ai-rpg-engine/modules/status` | `statusCore`, `registerStatusDefinitions`, `applyStatus`, `removeStatus` |
+| `@ai-rpg-engine/modules/combat` | `buildCombatStack`, `buildCombatFormulas`, `createCombatC2`, `previewCombatTimeline`, `queueTelegraphedIntent`, `configureEntityShield`, `getCombatC2State` |
+| `@ai-rpg-engine/modules/abilities` | `createAbilityCore`, `createAbilityEffects`, `createAbilityReview` |
+| `@ai-rpg-engine/modules/cognition` | `createCognitionCore`, `BUILTIN_INTENT_PROFILES`, `getRegisteredIntentProfiles` |
+| `@ai-rpg-engine/modules/districts` | `createDistrictCore`, `computeDistrictMood`, `processDistrictTick` (`districtDynamicsVersion: 2` `q1e6` hysteresis) |
+| `@ai-rpg-engine/modules/economy` | `createEconomyCore`, `trade-core`, `crafting-recipes`, `trade-value` |
+| `@ai-rpg-engine/modules/agency` | `npc-agency`, `faction-cognition`, `rumor-propagation`, `player-leverage` |
+| `@ai-rpg-engine/modules/quests` | `createQuestCore` |
+| `@ai-rpg-engine/modules/progression` | `createProgressionCore` |
+| `@ai-rpg-engine/modules/world-tick` | `createWorldTick`, `runWorldTick` |
+| `@ai-rpg-engine/modules/world-stack` | `buildWorldStack` |
+| `@ai-rpg-engine/modules/profiles` | `buildProfile`, `validateProfileSet` |
+| `@ai-rpg-engine/modules/inspector` | `createSimulationInspector`, `createSnapshot` |
+
+Browser-pure `./browser` subpaths (zero `node:*` imports, verified under `node --conditions=browser`):
+- `@ai-rpg-engine/content-schema/browser`
+- `@ai-rpg-engine/pack-registry/browser` (`packEntryFromJsonPack`, `registerFromJsonPack`)
+- `@ai-rpg-engine/asset-registry/browser`
+- `@ai-rpg-engine/soundpack-core/browser`
+
+## Host Boot — `@ai-rpg-engine/modules/host`
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `bootContentPack` | `(pack: ContentPack, options?: BootContentPackOptions) → BootContentPackResult` | Browser-pure single-call pack boot: validates content & `manifest.contentHash`, lifts session catalogs, wires modules + `world-spawns` + directed `edgeGates`, returns `{ ok, playable, engine, playerId, startZoneId, intake, gateResult, keyLedger, warnings, errors, dispose }` |
+
+## Headless Simulation — `@ai-rpg-engine/modules/simulation`
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `runSimulationBatch` | `(input: SimulationBatchInput) → SimulationBatchReport` | Zero-I/O deterministic multi-seed batch runner (`idle`, `defend`, `aggressive`, `explore`); fail-closed with zero synthetic fallback |
+| `runParameterSweep` | `(input: ParameterSweepInput) → ParameterSweepReport` | Deterministic multi-axis grid sweep across identical seed sets |
+| `analyzeSimulationBalance` | `(report: SimulationBatchReport, thresholds?: BalanceThresholds) → SimulationBalanceAnalysis` | Computes structured `BalanceFinding[]` diagnostics (`info`, `warn`, `fail`) against balance thresholds |
+| `compareSimulations` | `(baseline: SimulationBatchReport, candidate: SimulationBatchReport, options?: CompareSimulationOptions) → SimulationComparisonReport` | Computes signed `SimulationMetricDelta[]` and `'improved' \| 'unchanged' \| 'regressed'` verdict |
+
+## Opt-In C2 Combat — `combat-timeline.ts`
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `createCombatC2` | `(config?: CombatC2Config) → EngineModule` | Standalone C2 combat module (also wired via `buildCombatStack({ ..., c2: true })`) |
+| `previewCombatTimeline` | `(world: WorldState, options?: { horizon?: number; speedStat?: string }) → CombatTimelineSlot[]` | Pure `q1e6` turn-order projection without mutating `world` |
+| `queueTelegraphedIntent` | `(world: WorldState, intent: TelegraphedIntentRecord) → void` | Queue a telegraphed intent with `countdown` and tag-lock `interruptTags` |
+| `configureEntityShield` | `(world: WorldState, entityId: string, shield: EntityShieldState) → void` | Configure shield pips (`current`, `max`, `weaknesses`) for Break stun mechanics |
+| `getCombatC2State` | `(world: WorldState) → CombatC2ModuleState \| undefined` | Read persisted `world.modules['combat-c2']` slice (`undefined` when C2 is not enabled) |

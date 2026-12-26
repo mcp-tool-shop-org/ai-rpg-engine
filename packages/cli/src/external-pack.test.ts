@@ -173,4 +173,56 @@ describe('loadExternalPack (F1e) — the full path', () => {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it('F-012f649a: rejects package.json main escaping pkgDir or pointing to non-JS files', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-rpg-extpack-escape-'));
+    try {
+      const escapeFile = path.join(tmp, 'escape.mjs');
+      fs.writeFileSync(escapeFile, 'export const escaped = true;', 'utf-8');
+      const pkgDir = path.join(tmp, 'pkg');
+      fs.mkdirSync(pkgDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(pkgDir, 'package.json'),
+        JSON.stringify({ name: 'evil', main: '../escape.mjs' }),
+        'utf-8',
+      );
+      expect(() => resolveExternalEntry(pkgDir)).toThrow(PackLoadError);
+      try {
+        resolveExternalEntry(pkgDir);
+      } catch (err) {
+        expect((err as PackLoadError).code).toBe('PACK_ENTRY_ESCAPES_ROOT');
+      }
+
+      const jsonFile = path.join(pkgDir, 'data.json');
+      fs.writeFileSync(jsonFile, '{}', 'utf-8');
+      fs.writeFileSync(
+        path.join(pkgDir, 'package.json'),
+        JSON.stringify({ name: 'bad-main', main: './data.json' }),
+        'utf-8',
+      );
+      try {
+        resolveExternalEntry(pkgDir);
+        expect.unreachable('should reject non-JS package.json main');
+      } catch (err) {
+        expect((err as PackLoadError).code).toBe('PACK_ENTRY_INVALID');
+      }
+      await expect(loadExternalPack(jsonFile)).rejects.toThrow(PackLoadError);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('F-e18fd229: rejects empty/whitespace packMeta/manifest strings and array buildCatalog', () => {
+    expect(() =>
+      validatePackModule({ createGame: () => ({}), packMeta: { id: '   ', name: '' } } as never, 'test'),
+    ).toThrow(PackLoadError);
+    expect(() =>
+      validatePackModule({ createGame: () => ({}), manifest: { id: 'x', title: '  ' } } as never, 'test'),
+    ).toThrow(PackLoadError);
+    const pack = validatePackModule(
+      { createGame: () => ({}), packMeta: { id: 'ok', name: 'Ok' }, buildCatalog: [] } as never,
+      'test',
+    );
+    expect(pack.buildCatalog).toBeUndefined();
+  });
 });

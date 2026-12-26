@@ -66,4 +66,6 @@ export type {
   ProfileStatusOps,
   ProfileStatusDefinition,
   ProgressionOps,
+  ProfileHookError,
+  ProfileHookErrorHandler,
 } from './profile-core.js';

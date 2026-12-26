@@ -509,10 +509,19 @@ export function buildArcSnapshot(
 /**
  * Format arc snapshot for director mode display.
  */
-export function formatArcForDirector(snapshot: ArcSnapshot): string {
+export function formatArcForDirector(
+  snapshot: ArcSnapshot,
+  opts?: { ascii?: boolean },
+): string {
   if (snapshot.signals.length === 0) {
     return '  No narrative arcs detected yet.';
   }
+
+  const fillChar = opts?.ascii ? '#' : '█';
+  const emptyChar = opts?.ascii ? '.' : '░';
+  const upArrow = opts?.ascii ? '^' : '▲';
+  const downArrow = opts?.ascii ? 'v' : '▼';
+  const flatArrow = opts?.ascii ? '-' : '─';
 
   const lines: string[] = [];
   if (snapshot.dominantArc) {
@@ -521,10 +530,11 @@ export function formatArcForDirector(snapshot: ArcSnapshot): string {
   lines.push('');
 
   for (const signal of snapshot.signals) {
-    const bar = '█'.repeat(Math.round(signal.strength * 10)).padEnd(10, '░');
-    const arrow = signal.momentum === 'building' ? '▲'
-      : signal.momentum === 'waning' ? '▼'
-      : '─';
+    const filled = Math.max(0, Math.min(10, Math.round(signal.strength * 10)));
+    const bar = fillChar.repeat(filled).padEnd(10, emptyChar);
+    const arrow = signal.momentum === 'building' ? upArrow
+      : signal.momentum === 'waning' ? downArrow
+      : flatArrow;
     lines.push(`  ${signal.kind.padEnd(20)} ${bar} ${(signal.strength * 100).toFixed(0).padStart(3)}% ${arrow}  (${signal.turnsActive} turns)`);
     if (signal.primaryDrivers.length > 0) {
       lines.push(`    ${signal.primaryDrivers.join(', ')}`);

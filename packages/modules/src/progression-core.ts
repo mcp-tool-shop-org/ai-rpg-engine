@@ -62,6 +62,8 @@ export type UnlockResult = {
   reason?: string;
   event?: ProgressionEvent;
   effects?: EffectDefinition[];
+  /** Effect types encountered on the unlocked node with no registered handler (F-aaa82923). */
+  unknownEffectTypes?: string[];
 };
 
 // --- Module ---
@@ -118,7 +120,7 @@ export function createProgressionCore(config?: ProgressionCoreConfig): EngineMod
           }];
         }
 
-        return [{
+        const events: ResolvedEvent[] = [{
           id: genId(world, 'evt'),
           tick: action.issuedAtTick,
           type: 'progression.node.unlocked',
@@ -129,6 +131,23 @@ export function createProgressionCore(config?: ProgressionCoreConfig): EngineMod
             effects: result.effects?.map((e) => e.type) ?? [],
           },
         }];
+
+        for (const effectType of result.unknownEffectTypes ?? []) {
+          events.push({
+            id: genId(world, 'evt'),
+            tick: action.issuedAtTick,
+            type: 'progression.effect.unknown',
+            actorId: action.actorId,
+            payload: {
+              treeId,
+              nodeId,
+              effectType,
+              reason: `no progression effect handler registered for effect type: ${effectType}`,
+            },
+          });
+        }
+
+        return events;
       });
 
       // Set up automatic currency rewards from events
@@ -141,7 +160,7 @@ export function createProgressionCore(config?: ProgressionCoreConfig): EngineMod
             ? reward.amount(event, world)
             : reward.amount;
 
-          if (amount <= 0) return;
+          if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) return;
           addCurrency(world, recipientId, reward.currencyId, amount, event.tick);
         });
       }
@@ -151,8 +170,14 @@ export function createProgressionCore(config?: ProgressionCoreConfig): EngineMod
 
 // --- Currency Operations ---
 
-function getProgressionState(world: WorldState): ProgressionState {
-  return (world.modules['progression-core'] ?? { currencies: {}, unlocked: {} }) as ProgressionState;
+function getProgressionState(world: WorldState, attach = false): ProgressionState {
+  const existing = world.modules['progression-core'] as ProgressionState | undefined;
+  if (existing) return existing;
+  const fresh: ProgressionState = { currencies: {}, unlocked: {} };
+  if (attach) {
+    world.modules['progression-core'] = fresh;
+  }
+  return fresh;
 }
 
 /** Get an entity's balance in a currency */
@@ -161,31 +186,40 @@ export function getCurrency(world: WorldState, entityId: string, currencyId: str
   return state.currencies[entityId]?.[currencyId] ?? 0;
 }
 
-/** Add currency to an entity */
+/** Add currency to an entity (throws RangeError on negative or non-finite amount). */
 export function addCurrency(
   world: WorldState,
   entityId: string,
   currencyId: string,
   amount: number,
-  tick: number,
+  _tick: number,
 ): void {
-  const state = getProgressionState(world);
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0) {
+    throw new RangeError(`addCurrency amount must be a finite non-negative number (got ${String(amount)})`);
+  }
+  const state = getProgressionState(world, true);
   if (!state.currencies[entityId]) {
     state.currencies[entityId] = {};
   }
   state.currencies[entityId][currencyId] = (state.currencies[entityId][currencyId] ?? 0) + amount;
 }
 
-/** Spend currency (returns false if insufficient) */
+/** Spend currency (returns false if amount is invalid or balance is insufficient). */
 export function spendCurrency(
   world: WorldState,
   entityId: string,
   currencyId: string,
   amount: number,
 ): boolean {
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0) {
+    return false;
+  }
   const balance = getCurrency(world, entityId, currencyId);
-  if (balance < amount) return false;
-  const state = getProgressionState(world);
+  if (!Number.isFinite(balance) || balance < amount) return false;
+  const state = getProgressionState(world, true);
+  if (!state.currencies[entityId]) {
+    state.currencies[entityId] = {};
+  }
   state.currencies[entityId][currencyId] = balance - amount;
   return true;
 }
@@ -211,11 +245,18 @@ export function canUnlock(
   nodeId: string,
   trees: Map<string, ProgressionTreeDefinition>,
 ): { can: boolean; reason?: string } {
+  const entity = world.entities[entityId];
+  if (!entity) return { can: false, reason: `entity not found: ${entityId}` };
+
   const tree = trees.get(treeId);
   if (!tree) return { can: false, reason: `tree not found: ${treeId}` };
 
   const node = tree.nodes.find((n) => n.id === nodeId);
   if (!node) return { can: false, reason: `node not found: ${nodeId}` };
+
+  if (typeof node.cost !== 'number' || !Number.isFinite(node.cost) || node.cost < 0) {
+    return { can: false, reason: `invalid node cost: ${String(node.cost)}` };
+  }
 
   // Already unlocked?
   if (isNodeUnlocked(world, entityId, treeId, nodeId)) {
@@ -258,13 +299,18 @@ export function unlockNode(
   const tree = trees.get(treeId)!;
   const node = tree.nodes.find((n) => n.id === nodeId)!;
 
+  const entity = world.entities[entityId];
+  if (!entity) {
+    return { success: false, reason: `entity not found: ${entityId}` };
+  }
+
   // Pay the cost
   if (!spendCurrency(world, entityId, tree.currency, node.cost)) {
     return { success: false, reason: 'currency spend failed' };
   }
 
   // Record the unlock
-  const state = getProgressionState(world);
+  const state = getProgressionState(world, true);
   if (!state.unlocked[entityId]) {
     state.unlocked[entityId] = {};
   }
@@ -274,12 +320,14 @@ export function unlockNode(
   state.unlocked[entityId][treeId].push(nodeId);
 
   // Apply effects
-  const entity = world.entities[entityId];
-  if (entity && node.effects.length > 0) {
+  const unknownEffectTypes: string[] = [];
+  if (node.effects.length > 0) {
     for (const effect of node.effects) {
       const handler = effectHandlers[effect.type];
       if (handler) {
         handler(effect, entity, world);
+      } else {
+        unknownEffectTypes.push(effect.type);
       }
     }
   }
@@ -296,6 +344,7 @@ export function unlockNode(
       tick,
     },
     effects: node.effects,
+    ...(unknownEffectTypes.length > 0 ? { unknownEffectTypes } : {}),
   };
 }
 
@@ -317,34 +366,44 @@ export function getAvailableNodes(
 
 // --- Default Effect Handlers ---
 
+function isPlainParams(params: unknown): params is Record<string, unknown> {
+  return params !== null && typeof params === 'object' && !Array.isArray(params);
+}
+
 function defaultStatBoost(effect: EffectDefinition, entity: EntityState): void {
-  const statId = effect.params.stat as string;
-  const amount = effect.params.amount as number;
-  if (statId && amount) {
-    entity.stats[statId] = (entity.stats[statId] ?? 0) + amount;
+  if (!isPlainParams(effect.params)) return;
+  const statId = effect.params.stat;
+  const amount = effect.params.amount;
+  if (typeof statId === 'string' && statId.length > 0 && typeof amount === 'number' && Number.isFinite(amount)) {
+    const current = entity.stats[statId];
+    entity.stats[statId] = (typeof current === 'number' && Number.isFinite(current) ? current : 0) + amount;
   }
 }
 
 function defaultResourceBoost(effect: EffectDefinition, entity: EntityState): void {
-  const resourceId = effect.params.resource as string;
-  const amount = effect.params.amount as number;
-  if (resourceId && amount) {
-    entity.resources[resourceId] = (entity.resources[resourceId] ?? 0) + amount;
+  if (!isPlainParams(effect.params)) return;
+  const resourceId = effect.params.resource;
+  const amount = effect.params.amount;
+  if (typeof resourceId === 'string' && resourceId.length > 0 && typeof amount === 'number' && Number.isFinite(amount)) {
+    const current = entity.resources[resourceId];
+    entity.resources[resourceId] = (typeof current === 'number' && Number.isFinite(current) ? current : 0) + amount;
   }
 }
 
 function defaultGrantTag(effect: EffectDefinition, entity: EntityState): void {
-  const tag = effect.params.tag as string;
-  if (tag && !entity.tags.includes(tag)) {
+  if (!isPlainParams(effect.params)) return;
+  const tag = effect.params.tag;
+  if (typeof tag === 'string' && tag.length > 0 && !entity.tags.includes(tag)) {
     entity.tags.push(tag);
   }
 }
 
 function defaultSetGlobal(effect: EffectDefinition, _entity: EntityState, world: WorldState): void {
-  const key = effect.params.key as string;
+  if (!isPlainParams(effect.params)) return;
+  const key = effect.params.key;
   const value = effect.params.value;
-  if (key && value !== undefined) {
-    world.globals[key] = value;
+  if (typeof key === 'string' && key.length > 0 && value !== undefined) {
+    world.globals[key] = value as ScalarValue;
   }
 }
 

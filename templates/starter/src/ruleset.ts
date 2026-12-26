@@ -52,6 +52,7 @@ export const myRuleset: RulesetDefinition = {
 
     defaultModules: [
         'traversal-core',
+        'status-core',
         'combat-core',
         'cognition-core',
         'engagement-core',
@@ -59,6 +60,7 @@ export const myRuleset: RulesetDefinition = {
         'combat-intent',
         'combat-recovery',
         'combat-state-narration',
+        'tension-pressure',
     ],
 
     progressionModels: [],

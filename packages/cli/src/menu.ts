@@ -105,7 +105,7 @@ import {
   isCompanionRecruitable,
   formatPartyStatusLine,
 } from '@ai-rpg-engine/modules';
-import { frameRule, wrapToWidth, clipToWidth, SCREEN_WIDTH } from '@ai-rpg-engine/terminal-ui';
+import { frameRule, wrapToWidth, clipToWidth, resolveRenderWidth, glyphsFor, applyGlyphPunctuation } from '@ai-rpg-engine/terminal-ui';
 import { getAbilityCatalog } from './turns.js';
 import { describeActionError } from './guard.js';
 
@@ -189,7 +189,7 @@ export function buildAbilityActions(
           verb: ability.verb,
           targetIds: [target.id],
           parameters: { abilityId: ability.id },
-          label: `${ability.name} → ${target.id === world.playerId ? 'yourself' : target.name}`,
+          label: `${ability.name} ${glyphsFor().arrow} ${target.id === world.playerId ? 'yourself' : target.name}`,
           group: 'ability',
         });
       }
@@ -556,7 +556,7 @@ export function buildRepairActions(world: WorldState): ExtraAction[] {
         verb: 'repair',
         targetIds: [itemId],
         parameters: { recipeId: recipe.id },
-        label: `${recipe.name} → ${itemId.replace(/-/g, ' ')}`,
+        label: `${recipe.name} ${glyphsFor().arrow} ${itemId.replace(/-/g, ' ')}`,
         group: 'crafting',
       });
     }
@@ -618,7 +618,7 @@ export function buildModifyActions(world: WorldState): ExtraAction[] {
         verb: 'modify',
         targetIds: [itemId],
         parameters: { recipeId: recipe.id },
-        label: `${recipe.name} → ${itemId.replace(/-/g, ' ')}`,
+        label: `${recipe.name} ${glyphsFor().arrow} ${itemId.replace(/-/g, ' ')}`,
         group: 'crafting',
       });
     }
@@ -1143,7 +1143,7 @@ export const WAIT_MENU_VERB = 'wait';
  * without a player action. computeExtras already drops extras during dialogue.
  */
 export function buildWaitActions(): ExtraAction[] {
-  return [{ verb: WAIT_MENU_VERB, label: WAIT_MENU_LABEL, group: 'wait' }];
+  return [{ verb: WAIT_MENU_VERB, label: applyGlyphPunctuation(WAIT_MENU_LABEL), group: 'wait' }];
 }
 
 export const JOURNAL_MENU_LABEL = 'Journal — quests and undertakings';
@@ -1157,22 +1157,22 @@ export const JOURNAL_MENU_VERB = 'journal';
  * the journal must not advance the world.
  */
 export function buildJournalActions(): ExtraAction[] {
-  return [{ verb: JOURNAL_MENU_VERB, label: JOURNAL_MENU_LABEL, group: 'journal' }];
+  return [{ verb: JOURNAL_MENU_VERB, label: applyGlyphPunctuation(JOURNAL_MENU_LABEL), group: 'journal' }];
 }
 
-const JOURNAL_RULE = frameRule();
-
 /** One active quest's journal lines: banner, stage position + hook, objectives. */
-function journalQuestLines(instance: QuestState, def: QuestDefinition | undefined): string[] {
+function journalQuestLines(instance: QuestState, def: QuestDefinition | undefined, width: number): string[] {
+  const g = glyphsFor();
+  const r2 = `${g.rule}${g.rule}`;
   const lines: string[] = [''];
   const name = def?.name ?? instance.questId;
-  lines.push(...wrapToWidth(`  ── ${name} ──`));
+  lines.push(...wrapToWidth(`  ${r2} ${name} ${r2}`, width));
 
   const stage: QuestStage | undefined = def?.stages.find((s) => s.id === instance.currentStage);
   if (!def || !stage) {
     // Definitions unavailable (foreign save / pack without registered quest
     // content): the journal still renders what the state itself knows.
-    lines.push(`  Stage: ${instance.currentStage}`);
+    lines.push(...wrapToWidth(`  Stage: ${instance.currentStage}`, width));
     return lines;
   }
 
@@ -1181,10 +1181,11 @@ function journalQuestLines(instance: QuestState, def: QuestDefinition | undefine
   const progress = required !== undefined
     ? ` (${Math.min(questProgressCount(instance, stage.id), required)}/${required})`
     : '';
-  const hook = stage.description ? ` — ${stage.description}` : '';
-  lines.push(...wrapToWidth(`  Stage ${stageIndex}/${def.stages.length}: ${stage.name}${progress}${hook}`));
+  const hook = stage.description ? ` ${g.emDash} ${stage.description}` : '';
+  lines.push(...wrapToWidth(`  Stage ${stageIndex}/${def.stages.length}: ${stage.name}${progress}${hook}`, width));
+  const objIndent = width >= 20 ? '      ' : '    ';
   for (const objective of stage.objectives ?? []) {
-    lines.push(`    • ${objective}`);
+    lines.push(...wrapToWidth(`    ${g.bullet} ${objective}`, width, objIndent));
   }
   return lines;
 }
@@ -1204,14 +1205,18 @@ export function renderJournal(world: WorldState): string {
   const completed = instances.filter((q) => q.status === 'completed');
   const failed = instances.filter((q) => q.status === 'failed');
 
+  const g = glyphsFor();
+  const r2 = `${g.rule}${g.rule}`;
+  const width = resolveRenderWidth();
+  const journalRule = frameRule({ width });
   const lines: string[] = [];
-  lines.push(JOURNAL_RULE);
-  lines.push(`  ${clipToWidth(`JOURNAL — ACTIVE QUESTS (${active.length}) · COMPLETED (${completed.length})`, SCREEN_WIDTH - 2)}`);
-  lines.push(JOURNAL_RULE);
+  lines.push(journalRule);
+  lines.push(`  ${clipToWidth(`JOURNAL ${g.emDash} ACTIVE QUESTS (${active.length}) ${g.midDot} COMPLETED (${completed.length})`, Math.max(1, width - 2))}`);
+  lines.push(journalRule);
 
   if (instances.length === 0) {
     lines.push('');
-    lines.push('  Nothing undertaken yet. The world will ask soon enough.');
+    lines.push(...wrapToWidth('  Nothing undertaken yet. The world will ask soon enough.', width));
     return lines.join('\n');
   }
 
@@ -1224,19 +1229,19 @@ export function renderJournal(world: WorldState): string {
     // journal's other entries (and the completed/failed lists below) still
     // render.
     try {
-      lines.push(...journalQuestLines(instance, defs.get(instance.questId)));
+      lines.push(...journalQuestLines(instance, defs.get(instance.questId), width));
     } catch (err) {
       lines.push('');
-      lines.push(...wrapToWidth(`  ── ${instance.questId} ──`));
-      lines.push(...wrapToWidth(`  [quest entry failed: ${describeActionError(err)}]`));
+      lines.push(...wrapToWidth(`  ${r2} ${instance.questId} ${r2}`, width));
+      lines.push(...wrapToWidth(`  [quest entry failed: ${describeActionError(err)}]`, width));
     }
   }
 
   if (completed.length > 0) {
     lines.push('');
-    lines.push('  ── Completed ──');
+    lines.push(...wrapToWidth(`  ${r2} Completed ${r2}`, width));
     for (const instance of completed) {
-      lines.push(`  • ${defs.get(instance.questId)?.name ?? instance.questId}`);
+      lines.push(...wrapToWidth(`  ${g.bullet} ${defs.get(instance.questId)?.name ?? instance.questId}`, width, '    '));
     }
   }
 
@@ -1245,9 +1250,9 @@ export function renderJournal(world: WorldState): string {
   // the status, so a save that carries one still renders honestly.
   if (failed.length > 0) {
     lines.push('');
-    lines.push('  ── Failed ──');
+    lines.push(...wrapToWidth(`  ${r2} Failed ${r2}`, width));
     for (const instance of failed) {
-      lines.push(`  • ${defs.get(instance.questId)?.name ?? instance.questId}`);
+      lines.push(...wrapToWidth(`  ${g.bullet} ${defs.get(instance.questId)?.name ?? instance.questId}`, width, '    '));
     }
   }
 
@@ -1271,7 +1276,7 @@ export const DIRECTOR_MENU_VERB = 'director-ledger';
  * verb — consulting the ledger must not advance the world.
  */
 export function buildDirectorActions(): ExtraAction[] {
-  return [{ verb: DIRECTOR_MENU_VERB, label: DIRECTOR_MENU_LABEL, group: 'director' }];
+  return [{ verb: DIRECTOR_MENU_VERB, label: applyGlyphPunctuation(DIRECTOR_MENU_LABEL), group: 'director' }];
 }
 
 // ---------------------------------------------------------------------------
@@ -1297,8 +1302,6 @@ export function buildDebugActions(
   return [{ verb: DEBUG_MENU_VERB, label: DEBUG_MENU_LABEL, group: 'debug' }];
 }
 
-const DEBUG_RULE = frameRule();
-
 /**
  * Render every registered inspector's output (Engine.getInspectors — the 14
  * per-starter inspectors that previously had zero consumers): label + id as a
@@ -1313,27 +1316,31 @@ const DEBUG_RULE = frameRule();
 export function renderInspectorReport(
   engine: Pick<Engine, 'getInspectors' | 'world'>,
 ): string {
+  const g = glyphsFor();
+  const r2 = `${g.rule}${g.rule}`;
+  const width = resolveRenderWidth();
+  const debugRule = frameRule({ width });
   const inspectors = engine.getInspectors();
   const lines: string[] = [];
-  lines.push(DEBUG_RULE);
-  lines.push(`  ${clipToWidth(`DEBUG — SIMULATION INSPECTORS (${inspectors.length})`, SCREEN_WIDTH - 2)}`);
-  lines.push(DEBUG_RULE);
+  lines.push(debugRule);
+  lines.push(`  ${clipToWidth(`DEBUG ${g.emDash} SIMULATION INSPECTORS (${inspectors.length})`, Math.max(1, width - 2))}`);
+  lines.push(debugRule);
 
   if (inspectors.length === 0) {
     lines.push('');
-    lines.push('  No debug inspectors are registered for this pack.');
+    lines.push(...wrapToWidth('  No debug inspectors are registered for this pack.', width));
     return lines.join('\n');
   }
 
   for (const inspector of inspectors) {
     lines.push('');
-    lines.push(`  ── ${inspector.label} (${inspector.id}) ──`);
+    lines.push(...wrapToWidth(`  ${r2} ${inspector.label} (${inspector.id}) ${r2}`, width));
     try {
       const value = inspector.inspect(engine.world);
       const body = JSON.stringify(value, null, 2) ?? String(value);
       for (const bodyLine of body.split('\n')) lines.push(`  ${bodyLine}`);
     } catch (err) {
-      lines.push(`  [inspector failed: ${describeActionError(err)}]`);
+      lines.push(...wrapToWidth(`  [inspector failed: ${describeActionError(err)}]`, width));
     }
   }
 

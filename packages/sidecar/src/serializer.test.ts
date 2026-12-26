@@ -297,12 +297,38 @@ describe('applyPatches treats the patch path as untrusted', () => {
     expect(Object.prototype).not.toHaveProperty('polluted');
   });
 
-  it('does not walk through constructor.prototype into Object.prototype', () => {
+  it('does not walk through constructor.prototype into Object.prototype (F-cd1d0dc3)', () => {
     const root = applyPatches({}, [{ op: 'set', path: ['constructor', 'prototype', 'polluted'], value: 'yes' }]);
     expect(fresh().polluted).toBeUndefined();
     expect(Object.prototype).not.toHaveProperty('polluted');
-    // the value lands on plain own objects of the target instead
-    expect((root as { constructor: { prototype: { polluted: string } } }).constructor.prototype.polluted).toBe('yes');
+    expect(Object.hasOwn(root as object, 'constructor')).toBe(false);
+    expect(root).toEqual({});
+  });
+
+  it('rejects __proto__/constructor/prototype keys and bounds array set indices by MAX_PATCH_ARRAY_SIZE (F-cd1d0dc3)', () => {
+    const root = applyPatches({ eventLog: ['e0'], obj: { keep: 1 } }, [
+      { op: 'set', path: ['eventLog', 999_999_999], value: 'oom' },
+      { op: 'set', path: ['eventLog', 65536], value: 'at-limit' },
+      { op: 'set', path: ['eventLog', -1], value: 'neg' },
+      { op: 'set', path: ['eventLog', 1.5], value: 'frac' },
+      { op: 'set', path: ['eventLog', 'expando'], value: 'bad-prop' },
+      { op: 'set', path: ['eventLog', '999999999'], value: 'oom-str' },
+      { op: 'set', path: ['eventLog', 999_999_999, 'nested'], value: 'deep-oom' },
+      { op: 'set', path: ['obj', 'constructor'], value: 'bad' },
+      { op: 'set', path: ['obj', 'prototype'], value: 'bad' },
+      { op: 'remove', path: ['obj', 'constructor'] },
+      { op: 'remove', path: ['obj', 'prototype'] },
+      { op: 'set', path: ['eventLog', 1], value: 'e1' },
+      { op: 'set', path: ['eventLog', '2'], value: 'e2' },
+    ]) as { eventLog: unknown[]; obj: Record<string, unknown> };
+
+    expect(root.eventLog).toEqual(['e0', 'e1', 'e2']);
+    expect(root.eventLog.length).toBe(3);
+    expect(Object.hasOwn(root.eventLog, 'expando')).toBe(false);
+    expect(Object.hasOwn(root.eventLog, '-1')).toBe(false);
+    expect(Object.hasOwn(root.obj, 'constructor')).toBe(false);
+    expect(Object.hasOwn(root.obj, 'prototype')).toBe(false);
+    expect(root.obj.keep).toBe(1);
   });
 
   it('ignores a patch whose last key is __proto__, for set and for remove', () => {
@@ -324,5 +350,28 @@ describe('applyPatches treats the patch path as untrusted', () => {
       { op: 'remove', path: ['entities', 'hero', 'hp'] },
     ]);
     expect(root).toEqual({ entities: { hero: { name: 'Ada' } }, list: ['a', 'b'] });
+  });
+
+  it('ignores non-numeric/negative array remove indices, primitive roots, and uses Object.hasOwn in diffState (F-60f7dc1e)', () => {
+    // Non-numeric / negative / out-of-bounds array remove must not splice index 0 or tail
+    const arrRoot = applyPatches({ items: ['a', 'b', 'c'] }, [
+      { op: 'remove', path: ['items', 'not-a-number'] },
+      { op: 'remove', path: ['items', -1] },
+      { op: 'remove', path: ['items', 99] },
+      { op: 'remove', path: ['items', 1] },
+    ]);
+    expect(arrRoot).toEqual({ items: ['a', 'c'] });
+
+    // Null or primitive root with path.length === 1 must not throw TypeError
+    expect(() => applyPatches(null, [{ op: 'set', path: ['a'], value: 1 }])).not.toThrow();
+    expect(() => applyPatches(42, [{ op: 'set', path: ['a'], value: 1 }])).not.toThrow();
+    expect(() => applyPatches('str', [{ op: 'remove', path: ['a'] }])).not.toThrow();
+
+    // Removing own keys named like Object.prototype properties must emit `remove`, not prototype function `set`
+    const patches = diffState({ toString: 'custom', constructor: 'own', keep: 1 }, { keep: 1 });
+    expect(patches).toEqual([
+      { op: 'remove', path: ['constructor'] },
+      { op: 'remove', path: ['toString'] },
+    ]);
   });
 });

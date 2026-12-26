@@ -79,6 +79,7 @@ describe('instruments gate MECHANICS, not stats', () => {
     expect(getEntityLoadout(engine.world, 'factor')?.equipped.trinket).toBe('guild-seal');
     expect(player.inventory).not.toContain('guild-seal');
 
+    player.zoneId = engine.world.entities['broker-inaya'].zoneId;
     engine.submitAction('consign', { parameters: { itemId: 'bale-of-flax' }, targetIds: ['broker-inaya'] });
 
     expect(getOpenObligations(engine.world)).toHaveLength(1);
@@ -89,6 +90,7 @@ describe('instruments gate MECHANICS, not stats', () => {
     const player = engine.world.entities.factor;
     player.inventory = (player.inventory ?? []).filter((i) => i !== 'guild-seal');
 
+    player.zoneId = engine.world.entities['broker-inaya'].zoneId;
     engine.submitAction('consign', { parameters: { itemId: 'bale-of-flax' }, targetIds: ['broker-inaya'] });
 
     expect(getOpenObligations(engine.world)).toHaveLength(0);

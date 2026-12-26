@@ -7,7 +7,7 @@ sidebar:
 
 # Chapter 44 — Crimson Court (Vampire Horror Demo)
 
-> Part VI — Starter Worlds
+> Part VI — Starter Examples
 
 A walkthrough of the vampire horror starter.
 

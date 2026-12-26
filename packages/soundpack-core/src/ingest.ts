@@ -1,10 +1,14 @@
 // File-source soundpack ingest — hash variants into an AssetStore as kind audio.
+// Node-only: enforces realpath directory containment and per-file size bounds.
 
-import { readFile, access } from 'node:fs/promises';
-import { basename, isAbsolute, join } from 'node:path';
-import { loadFile } from './authoring.js';
+import { readFile, realpath, stat } from 'node:fs/promises';
+import { basename, isAbsolute, relative, resolve, sep } from 'node:path';
+import { loadJson } from './authoring-json.js';
 import type { SoundEntry, SoundPackManifest } from './types.js';
-import { validateManifest, type ManifestError } from './validate.js';
+import { validateManifest, validateVariantFilename, type ManifestError } from './validate.js';
+
+/** Default maximum per-file size (50 MiB) accepted during pack ingestion. */
+export const DEFAULT_MAX_FILE_BYTES = 50 * 1024 * 1024;
 
 /** Minimal store surface {@link ingestFilePack} writes audio blobs into. */
 export type AudioAssetSink = {
@@ -29,6 +33,8 @@ export type IngestFilePackOptions = {
   manifest?: SoundPackManifest;
   /** Run {@link validateManifest}. Default true. */
   validate?: boolean;
+  /** Maximum per-file size in bytes before rejecting. Default 50 MiB. */
+  maxFileBytes?: number;
 };
 
 export type IngestResult = {
@@ -60,21 +66,109 @@ function mimeFromName(filename: string): string {
 }
 
 function cloneManifest(manifest: SoundPackManifest): SoundPackManifest {
+  if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
+    return manifest;
+  }
   const entries = Array.isArray(manifest.entries) ? manifest.entries : [];
   return {
     ...manifest,
     entries: entries.map((e) => {
-      if (!e || typeof e !== 'object') return e;
+      if (!e || typeof e !== 'object' || Array.isArray(e)) return e;
       const entry = {
         ...e,
-        tags: [...(e.tags ?? [])],
-        mood: [...(e.mood ?? [])],
-        variants: [...(e.variants ?? [])],
+        tags: Array.isArray(e.tags) ? [...e.tags] : e.tags,
+        mood: Array.isArray(e.mood) ? [...e.mood] : e.mood,
+        variants: Array.isArray(e.variants) ? [...e.variants] : e.variants,
       };
-      if (e.hashes) entry.hashes = { ...e.hashes };
-      else delete entry.hashes;
+      if (e.hashes && typeof e.hashes === 'object' && !Array.isArray(e.hashes)) {
+        entry.hashes = { ...e.hashes };
+      } else if (e.hashes !== undefined) {
+        entry.hashes = e.hashes;
+      } else {
+        delete entry.hashes;
+      }
       return entry;
     }),
+  };
+}
+
+function isContainedRelative(rel: string): boolean {
+  if (rel.length === 0) return false;
+  if (isAbsolute(rel)) return false;
+  if (rel === '..' || rel.startsWith(`..${sep}`) || rel.startsWith('../') || rel.startsWith('..\\')) {
+    return false;
+  }
+  return true;
+}
+
+type ContainedFileResult =
+  | { ok: true; realFile: string; relativeSource: string; size: number }
+  | { ok: false; message: string };
+
+async function resolveContainedFile(
+  realDir: string,
+  relPath: string,
+  maxBytes: number,
+): Promise<ContainedFileResult> {
+  const nameErr = validateVariantFilename(relPath);
+  if (nameErr !== null) {
+    return { ok: false, message: `unsafe path "${relPath}": ${nameErr}` };
+  }
+  if (isAbsolute(relPath)) {
+    return { ok: false, message: `unsafe path "${relPath}": absolute paths are not permitted` };
+  }
+
+  const candidate = resolve(realDir, relPath);
+  const relCandidate = relative(realDir, candidate);
+  if (!isContainedRelative(relCandidate)) {
+    return { ok: false, message: `path escapes pack directory: ${relPath}` };
+  }
+
+  let realFile: string;
+  try {
+    realFile = await realpath(candidate);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | undefined)?.code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') {
+      return { ok: false, message: `file not found: ${relPath}` };
+    }
+    return {
+      ok: false,
+      message: `could not resolve ${relPath}: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+
+  const relReal = relative(realDir, realFile);
+  if (!isContainedRelative(relReal)) {
+    return { ok: false, message: `symlink or path escapes pack directory: ${relPath}` };
+  }
+
+  let fileStat;
+  try {
+    fileStat = await stat(realFile);
+  } catch (err) {
+    return {
+      ok: false,
+      message: `could not stat ${relPath}: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+
+  if (!fileStat.isFile()) {
+    return { ok: false, message: `not a regular file: ${relPath}` };
+  }
+
+  if (fileStat.size > maxBytes) {
+    return {
+      ok: false,
+      message: `file exceeds maximum size (${fileStat.size} > ${maxBytes} bytes): ${relPath}`,
+    };
+  }
+
+  return {
+    ok: true,
+    realFile,
+    relativeSource: relReal.split(sep).join('/'),
+    size: fileStat.size,
   };
 }
 
@@ -89,22 +183,69 @@ export async function ingestFilePack(
 ): Promise<IngestResult> {
   const errors: IngestError[] = [];
   const warnings: IngestError[] = [];
+  const emptyManifest: SoundPackManifest = {
+    name: '',
+    version: '',
+    description: '',
+    author: '',
+    entries: [],
+  };
+
+  const maxFileBytes =
+    typeof opts?.maxFileBytes === 'number' && Number.isFinite(opts.maxFileBytes) && opts.maxFileBytes > 0
+      ? opts.maxFileBytes
+      : DEFAULT_MAX_FILE_BYTES;
+
+  let realDir: string;
+  try {
+    realDir = await realpath(dir);
+    const dirStat = await stat(realDir);
+    if (!dirStat.isDirectory()) {
+      return {
+        manifest: emptyManifest,
+        ingested: 0,
+        errors: [{ field: 'dir', message: 'pack directory is not a directory' }],
+        warnings,
+      };
+    }
+  } catch (err) {
+    return {
+      manifest: emptyManifest,
+      ingested: 0,
+      errors: [
+        {
+          field: 'dir',
+          message: `could not access pack directory: ${err instanceof Error ? err.message : String(err)}`,
+        },
+      ],
+      warnings,
+    };
+  }
 
   let manifest: SoundPackManifest;
   if (opts?.manifest) {
     manifest = cloneManifest(opts.manifest);
   } else {
+    const manifestChecked = await resolveContainedFile(realDir, 'manifest.json', maxFileBytes);
+    if (!manifestChecked.ok) {
+      return {
+        manifest: emptyManifest,
+        ingested: 0,
+        errors: [{ field: 'manifest', message: `could not read manifest.json: ${manifestChecked.message}` }],
+        warnings,
+      };
+    }
     try {
-      manifest = cloneManifest(await loadFile(join(dir, 'manifest.json'), { validate: false }));
+      const text = await readFile(manifestChecked.realFile, 'utf8');
+      manifest = cloneManifest(loadJson(text, { validate: false }));
     } catch (err) {
       return {
-        manifest: { name: '', version: '', description: '', author: '', entries: [] },
+        manifest: emptyManifest,
         ingested: 0,
         errors: [
           {
             field: 'manifest',
-            message:
-              `could not read ${join(dir, 'manifest.json')}: ${err instanceof Error ? err.message : String(err)}`,
+            message: `could not read manifest.json: ${err instanceof Error ? err.message : String(err)}`,
           },
         ],
         warnings,
@@ -115,12 +256,21 @@ export async function ingestFilePack(
   const validate = opts?.validate !== false;
   if (validate) {
     const schemaErrors: ManifestError[] = validateManifest(manifest);
-    for (const e of schemaErrors) {
-      errors.push({ field: e.field, message: e.message });
-    }
-    if (!manifest || typeof manifest !== 'object' || !Array.isArray(manifest.entries)) {
+    if (schemaErrors.length > 0) {
+      for (const e of schemaErrors) {
+        errors.push({ field: e.field, message: e.message });
+      }
       return { manifest, ingested: 0, errors, warnings };
     }
+  }
+
+  if (!manifest || typeof manifest !== 'object' || !Array.isArray(manifest.entries)) {
+    return {
+      manifest: emptyManifest,
+      ingested: 0,
+      errors: [...errors, { field: 'entries', message: 'entries must be an array' }],
+      warnings,
+    };
   }
 
   let ingested = 0;
@@ -129,7 +279,11 @@ export async function ingestFilePack(
     if (!entry || typeof entry !== 'object') continue;
     if (entry.source !== 'file') continue;
 
-    const hashes: Record<string, string> = { ...(entry.hashes ?? {}) };
+    const existingHashes =
+      entry.hashes && typeof entry.hashes === 'object' && !Array.isArray(entry.hashes)
+        ? entry.hashes
+        : undefined;
+    const hashes = Object.assign(Object.create(null), existingHashes) as Record<string, string>;
     const variants = Array.isArray(entry.variants) ? entry.variants : [];
     if (variants.length === 0) {
       warnings.push({
@@ -148,40 +302,51 @@ export async function ingestFilePack(
         });
         continue;
       }
-      const filePath = isAbsolute(variant) ? variant : join(dir, variant);
-      try {
-        await access(filePath);
-      } catch {
+
+      const checked = await resolveContainedFile(realDir, variant, maxFileBytes);
+      if (!checked.ok) {
         errors.push({
           field: `entries[${i}].variants[${v}]`,
-          message: `file not found: ${filePath}`,
+          message: checked.message,
         });
         continue;
       }
 
       let bytes: Uint8Array;
       try {
-        bytes = new Uint8Array(await readFile(filePath));
+        bytes = new Uint8Array(await readFile(checked.realFile));
       } catch (err) {
         errors.push({
           field: `entries[${i}].variants[${v}]`,
-          message: `could not read ${filePath}: ${err instanceof Error ? err.message : String(err)}`,
+          message: `could not read ${variant}: ${err instanceof Error ? err.message : String(err)}`,
         });
         continue;
       }
 
-      const meta = await store.put(bytes, {
-        kind: 'audio',
-        mimeType: mimeFromName(variant),
-        tags: [
-          `sound:${entry.id}`,
-          `pack:${manifest.name}`,
-          `variant:${basename(variant)}`,
-        ],
-        source: filePath,
-      });
-      hashes[variant] = meta.hash;
-      ingested += 1;
+      try {
+        const meta = await store.put(bytes, {
+          kind: 'audio',
+          mimeType: mimeFromName(variant),
+          tags: [
+            `sound:${entry.id}`,
+            `pack:${manifest.name}`,
+            `variant:${basename(checked.relativeSource)}`,
+          ],
+          source: checked.relativeSource,
+        });
+        Object.defineProperty(hashes, variant, {
+          value: meta.hash,
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+        ingested += 1;
+      } catch (err) {
+        errors.push({
+          field: `entries[${i}].variants[${v}]`,
+          message: `failed to store ${variant}: ${err instanceof Error ? err.message : String(err)}`,
+        });
+      }
     }
 
     entry.hashes = hashes;

@@ -25,8 +25,6 @@ import { scoreAbilityUse } from '@ai-rpg-engine/modules';
 import {
   deductiveStrike,
   composureShield,
-  exposeWeakness,
-  clearHeaded,
   detectiveAbilities as allDetectiveAbilities,
   detectiveStatusDefinitions as detectiveStatusDefs,
 } from './content.js';

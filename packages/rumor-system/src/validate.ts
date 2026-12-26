@@ -1,13 +1,13 @@
 // Validation helpers for rumor system types
 
-import type { Rumor, RumorQuery } from './types.js';
-import { VALID_STATUSES, VALID_MUTATION_TYPES } from './types.js';
+import type { Rumor } from './types.js';
+import { VALID_STATUSES } from './types.js';
 
 export type ValidationError = { field: string; message: string };
 
 export function validateRumor(rumor: unknown): ValidationError[] {
   const errors: ValidationError[] = [];
-  if (!rumor || typeof rumor !== 'object') {
+  if (!rumor || typeof rumor !== 'object' || Array.isArray(rumor)) {
     return [{ field: 'root', message: 'must be an object' }];
   }
   const r = rumor as Record<string, unknown>;
@@ -46,12 +46,16 @@ export function validateRumor(rumor: unknown): ValidationError[] {
   }
   if (!Array.isArray(r.spreadPath)) {
     errors.push({ field: 'spreadPath', message: 'must be an array' });
+  } else if (!r.spreadPath.every((e) => typeof e === 'string')) {
+    errors.push({ field: 'spreadPath', message: 'entries must be strings' });
   }
   if (!Number.isFinite(r.mutationCount) || (r.mutationCount as number) < 0) {
     errors.push({ field: 'mutationCount', message: 'must be a finite non-negative number' });
   }
   if (!Array.isArray(r.factionUptake)) {
     errors.push({ field: 'factionUptake', message: 'must be an array' });
+  } else if (!r.factionUptake.every((e) => typeof e === 'string')) {
+    errors.push({ field: 'factionUptake', message: 'entries must be strings' });
   }
   if (!(VALID_STATUSES as readonly string[]).includes(r.status as string)) {
     errors.push({ field: 'status', message: `must be one of: ${VALID_STATUSES.join(', ')}` });

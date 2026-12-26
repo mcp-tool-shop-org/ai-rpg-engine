@@ -110,4 +110,14 @@ describe('suggestBuild — every starter catalog (F-6c97c2dc)', () => {
     const result = validateBuild(a, catalog, ruleset);
     expect(result.ok, result.errors.join('; ')).toBe(true);
   });
+
+  it('F-7f3ecf4d: clamps negative or non-finite rng.next() values in pickOne instead of crashing', () => {
+    const negRng = { next: () => -0.5 };
+    const b1 = suggestBuild(testCatalog, negRng);
+    expect(validateBuild(b1, testCatalog, testRuleset).ok).toBe(true);
+
+    const nanRng = { next: () => Number.NaN };
+    const b2 = suggestBuild(testCatalog, nanRng);
+    expect(validateBuild(b2, testCatalog, testRuleset).ok).toBe(true);
+  });
 });

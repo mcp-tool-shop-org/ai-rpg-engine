@@ -6,7 +6,7 @@ sidebar:
 ---
 
 
-> Part VI — Starter Worlds
+> Part VI — Starter Examples
 
 A walkthrough of the cyberpunk starter.
 

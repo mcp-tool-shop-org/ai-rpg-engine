@@ -14,7 +14,11 @@
     "advisories": [
       {
         "path": "refs.zone(zone-under-vault).entryGate",
-        "message": "gate condition `has-item` names \"rope\", which matches no item in this pack (item-lantern, item-rope, item-tide-ration). If nothing else grants that id, this gate can never open. Advisory rather than an error because an item may be granted by pack code or another pack."
+        "message": "gate condition `has-item` names \"rope\", which matches no item in this pack (item-lantern, item-rope, item-tide-ration). If nothing else grants that id, this condition can never hold. Advisory rather than an error because an item may be granted by pack code or another pack."
+      },
+      {
+        "path": "refs.zone(zone-surface-yard).exits[0].condition",
+        "message": "exit gate condition `has-item` names \"rope\", which matches no item in this pack (item-lantern, item-rope, item-tide-ration). If nothing else grants that id, this condition can never hold. Advisory rather than an error because an item may be granted by pack code or another pack."
       }
     ],
     "summary": "Content loaded: 3 entities, 3 zones, 1 dialogues, 0 quests, 3 placements, 1 encounterAnchors, 4 hazardDefinitions, 3 items, 2 districts",
@@ -193,18 +197,18 @@
       "intakeClass": "alive-as-rules",
       "movedSimulationIn": [
         "neon-lockbox",
-        "gaslight-detective",
         "black-flag-requiem",
         "ashfall-dead",
         "signal-loss",
         "crimson-court",
-        "salt-road-ledger",
-        "hue-and-cry"
+        "salt-road-ledger"
       ],
       "movedNarrationOnlyIn": [
         "chapel-threshold",
+        "gaslight-detective",
         "dust-devils-bargain",
-        "iron-colosseum"
+        "iron-colosseum",
+        "hue-and-cry"
       ],
       "unmovedIn": [
         "jade-veil"
@@ -307,8 +311,7 @@
       "movedSimulationIn": [
         "black-flag-requiem",
         "crimson-court",
-        "jade-veil",
-        "salt-road-ledger"
+        "jade-veil"
       ],
       "movedNarrationOnlyIn": [],
       "unmovedIn": [
@@ -319,6 +322,7 @@
         "dust-devils-bargain",
         "signal-loss",
         "iron-colosseum",
+        "salt-road-ledger",
         "hue-and-cry"
       ],
       "note": "THE SHARPEST ROW IN THIS TABLE, and a correction to my own first classification: `stability` is genuinely ALIVE — district-core.ts:348 aggregates it into district stability, rumor-propagation.ts:226 gates rumour spread on it, cognition-core.ts:1173 and observer-presentation.ts:395 read it — and it is simultaneously UNAUTHORABLE, because `ZoneDefinition` has no such field. A live rule input no content pack can reach. I filed it as inert on the strength of it sitting next to `authority` in the type; the catalog sweep moved four worlds and refused the claim."

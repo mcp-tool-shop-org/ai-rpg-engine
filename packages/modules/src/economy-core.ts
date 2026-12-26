@@ -104,7 +104,7 @@ const STABILITY_DRIFT_THRESHOLD = 30; // below this, negative drift accelerates
 const STABILITY_DRIFT_BONUS = 0.5; // extra decay rate per stability deficit
 
 /** Genre-specific starting supply profiles */
-const GENRE_SUPPLY_DEFAULTS: Record<string, Partial<Record<SupplyCategory, number>>> = {
+export const GENRE_SUPPLY_DEFAULTS: Record<string, Partial<Record<SupplyCategory, number>>> = {
   fantasy:     { medicine: 40, weapons: 50, food: 55, luxuries: 45, components: 35 },
   cyberpunk:   { components: 60, contraband: 55, medicine: 40, ammunition: 50, fuel: 45 },
   pirate:      { ammunition: 45, food: 35, luxuries: 60, medicine: 30, fuel: 40 },
@@ -171,6 +171,9 @@ const TAG_SUPPLY_MODIFIERS: Record<string, Partial<Record<SupplyCategory, number
 // --- Initialization ---
 
 function clamp(v: number, min = 0, max = 100): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) {
+    return Math.max(min, Math.min(max, BASELINE));
+  }
   return Math.max(min, Math.min(max, v));
 }
 
@@ -219,9 +222,35 @@ export function createDistrictEconomy(
 
 // --- Queries ---
 
+function readSupplyLevel(economy: DistrictEconomy, category: SupplyCategory): number {
+  const raw = economy?.supplies?.[category]?.level;
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  const base = economy?.baseline?.[category];
+  if (typeof base === 'number' && Number.isFinite(base)) return base;
+  return BASELINE;
+}
+
+function readSupplyEntry(economy: DistrictEconomy, category: SupplyCategory): SupplyLevel {
+  const entry = economy?.supplies?.[category];
+  const level = readSupplyLevel(economy, category);
+  if (entry && typeof entry === 'object') {
+    const trend =
+      entry.trend === 'rising' || entry.trend === 'falling' || entry.trend === 'stable'
+        ? entry.trend
+        : 'stable';
+    return {
+      category,
+      level,
+      trend,
+      ...(typeof entry.cause === 'string' && entry.cause.length > 0 ? { cause: entry.cause } : {}),
+    };
+  }
+  return { category, level, trend: 'stable' };
+}
+
 /** Get supply level for a single category */
 export function getSupplyLevel(economy: DistrictEconomy, category: SupplyCategory): number {
-  return economy.supplies[category].level;
+  return readSupplyLevel(economy, category);
 }
 
 /** Find the most scarce supply (lowest level), or undefined if all >= 50 */
@@ -229,8 +258,9 @@ export function getScarcestSupply(economy: DistrictEconomy): SupplyCategory | un
   let lowest: SupplyCategory | undefined;
   let lowestLevel = BASELINE;
   for (const cat of ALL_CATEGORIES) {
-    if (economy.supplies[cat].level < lowestLevel) {
-      lowestLevel = economy.supplies[cat].level;
+    const level = readSupplyLevel(economy, cat);
+    if (level < lowestLevel) {
+      lowestLevel = level;
       lowest = cat;
     }
   }
@@ -242,19 +272,23 @@ export function getMostSurplusSupply(economy: DistrictEconomy): SupplyCategory |
   let highest: SupplyCategory | undefined;
   let highestLevel = BASELINE;
   for (const cat of ALL_CATEGORIES) {
-    if (economy.supplies[cat].level > highestLevel) {
-      highestLevel = economy.supplies[cat].level;
+    const level = readSupplyLevel(economy, cat);
+    if (level > highestLevel) {
+      highestLevel = level;
       highest = cat;
     }
   }
   return highest;
 }
 
-/** Check if black market conditions are met */
+/** Check if black market conditions are met (contraband > 30 or any non-contraband scarcity < 20). */
 export function isBlackMarketCondition(economy: DistrictEconomy): boolean {
-  if (economy.supplies.contraband.level > 30) return true;
+  const contrabandLevel = readSupplyLevel(economy, 'contraband');
+  if (contrabandLevel > 30) return true;
   for (const cat of ALL_CATEGORIES) {
-    if (economy.supplies[cat].level < 20) return true;
+    if (cat === 'contraband') continue;
+    const level = readSupplyLevel(economy, cat);
+    if (level < 20) return true;
   }
   return false;
 }
@@ -297,7 +331,7 @@ export function deriveEconomyDescriptor(economy: DistrictEconomy): EconomyDescri
   const surpluses: EconomyDescriptor['surpluses'] = [];
 
   for (const cat of ALL_CATEGORIES) {
-    const level = economy.supplies[cat].level;
+    const level = readSupplyLevel(economy, cat);
     if (level < 35) {
       scarcities.push({ category: cat, severity: deriveSeverity(level) });
     } else if (level > 70) {
@@ -327,39 +361,63 @@ export function deriveEconomyDescriptor(economy: DistrictEconomy): EconomyDescri
 
 // --- Tick Processing ---
 
-/** Tick a district economy — baseline-seeking decay, stability modulation */
+export type EconomyDynamicsInput = {
+  /** q1e6 structural wear (0..1_000_000) from district-core v2 dynamics. */
+  wearQ?: number;
+  /** Current derived zone/district condition ('intact' | 'strained' | 'occupied' | 'damaged' | 'ruined'). */
+  condition?: string;
+};
+
+/** Tick a district economy — baseline-seeking decay, stability & wear/condition modulation */
 export function tickDistrictEconomy(
   economy: DistrictEconomy,
   commerce: number,
   stability: number,
   currentTick: number,
+  dynamics?: EconomyDynamicsInput,
 ): DistrictEconomy {
+  const safeCommerce = typeof commerce === 'number' && Number.isFinite(commerce) ? commerce : BASELINE;
+  const safeStability = typeof stability === 'number' && Number.isFinite(stability) ? stability : BASELINE;
   const newSupplies = {} as Record<SupplyCategory, SupplyLevel>;
-  const stabilityDeficit = Math.max(0, STABILITY_DRIFT_THRESHOLD - stability);
-  const negDriftBonus = stabilityDeficit * STABILITY_DRIFT_BONUS * 0.1;
+  const stabilityDeficit = Math.max(0, STABILITY_DRIFT_THRESHOLD - safeStability);
+  const wearFraction = dynamics?.wearQ !== undefined && Number.isFinite(dynamics.wearQ)
+    ? Math.max(0, Math.min(1, dynamics.wearQ / 1_000_000))
+    : 0;
+  const conditionDrag =
+    dynamics?.condition === 'ruined' ? 0.65
+      : dynamics?.condition === 'damaged' ? 0.4
+        : dynamics?.condition === 'occupied' ? 0.3
+          : 0;
+  const negDriftBonus = stabilityDeficit * STABILITY_DRIFT_BONUS * 0.1 + wearFraction * 0.4 + conditionDrag;
   // High commerce buffers surplus (slows decay of high supply)
-  const commerceBuffer = (commerce - BASELINE) * 0.02;
+  const commerceBuffer = (safeCommerce - BASELINE) * 0.02;
 
   for (const cat of ALL_CATEGORIES) {
-    const prev = economy.supplies[cat];
+    const rawTarget = economy?.baseline?.[cat];
+    const target = typeof rawTarget === 'number' && Number.isFinite(rawTarget) ? clamp(rawTarget) : BASELINE;
+    const prev = readSupplyEntry(economy, cat);
     let level = prev.level;
     // Seek THIS district's normal when it has one (createDistrictEconomy
     // records the genre+tag profile it seeded), else the universal 50 — which
     // is what every economy built by hand still gets, unchanged.
-    const target = economy.baseline?.[cat] ?? BASELINE;
     const distFromBaseline = level - target;
 
     if (Math.abs(distFromBaseline) > 1) {
       // Baseline-seeking decay
       let decay = DECAY_RATE;
       if (distFromBaseline < 0) {
-        // Below baseline: accelerate recovery by stability, slow by low commerce
-        decay += negDriftBonus;
+        // Below baseline (F-b2db8dbc): low stability, wear, and low commerce slow recovery toward baseline
+        decay = Math.max(0.1, decay - negDriftBonus + commerceBuffer);
       } else {
         // Above baseline: high commerce slows surplus decay
         decay = Math.max(0.2, decay - commerceBuffer);
       }
       level -= Math.sign(distFromBaseline) * Math.min(decay, Math.abs(distFromBaseline));
+    }
+
+    // Pillar 3: damaged/ruined/occupied districts visibly erode essential supplies
+    if (conditionDrag > 0 && cat !== 'contraband' && cat !== 'weapons') {
+      level -= conditionDrag * 2;
     }
 
     level = clamp(level);
@@ -368,7 +426,10 @@ export function tickDistrictEconomy(
   }
 
   // Trade volume tracks commerce
-  const tradeVolume = clamp(commerce * 0.8 + economy.tradeVolume * 0.2);
+  const prevTradeVolume = typeof economy?.tradeVolume === 'number' && Number.isFinite(economy.tradeVolume)
+    ? economy.tradeVolume
+    : BASELINE;
+  const tradeVolume = clamp(safeCommerce * 0.8 + prevTradeVolume * 0.2);
 
   const newEconomy: DistrictEconomy = {
     supplies: newSupplies,
@@ -394,7 +455,13 @@ export function applyEconomyShift(
   economy: DistrictEconomy,
   shift: EconomyShift,
 ): DistrictEconomy {
-  const prev = economy.supplies[shift.category];
+  if (!ALL_CATEGORIES.includes(shift.category)) {
+    return economy;
+  }
+  if (typeof shift.delta !== 'number' || !Number.isFinite(shift.delta)) {
+    return economy;
+  }
+  const prev = readSupplyEntry(economy, shift.category);
   const newLevel = clamp(prev.level + shift.delta);
   const trend = deriveSupplyTrend(newLevel, prev.level);
 
@@ -423,17 +490,21 @@ export function formatEconomyForDirector(
   districtName: string,
   economy: DistrictEconomy,
   descriptor: EconomyDescriptor,
+  opts?: { ascii?: boolean },
 ): string {
-  const divider = '─'.repeat(60);
+  const divider = (opts?.ascii ? '-' : '─').repeat(60);
+  const tradeVol = typeof economy.tradeVolume === 'number' && Number.isFinite(economy.tradeVolume)
+    ? Math.round(economy.tradeVolume)
+    : BASELINE;
   const lines: string[] = [
     divider,
     `  ECONOMY: ${districtName} (${districtId})`,
-    `  Tone: ${descriptor.overallTone} | Trade volume: ${Math.round(economy.tradeVolume)} | Black market: ${economy.blackMarketActive ? 'YES' : 'no'}`,
+    `  Tone: ${descriptor.overallTone} | Trade volume: ${tradeVol} | Black market: ${economy.blackMarketActive ? 'YES' : 'no'}`,
     divider,
   ];
 
   for (const cat of ALL_CATEGORIES) {
-    const s = economy.supplies[cat];
+    const s = readSupplyEntry(economy, cat);
     const bar = renderBar(s.level);
     const trendIcon = s.trend === 'rising' ? '+' : s.trend === 'falling' ? '-' : '=';
     const causeStr = s.cause ? ` (${s.cause})` : '';
@@ -460,8 +531,9 @@ export function formatEconomyForNarrator(descriptor: EconomyDescriptor): string 
 /** Director overview of all district economies */
 export function formatAllDistrictEconomiesForDirector(
   economies: { districtId: string; districtName: string; economy: DistrictEconomy }[],
+  opts?: { ascii?: boolean },
 ): string {
-  const divider = '─'.repeat(60);
+  const divider = (opts?.ascii ? '-' : '─').repeat(60);
   const lines: string[] = [divider, '  MARKET OVERVIEW', divider];
 
   for (const { districtId, districtName, economy } of economies) {
@@ -479,7 +551,7 @@ export function formatAllDistrictEconomiesForDirector(
 
 function renderBar(value: number): string {
   const width = 20;
-  const filled = Math.round((value / 100) * width);
+  const filled = Math.round((clamp(value) / 100) * width);
   return '[' + '#'.repeat(filled) + '.'.repeat(width - filled) + ']';
 }
 

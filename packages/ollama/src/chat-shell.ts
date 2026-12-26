@@ -31,20 +31,20 @@ import {
   generateExperimentPlan, formatExperimentPlan,
   formatExperimentSummary, formatExperimentComparison,
   formatParameterSweepResult, formatRunResults,
-  compareExperiments, isTunableParam, generateSweepValues,
-  runExperiment,
+  compareExperiments, parseAndValidateSweepArgs,
+  runExperiment, runParameterSweep,
   type ExperimentSpec, type ExperimentSummary,
 } from './chat-experiments.js';
-import { createDefaultReplayProducer } from './replay-producer.js';
+import { createDefaultReplayProducer, loadProjectPack } from './replay-producer.js';
 import {
   tryLoadSession, listSessions, formatSessionList, switchSession, exportSession,
   loadSession, saveSession,
 } from './session.js';
 import { importSessionArtifacts } from './session-import.js';
 import { assembleContentPack, defaultPackWritePath, formatEmitPackReport, packJson } from './commands/emit-pack.js';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { withinRoot, resolveUnderRoot } from './apply-preview.js';
+import { withinRootReal, resolveUnderRoot, writeFileNoFollow } from './apply-preview.js';
 import {
   resolveAlias, formatGroupedHelp,
   buildStudioSnapshot, formatStudioDashboard,
@@ -60,6 +60,8 @@ import {
 export type ChatShellOptions = {
   client: OllamaTextClient;
   projectRoot: string;
+  /** Active session model name (for `/models`; falls back to client.model / resolveConfig().model). */
+  configuredModel?: string;
   maxMemory?: number;
   saveTranscripts?: boolean;
   transcriptDir?: string;
@@ -71,17 +73,51 @@ export type ChatShellOptions = {
   input?: NodeJS.ReadableStream;
   /** Output stream override (default process.stdout). Exposed for tests. */
   output?: NodeJS.WritableStream;
+  /** Error stream override (defaults to options.output when custom, else process.stderr). */
+  errorOutput?: NodeJS.WritableStream;
 };
+
+/** Output/error line sink for REPL rendering (F-3708c833). */
+export type ChatShellSink = {
+  log: (line: string) => void;
+  error: (line: string) => void;
+};
+
+const DEFAULT_SINK: ChatShellSink = {
+  log: (line) => console.log(line),
+  error: (line) => console.error(line),
+};
+
+function createSink(
+  output?: NodeJS.WritableStream,
+  errorOutput?: NodeJS.WritableStream,
+): ChatShellSink {
+  const customOut = output !== undefined && output !== process.stdout;
+  const log = customOut
+    ? (line: string) => { output.write(`${line}\n`); }
+    : (line: string) => { console.log(line); };
+  const error = errorOutput
+    ? (line: string) => { errorOutput.write(`${line}\n`); }
+    : customOut
+      ? (line: string) => { output.write(`${line}\n`); }
+      : (line: string) => { console.error(line); };
+  return { log, error };
+}
+
+/** Role-labeled turn prefix shared by non-streamed and streamed turns (F-8819f045, F-01d3898b). */
+export function formatChatTurnLabel(role: ChatMessage['role'], timestamp?: string): string {
+  const label = role === 'user' ? 'You'
+    : role === 'assistant' ? 'Assistant'
+    : 'System';
+  const ts = getDisplayMode() === 'verbose' && timestamp
+    ? ` [${timestamp}]`
+    : '';
+  return `${label}${ts}: `;
+}
 
 /** Role-labeled turn frame so the visual transcript matches JSONL (F-8819f045). */
 export function formatChatTurn(message: ChatMessage): string {
-  const label = message.role === 'user' ? 'You'
-    : message.role === 'assistant' ? 'Assistant'
-    : 'System';
-  const ts = getDisplayMode() === 'verbose' && message.timestamp
-    ? ` [${message.timestamp}]`
-    : '';
-  return `${label}${ts}: ${message.content}`;
+  return `${formatChatTurnLabel(message.role, message.timestamp)}${message.content}`;
 }
 
 /** Pretty-print the in-memory transcript with the same labels as the REPL. */
@@ -156,35 +192,45 @@ export async function persistTranscriptAtExit(
   projectRoot: string,
   saveTranscripts: boolean,
   transcriptPath?: string,
+  sink: ChatShellSink = DEFAULT_SINK,
 ): Promise<string | null> {
   if (!saveTranscripts || transcript.messages.length === 0) return null;
   const path = resolveTranscriptDest(projectRoot, transcript.sessionName, transcriptPath);
   try {
     const saved = await saveTranscript(path, transcript, projectRoot);
     if (!saved.ok) {
-      console.error(`Transcript NOT saved — ${saved.error}`);
+      sink.error(`Transcript NOT saved — ${saved.error}`);
       return null;
     }
-    console.log(`Transcript saved to ${saved.path}`);
+    sink.log(`Transcript saved to ${saved.path}`);
     return saved.path;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    console.error(`Transcript NOT saved — ${msg}`);
+    sink.error(`Transcript NOT saved — ${msg}`);
     return null;
   }
 }
 
 export async function runChatShell(options: ChatShellOptions): Promise<void> {
-  const { client, projectRoot, maxMemory, saveTranscripts = false, loadoutEnabled = false } = options;
+  const {
+    client,
+    projectRoot,
+    configuredModel,
+    maxMemory,
+    saveTranscripts = false,
+    loadoutEnabled = false,
+  } = options;
   const transcriptPath = options.transcriptPath;
   const out = options.output ?? process.stdout;
+  const sink = createSink(options.output, options.errorOutput);
 
   const engine = createChatEngine({ client, projectRoot, maxMemory, loadoutEnabled });
   const existingSession = await tryLoadSession(projectRoot);
   if (existingSession) {
     engine.hydrateInFlight(existingSession);
+    engine.memory.sessionName = existingSession.name;
   }
-  const transcript = createTranscript(null);
+  const transcript = createTranscript(existingSession?.name ?? null);
 
   const rl = createInterface({
     input: options.input ?? process.stdin,
@@ -194,24 +240,24 @@ export async function runChatShell(options: ChatShellOptions): Promise<void> {
 
   // /onboard is the purpose-built first-run walkthrough — name it here, not
   // only inside /help (F-a4c8e217 discoverability polish).
-  console.log('ai-rpg-engine chat — type your question, /help for commands, /onboard for a guided tour, /quit to exit.');
+  sink.log('ai-rpg-engine chat — type your question, /help for commands, /onboard for a guided tour, /quit to exit.');
   if (client.version) {
     try {
       const ping = await client.version();
       if (ping.ok) {
-        console.log(`Ollama ${ping.version} — /models to list installed models.`);
+        sink.log(`Ollama ${ping.version} — /models to list installed models.`);
       } else {
-        console.log(`Ollama health: ${ping.error}`);
+        sink.log(`Ollama health: ${ping.error}`);
       }
     } catch {
       // health ping is best-effort
     }
   }
-  console.log('');
+  sink.log('');
   const resumeBanner = formatResumeInFlightBanner(engine);
   if (resumeBanner) {
-    console.log(resumeBanner);
-    console.log('');
+    sink.log(resumeBanner);
+    sink.log('');
   }
   rl.prompt();
 
@@ -233,7 +279,16 @@ export async function runChatShell(options: ChatShellOptions): Promise<void> {
     // unsaved transcript.
     if (trimmed.startsWith('/')) {
       try {
-        const handled = await handleSlashCommand(trimmed, engine, transcript, projectRoot, saveTranscripts, transcriptPath);
+        const handled = await handleSlashCommand(
+          trimmed,
+          engine,
+          transcript,
+          projectRoot,
+          saveTranscripts,
+          transcriptPath,
+          configuredModel,
+          sink,
+        );
         if (handled === 'quit') {
           // Transcript persistence happens in the 'close' handler — the single
           // exit-save path shared with Ctrl+D / Ctrl+C (F-77c30d19).
@@ -242,7 +297,7 @@ export async function runChatShell(options: ChatShellOptions): Promise<void> {
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        console.error(`Error: ${msg}`);
+        sink.error(`Error: ${msg}`);
       }
       rl.prompt();
       return;
@@ -251,7 +306,7 @@ export async function runChatShell(options: ChatShellOptions): Promise<void> {
     // Process through chat engine
     const userMsg: ChatMessage = { role: 'user', content: trimmed, timestamp: new Date().toISOString() };
     addToTranscript(transcript, userMsg);
-    console.log(formatChatTurn(userMsg));
+    sink.log(formatChatTurn(userMsg));
 
     // Liveness affordance (F-4be7a3c2 / F-8819f045): TTY line overwritten so
     // '(thinking...)' is never a permanent row between You: and Assistant:.
@@ -259,6 +314,7 @@ export async function runChatShell(options: ChatShellOptions): Promise<void> {
     const controller = new AbortController();
     inFlight = controller;
     let streamed = false;
+    let streamTimestamp: string | undefined;
     try {
       const response = await engine.process(trimmed, {
         signal: controller.signal,
@@ -266,7 +322,8 @@ export async function runChatShell(options: ChatShellOptions): Promise<void> {
           if (!streamed) {
             endThinking();
             streamed = true;
-            out.write('Assistant: ');
+            streamTimestamp = new Date().toISOString();
+            out.write(formatChatTurnLabel('assistant', streamTimestamp));
           }
           out.write(token);
         },
@@ -275,22 +332,22 @@ export async function runChatShell(options: ChatShellOptions): Promise<void> {
       const assistantMsg: ChatMessage = {
         role: 'assistant',
         content: response,
-        timestamp: new Date().toISOString(),
+        timestamp: streamTimestamp ?? new Date().toISOString(),
       };
       if (streamed) {
         out.write('\n\n');
       } else {
-        console.log(formatChatTurn(assistantMsg));
-        console.log('');
+        sink.log(formatChatTurn(assistantMsg));
+        sink.log('');
       }
       addToTranscript(transcript, assistantMsg);
     } catch (err) {
       endThinking();
       if (controller.signal.aborted) {
-        console.log('Cancelled.');
+        sink.log('Cancelled.');
       } else {
         const msg = err instanceof Error ? err.message : String(err);
-        console.error(`Error: ${msg}`);
+        sink.error(`Error: ${msg}`);
       }
     } finally {
       inFlight = null;
@@ -318,8 +375,8 @@ export async function runChatShell(options: ChatShellOptions): Promise<void> {
     // serializes in-flight batches into the session file, but a persist
     // refusal / over-budget attach still needs this warning).
     const warning = formatExitStagedWarning(engine);
-    if (warning) console.error(warning);
-    void persistTranscriptAtExit(transcript, projectRoot, saveTranscripts, transcriptPath);
+    if (warning) sink.error(warning);
+    void persistTranscriptAtExit(transcript, projectRoot, saveTranscripts, transcriptPath, sink);
   });
 }
 
@@ -351,6 +408,13 @@ export function formatExitStagedWarning(engine: ChatEngine): string | null {
     sections.push(
       `Tuning "${engine.activeTuning!.plan.goal}" — ${tuningEntries.length} staged file(s) not yet written:\n`
       + tuningEntries.map((e) => `  - ${e.suggestedPath}`).join('\n'),
+    );
+  }
+
+  if (engine.pendingWrite) {
+    sections.push(
+      `Pending write (${engine.pendingWrite.label}) — 1 staged file not yet written:\n`
+      + `  - ${engine.pendingWrite.suggestedPath}`,
     );
   }
 
@@ -398,6 +462,112 @@ export function formatResumeInFlightBanner(engine: ChatEngine): string | null {
   ].join('\n');
 }
 
+type SimFlagParseResult =
+  | {
+    ok: true;
+    positionals: string[];
+    contentPath?: string;
+    ticks?: number;
+    seed?: number;
+    runs?: number;
+    allowSynthetic: boolean;
+    dryRun: boolean;
+    trailingJson?: string;
+  }
+  | { ok: false; error: string };
+
+function parseStrictPositiveInt(raw: string | undefined): number | null {
+  if (!raw || !/^\d+$/.test(raw)) return null;
+  const parsed = parseInt(raw, 10);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) return null;
+  return parsed;
+}
+
+function parseStrictNonNegativeInt(raw: string | undefined): number | null {
+  if (!raw || !/^\d+$/.test(raw)) return null;
+  const parsed = parseInt(raw, 10);
+  if (!Number.isSafeInteger(parsed) || parsed < 0) return null;
+  return parsed;
+}
+
+function parseSimFlags(
+  tokens: string[],
+  opts: { allowRuns?: boolean; allowDryRun?: boolean; allowJsonTail?: boolean } = {},
+): SimFlagParseResult {
+  const positionals: string[] = [];
+  let contentPath: string | undefined;
+  let ticks: number | undefined;
+  let seed: number | undefined;
+  let runs: number | undefined;
+  let allowSynthetic = false;
+  let dryRun = false;
+
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    if (opts.allowJsonTail && (tok.startsWith('{') || tok.startsWith('['))) {
+      return {
+        ok: true,
+        positionals,
+        contentPath,
+        ticks,
+        seed,
+        runs,
+        allowSynthetic,
+        dryRun,
+        trailingJson: tokens.slice(i).join(' '),
+      };
+    }
+    if (tok === '--content') {
+      const val = tokens[i + 1];
+      if (!val || val.startsWith('--')) {
+        return { ok: false, error: '--content requires a file path.' };
+      }
+      contentPath = val;
+      i++;
+    } else if (tok === '--ticks') {
+      const val = parseStrictPositiveInt(tokens[i + 1]);
+      if (val === null || val > 1000) {
+        return { ok: false, error: '--ticks requires a positive integer between 1 and 1000.' };
+      }
+      ticks = val;
+      i++;
+    } else if (tok === '--seed') {
+      const val = parseStrictNonNegativeInt(tokens[i + 1]);
+      if (val === null) {
+        return { ok: false, error: '--seed requires a non-negative integer.' };
+      }
+      seed = val;
+      i++;
+    } else if (tok === '--allow-synthetic') {
+      allowSynthetic = true;
+    } else if (opts.allowRuns && tok === '--runs') {
+      const val = parseStrictPositiveInt(tokens[i + 1]);
+      if (val === null || val > 1000) {
+        return { ok: false, error: '--runs requires a positive integer between 1 and 1000.' };
+      }
+      runs = val;
+      i++;
+    } else if (opts.allowDryRun && tok === '--dry-run') {
+      dryRun = true;
+    } else if (tok.startsWith('--')) {
+      return { ok: false, error: `Unknown flag: ${tok}` };
+    } else {
+      positionals.push(tok);
+    }
+  }
+
+  return {
+    ok: true,
+    positionals,
+    contentPath,
+    ticks,
+    seed,
+    runs,
+    allowSynthetic,
+    dryRun,
+  };
+}
+
 /** Exported for tests (v2.6 audit F-ed21662f). */
 export async function handleSlashCommand(
   input: string,
@@ -406,6 +576,8 @@ export async function handleSlashCommand(
   projectRoot: string,
   saveTranscripts: boolean,
   transcriptPath?: string,
+  configuredModel?: string,
+  sink: ChatShellSink = DEFAULT_SINK,
 ): Promise<'quit' | 'handled'> {
   const parts = input.slice(1).split(/\s+/);
   const cmd = resolveAlias(parts[0].toLowerCase());
@@ -418,26 +590,26 @@ export async function handleSlashCommand(
 
     case 'help':
     case 'h':
-      console.log('');
-      console.log(formatGroupedHelp(parts[1]));
-      console.log('');
+      sink.log('');
+      sink.log(formatGroupedHelp(parts[1]));
+      sink.log('');
       return 'handled';
 
     case 'transcript': {
       if (transcript.messages.length === 0) {
-        console.log('Nothing in the transcript yet.');
+        sink.log('Nothing in the transcript yet.');
         return 'handled';
       }
-      console.log('');
-      console.log(formatHeading('Transcript'));
-      console.log(formatTranscriptPretty(transcript));
-      console.log('');
+      sink.log('');
+      sink.log(formatHeading('Transcript'));
+      sink.log(formatTranscriptPretty(transcript));
+      sink.log('');
       return 'handled';
     }
 
     case 'save': {
       if (transcript.messages.length === 0) {
-        console.log('Nothing to save yet.');
+        sink.log('Nothing to save yet.');
         return 'handled';
       }
       const path = resolveTranscriptDest(projectRoot, transcript.sessionName, transcriptPath);
@@ -447,46 +619,49 @@ export async function handleSlashCommand(
       // slash-command try/catch (F-2ef8b590).
       const saved = await saveTranscript(path, transcript, projectRoot);
       if (!saved.ok) {
-        console.log(`Transcript NOT saved — ${saved.error}`);
+        sink.log(`Transcript NOT saved — ${saved.error}`);
       } else {
-        console.log(`Transcript saved to ${saved.path}`);
+        sink.log(`Transcript saved to ${saved.path}`);
       }
       return 'handled';
     }
 
     case 'memory': {
       const mem = engine.memory;
-      console.log(`Messages: ${mem.messages.length} / ${mem.maxMessages}`);
-      if (mem.sessionName) console.log(`Session: ${mem.sessionName}`);
+      sink.log(`Messages: ${mem.messages.length} / ${mem.maxMessages}`);
+      if (mem.sessionName) sink.log(`Session: ${mem.sessionName}`);
       return 'handled';
     }
 
     case 'clear':
       engine.memory.messages.length = 0;
       engine.pendingWrite = null;
-      console.log('Memory cleared.');
+      sink.log('Memory cleared.');
       return 'handled';
 
     case 'pending':
       if (engine.pendingWrite) {
-        console.log(`Pending write: ${engine.pendingWrite.suggestedPath}`);
-        console.log(`Label: ${engine.pendingWrite.label}`);
-        console.log(`Content length: ${engine.pendingWrite.content.length} chars`);
+        sink.log(`Pending write: ${engine.pendingWrite.suggestedPath}`);
+        sink.log(`Label: ${engine.pendingWrite.label}`);
+        sink.log(`Content length: ${engine.pendingWrite.content.length} chars`);
       } else {
-        console.log('No pending write.');
+        sink.log('No pending write.');
       }
       return 'handled';
 
     case 'undo': {
       const response = await engine.undoLastWrite();
-      console.log(response);
+      sink.log(response);
       return 'handled';
     }
 
     case 'models': {
-      const { resolveConfig } = await import('./config.js');
-      const configuredModel = resolveConfig().model;
       const chatClient = engine.client;
+      let activeModel = configuredModel ?? chatClient.model;
+      if (!activeModel) {
+        const { resolveConfig } = await import('./config.js');
+        activeModel = resolveConfig().model;
+      }
       const [models, version] = await Promise.all([
         chatClient.listModels
           ? chatClient.listModels()
@@ -495,10 +670,11 @@ export async function handleSlashCommand(
           ? chatClient.version()
           : Promise.resolve({ ok: false as const, error: 'version is not available on this client' }),
       ]);
-      console.log(formatModelsReport({
-        configuredModel,
+      sink.log(formatModelsReport({
+        configuredModel: activeModel,
         models: models.ok ? models.models : undefined,
         version: version.ok ? version.version : undefined,
+        versionError: !version.ok && models.ok ? version.error : undefined,
         error: models.ok ? undefined : models.error,
       }));
       return 'handled';
@@ -506,72 +682,72 @@ export async function handleSlashCommand(
 
     case 'context':
       if (engine.lastContextSnapshot) {
-        console.log(formatContextSnapshot(engine.lastContextSnapshot));
+        sink.log(formatContextSnapshot(engine.lastContextSnapshot));
       } else {
-        console.log('No context snapshot yet. Send a message first.');
+        sink.log('No context snapshot yet. Send a message first.');
       }
       return 'handled';
 
     case 'sources':
       if (engine.lastContextSnapshot) {
-        console.log(formatSources(engine.lastContextSnapshot));
+        sink.log(formatSources(engine.lastContextSnapshot));
       } else {
-        console.log('No context snapshot yet. Send a message first.');
+        sink.log('No context snapshot yet. Send a message first.');
       }
       return 'handled';
 
     case 'loadout':
       if (engine.lastLoadoutPlan) {
-        console.log(formatLoadoutRoute(engine.lastLoadoutPlan));
+        sink.log(formatLoadoutRoute(engine.lastLoadoutPlan));
       } else {
-        console.log('No loadout plan yet. Send a message first (loadout must be enabled).');
+        sink.log('No loadout plan yet. Send a message first (loadout must be enabled).');
       }
       return 'handled';
 
     case 'loadout-history':
       if (engine.loadoutHistory.length > 0) {
-        console.log(formatLoadoutHistory(engine.loadoutHistory));
+        sink.log(formatLoadoutHistory(engine.loadoutHistory));
       } else {
-        console.log('No loadout history yet. Send a message first (loadout must be enabled).');
+        sink.log('No loadout history yet. Send a message first (loadout must be enabled).');
       }
       return 'handled';
 
     case 'build': {
       const goal = parts.slice(1).join(' ').trim();
       if (!goal) {
-        console.log('Usage: /build <goal>');
-        console.log('Example: /build rumor-driven market district');
+        sink.log('Usage: /build <goal>');
+        sink.log('Example: /build rumor-driven market district');
         return 'handled';
       }
       const session = await tryLoadSession(projectRoot);
       const plan = generateBuildPlan(goal, session);
       engine.activeBuild = createBuildState(plan);
       await engine.persistInFlight();
-      console.log('');
-      console.log(formatBuildPlan(plan));
-      console.log('');
+      sink.log('');
+      sink.log(formatBuildPlan(plan));
+      sink.log('');
       return 'handled';
     }
 
     case 'preview':
       if (engine.activeBuild) {
-        console.log('');
-        console.log(formatBuildPreview(engine.activeBuild.plan));
-        console.log('');
+        sink.log('');
+        sink.log(formatBuildPreview(engine.activeBuild.plan));
+        sink.log('');
       } else {
-        console.log('No active build. Use /build <goal> to create one.');
+        sink.log('No active build. Use /build <goal> to create one.');
       }
       return 'handled';
 
     case 'step': {
       if (!engine.activeBuild) {
-        console.log('No active build. Use /build <goal> to create one.');
+        sink.log('No active build. Use /build <goal> to create one.');
         return 'handled';
       }
-      console.log('Executing next step...');
+      sink.log('Executing next step...');
       const result = await engine.executeBuildStep();
-      console.log('');
-      console.log(result);
+      sink.log('');
+      sink.log(result);
       // F-591fae03: staged writes now accumulate in activeBuild.stagedWrites
       // and surface as one combined batch consent (engine.pendingWriteBatch)
       // — either at the flush gate right before emit-pack, or once the build
@@ -581,91 +757,154 @@ export async function handleSlashCommand(
       // The legacy single-file nudge stays for the plain (non-guided) chat
       // scaffold flow, which still uses the singular pendingWrite slot.
       if (engine.pendingWrite && !engine.pendingWriteBatch) {
-        console.log(`Content staged for ${engine.pendingWrite.suggestedPath} — say "yes" to review and write it, or "no" to discard.`);
+        sink.log(`Content staged for ${engine.pendingWrite.suggestedPath} — say "yes" to review and write it, or "no" to discard.`);
       }
-      console.log('');
+      sink.log('');
       return 'handled';
     }
 
     case 'execute': {
       if (!engine.activeBuild) {
-        console.log('No active build. Use /build <goal> to create one.');
+        sink.log('No active build. Use /build <goal> to create one.');
         return 'handled';
       }
-      console.log('Executing all remaining steps...');
+      sink.log('Executing all remaining steps...');
       // Per-step liveness (v2.6 Stage C F-4be7a3c2): each step is a full model
       // generation; without the callback an N-step batch is N generations of
       // stdout silence. Same [n/N] shape macros.ts uses in the CLI.
       const result = await engine.executeAllBuildSteps((p) => {
-        console.log(`[${p.index}/${p.total}] ${p.result.split('\n')[0]}`);
+        sink.log(`[${p.index}/${p.total}] ${p.result.split('\n')[0]}`);
       });
-      console.log('');
-      console.log(result);
+      sink.log('');
+      sink.log(result);
       // F-591fae03: see /step's identical note above — the batch consent
       // text (if any) is already part of `result`.
       if (engine.pendingWrite && !engine.pendingWriteBatch) {
-        console.log('');
-        console.log(`Content staged for ${engine.pendingWrite.suggestedPath} — say "yes" to review and write it, or "no" to discard.`);
+        sink.log('');
+        sink.log(`Content staged for ${engine.pendingWrite.suggestedPath} — say "yes" to review and write it, or "no" to discard.`);
       }
-      console.log('');
+      sink.log('');
       return 'handled';
     }
 
     case 'status':
       if (engine.activeBuild) {
-        console.log('');
-        console.log(formatBuildStatus(engine.activeBuild));
-        console.log('');
+        sink.log('');
+        sink.log(formatBuildStatus(engine.activeBuild));
+        sink.log('');
       } else {
-        console.log('No active build.');
+        sink.log('No active build.');
       }
       return 'handled';
 
     case 'diagnostics': {
       if (!engine.activeBuild) {
-        console.log('No active build to diagnose.');
+        sink.log('No active build to diagnose.');
         return 'handled';
       }
       const session = await tryLoadSession(projectRoot);
       const diag = buildDiagnostics(engine.activeBuild, session);
-      console.log('');
-      console.log(formatBuildDiagnostics(diag));
-      console.log('');
+      sink.log('');
+      sink.log(formatBuildDiagnostics(diag));
+      sink.log('');
       return 'handled';
     }
 
     case 'analyze-balance': {
-      const replay = parts.slice(1).join(' ').trim();
-      if (!replay) {
-        console.log('Usage: /analyze-balance <replay-json>');
-        return 'handled';
+      const rawArgs = input.slice(1 + parts[0].length).trim();
+      let replay: string | undefined;
+      let contentPath: string | undefined;
+      let ticks: number | undefined;
+      let seed: number | undefined;
+      let allowSynthetic = false;
+
+      if (rawArgs.startsWith('{') || rawArgs.startsWith('[')) {
+        replay = rawArgs;
+      } else if (rawArgs.length > 0) {
+        const parsedFlags = parseSimFlags(parts.slice(1), { allowJsonTail: true });
+        if (!parsedFlags.ok) {
+          sink.log(`Usage: /analyze-balance <replay-json> | [--content <path>] [--ticks <n>] [--seed <n>] [--allow-synthetic]`);
+          sink.log(parsedFlags.error);
+          return 'handled';
+        }
+        contentPath = parsedFlags.contentPath;
+        ticks = parsedFlags.ticks;
+        seed = parsedFlags.seed;
+        allowSynthetic = parsedFlags.allowSynthetic;
+        if (parsedFlags.trailingJson) {
+          replay = parsedFlags.trailingJson;
+        } else if (parsedFlags.positionals.length > 0) {
+          replay = parsedFlags.positionals.join(' ');
+        }
       }
+
+      if (!replay) {
+        let hasPack = false;
+        if (contentPath) {
+          try {
+            hasPack = loadProjectPack(projectRoot, contentPath) !== null;
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            sink.log(`Balance simulation failed: ${msg}`);
+            return 'handled';
+          }
+        } else {
+          try {
+            hasPack = loadProjectPack(projectRoot) !== null;
+          } catch {
+            hasPack = false;
+          }
+        }
+        if (!hasPack && !allowSynthetic) {
+          sink.log('Usage: /analyze-balance <replay-json>');
+          sink.log('   or: /analyze-balance [--content <path>] [--ticks <n>] [--seed <n>] [--allow-synthetic]');
+          sink.log('No replay JSON provided and no ContentPack found in project.');
+          return 'handled';
+        }
+        try {
+          const producer = (contentPath !== undefined || allowSynthetic)
+            ? createDefaultReplayProducer({
+              projectRoot,
+              ...(contentPath ? { contentPath } : {}),
+              ...(allowSynthetic ? { allowSyntheticFallback: true } : {}),
+            })
+            : (engine.replayProducer ?? createDefaultReplayProducer({ projectRoot }));
+          replay = producer(seed ?? 1, undefined, ticks);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          sink.log(`Balance simulation failed: ${msg}`);
+          return 'handled';
+        }
+      }
+
       const session = await tryLoadSession(projectRoot);
       const analysis = analyzeBalance(replay, session);
-      console.log('');
-      console.log(formatBalanceAnalysis(analysis));
-      console.log('');
+      // F-f0574910: persist analysis on engine so /tune-*, /findings, and /studio see it.
+      engine.lastAnalysis = analysis;
+      sink.log('');
+      sink.log(formatBalanceAnalysis(analysis));
+      sink.log('');
       return 'handled';
     }
 
     case 'compare-intent': {
       const args = parts.slice(1).join(' ').trim();
       if (!args) {
-        console.log('Usage: /compare-intent <intent-yaml> | <replay-json>');
-        console.log('Separate intent and replay with " | "');
+        sink.log('Usage: /compare-intent <intent-yaml> | <replay-json>');
+        sink.log('Separate intent and replay with " | "');
         return 'handled';
       }
       const [intentPart, replayPart] = args.split('|').map(s => s.trim());
       if (!intentPart || !replayPart) {
-        console.log('Provide both intent and replay separated by " | ".');
+        sink.log('Provide both intent and replay separated by " | ".');
         return 'handled';
       }
       const intent = parseDesignIntent(intentPart);
       const session = await tryLoadSession(projectRoot);
       const comparison = compareIntent(intent, replayPart, session);
-      console.log('');
-      console.log(formatIntentComparison(comparison));
-      console.log('');
+      sink.log('');
+      sink.log(formatIntentComparison(comparison));
+      sink.log('');
       return 'handled';
     }
 
@@ -682,17 +921,17 @@ export async function handleSlashCommand(
       // legitimately empty (but validly specified) window. Reject NaN
       // explicitly so malformed input gets the same usage message.
       if (Number.isNaN(startTick) || Number.isNaN(endTick) || endTick <= startTick) {
-        console.log('Usage: /analyze-window <startTick> <endTick> <replay-json>');
+        sink.log('Usage: /analyze-window <startTick> <endTick> <replay-json>');
         return 'handled';
       }
       if (!replay) {
-        console.log('Provide replay JSON data after the tick range.');
+        sink.log('Provide replay JSON data after the tick range.');
         return 'handled';
       }
       const analysis = analyzeWindow(replay, startTick, endTick);
-      console.log('');
-      console.log(formatWindowAnalysis(analysis));
-      console.log('');
+      sink.log('');
+      sink.log(formatWindowAnalysis(analysis));
+      sink.log('');
       return 'handled';
     }
 
@@ -700,19 +939,26 @@ export async function handleSlashCommand(
       // Use last balance analysis if available
       const argsText = parts.slice(1).join(' ').trim();
       if (!argsText) {
-        console.log('Usage: /suggest-fixes <findings-json>');
-        console.log('Pass the findings from /analyze-balance.');
+        if (engine.lastAnalysis) {
+          const fixes = suggestFixes(engine.lastAnalysis.findings);
+          sink.log('');
+          sink.log(formatSuggestedFixes(fixes));
+          sink.log('');
+          return 'handled';
+        }
+        sink.log('Usage: /suggest-fixes <findings-json>');
+        sink.log('Pass the findings from /analyze-balance.');
         return 'handled';
       }
       try {
         const parsed = JSON.parse(argsText);
         const findings = parsed.findings ?? parsed;
         const fixes = suggestFixes(findings);
-        console.log('');
-        console.log(formatSuggestedFixes(fixes));
-        console.log('');
+        sink.log('');
+        sink.log(formatSuggestedFixes(fixes));
+        sink.log('');
       } catch {
-        console.log('Could not parse findings JSON.');
+        sink.log('Could not parse findings JSON.');
       }
       return 'handled';
     }
@@ -720,26 +966,26 @@ export async function handleSlashCommand(
     case 'compare-scenarios': {
       const args = parts.slice(1).join(' ').trim();
       if (!args) {
-        console.log('Usage: /compare-scenarios <before-json> | <after-json>');
+        sink.log('Usage: /compare-scenarios <before-json> | <after-json>');
         return 'handled';
       }
       const [beforePart, afterPart] = args.split('|').map(s => s.trim());
       if (!beforePart || !afterPart) {
-        console.log('Provide before and after replay JSON separated by " | ".');
+        sink.log('Provide before and after replay JSON separated by " | ".');
         return 'handled';
       }
       const comparison = compareScenarios(beforePart, afterPart);
-      console.log('');
-      console.log(formatScenarioComparison(comparison));
-      console.log('');
+      sink.log('');
+      sink.log(formatScenarioComparison(comparison));
+      sink.log('');
       return 'handled';
     }
 
     case 'tune': {
       const goal = parts.slice(1).join(' ').trim();
       if (!goal) {
-        console.log('Usage: /tune <goal>');
-        console.log('Example: /tune increase paranoia');
+        sink.log('Usage: /tune <goal>');
+        sink.log('Example: /tune increase paranoia');
         return 'handled';
       }
       const session = await tryLoadSession(projectRoot);
@@ -749,9 +995,9 @@ export async function handleSlashCommand(
         : generateTuningPlan(goal, session);
       engine.activeTuning = createTuningState(plan);
       await engine.persistInFlight();
-      console.log('');
-      console.log(formatTuningPlan(plan));
-      console.log('');
+      sink.log('');
+      sink.log(formatTuningPlan(plan));
+      sink.log('');
       return 'handled';
     }
 
@@ -765,31 +1011,31 @@ export async function handleSlashCommand(
           fixes,
           await tryLoadSession(projectRoot),
         );
-        console.log('');
-        console.log(formatPatchPreview(preview));
-        console.log('');
+        sink.log('');
+        sink.log(formatPatchPreview(preview));
+        sink.log('');
       } else if (engine.activeTuning) {
-        console.log('');
-        console.log(formatTuningPlan(engine.activeTuning.plan));
-        console.log('');
+        sink.log('');
+        sink.log(formatTuningPlan(engine.activeTuning.plan));
+        sink.log('');
       } else {
-        console.log('No active tuning plan. Use /tune <goal> to create one.');
+        sink.log('No active tuning plan. Use /tune <goal> to create one.');
       }
       return 'handled';
 
     case 'tune-apply': {
       if (!engine.activeTuning) {
-        console.log('No active tuning plan. Use /tune <goal> to create one.');
+        sink.log('No active tuning plan. Use /tune <goal> to create one.');
         return 'handled';
       }
       if (!engine.lastAnalysis) {
-        console.log('No analysis available. Run /analyze-balance first.');
+        sink.log('No analysis available. Run /analyze-balance first.');
         return 'handled';
       }
       const fixes = suggestFixes(engine.lastAnalysis.findings);
       const bundles = bundleFindings(engine.lastAnalysis.findings, fixes);
       if (bundles.length === 0) {
-        console.log('No fix bundles available to apply.');
+        sink.log('No fix bundles available to apply.');
         return 'handled';
       }
       // Apply the first unapplied bundle
@@ -800,30 +1046,30 @@ export async function handleSlashCommand(
         suggestedPath: `tuning-${bundle.code}.yaml`,
         label: bundle.name,
       };
-      console.log('');
-      console.log(`Patch bundle: ${bundle.name}`);
-      console.log(yaml);
-      console.log('');
-      console.log('Say "yes" to apply, or "no" to cancel.');
+      sink.log('');
+      sink.log(`Patch bundle: ${bundle.name}`);
+      sink.log(yaml);
+      sink.log('');
+      sink.log('Say "yes" to apply, or "no" to cancel.');
       return 'handled';
     }
 
     case 'tune-bundles': {
       if (!engine.lastAnalysis) {
-        console.log('No analysis available. Run /analyze-balance first.');
+        sink.log('No analysis available. Run /analyze-balance first.');
         return 'handled';
       }
       const fixes = suggestFixes(engine.lastAnalysis.findings);
       const bundles = bundleFindings(engine.lastAnalysis.findings, fixes);
-      console.log('');
-      console.log(formatTuningBundles(bundles));
-      console.log('');
+      sink.log('');
+      sink.log(formatTuningBundles(bundles));
+      sink.log('');
       return 'handled';
     }
 
     case 'tune-impact': {
       if (!engine.lastAnalysis) {
-        console.log('No analysis available. Run /analyze-balance first.');
+        sink.log('No analysis available. Run /analyze-balance first.');
         return 'handled';
       }
       const fixes = suggestFixes(engine.lastAnalysis.findings);
@@ -831,22 +1077,22 @@ export async function handleSlashCommand(
       const allPatches = bundles.flatMap(b => b.patches);
       const allFixCodes = bundles.flatMap(b => b.fixCodes);
       const impact = predictImpact(allPatches, allFixCodes);
-      console.log('');
-      console.log('Predicted Replay Impact:');
-      console.log(formatReplayImpact(impact));
-      console.log('');
+      sink.log('');
+      sink.log('Predicted Replay Impact:');
+      sink.log(formatReplayImpact(impact));
+      sink.log('');
       return 'handled';
     }
 
     case 'tune-step': {
       if (!engine.activeTuning) {
-        console.log('No active tuning plan. Use /tune <goal> to create one.');
+        sink.log('No active tuning plan. Use /tune <goal> to create one.');
         return 'handled';
       }
-      console.log('Executing next tuning step...');
+      sink.log('Executing next tuning step...');
       const result = await engine.executeTuningStep();
-      console.log('');
-      console.log(result);
+      sink.log('');
+      sink.log(result);
       // F-591fae03 tuning parity: staged writes accumulate in
       // activeTuning.stagedWrites; tuning has no emit-pack-equivalent tail
       // to gate on, so the batch consent only surfaces once the plan
@@ -857,147 +1103,200 @@ export async function handleSlashCommand(
       // reinvented here, since there is no longer a per-step pendingWrite to
       // read one from.
       if (engine.pendingWrite && !engine.pendingWriteBatch) {
-        console.log(`Content staged for ${engine.pendingWrite.suggestedPath} — say "yes" to review and write it, or "no" to discard.`);
+        sink.log(`Content staged for ${engine.pendingWrite.suggestedPath} — say "yes" to review and write it, or "no" to discard.`);
       }
-      console.log('');
+      sink.log('');
       return 'handled';
     }
 
     case 'tune-execute': {
       if (!engine.activeTuning) {
-        console.log('No active tuning plan. Use /tune <goal> to create one.');
+        sink.log('No active tuning plan. Use /tune <goal> to create one.');
         return 'handled';
       }
-      console.log('Executing all remaining tuning steps...');
+      sink.log('Executing all remaining tuning steps...');
       // Per-step liveness — same contract as /execute (F-4be7a3c2).
       const result = await engine.executeAllTuningSteps((p) => {
-        console.log(`[${p.index}/${p.total}] ${p.result.split('\n')[0]}`);
+        sink.log(`[${p.index}/${p.total}] ${p.result.split('\n')[0]}`);
       });
-      console.log('');
-      console.log(result);
+      sink.log('');
+      sink.log(result);
       // F-591fae03: see /tune-step's identical note above — the batch
       // consent text (if any) is already part of `result`.
       if (engine.pendingWrite && !engine.pendingWriteBatch) {
-        console.log('');
-        console.log(`Content staged for ${engine.pendingWrite.suggestedPath} — say "yes" to review and write it, or "no" to discard.`);
+        sink.log('');
+        sink.log(`Content staged for ${engine.pendingWrite.suggestedPath} — say "yes" to review and write it, or "no" to discard.`);
       }
-      console.log('');
+      sink.log('');
       return 'handled';
     }
 
     case 'tune-status':
       if (engine.activeTuning) {
-        console.log('');
-        console.log(formatTuningStatus(engine.activeTuning));
-        console.log('');
+        sink.log('');
+        sink.log(formatTuningStatus(engine.activeTuning));
+        sink.log('');
       } else {
-        console.log('No active tuning plan.');
+        sink.log('No active tuning plan.');
       }
       return 'handled';
 
     case 'experiment-plan': {
       const goal = parts.slice(1).join(' ').trim();
       if (!goal) {
-        console.log('Usage: /experiment-plan <goal>');
-        console.log('Example: /experiment-plan compare baseline vs tuned');
+        sink.log('Usage: /experiment-plan <goal>');
+        sink.log('Example: /experiment-plan compare baseline vs tuned');
         return 'handled';
       }
       const session = await tryLoadSession(projectRoot);
       const plan = generateExperimentPlan(goal, session);
-      console.log('');
-      console.log(formatExperimentPlan(plan));
-      console.log('');
+      sink.log('');
+      sink.log(formatExperimentPlan(plan));
+      sink.log('');
       return 'handled';
     }
 
     case 'experiment-run': {
-      const runs = parseInt(parts[1] ?? '20', 10);
+      const parsedFlags = parseSimFlags(parts.slice(1));
+      if (!parsedFlags.ok) {
+        sink.log('Usage: /experiment-run <runs> [label] [--content <path>] [--ticks <n>] [--seed <n>] [--allow-synthetic]');
+        sink.log(parsedFlags.error);
+        return 'handled';
+      }
+      const rawRuns = parsedFlags.positionals[0] ?? '20';
+      const runs = /^\d+$/.test(rawRuns) ? parseInt(rawRuns, 10) : Number.NaN;
       // v2.6 Stage C F-3f6b0d95 — same NaN family as /analyze-window
       // (F-ed21662f): NaN passes a range guard because every comparison
       // against NaN is false, so '/experiment-run abc' printed
       // 'Experiment plan: NaN runs'. Reject explicitly with the usage line.
       if (Number.isNaN(runs)) {
-        console.log('Usage: /experiment-run <runs> [label]');
-        console.log('Run count must be a number between 1 and 1000.');
+        sink.log('Usage: /experiment-run <runs> [label] [--content <path>] [--ticks <n>] [--seed <n>] [--allow-synthetic]');
+        sink.log('Run count must be a number between 1 and 1000.');
         return 'handled';
       }
       if (runs < 1 || runs > 1000) {
-        console.log('Run count must be between 1 and 1000.');
+        sink.log('Run count must be between 1 and 1000.');
         return 'handled';
       }
-      const label = parts[2] ?? 'experiment';
-      console.log(`Experiment plan: ${runs} runs as "${label}"`);
-      const producer = engine.replayProducer ?? createDefaultReplayProducer({ projectRoot });
-      const spec: ExperimentSpec = { id: label, label, runs, seedStart: 1 };
+      const label = parsedFlags.positionals[1] ?? 'experiment';
+      sink.log(`Experiment plan: ${runs} runs as "${label}"`);
+      const producer = (parsedFlags.contentPath !== undefined || parsedFlags.allowSynthetic)
+        ? createDefaultReplayProducer({
+          projectRoot,
+          ...(parsedFlags.contentPath ? { contentPath: parsedFlags.contentPath } : {}),
+          ...(parsedFlags.allowSynthetic ? { allowSyntheticFallback: true } : {}),
+        })
+        : (engine.replayProducer ?? createDefaultReplayProducer({ projectRoot }));
+      const spec: ExperimentSpec = {
+        id: label,
+        label,
+        runs,
+        seedStart: parsedFlags.seed ?? 1,
+        ...(parsedFlags.ticks !== undefined ? { tickLimit: parsedFlags.ticks } : {}),
+      };
       if (engine.lastExperiment) {
         engine.baselineExperiment = engine.lastExperiment;
       }
       const summary = runExperiment(spec, producer);
       engine.lastExperiment = summary;
-      console.log('');
-      console.log(formatExperimentSummary(summary));
-      console.log('');
+      sink.log('');
+      sink.log(formatExperimentSummary(summary));
+      sink.log('');
       return 'handled';
     }
 
     case 'experiment-sweep': {
-      const param = parts[1];
-      if (!param) {
-        console.log('Usage: /experiment-sweep <param> <from> <to> <step>');
-        console.log('Example: /experiment-sweep rumorClarity 0.4 0.8 0.1');
+      const parsedFlags = parseSimFlags(parts.slice(1), { allowRuns: true, allowDryRun: true });
+      if (!parsedFlags.ok) {
+        sink.log('Usage: /experiment-sweep <param> <from> <to> <step> [--runs <n>] [--ticks <n>] [--seed <n>] [--content <path>] [--allow-synthetic] [--dry-run]');
+        sink.log(parsedFlags.error);
         return 'handled';
       }
-      if (!isTunableParam(param)) {
-        console.log(`Parameter "${param}" is not tunable.`);
-        console.log('Tunable: rumorClarity, alertGain, hostilityDecay, escalationThreshold, stabilityReactivity, escalationGain, encounterDifficulty');
+      const [paramArg, fromArg, toArg, stepArg] = parsedFlags.positionals;
+      if (!paramArg) {
+        sink.log('Usage: /experiment-sweep <param> <from> <to> <step> [--runs <n>] [--ticks <n>] [--seed <n>] [--content <path>] [--allow-synthetic] [--dry-run]');
+        sink.log('Example: /experiment-sweep rumorClarity 0.4 0.8 0.1');
         return 'handled';
       }
-      const from = parseFloat(parts[2] ?? '0.3');
-      const to = parseFloat(parts[3] ?? '0.8');
-      const step = parseFloat(parts[4] ?? '0.1');
-      // v2.6 Stage C F-3f6b0d95 — non-numeric range arguments produced
-      // 'Sweep: rumorClarity from NaN to NaN step NaN (0 points)'
-      // (generateSweepValues returns [] for NaN inputs). Reject with usage.
-      if (Number.isNaN(from) || Number.isNaN(to) || Number.isNaN(step)) {
-        console.log('Usage: /experiment-sweep <param> <from> <to> <step>');
-        console.log('from/to/step must be numbers. Example: /experiment-sweep rumorClarity 0.4 0.8 0.1');
+      const validated = parseAndValidateSweepArgs({
+        param: paramArg,
+        from: fromArg ?? '0.3',
+        to: toArg ?? '0.8',
+        step: stepArg ?? '0.1',
+        runs: parsedFlags.runs ?? 5,
+      });
+      if (!validated.ok) {
+        sink.log('Usage: /experiment-sweep <param> <from> <to> <step> [--runs <n>] [--ticks <n>] [--seed <n>] [--content <path>] [--allow-synthetic] [--dry-run]');
+        sink.log(validated.error);
         return 'handled';
       }
-      const values = generateSweepValues(from, to, step);
-      console.log(`Sweep: ${param} from ${from} to ${to} step ${step} (${values.length} points)`);
-      console.log('Use the sweep runner API with a ReplayProducer to execute.');
+      const { param, from, to, step, runs, values, effectiveValues, truncated } = validated;
+      sink.log(`Sweep: ${param} from ${from} to ${to} step ${step} (${values.length} points)`);
+      if (parsedFlags.dryRun) {
+        const session = await tryLoadSession(projectRoot);
+        const plan = generateExperimentPlan(`sweep ${param}`, session);
+        sink.log(`Dry-run preview: ${effectiveValues.length} point(s) × ${runs} runs/point${truncated ? ' (capped to MAX_EXPERIMENT_RUNS)' : ''}.`);
+        sink.log('');
+        sink.log(formatExperimentPlan(plan));
+        sink.log('');
+        return 'handled';
+      }
+      const producer = (parsedFlags.contentPath !== undefined || parsedFlags.allowSynthetic)
+        ? createDefaultReplayProducer({
+          projectRoot,
+          ...(parsedFlags.contentPath ? { contentPath: parsedFlags.contentPath } : {}),
+          ...(parsedFlags.allowSynthetic ? { allowSyntheticFallback: true } : {}),
+        })
+        : (engine.replayProducer ?? createDefaultReplayProducer({ projectRoot }));
+      const sweepResult = runParameterSweep(
+        {
+          param,
+          values: effectiveValues,
+          baseExperiment: {
+            id: `sweep_${param}`,
+            label: `sweep ${param}`,
+            runs,
+            seedStart: parsedFlags.seed ?? 1,
+            ...(parsedFlags.ticks !== undefined ? { tickLimit: parsedFlags.ticks } : {}),
+          },
+        },
+        producer,
+      );
+      sink.log('');
+      sink.log(formatParameterSweepResult(sweepResult));
+      sink.log('');
       return 'handled';
     }
 
     case 'experiment-compare': {
       if (!engine.lastExperiment || !engine.baselineExperiment) {
-        console.log('Need two experiment summaries to compare. Run experiments first.');
+        sink.log('Need two experiment summaries to compare. Run experiments first.');
         return 'handled';
       }
       const comparison = compareExperiments(engine.baselineExperiment, engine.lastExperiment);
-      console.log('');
-      console.log(formatExperimentComparison(comparison));
-      console.log('');
+      sink.log('');
+      sink.log(formatExperimentComparison(comparison));
+      sink.log('');
       return 'handled';
     }
 
     case 'experiment-findings': {
       if (!engine.lastExperiment) {
-        console.log('No experiment results available. Run an experiment first.');
+        sink.log('No experiment results available. Run an experiment first.');
         return 'handled';
       }
       const findings = engine.lastExperiment.varianceFindings;
       if (findings.length === 0) {
-        console.log('No variance findings in last experiment.');
+        sink.log('No variance findings in last experiment.');
         return 'handled';
       }
-      console.log('');
-      console.log(`Variance Findings (${findings.length}):`);
+      sink.log('');
+      sink.log(`Variance Findings (${findings.length}):`);
       for (const f of findings) {
-        console.log(`  [${f.severity}] ${f.code}: ${f.summary}`);
-        if (f.suggestion) console.log(`    → ${f.suggestion}`);
+        sink.log(`  [${f.severity}] ${f.code}: ${f.summary}`);
+        if (f.suggestion) sink.log(`    → ${f.suggestion}`);
       }
-      console.log('');
+      sink.log('');
       return 'handled';
     }
 
@@ -1013,23 +1312,30 @@ export async function handleSlashCommand(
         activeBuild: engine.activeBuild,
         activeTuning: engine.activeTuning,
       });
-      console.log('');
-      console.log(formatStudioDashboard(snapshot));
-      console.log('');
+      sink.log('');
+      sink.log(formatStudioDashboard(snapshot));
+      sink.log('');
       return 'handled';
     }
 
     case 'history': {
       const session = await tryLoadSession(projectRoot);
       if (!session) {
-        console.log('No active session.');
+        sink.log('No active session.');
         return 'handled';
       }
       const filter: HistoryFilter = {};
       // Parse flags: --tail N, --type T, --grep G, --group G
       for (let i = 1; i < parts.length; i++) {
-        if (parts[i] === '--tail' && parts[i + 1]) {
-          filter.tail = parseInt(parts[++i], 10);
+        if (parts[i] === '--tail') {
+          const rawTail = parts[i + 1];
+          const parsedTail = rawTail ? parseInt(rawTail, 10) : Number.NaN;
+          if (!rawTail || !/^\d+$/.test(rawTail) || !Number.isSafeInteger(parsedTail) || parsedTail <= 0) {
+            sink.log('Usage: /history [--tail <positive-integer>] [--type <kind>] [--grep <text>] [--group <group>]');
+            return 'handled';
+          }
+          filter.tail = parsedTail;
+          i++;
         } else if (parts[i] === '--type' && parts[i + 1]) {
           filter.type = parts[++i] as HistoryFilter['type'];
         } else if (parts[i] === '--grep' && parts[i + 1]) {
@@ -1039,16 +1345,16 @@ export async function handleSlashCommand(
         }
       }
       const events = filterHistory(session, filter);
-      console.log('');
-      console.log(formatHistoryBrowser(events, session, filter));
-      console.log('');
+      sink.log('');
+      sink.log(formatHistoryBrowser(events, session, filter));
+      sink.log('');
       return 'handled';
     }
 
     case 'issues': {
       const session = await tryLoadSession(projectRoot);
       if (!session) {
-        console.log('No active session.');
+        sink.log('No active session.');
         return 'handled';
       }
       const filter: IssueFilter = {};
@@ -1064,9 +1370,9 @@ export async function handleSlashCommand(
         }
       }
       const issues = filterIssues(session, filter);
-      console.log('');
-      console.log(formatIssueBrowser(issues, session, filter));
-      console.log('');
+      sink.log('');
+      sink.log(formatIssueBrowser(issues, session, filter));
+      sink.log('');
       return 'handled';
     }
 
@@ -1088,9 +1394,9 @@ export async function handleSlashCommand(
         engine.lastExperiment ?? null,
         filter,
       );
-      console.log('');
-      console.log(formatFindingBrowser(findings));
-      console.log('');
+      sink.log('');
+      sink.log(formatFindingBrowser(findings));
+      sink.log('');
       return 'handled';
     }
 
@@ -1099,32 +1405,32 @@ export async function handleSlashCommand(
       if (engine.lastExperiment) experiments.push(engine.lastExperiment);
       if (engine.baselineExperiment) experiments.push(engine.baselineExperiment);
       if (experiments.length === 0) {
-        console.log('No experiment results available. Run an experiment first.');
+        sink.log('No experiment results available. Run an experiment first.');
         return 'handled';
       }
       const comparison = (experiments.length >= 2)
         ? compareExperiments(experiments[0], experiments[1])
         : undefined;
-      console.log('');
-      console.log(formatExperimentBrowser(experiments, comparison ?? undefined));
-      console.log('');
+      sink.log('');
+      sink.log(formatExperimentBrowser(experiments, comparison ?? undefined));
+      sink.log('');
       return 'handled';
     }
 
     case 'onboard':
-      console.log('');
-      console.log(formatOnboarding());
-      console.log('');
+      sink.log('');
+      sink.log(formatOnboarding());
+      sink.log('');
       return 'handled';
 
     case 'display': {
       const mode = parts[1]?.toLowerCase();
       if (mode === 'compact' || mode === 'verbose') {
         setDisplayMode(mode);
-        console.log(`Display mode: ${mode}`);
+        sink.log(`Display mode: ${mode}`);
       } else {
-        console.log(`Current display mode: ${getDisplayMode()}`);
-        console.log('Usage: /display compact | /display verbose');
+        sink.log(`Current display mode: ${getDisplayMode()}`);
+        sink.log('Usage: /display compact | /display verbose');
       }
       return 'handled';
     }
@@ -1133,33 +1439,59 @@ export async function handleSlashCommand(
       const sub = (parts[1] ?? 'list').toLowerCase();
       if (sub === 'list') {
         const slots = await listSessions(projectRoot);
-        console.log('');
-        console.log(formatSessionList(slots));
-        console.log('');
+        sink.log('');
+        sink.log(formatSessionList(slots));
+        sink.log('');
         return 'handled';
       }
       if (sub === 'switch') {
         const name = parts.slice(2).join(' ').trim();
         if (!name) {
-          console.log('Usage: /session switch <name>');
+          sink.log('Usage: /session switch <name>');
           return 'handled';
         }
         try {
+          const hadInFlightBatch =
+            (engine.activeBuild !== null && Object.keys(engine.activeBuild.stagedWrites).length > 0)
+            || (engine.activeTuning !== null && Object.keys(engine.activeTuning.stagedWrites).length > 0);
+          const discardedPending = engine.pendingWrite;
+          let persistedInFlight = false;
+          if (hadInFlightBatch) {
+            persistedInFlight = await engine.persistInFlight();
+          }
           const switched = await switchSession(projectRoot, name);
-          console.log(`Switched to session "${switched.name}".`);
+          engine.hydrateInFlight(switched);
+          engine.pendingWrite = null;
+          engine.memory.sessionName = switched.name;
+          transcript.sessionName = switched.name;
+          sink.log(`Switched to session "${switched.name}".`);
+          if (hadInFlightBatch) {
+            if (persistedInFlight) {
+              sink.log('Note: previous session had unconfirmed staged writes (saved to its session slot before switching).');
+            } else {
+              sink.log('Warning: previous session had unconfirmed staged writes that could NOT be persisted to its session slot before switching (only already-persisted state was copied).');
+            }
+          }
+          if (discardedPending) {
+            sink.log(`Warning: discarded unconfirmed pending write for ${discardedPending.suggestedPath} (${discardedPending.label}) on session switch.`);
+          }
+          const resumeBanner = formatResumeInFlightBanner(engine);
+          if (resumeBanner) {
+            sink.log(resumeBanner);
+          }
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
-          console.log(message);
+          sink.log(message);
         }
         return 'handled';
       }
       if (sub === 'export') {
         try {
           const exported = await exportSession(projectRoot);
-          console.log(exported.json);
+          sink.log(exported.json);
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
-          console.log(message);
+          sink.log(message);
         }
         return 'handled';
       }
@@ -1169,14 +1501,14 @@ export async function handleSlashCommand(
           const current = await loadSession(projectRoot);
           const imported = await importSessionArtifacts(projectRoot, current, pathArg);
           await saveSession(projectRoot, imported.session);
-          console.log(`Imported ${imported.added} artifact id(s) from ${imported.source}.`);
+          sink.log(`Imported ${imported.added} artifact id(s) from ${imported.source}.`);
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
-          console.log(message);
+          sink.log(message);
         }
         return 'handled';
       }
-      console.log('Usage: /session [list|switch <name>|export|import [path]]');
+      sink.log('Usage: /session [list|switch <name>|export|import [path]]');
       return 'handled';
     }
 
@@ -1191,20 +1523,31 @@ export async function handleSlashCommand(
           ? writeArg
           : defaultPackWritePath(projectRoot);
         if (!assembled.load.ok) {
-          console.log(formatEmitPackReport(assembled));
-          console.log('Refused to write: loadContent failed. Inspect the draft above and fix YAML.');
-          console.log(packJson(assembled.pack));
+          sink.log(formatEmitPackReport(assembled));
+          sink.log('Refused to write: loadContent failed. Inspect the draft below and fix YAML.');
+          const fullJson = packJson(assembled.pack);
+          const MAX_REPL_PACK_PREVIEW_CHARS = 2000;
+          sink.log('');
+          sink.log(formatHeading('Draft JSON'));
+          if (fullJson.length > MAX_REPL_PACK_PREVIEW_CHARS) {
+            sink.log(
+              `${fullJson.slice(0, MAX_REPL_PACK_PREVIEW_CHARS).trimEnd()}\n`
+              + `… (${fullJson.length} chars total — truncated in REPL; run "ai emit-pack" for full stdout JSON)`,
+            );
+          } else {
+            sink.log(fullJson);
+          }
           return 'handled';
         }
         const resolved = resolveUnderRoot(writePath, projectRoot);
-        if (!withinRoot(resolved, projectRoot)) {
-          console.log(`Error: --write target escapes the project root (${resolved})`);
+        if (!(await withinRootReal(resolved, projectRoot))) {
+          sink.log(`Error: --write target escapes the project root (${resolved})`);
           return 'handled';
         }
         await mkdir(dirname(resolved), { recursive: true });
-        await writeFile(resolved, packJson(assembled.pack), 'utf-8');
-        console.log(`Wrote ${resolved}`);
-        console.log(formatEmitPackReport(assembled));
+        await writeFileNoFollow(resolved, packJson(assembled.pack), projectRoot, 'emit-pack');
+        sink.log(`Wrote ${resolved}`);
+        sink.log(formatEmitPackReport(assembled));
         const session = listingSession;
         if (session) {
           const { recordEvent } = await import('./session.js');
@@ -1213,7 +1556,7 @@ export async function handleSlashCommand(
         }
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        console.log(message);
+        sink.log(message);
       }
       return 'handled';
     }
@@ -1225,7 +1568,7 @@ export async function handleSlashCommand(
       // because the alias was resolved before the message was formatted.
       const typed = parts[0].toLowerCase();
       const aliasNote = typed !== cmd ? ` (alias of /${cmd})` : '';
-      console.log(`Unknown command: /${typed}${aliasNote}. Type /help for available commands.`);
+      sink.log(`Unknown command: /${typed}${aliasNote}. Type /help for available commands.`);
       return 'handled';
     }
   }

@@ -31,7 +31,12 @@
 // state, which flips the dressing variant the client renders.
 
 import type { Engine, EngineModule, WorldState, ZoneState } from '@ai-rpg-engine/core';
-import { getDistrictForZone, getDistrictState } from './district-core.js';
+import {
+  getDistrictDefinition,
+  getDistrictDynamicsVersion,
+  getDistrictForZone,
+  getDistrictState,
+} from './district-core.js';
 import { getDistrictEconomy, deriveEconomyDescriptor } from './economy-core.js';
 
 /**
@@ -58,7 +63,7 @@ export type ZoneStateModuleState = {
    * Persisted, so a save/reload does not re-baseline a district that has already
    * fallen — which would silently declare a ruined town intact again.
    */
-  baselines?: Record<string, { stability: number; morale: number }>;
+  baselines?: Record<string, { stability: number; morale: number; safety?: number; stabilityScale?: 1 | 10 }>;
 };
 
 export const ZONE_STATE_KEY = 'zone-state';
@@ -123,6 +128,43 @@ export const ZONE_STATE_THRESHOLDS = {
 } as const;
 
 /**
+ * Recovery deadbands (F-6deda957) so minor oscillation across a threshold does
+ * not flap zone conditions every tick.
+ */
+export const ZONE_STATE_HYSTERESIS = {
+  /** Must recover to <= 32 stability drop to leave 'ruined' (enter >= 40). */
+  ruinedExitDrop: 32,
+  /** Must recover to <= 14 stability drop to leave 'damaged' (enter >= 20). */
+  damagedExitDrop: 14,
+  /** Must recover to <= 18 morale drop to leave 'occupied' (enter >= 25). */
+  occupiedExitDrop: 18,
+  /** Must drop to <= 1 scarcity (with 0 desperate) to leave 'strained'. */
+  strainedExitMaxScarcities: 1,
+  /** Pillar 3 q1e6 wear thresholds (enter / exit Schmitt-trigger deadband). */
+  damagedWearEnterQ: 320_000,
+  damagedWearExitQ: 220_000,
+  ruinedWearEnterQ: 650_000,
+  ruinedWearExitQ: 520_000,
+  /** Pillar 3 q1e6 pressure thresholds for Occupied / Strained. */
+  occupiedPressureEnterQ: 550_000,
+  occupiedPressureExitQ: 400_000,
+  occupiedMoraleDropV2: 12,
+  strainedPressureEnterQ: 300_000,
+  strainedPressureExitQ: 200_000,
+  /** Required consecutive dwell rounds before committing a v2 condition transition. */
+  v2DwellRounds: 2,
+} as const;
+
+function safetyGlobalFor(world: WorldState, districtId: string): number {
+  const raw = world.globals?.[`district_${districtId}_safety`];
+  return typeof raw === 'number' && Number.isFinite(raw) ? raw : 0;
+}
+
+function clamp0100(v: number): number {
+  return Math.max(0, Math.min(100, v));
+}
+
+/**
  * Derive a zone's condition from the strategic state that already exists.
  *
  * Pure: no RNG, no clock, no writes. Reads district stability/morale and the
@@ -149,26 +191,68 @@ export function deriveZoneConditionWithReason(
   // The district's own baseline — what it NORMALLY holds. Captured at first
   // observation and persisted, so condition is a fact about the district rather
   // than about the engine's defaults (see ZONE_STATE_THRESHOLDS).
-  const baseline = baselineFor(world, districtId, district);
-  const stabilityDrop = baseline.stability - district.stability;
-  const moraleDrop = baseline.morale - district.morale;
+  //
+  // F-c6269f5a / F-b4fe9ce3: unify stability onto the 0-100 effective scale
+  // using the explicitly recorded `baseline.stabilityScale` (10 for default
+  // 0-10 zone-average districts, 1 for 0-100 authored districts), falling back
+  // only for legacy persisted baselines saved before `stabilityScale` existed.
+  const currentSafety = safetyGlobalFor(world, districtId);
+  const baseline = baselineFor(world, districtId, district, currentSafety);
+  const scale = baseline.stabilityScale ?? (baseline.stability <= 10 ? 10 : 1);
+  const baselineEffective = clamp0100(baseline.stability * scale + (baseline.safety ?? 0));
+  const currentEffective = clamp0100(district.stability * scale + currentSafety);
+  const stabilityDrop = Math.max(0, baselineEffective - currentEffective);
+  const moraleDrop = Math.max(0, baseline.morale - district.morale);
+  const previous = getZoneStateModuleState(world).byZone[zoneId]?.condition;
+  const dynamicsV2 = getDistrictDynamicsVersion(world) >= 1;
+  const wearQ = dynamicsV2 ? (district.wearQ ?? 0) : 0;
+  const pressureQ = dynamicsV2 ? (district.pressureQ ?? 0) : 0;
 
-  if (stabilityDrop >= ZONE_STATE_THRESHOLDS.ruinedStabilityDrop) {
+  if (
+    stabilityDrop >= ZONE_STATE_THRESHOLDS.ruinedStabilityDrop ||
+    (dynamicsV2 && wearQ >= ZONE_STATE_HYSTERESIS.ruinedWearEnterQ) ||
+    (previous === 'ruined' &&
+      (stabilityDrop > ZONE_STATE_HYSTERESIS.ruinedExitDrop ||
+        (dynamicsV2 && wearQ > ZONE_STATE_HYSTERESIS.ruinedWearExitQ)))
+  ) {
     return {
       condition: 'ruined',
-      cause: `district stability fell ${stabilityDrop} from its baseline of ${baseline.stability}`,
+      cause:
+        dynamicsV2 && wearQ >= ZONE_STATE_HYSTERESIS.ruinedWearEnterQ
+          ? `district structural wear reached ${Math.round(wearQ / 10_000)}%`
+          : `district stability fell ${stabilityDrop} from its baseline of ${baselineEffective}`,
     };
   }
-  if (stabilityDrop >= ZONE_STATE_THRESHOLDS.damagedStabilityDrop) {
+  if (
+    stabilityDrop >= ZONE_STATE_THRESHOLDS.damagedStabilityDrop ||
+    (dynamicsV2 && wearQ >= ZONE_STATE_HYSTERESIS.damagedWearEnterQ) ||
+    ((previous === 'damaged' || previous === 'ruined') &&
+      (stabilityDrop > ZONE_STATE_HYSTERESIS.damagedExitDrop ||
+        (dynamicsV2 && wearQ > ZONE_STATE_HYSTERESIS.damagedWearExitQ)))
+  ) {
     return {
       condition: 'damaged',
-      cause: `district stability fell ${stabilityDrop} from its baseline of ${baseline.stability}`,
+      cause:
+        dynamicsV2 && wearQ >= ZONE_STATE_HYSTERESIS.damagedWearEnterQ
+          ? `district structural wear reached ${Math.round(wearQ / 10_000)}%`
+          : `district stability fell ${stabilityDrop} from its baseline of ${baselineEffective}`,
     };
   }
-  if (moraleDrop >= ZONE_STATE_THRESHOLDS.occupiedMoraleDrop) {
+  if (
+    moraleDrop >= ZONE_STATE_THRESHOLDS.occupiedMoraleDrop ||
+    (dynamicsV2 &&
+      pressureQ >= ZONE_STATE_HYSTERESIS.occupiedPressureEnterQ &&
+      moraleDrop >= ZONE_STATE_HYSTERESIS.occupiedMoraleDropV2) ||
+    (previous === 'occupied' &&
+      (moraleDrop > ZONE_STATE_HYSTERESIS.occupiedExitDrop ||
+        (dynamicsV2 && pressureQ > ZONE_STATE_HYSTERESIS.occupiedPressureExitQ)))
+  ) {
     return {
       condition: 'occupied',
-      cause: `district morale fell ${moraleDrop} from its baseline of ${baseline.morale}`,
+      cause:
+        dynamicsV2 && pressureQ >= ZONE_STATE_HYSTERESIS.occupiedPressureEnterQ
+          ? `district unrest pressure (${Math.round(pressureQ / 10_000)}%) and morale drop (${moraleDrop}) triggered occupation`
+          : `district morale fell ${moraleDrop} from its baseline of ${baseline.morale}`,
     };
   }
 
@@ -177,10 +261,25 @@ export function deriveZoneConditionWithReason(
   // in the trade report a player already sees.
   const economy = getDistrictEconomy(world, districtId);
   if (economy) {
-    const tone = deriveEconomyDescriptor(economy).overallTone;
-    if (ZONE_STATE_THRESHOLDS.strainedTones.includes(tone)) {
+    const desc = deriveEconomyDescriptor(economy);
+    const tone = desc.overallTone;
+    const staysStrained =
+      previous === 'strained' &&
+      (desc.scarcities.length > ZONE_STATE_HYSTERESIS.strainedExitMaxScarcities ||
+        desc.scarcities.some((s) => s.severity === 'desperate'));
+    if (ZONE_STATE_THRESHOLDS.strainedTones.includes(tone) || staysStrained) {
       return { condition: 'strained', cause: `district economy is ${tone}` };
     }
+  }
+  if (
+    dynamicsV2 &&
+    (pressureQ >= ZONE_STATE_HYSTERESIS.strainedPressureEnterQ ||
+      (previous === 'strained' && pressureQ > ZONE_STATE_HYSTERESIS.strainedPressureExitQ))
+  ) {
+    return {
+      condition: 'strained',
+      cause: `district unrest pressure reached ${Math.round(pressureQ / 10_000)}%`,
+    };
   }
 
   return { condition: 'intact', cause: 'district stability, morale and economy are all at or near baseline' };
@@ -199,12 +298,22 @@ function baselineFor(
   world: WorldState,
   districtId: string,
   current: { stability: number; morale: number },
-): { stability: number; morale: number } {
+  currentSafety: number,
+): { stability: number; morale: number; safety?: number; stabilityScale?: 1 | 10 } {
   const state = getZoneStateModuleState(world);
   state.baselines ??= {};
   const existing = state.baselines[districtId];
   if (existing) return existing;
-  const captured = { stability: current.stability, morale: current.morale };
+  const def = getDistrictDefinition(world, districtId);
+  const stabilityScale: 1 | 10 =
+    def?.stabilityScale ??
+    (def?.baseMetrics?.stability !== undefined ? 1 : current.stability <= 10 ? 10 : 1);
+  const captured = {
+    stability: current.stability,
+    morale: current.morale,
+    safety: currentSafety,
+    stabilityScale,
+  };
   state.baselines[districtId] = captured;
   return captured;
 }
@@ -242,12 +351,25 @@ export function runZoneStateStep(
   const state = getZoneStateModuleState(world);
   const changes: Array<{ zoneId: string; from: ZoneCondition; to: ZoneCondition; cause: string }> = [];
 
+  const dynamicsV2 = getDistrictDynamicsVersion(world) >= 1;
+  const dwellUpdatedDistricts = new Set<string>();
+
   for (const zone of Object.values(world.zones)) {
     const { condition, cause } = deriveZoneConditionWithReason(world, zone.id);
     const previous = state.byZone[zone.id];
     const from = previous?.condition ?? 'intact';
 
-    if (previous !== undefined && previous.condition === condition) continue;
+    if (previous !== undefined && previous.condition === condition) {
+      if (dynamicsV2) {
+        const dId = getDistrictForZone(world, zone.id);
+        const dist = dId ? getDistrictState(world, dId) : undefined;
+        if (dId && dist && !dwellUpdatedDistricts.has(dId)) {
+          dist.dwellRounds = {};
+          dwellUpdatedDistricts.add(dId);
+        }
+      }
+      continue;
+    }
 
     // ⚠ FIRST OBSERVATION IS NOT A CHANGE — recorded silently, whatever the
     // condition. An event named `state.changed` must mean something MOVED, and a
@@ -267,6 +389,26 @@ export function runZoneStateStep(
         lastChangedTick: world.meta.tick,
       };
       continue;
+    }
+
+    // Pillar 3 Schmitt-trigger dwellRounds gate (persisted in district-core):
+    // require v2DwellRounds consecutive ticks supporting the new condition before
+    // flipping so 1-tick spikes never flap the zone state.
+    if (dynamicsV2) {
+      const dId = getDistrictForZone(world, zone.id);
+      const dist = dId ? getDistrictState(world, dId) : undefined;
+      if (dId && dist) {
+        dist.dwellRounds ??= {};
+        if (!dwellUpdatedDistricts.has(dId)) {
+          const nextCount = (dist.dwellRounds[condition] ?? 0) + 1;
+          dist.dwellRounds = { [condition]: nextCount };
+          dwellUpdatedDistricts.add(dId);
+        }
+        const dwellCount = dist.dwellRounds[condition] ?? 0;
+        if (dwellCount < ZONE_STATE_HYSTERESIS.v2DwellRounds) {
+          continue;
+        }
+      }
     }
 
     state.byZone[zone.id] = {

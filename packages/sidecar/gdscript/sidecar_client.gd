@@ -12,6 +12,7 @@ extends RefCounted
 class_name SidecarAttachClient
 
 const MAX_MESSAGE_BYTES := 16 * 1024 * 1024
+const MAX_PATCH_ARRAY_SIZE := 65536
 const DIGEST_SPEC_VERSION := 2
 
 const METHOD_INITIALIZE := "initialize"
@@ -28,10 +29,15 @@ const NOTIFY_TICK := "sim/tick"
 const NOTIFY_CLOSING := "sim/closing"
 const NOTIFY_RESYNC_REQUIRED := "sim/resyncRequired"
 
+signal connected()
 signal tick(notification: Dictionary)
 signal closing()
+signal closing_with_reason(reason: String)
+signal closing_with_code(code: String, reason: String)
+signal framing_fault(kind: String, detail: String)
 signal resync_required(notice: Dictionary)
 signal stale(report: Dictionary)
+signal combat_timeline_updated(timeline: Dictionary)
 signal rpc_error(code: int, message: String, data: Variant)
 signal completed(id: int, result: Variant)
 
@@ -41,14 +47,21 @@ var has_baseline: bool = false
 var applied_snapshot_seq: int = 0
 var last_tick: int = -1
 var last_hash: String = ""
+var last_combat_timeline: Dictionary = {}
+var last_close_reason: String = ""
+var last_close_code: String = ""
 var canonical_hashes: bool = false
 var server_digest_spec_version: int = 0
 var digest_version_warnings: Array[String] = []
 var writes: bool = true
 ## Reject in-flight RPCs after this many ms. 0 = wait indefinitely (JS default 30000).
 var request_timeout_ms: int = 30000
+## Fail initial TCP connect if not established within this many ms. 0 = no timeout.
+var connect_timeout_ms: int = 0
 
 var _socket: StreamPeerTCP
+var _connected: bool = false
+var _connect_started_ms: int = 0
 var _next_id: int = 1
 var _pending: Dictionary = {}
 var _snapshot_in_flight: int = 0
@@ -62,7 +75,26 @@ func _init() -> void:
 
 
 func connect_to_host(host: String, port: int) -> int:
+	if _socket != null:
+		_socket.disconnect_from_host()
+		_socket = null
+	if not _pending.is_empty():
+		_fail_pending()
+	else:
+		_snapshot_in_flight = 0
+	_queued_ticks.clear()
+	mirrored_state = {}
+	has_baseline = false
+	applied_snapshot_seq = 0
+	last_tick = -1
+	last_hash = ""
+	last_combat_timeline = {}
+	last_close_reason = ""
+	last_close_code = ""
+	framing.reset()
 	_closed = false
+	_connected = false
+	_connect_started_ms = Time.get_ticks_msec()
 	_socket = StreamPeerTCP.new()
 	_socket.set_no_delay(true)
 	return _socket.connect_to_host(host, port)
@@ -73,15 +105,28 @@ func poll() -> void:
 		return
 	_socket.poll()
 	var status := _socket.get_status()
+	if status == StreamPeerTCP.STATUS_CONNECTED and not _connected:
+		_connected = true
+		connected.emit()
 	if status == StreamPeerTCP.STATUS_NONE or status == StreamPeerTCP.STATUS_ERROR:
-		_fail_transport("peer closed")
+		if not _connected and status == StreamPeerTCP.STATUS_ERROR:
+			_fail_transport("connection failed")
+		else:
+			_fail_transport("peer closed")
 		return
+	if not _connected and status == StreamPeerTCP.STATUS_CONNECTING:
+		if connect_timeout_ms > 0 and Time.get_ticks_msec() - _connect_started_ms >= connect_timeout_ms:
+			_fail_transport("connect timed out after %dms" % connect_timeout_ms)
+			return
 	_check_timeouts()
 	var avail := _socket.get_available_bytes()
 	if avail > 0:
 		var got: Array = _socket.get_data(avail)
-		if got[0] == OK:
-			framing.push(got[1])
+		if got[0] != OK:
+			push_warning("[sidecar] socket get_data failed with error %d" % int(got[0]))
+			_fail_transport("read error %d" % int(got[0]))
+			return
+		framing.push(got[1])
 
 
 func disconnect_from_host() -> void:
@@ -93,21 +138,35 @@ func push_bytes(chunk: PackedByteArray) -> void:
 
 
 func initialize(capabilities: Dictionary = { "notifications": true, "hashes": true, "canonicalHashes": true, "audio": true }) -> int:
-	canonical_hashes = bool(capabilities.get("canonicalHashes", false))
-	writes = capabilities.get("writes", true) != false
+	var requested_canonical: bool = bool(capabilities.get("canonicalHashes", false))
+	var requested_writes: bool = capabilities.get("writes", true) != false
 	if str(capabilities.get("role", "")) == "observer":
-		writes = false
-	return _request(METHOD_INITIALIZE, {
-		"clientName": "godot-sidecar",
-		"clientVersion": "4.x",
-		"capabilities": capabilities,
-	})
+		requested_writes = false
+	return _request(
+		METHOD_INITIALIZE,
+		{
+			"clientName": "godot-sidecar",
+			"clientVersion": "4.x",
+			"capabilities": capabilities,
+		},
+		{
+			"requested_canonical_hashes": requested_canonical,
+			"requested_writes": requested_writes,
+		},
+	)
 
 
 func snapshot(params: Dictionary = {}) -> int:
+	if _closed:
+		rpc_error.emit(-32004, _session_closed_message(), { "method": METHOD_SNAPSHOT })
+		return -1
+	if _snapshot_in_flight == 0:
+		_queued_ticks.clear()
 	_snapshot_in_flight += 1
-	_queued_ticks.clear()
-	return _request(METHOD_SNAPSHOT, params)
+	var id := _request(METHOD_SNAPSHOT, params)
+	if id < 0:
+		_snapshot_in_flight = maxi(0, _snapshot_in_flight - 1)
+	return id
 
 
 func submit_action(verb: String, extra: Dictionary = {}) -> int:
@@ -149,23 +208,49 @@ func shutdown() -> int:
 	return _request(METHOD_SHUTDOWN, {})
 
 
-func _request(method: String, params: Dictionary) -> int:
+func _request(method: String, params: Dictionary, extra: Dictionary = {}) -> int:
+	if _closed:
+		rpc_error.emit(-32004, _session_closed_message(), { "method": method })
+		return -1
 	var id := _next_id
 	_next_id += 1
-	_pending[id] = { "method": method, "started": Time.get_ticks_msec() }
-	_send({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
+	var rec := extra.duplicate()
+	rec["method"] = method
+	rec["started"] = Time.get_ticks_msec()
+	_pending[id] = rec
+	var err := _send({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
+	if err != OK:
+		if _pending.has(id):
+			_pending.erase(id)
+			rpc_error.emit(-32603, "failed to send request %s (err=%d)" % [method, err], { "method": method, "id": id })
+		return -1
 	return id
 
 
-func _send(msg: Dictionary) -> void:
+func _send(msg: Dictionary) -> int:
 	var frame := framing.encode_message(msg)
-	if frame.is_empty() or _socket == null:
-		return
-	_socket.put_data(frame)
+	if frame.is_empty():
+		return ERR_INVALID_DATA
+	if _socket == null:
+		return OK
+	if _socket.get_status() == StreamPeerTCP.STATUS_CONNECTING:
+		push_warning("[sidecar] cannot send %s before connection reaches STATUS_CONNECTED; wait for the connected signal" % str(msg.get("method", "")))
+		return ERR_UNAVAILABLE
+	var err := _socket.put_data(frame)
+	if err != OK:
+		push_warning("[sidecar] socket put_data failed with error %d" % err)
+		_fail_transport("write error %d" % err)
+		return err
+	return OK
 
 
 func _on_framing_error(kind: String, detail: String) -> void:
 	push_warning("[sidecar] framing error: %s: %s" % [kind, detail])
+	framing_fault.emit(kind, detail)
+	if kind == "oversize":
+		_fail_transport("framing error: %s: %s" % [kind, detail])
+	elif framing.last_error_oversize_body:
+		_fail_transport("framing error: %s: %s" % [kind, detail])
 
 
 func _normalize_rpc_id(id: Variant) -> Variant:
@@ -198,25 +283,41 @@ func _check_timeouts() -> void:
 	for id in expired:
 		var method := _pending_method(id)
 		_pending.erase(id)
-		rpc_error.emit(-32603, "request timed out", { "method": method, "id": id })
+		rpc_error.emit(-32603, 'request "%s" timed out after %dms' % [method, request_timeout_ms], { "method": method, "id": id })
 		if method == METHOD_SNAPSHOT and _snapshot_in_flight > 0:
 			_snapshot_in_flight -= 1
-			_flush_queued_ticks()
+			if _snapshot_in_flight == 0:
+				_flush_queued_ticks()
+
+
+func _session_closed_message() -> String:
+	if not last_close_reason.is_empty():
+		return "session is closed: %s" % last_close_reason
+	return "session is closed; further methods are refused."
 
 
 func _fail_pending() -> void:
-	var waiting: Array = _pending.keys()
+	var waiting: Array = []
+	for id in _pending.keys():
+		waiting.append([id, _pending_method(id)])
 	_pending.clear()
 	_snapshot_in_flight = 0
-	for id in waiting:
-		rpc_error.emit(-32004, "session is closed; further methods are refused.", { "id": id })
+	var message := _session_closed_message()
+	for item in waiting:
+		rpc_error.emit(-32004, message, { "id": item[0], "method": item[1] })
 
 
-func _fail_transport(_reason: String) -> void:
+func _fail_transport(reason: String, code: String = "") -> void:
 	if _closed:
 		return
 	_closed = true
+	_connected = false
+	last_close_reason = reason
+	last_close_code = code
+	framing.reset()
 	_fail_pending()
+	closing_with_code.emit(code, reason)
+	closing_with_reason.emit(reason)
 	closing.emit()
 	if _socket != null:
 		_socket.disconnect_from_host()
@@ -224,21 +325,43 @@ func _fail_transport(_reason: String) -> void:
 
 
 func _on_message(msg: Dictionary) -> void:
+	if _closed:
+		return
 	if msg.has("method"):
 		_handle_notification(str(msg["method"]), msg.get("params", {}))
 		return
 	var id: Variant = _normalize_rpc_id(msg.get("id", null))
+	var pending_rec: Variant = _pending.get(id, null)
+	if id != null and pending_rec == null:
+		return
 	var method: String = _pending_method(id)
 	_pending.erase(id)
 	if msg.has("error"):
-		var err: Dictionary = msg["error"]
-		rpc_error.emit(int(err.get("code", 0)), str(err.get("message", "")), err.get("data", null))
+		var raw_err: Variant = msg["error"]
+		if typeof(raw_err) == TYPE_DICTIONARY:
+			var err := raw_err as Dictionary
+			var raw_code: Variant = err.get("code", null)
+			var err_code: int = int(raw_code) if (typeof(raw_code) == TYPE_INT or typeof(raw_code) == TYPE_FLOAT) else -32603
+			var raw_msg: Variant = err.get("message", null)
+			var err_msg: String = str(raw_msg) if (typeof(raw_msg) == TYPE_STRING and not str(raw_msg).is_empty()) else ("JSON-RPC error %d" % err_code)
+			rpc_error.emit(err_code, err_msg, err.get("data", null))
+		else:
+			rpc_error.emit(-32603, str(raw_err), null)
 		if method == METHOD_SNAPSHOT and _snapshot_in_flight > 0:
 			_snapshot_in_flight -= 1
-			_flush_queued_ticks()
+			if _snapshot_in_flight == 0:
+				_flush_queued_ticks()
+		return
+	if pending_rec == null:
 		return
 	var result: Variant = msg.get("result", {})
 	if method == METHOD_INITIALIZE:
+		if typeof(pending_rec) == TYPE_DICTIONARY:
+			var rec := pending_rec as Dictionary
+			if rec.has("requested_canonical_hashes"):
+				canonical_hashes = bool(rec["requested_canonical_hashes"])
+			if rec.has("requested_writes"):
+				writes = bool(rec["requested_writes"])
 		var has_ver := false
 		if typeof(result) == TYPE_DICTIONARY and result.has("digest_spec_version"):
 			var raw_ver: Variant = result["digest_spec_version"]
@@ -259,14 +382,26 @@ func _on_message(msg: Dictionary) -> void:
 		_apply_snapshot(result)
 	elif method == METHOD_SUBMIT_ACTION or method == METHOD_ADVANCE or method == METHOD_LOAD:
 		if typeof(result) == TYPE_DICTIONARY:
-			_note_position(int(result.get("tick", last_tick)), str(result.get("hash", last_hash)))
+			_note_position(_safe_int(result.get("tick", null), last_tick), str(result.get("hash", last_hash)))
+			if method == METHOD_SUBMIT_ACTION or method == METHOD_ADVANCE:
+				_note_combat_timeline(result)
 	if typeof(id) == TYPE_FLOAT or typeof(id) == TYPE_INT:
 		completed.emit(int(id), result)
 
 
 func _handle_notification(method: String, params: Variant) -> void:
 	if method == NOTIFY_CLOSING:
-		_fail_transport("sim/closing")
+		var reason := "sim/closing"
+		var code := ""
+		if typeof(params) == TYPE_DICTIONARY:
+			var d := params as Dictionary
+			var raw_reason: Variant = d.get("reason", "")
+			if typeof(raw_reason) == TYPE_STRING and not str(raw_reason).is_empty():
+				reason = str(raw_reason)
+			var raw_code: Variant = d.get("code", "")
+			if typeof(raw_code) == TYPE_STRING and not str(raw_code).is_empty():
+				code = str(raw_code)
+		_fail_transport(reason, code)
 		return
 	if method == NOTIFY_RESYNC_REQUIRED:
 		var notice: Dictionary = params if typeof(params) == TYPE_DICTIONARY else {}
@@ -282,16 +417,29 @@ func _handle_notification(method: String, params: Variant) -> void:
 
 
 func _apply_snapshot(result: Variant) -> void:
-	var snap: Dictionary = result if typeof(result) == TYPE_DICTIONARY else {}
-	mirrored_state = apply_patches({}, snap.get("delta", []))
-	has_baseline = true
-	applied_snapshot_seq = int(snap.get("snapshotSeq", applied_snapshot_seq + 1))
-	_note_position(int(snap.get("tick", 0)), str(snap.get("hash", "")))
-	if canonical_hashes and snap.has("canonicalHash"):
-		_check_canonical(int(snap.get("tick", 0)), str(snap["canonicalHash"]))
+	if typeof(result) != TYPE_DICTIONARY:
+		var kind := "null" if result == null else ("array" if typeof(result) == TYPE_ARRAY else "type %d" % typeof(result))
+		rpc_error.emit(-32603, "invalid snapshot response: expected Dictionary, received %s" % kind, null)
+		if _snapshot_in_flight > 0:
+			_snapshot_in_flight -= 1
+		if _snapshot_in_flight == 0:
+			_flush_queued_ticks()
+		return
+	var snap := result as Dictionary
+	var seq := _safe_int(snap.get("snapshotSeq", null), applied_snapshot_seq + 1)
+	if not has_baseline or seq >= applied_snapshot_seq:
+		mirrored_state = apply_patches({}, snap.get("delta", []))
+		has_baseline = true
+		applied_snapshot_seq = seq
+		var snap_tick := _safe_int(snap.get("tick", null), 0)
+		_note_position(snap_tick, str(snap.get("hash", "")))
+		if canonical_hashes and snap.has("canonicalHash"):
+			_check_canonical(snap_tick, str(snap["canonicalHash"]))
+		_note_combat_timeline(snap)
 	if _snapshot_in_flight > 0:
 		_snapshot_in_flight -= 1
-	_flush_queued_ticks()
+	if _snapshot_in_flight == 0:
+		_flush_queued_ticks()
 
 
 func _flush_queued_ticks() -> void:
@@ -304,14 +452,30 @@ func _flush_queued_ticks() -> void:
 func _apply_tick(tick_msg: Dictionary) -> void:
 	if not has_baseline:
 		return
-	var seq := int(tick_msg.get("snapshotSeq", applied_snapshot_seq))
-	if tick_msg.has("snapshotSeq") and seq < applied_snapshot_seq:
+	var raw_seq: Variant = tick_msg.get("snapshotSeq", null)
+	var has_valid_seq := typeof(raw_seq) == TYPE_INT or typeof(raw_seq) == TYPE_FLOAT
+	var seq := _safe_int(raw_seq, applied_snapshot_seq)
+	if has_valid_seq and seq < applied_snapshot_seq:
 		return
 	mirrored_state = apply_patches(mirrored_state, tick_msg.get("delta", []))
-	_note_position(int(tick_msg.get("tick", last_tick)), str(tick_msg.get("hash", last_hash)))
+	_note_position(_safe_int(tick_msg.get("tick", null), last_tick), str(tick_msg.get("hash", last_hash)))
 	if canonical_hashes and tick_msg.has("canonicalHash"):
-		_check_canonical(int(tick_msg.get("tick", 0)), str(tick_msg["canonicalHash"]))
+		_check_canonical(_safe_int(tick_msg.get("tick", null), 0), str(tick_msg["canonicalHash"]))
+	_note_combat_timeline(tick_msg)
 	tick.emit(tick_msg)
+
+
+func _note_combat_timeline(container: Variant) -> void:
+	if typeof(container) != TYPE_DICTIONARY:
+		return
+	var d := container as Dictionary
+	if not d.has("combatTimeline"):
+		return
+	var raw_tl: Variant = d.get("combatTimeline", null)
+	if typeof(raw_tl) != TYPE_DICTIONARY:
+		return
+	last_combat_timeline = (raw_tl as Dictionary).duplicate(true)
+	combat_timeline_updated.emit(last_combat_timeline)
 
 
 func _note_position(tick_n: int, hash: String) -> void:
@@ -344,6 +508,44 @@ func _check_canonical(tick_n: int, expected: String) -> void:
 		stale.emit({ "tick": tick_n, "expected": expected, "actual": actual, "kind": "canonical" })
 
 
+static func _safe_int(value: Variant, fallback: int) -> int:
+	if typeof(value) == TYPE_INT:
+		return int(value)
+	if typeof(value) == TYPE_FLOAT:
+		var f := float(value)
+		if not is_nan(f) and not is_inf(f) and f == floor(f):
+			return int(f)
+	return fallback
+
+
+static func _to_array_index(key: Variant) -> int:
+	var idx := -1
+	match typeof(key):
+		TYPE_INT:
+			idx = int(key)
+		TYPE_FLOAT:
+			var f := float(key)
+			if is_nan(f) or is_inf(f) or f != floor(f):
+				return -1
+			if f < 0.0 or f >= float(MAX_PATCH_ARRAY_SIZE):
+				return -1
+			idx = int(f)
+		TYPE_STRING:
+			var s := str(key)
+			if s.is_empty() or not s.is_valid_int():
+				return -1
+			if s.begins_with("-") or s.begins_with("+"):
+				return -1
+			if s.length() > 9:
+				return -1
+			idx = int(s)
+		_:
+			return -1
+	if idx < 0 or idx >= MAX_PATCH_ARRAY_SIZE:
+		return -1
+	return idx
+
+
 static func apply_patches(target: Variant, patches: Variant) -> Variant:
 	var root: Variant = target
 	if typeof(patches) != TYPE_ARRAY:
@@ -351,7 +553,10 @@ static func apply_patches(target: Variant, patches: Variant) -> Variant:
 	for patch in patches:
 		if typeof(patch) != TYPE_DICTIONARY:
 			continue
-		var path: Array = patch.get("path", [])
+		var raw_path: Variant = patch.get("path", null)
+		if typeof(raw_path) != TYPE_ARRAY:
+			continue
+		var path := raw_path as Array
 		var op := str(patch.get("op", "set"))
 		if path.is_empty():
 			root = patch.get("value", null) if op == "set" else null
@@ -362,12 +567,17 @@ static func apply_patches(target: Variant, patches: Variant) -> Variant:
 		var key: Variant = path[path.size() - 1]
 		if op == "remove":
 			if typeof(parent) == TYPE_ARRAY:
-				(parent as Array).remove_at(int(key))
+				var idx := _to_array_index(key)
+				var arr := parent as Array
+				if idx >= 0 and idx < arr.size():
+					arr.remove_at(idx)
 			elif typeof(parent) == TYPE_DICTIONARY:
 				(parent as Dictionary).erase(str(key))
 		else:
 			if typeof(parent) == TYPE_ARRAY:
-				var idx := int(key)
+				var idx := _to_array_index(key)
+				if idx < 0:
+					continue
 				var arr := parent as Array
 				while arr.size() <= idx:
 					arr.append(null)
@@ -385,8 +595,10 @@ static func _resolve_parent(root: Variant, path: Array) -> Variant:
 		var key: Variant = path[i]
 		var next: Variant = null
 		if typeof(node) == TYPE_ARRAY:
-			var idx := int(key)
-			if idx >= 0 and idx < (node as Array).size():
+			var idx := _to_array_index(key)
+			if idx < 0:
+				return null
+			if idx < (node as Array).size():
 				next = (node as Array)[idx]
 		else:
 			next = (node as Dictionary).get(str(key), null)
@@ -397,7 +609,9 @@ static func _resolve_parent(root: Variant, path: Array) -> Variant:
 			else:
 				next = {}
 			if typeof(node) == TYPE_ARRAY:
-				var idx := int(key)
+				var idx := _to_array_index(key)
+				if idx < 0:
+					return null
 				var arr := node as Array
 				while arr.size() <= idx:
 					arr.append(null)

@@ -45,7 +45,15 @@ import {
   type FinaleFactionInput,
   type FinaleDistrictInput,
 } from '@ai-rpg-engine/campaign-memory';
-import { frameRule } from '@ai-rpg-engine/terminal-ui';
+import {
+  applyGlyphPunctuation,
+  BODY_INDENT,
+  clipToWidth,
+  frameRule,
+  glyphsFor,
+  resolveRenderWidth,
+  wrapToWidth,
+} from '@ai-rpg-engine/terminal-ui';
 import { derivePlayerLevel } from './menu.js';
 
 export type SessionEndKind = 'defeat' | 'victory';
@@ -469,22 +477,22 @@ export function computeSessionStats(
   return stats;
 }
 
-const STATS_RULE = frameRule();
-
 /** The stats block for the finale screen, in the epilogue's section style. */
 export function renderSessionStats(stats: SessionStats): string {
+  const width = resolveRenderWidth();
+  const statsRule = frameRule({ width });
   const lines: string[] = [];
-  lines.push(STATS_RULE);
-  lines.push('  THE RUN IN NUMBERS');
-  lines.push(STATS_RULE);
+  lines.push(statsRule);
+  lines.push(`  ${clipToWidth('THE RUN IN NUMBERS', Math.max(1, width - 2))}`);
+  lines.push(statsRule);
   lines.push('');
-  lines.push(`  Rounds Survived: ${stats.rounds}`);
-  lines.push(`  Enemies Defeated: ${stats.enemiesDefeated}`);
-  lines.push(`  Damage Dealt: ${stats.damageDealt}`);
-  lines.push(`  Damage Taken: ${stats.damageTaken}`);
-  lines.push(`  Abilities Used: ${stats.abilitiesUsed}`);
-  lines.push(`  XP Earned: ${stats.xpEarned}`);
-  lines.push(`  Advancements Unlocked: ${stats.unlocks}`);
+  lines.push(...wrapToWidth(`  Rounds Survived: ${stats.rounds}`, width));
+  lines.push(...wrapToWidth(`  Enemies Defeated: ${stats.enemiesDefeated}`, width));
+  lines.push(...wrapToWidth(`  Damage Dealt: ${stats.damageDealt}`, width));
+  lines.push(...wrapToWidth(`  Damage Taken: ${stats.damageTaken}`, width));
+  lines.push(...wrapToWidth(`  Abilities Used: ${stats.abilitiesUsed}`, width));
+  lines.push(...wrapToWidth(`  XP Earned: ${stats.xpEarned}`, width));
+  lines.push(...wrapToWidth(`  Advancements Unlocked: ${stats.unlocks}`, width));
   return lines.join('\n');
 }
 
@@ -514,7 +522,7 @@ export function journalFromEventLog(world: WorldState): CampaignJournal {
         category: 'kill',
         actorId: event.actorId ?? world.playerId,
         targetId: defeatedId,
-        description: `${nameOf(event.actorId)} defeated ${nameOf(defeatedId)}${boss ? ' — the boss falls' : ''}`,
+        description: `${nameOf(event.actorId)} defeated ${nameOf(defeatedId)}${boss ? ` ${glyphsFor().emDash} the boss falls` : ''}`,
         significance: boss ? 1.0 : 0.7,
         witnesses: [],
         data: {},
@@ -596,7 +604,32 @@ function buildFinaleDistricts(
   return districts;
 }
 
-const END_RULE = frameRule();
+const EMBEDDED_DIVIDER_RE = /^\s*[\u2550\u2500=-]{10,}\s*$/;
+
+/**
+ * Normalize embedded finale blocks (formatFinaleForTerminal /
+ * formatFinaleForDirector) to the active glyph set and render width:
+ * flush-left frameRule({ width }) dividers, glyph-aware punctuation, and
+ * wrapped body lines.
+ */
+function normalizeFinaleBlock(block: string, width: number, rule: string): string[] {
+  const out: string[] = [];
+  for (const rawLine of block.split('\n')) {
+    if (rawLine.trim() === '') {
+      out.push('');
+      continue;
+    }
+    if (EMBEDDED_DIVIDER_RE.test(rawLine)) {
+      out.push(rule);
+      continue;
+    }
+    const punctuated = applyGlyphPunctuation(rawLine);
+    const lead = punctuated.match(/^ */)?.[0] ?? '';
+    const contIndent = lead.length > 0 && width - lead.length >= 16 ? lead : BODY_INDENT;
+    out.push(...wrapToWidth(punctuated, width, contIndent));
+  }
+  return out;
+}
 
 /**
  * The full end screen: banner, narrator line, the run's stats tally
@@ -612,22 +645,29 @@ export function renderSessionEnd(
   world: WorldState,
   trees: ProgressionTreeDefinition[] = [],
 ): string {
+  const width = resolveRenderWidth();
+  const rule = frameRule({ width });
+  const ascii = glyphsFor().rule === '-';
   const lines: string[] = [];
   lines.push('');
-  lines.push(END_RULE);
-  lines.push(`  ${end.kind === 'victory' ? 'VICTORY' : 'DEFEAT'}`);
-  lines.push(END_RULE);
+  lines.push(rule);
+  lines.push(`  ${clipToWidth(end.kind === 'victory' ? 'VICTORY' : 'DEFEAT', Math.max(1, width - 2))}`);
+  lines.push(rule);
   lines.push('');
-  lines.push(`  ${end.narratorLine}`);
+  lines.push(...wrapToWidth(`  ${applyGlyphPunctuation(end.narratorLine)}`, width));
   lines.push('');
   lines.push(renderSessionStats(computeSessionStats(world, trees)));
 
   const npcs: FinaleNpcInput[] = Object.values(world.entities)
-    .filter((e) => e.id !== world.playerId && (e.tags.includes('npc') || e.tags.includes('enemy')))
+    .filter(
+      (e) =>
+        e.id !== world.playerId &&
+        (e.tags.includes('npc') || e.tags.includes('enemy') || e.tags.includes('hostile')),
+    )
     .map((e) => ({
       npcId: e.id,
       name: e.name,
-      breakpoint: e.tags.includes('enemy') ? 'hostile' : 'neutral',
+      breakpoint: e.tags.includes('enemy') || e.tags.includes('hostile') ? 'hostile' : 'neutral',
       isCompanion: e.tags.includes('companion') || e.tags.includes('ally'),
     }));
 
@@ -650,7 +690,7 @@ export function renderSessionEnd(
     world.meta.tick,
   );
 
-  lines.push(formatFinaleForTerminal(outline));
+  lines.push(...normalizeFinaleBlock(formatFinaleForTerminal(outline, { ascii }), width, rule));
 
   // F-2bf933bd: formatFinaleForDirector — the more structured sibling
   // (resolution class, dominant arc, duration, top-5 key moments, NPC
@@ -659,11 +699,11 @@ export function renderSessionEnd(
   // small-divider trailer, not a duplicate of the narrative epilogue just
   // shown — "the numbers behind the story you just got."
   lines.push('');
-  lines.push(STATS_RULE);
-  lines.push("  THE DIRECTOR'S SUMMARY");
-  lines.push(STATS_RULE);
+  lines.push(rule);
+  lines.push(`  ${clipToWidth("THE DIRECTOR'S SUMMARY", Math.max(1, width - 2))}`);
+  lines.push(rule);
   lines.push('');
-  lines.push(formatFinaleForDirector(outline));
+  lines.push(...normalizeFinaleBlock(formatFinaleForDirector(outline, { ascii }), width, rule));
 
   return lines.join('\n');
 }

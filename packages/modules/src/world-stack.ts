@@ -120,6 +120,7 @@ import type { EncounterSpawnConfig } from './encounter-spawn.js';
 import { createQuestCore } from './quest-core.js';
 import type { QuestCoreConfig } from './quest-core.js';
 import { createEconomyCore } from './economy-core.js';
+import { zoneStateCore } from './zone-state.js';
 import { createTradeCore } from './trade-core.js';
 import { createCompanionCore } from './companion-core.js';
 import { createCraftingCore } from './crafting-recipes.js';
@@ -157,6 +158,9 @@ export type WorldStackConfig = {
 
   /** District metric decay overrides. */
   districtDecay?: Partial<DistrictDecayConfig>;
+
+  /** Opt-in Pillar 3 q1e6 district dynamics version (omit for legacy v4.1 byte-identity; pass 2 for v4.2 dynamics). */
+  districtDynamicsVersion?: number;
 
   /** World-specific observer presentation rules (the module's builtins are always included). */
   presentationRules?: PresentationRule[];
@@ -287,6 +291,9 @@ export function buildWorldStack(config: WorldStackConfig = {}): WorldStack {
     createDistrictCore({
       districts: config.districts ?? [],
       ...(config.districtDecay ? { decay: config.districtDecay } : {}),
+      ...(config.districtDynamicsVersion !== undefined
+        ? { districtDynamicsVersion: config.districtDynamicsVersion }
+        : {}),
     }),
     // F-d0b5edb5/F-6c3e4fde: always included, same district roster
     // district-core received — see the file-header contract entry above.
@@ -294,6 +301,10 @@ export function buildWorldStack(config: WorldStackConfig = {}): WorldStack {
     // `tradeGenre`/`craftingGenre` below — a SEPARATE field, not a reuse of
     // either; see the V3-GEN-1 file-header contract entry above).
     createEconomyCore({ districts: config.districts ?? [], genre: config.economyGenre }),
+    // F-5898a5f3: zoneStateCore registers the 'zone-state' persistence namespace
+    // and stamps meta.moduleVersions['zone-state-core'] at boot so runZoneStateStep
+    // is discoverable by migration and introspection tooling.
+    zoneStateCore,
     // V3-GEN-1: always included, no REQUIRED config — see the file-header
     // contract entry above. `tradeGenre` is optional passthrough (mirrors
     // `craftingGenre` below).

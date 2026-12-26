@@ -6,27 +6,17 @@ import type {
   WorldState,
   ResolvedEvent,
   EntityState,
+  ZoneState,
 } from '@ai-rpg-engine/core';
 import { applyStatus, removeStatus, hasStatus } from './status-core.js';
-import { makeEvent } from './make-event.js';
+import { makeEvent, rejectAction } from './make-event.js';
 import { effectiveStat } from './status-effects.js';
 import { affiliationOf } from './targeting.js';
+import { COMBAT_STATES, DEFAULT_STAT_MAPPING, type CombatStatMapping } from './state-keys.js';
+import { getTraversableExits, applyZoneMove } from './movement-gate.js';
 
-/** Maps generic combat roles to starter-specific stat names */
-export type CombatStatMapping = {
-  /** Stat governing attack power / damage (default: 'vigor') */
-  attack: string;
-  /** Stat governing accuracy / evasion (default: 'instinct') */
-  precision: string;
-  /** Stat governing defense / mental resilience (default: 'will') */
-  resolve: string;
-};
-
-export const DEFAULT_STAT_MAPPING: CombatStatMapping = {
-  attack: 'vigor',
-  precision: 'instinct',
-  resolve: 'will',
-};
+export { COMBAT_STATES, DEFAULT_STAT_MAPPING };
+export type { CombatStatMapping };
 
 export type CombatFormulas = {
   /** Maps generic combat roles to starter-specific stat names */
@@ -56,13 +46,6 @@ export type CombatFormulas = {
   /** Whether a target should be eligible for ally interception. Default: player only. */
   shouldIntercept?: (target: EntityState, world: WorldState) => boolean;
 };
-
-export const COMBAT_STATES = {
-  GUARDED: 'combat:guarded',
-  OFF_BALANCE: 'combat:off_balance',
-  EXPOSED: 'combat:exposed',
-  FLEEING: 'combat:fleeing',
-} as const;
 
 export function createCombatCore(formulas?: CombatFormulas): EngineModule {
   return {
@@ -95,26 +78,29 @@ function attackHandler(
   const targetId = action.targetIds?.[0];
 
   if (!attacker) {
-    return [makeEvent(action, 'action.rejected', { reason: 'attacker not found' })];
+    return [rejectAction(action, 'attacker not found')];
   }
 
   if (!targetId) {
-    return [makeEvent(action, 'action.rejected', { reason: 'no target specified' })];
+    return [rejectAction(action, 'no target specified')];
   }
 
   const target = world.entities[targetId];
   if (!target) {
-    return [makeEvent(action, 'action.rejected', { reason: `target ${targetId} not found` })];
+    return [rejectAction(action, `target ${targetId} not found`)];
   }
 
   // Check same zone
   if (attacker.zoneId !== target.zoneId) {
-    return [makeEvent(action, 'action.rejected', { reason: 'target not in same zone' })];
+    return [rejectAction(
+      action,
+      `target not in same zone (attacker in ${attacker.zoneId ?? 'unknown'}, target in ${target.zoneId ?? 'unknown'})`,
+    )];
   }
 
   // Check target is alive
   if ((target.resources.hp ?? 0) <= 0) {
-    return [makeEvent(action, 'action.rejected', { reason: 'target is already defeated' })];
+    return [rejectAction(action, 'target is already defeated')];
   }
 
   // Stamina cost — only enforced when this entity actually authors a
@@ -131,7 +117,7 @@ function attackHandler(
     const staminaCost = 1;
     const currentStamina = attacker.resources.stamina;
     if (currentStamina < staminaCost) {
-      return [makeEvent(action, 'action.rejected', { reason: 'not enough stamina' })];
+      return [rejectAction(action, `not enough stamina (need ${staminaCost}, have ${currentStamina})`)];
     }
     attacker.resources.stamina = currentStamina - staminaCost;
     events.push(makeEvent(action, 'resource.changed', {
@@ -506,17 +492,17 @@ function guardHandler(
   const actor = world.entities[action.actorId];
 
   if (!actor) {
-    return [makeEvent(action, 'action.rejected', { reason: 'actor not found' })];
+    return [rejectAction(action, 'actor not found')];
   }
   if ((actor.resources.hp ?? 0) <= 0) {
-    return [makeEvent(action, 'action.rejected', { reason: 'actor is defeated' })];
+    return [rejectAction(action, 'actor is defeated')];
   }
 
   // Stamina cost — see attackHandler's comment (WO-resourceProfile-doc-vs-behavior):
   // only enforced when this entity actually authors a `stamina` resource.
   // Checked (and rejects) BEFORE any mutation below, same position as before.
   if (actor.resources.stamina !== undefined && actor.resources.stamina < 1) {
-    return [makeEvent(action, 'action.rejected', { reason: 'not enough stamina' })];
+    return [rejectAction(action, `not enough stamina (need 1, have ${actor.resources.stamina})`)];
   }
 
   // Clear existing guarded (no double-guard)
@@ -555,12 +541,27 @@ function guardHandler(
   return events;
 }
 
-/** Pick the safest neighbor zone to flee to. Prefers non-chokepoint zones with allies and no enemies. */
-function selectBestExit(neighbors: string[], world: WorldState, actor: EntityState): string {
-  if (neighbors.length <= 1) return neighbors[0];
-  let bestId = neighbors[0];
+/**
+ * Return the neighbor zone IDs reachable from `zone` by `actor`: filters out
+ * nonexistent zones, unmet hard entryGates, and zones blocked by typed hazards.
+ * Shared by `combat-core` disengage resolution and `combat-intent` exit scoring (F-ae75fd32).
+ */
+export function getReachableExits(
+  world: WorldState,
+  zone: ZoneState | undefined,
+  actor: EntityState,
+): string[] {
+  return getTraversableExits(world, zone, actor, { enforceHazards: true });
+}
+
+/** Pick the safest reachable neighbor zone to flee to. Prefers non-chokepoint zones with allies and no enemies. */
+function selectBestExit(zone: ZoneState, world: WorldState, actor: EntityState): string | undefined {
+  const reachable = getReachableExits(world, zone, actor);
+  if (reachable.length === 0) return undefined;
+  if (reachable.length === 1) return reachable[0];
+  let bestId = reachable[0];
   let bestScore = -1;
-  for (const nid of neighbors) {
+  for (const nid of reachable) {
     const nzone = world.zones[nid];
     let score = 0;
     if (!nzone?.tags?.includes('chokepoint')) score += 5;
@@ -588,22 +589,27 @@ function disengageHandler(
   const actor = world.entities[action.actorId];
 
   if (!actor) {
-    return [makeEvent(action, 'action.rejected', { reason: 'actor not found' })];
+    return [rejectAction(action, 'actor not found')];
   }
   if ((actor.resources.hp ?? 0) <= 0) {
-    return [makeEvent(action, 'action.rejected', { reason: 'actor is defeated' })];
+    return [rejectAction(action, 'actor is defeated')];
   }
 
   const zoneState = world.zones[actor.zoneId ?? ''];
   if (!zoneState?.neighbors.length) {
-    return [makeEvent(action, 'action.rejected', { reason: 'no exit from current zone' })];
+    return [rejectAction(action, 'no exit from current zone')];
+  }
+
+  const bestExit = selectBestExit(zoneState, world, actor);
+  if (!bestExit) {
+    return [rejectAction(action, 'no reachable exit')];
   }
 
   // Stamina cost — see attackHandler's comment (WO-resourceProfile-doc-vs-behavior):
   // only enforced when this entity actually authors a `stamina` resource.
   // Checked (and rejects) BEFORE any mutation below, same position as before.
   if (actor.resources.stamina !== undefined && actor.resources.stamina < 1) {
-    return [makeEvent(action, 'action.rejected', { reason: 'not enough stamina' })];
+    return [rejectAction(action, `not enough stamina (need 1, have ${actor.resources.stamina})`)];
   }
 
   // Clear guarded (taking an action clears guard)
@@ -642,9 +648,7 @@ function disengageHandler(
       sourceId: actor.id,
     }, world));
 
-    const fromZoneId = actor.zoneId;
-    const toZoneId = selectBestExit(zoneState.neighbors, world, actor);
-    actor.zoneId = toZoneId;
+    const { fromZoneId, toZoneId } = applyZoneMove(world, actor, bestExit);
 
     events.push(makeEvent(action, 'combat.disengage.success', {
       entityId: actor.id,

@@ -1,6 +1,7 @@
 // Game setup — wire content into engine
 
-import { Engine } from '@ai-rpg-engine/core';
+import {
+  Engine } from '@ai-rpg-engine/core';
 import {
   traversalCore,
   statusCore,
@@ -20,21 +21,16 @@ import {
   removeStatus,
   buildCombatStack,
   COMBAT_STATES,
-  aggressiveProfile,
-} from '@ai-rpg-engine/modules';
+  BUILTIN_INTENT_PROFILES,
+  getRegisteredIntentProfiles,
+  } from '@ai-rpg-engine/modules';
 import { createEquipmentCore } from '@ai-rpg-engine/equipment';
-import * as engineModules from '@ai-rpg-engine/modules';
-import type { PresentationRule, CombatResourceProfile, IntentProfile } from '@ai-rpg-engine/modules';
+import type { PresentationRule,
+  CombatResourceProfile,
+  IntentProfile } from '@ai-rpg-engine/modules';
 import {
   manifest,
-  player,
-  bartender,
-  sheriff,
-  revenant,
-  crawler,
-  banditRider,
   mesaCrawlerBoss,
-  zones,
   districts,
   bartenderDialogue,
   sageBundleEffect,
@@ -45,9 +41,12 @@ import {
   encounterSpawnContent,
   itemCatalog,
   weirdWestQuests,
+  pack,
 } from './content.js';
 import { weirdWestMinimalRuleset } from './ruleset.js';
-import { seedWorldFactionsFromMembership } from '@ai-rpg-engine/content-schema';
+import { seedWorldFactionsFromMembership,
+  applyContentPack,
+} from '@ai-rpg-engine/content-schema';
 
 // Spirits perceive the living as echoes of the future
 const spiritPerception: PresentationRule = {
@@ -93,35 +92,14 @@ const weirdWestCombatProfile: CombatResourceProfile = {
   ],
 };
 
-// ─── Intent profiles (F1-cs-a) ──────────────────────────────────────────────
-// Every hostile entity in content.ts declares an ai.profileId. The cognition
-// config must supply an IntentProfile for each declared id — with an empty
-// profileMap no enemy ever resolves an intent, so enemies never act.
-// `territorial` is a newer built-in; resolve it from the installed modules
-// build when present, otherwise back the same id with the closest established
-// behavior so every declared id still resolves.
-function resolveBuiltinProfile(
-  id: 'territorial' | 'calculating',
-  fallbackEvaluate: IntentProfile['evaluate'],
-): IntentProfile {
-  const candidate = (engineModules as unknown as Record<string, unknown>)[`${id}Profile`] as
-    | IntentProfile
-    | undefined;
-  if (candidate && candidate.id === id && typeof candidate.evaluate === 'function') {
-    return candidate;
-  }
-  return { id, evaluate: fallbackEvaluate };
-}
-
 /**
- * Intent profiles wired into this pack's cognition config:
+ * All six built-in intent profiles from @ai-rpg-engine/modules (aggressive,
+ * cautious, territorial, calculating, passive, follower), spread from
+ * BUILTIN_INTENT_PROFILES. Authored entity assignments in content.ts:
  * - dust-revenant / bandit-rider → aggressive (duel-hungry dead, road robbers)
  * - mesa-crawler → territorial (spirit bound to guard its hollow)
  */
-export const weirdWestIntentProfiles: IntentProfile[] = [
-  aggressiveProfile,
-  resolveBuiltinProfile('territorial', aggressiveProfile.evaluate),
-];
+export const weirdWestIntentProfiles: IntentProfile[] = [...BUILTIN_INTENT_PROFILES];
 
 export function createGame(seed?: number): Engine {
   registerStatusDefinitions(weirdWestStatusDefinitions);
@@ -242,23 +220,12 @@ export function createGame(seed?: number): Engine {
     ],
   });
 
-  // Add zones
-  for (const zone of zones) {
-    engine.store.addZone(zone);
+    const applied = applyContentPack(engine, pack, { profiles: getRegisteredIntentProfiles(engine), unresolvedAiProfile: 'fail' });
+  if (!applied.ok) {
+    const detail = applied.errors.map((e) => `${e.path}: ${e.message}`).join('\n');
+    throw new Error(`applyContentPack failed:\n${detail}`);
   }
-
-  // Add entities
-  engine.store.addEntity(player);
-  engine.store.addEntity(bartender);
-  engine.store.addEntity(sheriff);
-  engine.store.addEntity(revenant);
-  engine.store.addEntity(crawler);
-  engine.store.addEntity(banditRider);
-
-  // Set player
-  engine.store.state.playerId = 'drifter';
-  engine.store.state.locationId = 'crossroads';
-  seedWorldFactionsFromMembership(engine.store.state, factions);
+    seedWorldFactionsFromMembership(engine.store.state, factions);
 
   // Give sage bundle after bartender warns about mesa
   engine.store.events.on('dialogue.ended', (event) => {

@@ -5,8 +5,6 @@ sidebar:
   order: 58
 ---
 
-# Create Your Own Starter
-
 The fastest path to a new **code** game: scaffold from the CLI. A world the Godot stage can walk — rooms, a gate, a wet floor, people standing on diamonds — is a World Forge project, not a starter package. Salt Road is that worked example. This chapter is the simulation module. Chapter 66 is the host.
 
 ## Quick Start
@@ -91,30 +89,57 @@ resources: [
 ],
 ```
 
-### 2. `src/content.ts` — Entities and world
+### 2. `src/content.ts` (and `src/content.json`) — Entities and world
 
-Define your manifest, player, enemies, NPCs, and zones. Zones need `id`, `roomId`, `name`, `tags`, and `neighbors`.
+Define your manifest, player, enemies, NPCs, zones, and `pack` / `toContentPack()`. `ZoneDefinition` uses `id`, `name`, `tags`, and `neighbors` (no `roomId`).
+
+The template also ships `src/content.json`, the serialized JSON twin of `toContentPack()` used by `ai-rpg-engine validate`, `ai-rpg-engine simulate`, `ai-rpg-engine run <pack.json>`, and `sidecar --content`. Among the 12 built-in starters, `@ai-rpg-engine/starter-fantasy` exports `./content.json` (`src/content.json`) as the reference JSON pack while the other 11 remain TypeScript-first. `src/starter.test.ts` asserts exact parity between `src/content.json` and `toContentPack()`, so whenever you edit `src/content.ts` or `src/ruleset.ts`, update `src/content.json` to match.
+
+For data-only JSON hosts that do not ship a bespoke `createGame()` factory, prefer `bootContentPack(pack, options)` from `@ai-rpg-engine/modules/host` (see [Chapter 57 — Composition Guide](./57-composition-guide.md)). Code-first starters continue using `applyContentPack` directly inside `src/setup.ts`.
 
 ### 3. `src/setup.ts` — Composition root
 
-This is where the composition contract lives:
+This is where the composition contract lives. Export `[...BUILTIN_INTENT_PROFILES]` from `@ai-rpg-engine/modules`, pass them to `cognition: { profiles }`, and boot the world via `applyContentPack` with `unresolvedAiProfile: 'fail'`:
 
 ```typescript
+import { applyContentPack } from '@ai-rpg-engine/content-schema';
+import {
+  BUILTIN_INTENT_PROFILES,
+  getRegisteredIntentProfiles,
+} from '@ai-rpg-engine/modules';
+import type { IntentProfile } from '@ai-rpg-engine/modules';
+import { manifest, pack } from './content.js';
+
+export const myIntentProfiles: IntentProfile[] = [...BUILTIN_INTENT_PROFILES];
+
 const combat = buildCombatStack({
   statMapping: { attack: 'brawn', precision: 'reflex', resolve: 'nerve' },
   playerId: 'player',
   recovery: { safeZoneTags: ['safe'] },
+  cognition: { profiles: myIntentProfiles },
 });
 
 const engine = new Engine({
+  manifest,
+  seed: seed ?? 42,
+  ruleset: myRuleset,
   modules: [
     traversalCore,
     statusCore,
-    ...combat.modules,    // ← the full combat stack (9 modules)
+    ...combat.modules,    // ← the full combat stack
     // YOUR MODULES HERE
     createMyCustomPressure(),
   ],
 });
+
+const applied = applyContentPack(engine, pack, {
+  profiles: getRegisteredIntentProfiles(engine),
+  unresolvedAiProfile: 'fail',
+});
+if (!applied.ok) {
+  const detail = applied.errors.map((e) => `${e.path}: ${e.message}`).join('\n');
+  throw new Error(`applyContentPack failed:\n${detail}`);
+}
 ```
 
 ### 4. `src/starter.test.ts` — Smoke test
@@ -134,8 +159,8 @@ function createMyPressure(): EngineModule {
     id: 'my-pressure',
     version: '1.0.0',
     register(ctx) {
-      ctx.events.on('combat.round.end', (event: ResolvedEvent, world: WorldState) => {
-        const p = world.entities['player'];
+      ctx.events.on('combat.damage.applied', (event: ResolvedEvent, world: WorldState) => {
+        const p = world.entities[world.playerId ?? 'player'];
         if (p) {
           p.resources.guts = Math.max(0, (p.resources.guts ?? 0) - 3);
         }
@@ -152,11 +177,17 @@ If your combat costs resources (stamina for attacks, mana for abilities), config
 ```typescript
 buildCombatStack({
   statMapping: { attack: 'brawn', precision: 'reflex', resolve: 'nerve' },
+  playerId: 'player',
   resourceProfile: {
-    spends: [
-      { verbId: 'attack', costStat: 'stamina', amount: 2 },
-      { verbId: 'use-ability', costStat: 'mana', amount: 5 },
+    packId: 'my-game',
+    gains: [
+      { trigger: 'attack-hit', resourceId: 'tension', amount: 2 },
     ],
+    spends: [
+      { action: 'attack', resourceId: 'stamina', amount: 2, effects: { damageBonus: 1 } },
+    ],
+    drains: [],
+    aiModifiers: [],
   },
 });
 ```
@@ -169,6 +200,7 @@ Control AI belief decay and morale:
 buildCombatStack({
   // ...
   cognition: {
+    profiles: myIntentProfiles,
     decay: { baseRate: 0.03, pruneThreshold: 0.1 },
     moraleFleeThresholds: { low: 20, critical: 10 },
   },
@@ -182,5 +214,10 @@ buildCombatStack({
 - [ ] At least one starter-specific resource
 - [ ] `buildCombatStack` with `statMapping` (no custom formulas needed)
 - [ ] At least one custom module demonstrating your game's pressure
+- [ ] `src/content.json` kept in sync with `toContentPack()`
 - [ ] `createGame()` boots and tests pass
 - [ ] `package.json` name follows `@ai-rpg-engine/starter-*` convention
+
+## Next: Give Each Archetype Its Own Rules
+
+Once your starter boots, [Chapter 59 — Plug-in Profiles](./59-plugin-profiles.md) shows how to let different entities in the same world resolve combat through their own stat mappings — a `might` fighter and a `will` mystic in one fight.

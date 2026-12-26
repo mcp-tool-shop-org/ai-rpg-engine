@@ -326,3 +326,66 @@ engine.submitActionAs(entityId: string, verb: string, options?): ResolvedEvent[]
 ```
 
 Uses `source: 'ai'`. Equivalent to manually calling `dispatcher.createAction()` + `engine.processAction()` but eliminates the boilerplate.
+
+## Core v4.2.0 Helpers — `@ai-rpg-engine/core`
+
+| Function / Method | Signature | Description |
+|-------------------|-----------|-------------|
+| `store.rngFor` | `(domain: string) → SeededRNG` | Deterministically derive a domain-partitioned child RNG stream from `(initialSeed, domain)` via pure-JS SHA-256; omitted from `serialize()` when unused |
+| `createBrowserHostRetentionPreset` | `(options?: { keepTicks?: number; maxActionLog?: number }) → { eventLogRetention, actionLogRetention }` | Bounded browser retention preset (default `keepTicks: 16`, `maxActionLog: 256`); core's default stays `{ mode: 'keep-all' }` |
+
+## Named ESM Subpaths & Browser Entry Points (v4.2.0)
+
+`@ai-rpg-engine/modules` keeps `"."` backward-compatible and exports 18 named ESM subpaths (each with `"types"` preceding `"import"`):
+
+| Subpath | Contents |
+|---------|----------|
+| `@ai-rpg-engine/modules/host` | `bootContentPack`, `BootContentPackOptions`, `BootContentPackResult`, `KeyLedgerEntry`, `ModuleBootContext` |
+| `@ai-rpg-engine/modules/simulation` | `runSimulationBatch`, `runParameterSweep`, `analyzeSimulationBalance`, `compareSimulations` |
+| `@ai-rpg-engine/modules/traversal` | `traversalCore`, `createTraversalCore`, `emitZoneEnteredForPlacement`, `movement-gate` |
+| `@ai-rpg-engine/modules/dialogue` | `createDialogueCore` |
+| `@ai-rpg-engine/modules/inventory` | `inventoryCore`, `createInventoryCore`, `giveItem` |
+| `@ai-rpg-engine/modules/status` | `statusCore`, `registerStatusDefinitions`, `applyStatus`, `removeStatus` |
+| `@ai-rpg-engine/modules/combat` | `buildCombatStack`, `buildCombatFormulas`, `createCombatC2`, `previewCombatTimeline`, `queueTelegraphedIntent`, `configureEntityShield`, `getCombatC2State` |
+| `@ai-rpg-engine/modules/abilities` | `createAbilityCore`, `createAbilityEffects`, `createAbilityReview` |
+| `@ai-rpg-engine/modules/cognition` | `createCognitionCore`, `BUILTIN_INTENT_PROFILES`, `getRegisteredIntentProfiles` |
+| `@ai-rpg-engine/modules/districts` | `createDistrictCore`, `computeDistrictMood`, `processDistrictTick` (`districtDynamicsVersion: 2` `q1e6` hysteresis) |
+| `@ai-rpg-engine/modules/economy` | `createEconomyCore`, `trade-core`, `crafting-recipes`, `trade-value` |
+| `@ai-rpg-engine/modules/agency` | `npc-agency`, `faction-cognition`, `rumor-propagation`, `player-leverage` |
+| `@ai-rpg-engine/modules/quests` | `createQuestCore` |
+| `@ai-rpg-engine/modules/progression` | `createProgressionCore` |
+| `@ai-rpg-engine/modules/world-tick` | `createWorldTick`, `runWorldTick` |
+| `@ai-rpg-engine/modules/world-stack` | `buildWorldStack` |
+| `@ai-rpg-engine/modules/profiles` | `buildProfile`, `validateProfileSet` |
+| `@ai-rpg-engine/modules/inspector` | `createSimulationInspector`, `createSnapshot` |
+
+Browser-pure `./browser` subpaths (zero `node:*` imports, verified under `node --conditions=browser`):
+- `@ai-rpg-engine/content-schema/browser`
+- `@ai-rpg-engine/pack-registry/browser` (`packEntryFromJsonPack`, `registerFromJsonPack`)
+- `@ai-rpg-engine/asset-registry/browser`
+- `@ai-rpg-engine/soundpack-core/browser`
+
+## Host Boot — `@ai-rpg-engine/modules/host`
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `bootContentPack` | `(pack: ContentPack, options?: BootContentPackOptions) → BootContentPackResult` | Browser-pure single-call pack boot: validates content & `manifest.contentHash`, lifts session catalogs, wires modules + `world-spawns` + directed `edgeGates`, returns `{ ok, playable, engine, playerId, startZoneId, intake, gateResult, keyLedger, warnings, errors, dispose }` |
+
+## Headless Simulation — `@ai-rpg-engine/modules/simulation`
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `runSimulationBatch` | `(input: SimulationBatchInput) → SimulationBatchReport` | Zero-I/O deterministic multi-seed batch runner (`idle`, `defend`, `aggressive`, `explore`); fail-closed with zero synthetic fallback |
+| `runParameterSweep` | `(input: ParameterSweepInput) → ParameterSweepReport` | Deterministic multi-axis grid sweep across identical seed sets |
+| `analyzeSimulationBalance` | `(report: SimulationBatchReport, thresholds?: BalanceThresholds) → SimulationBalanceAnalysis` | Computes structured `BalanceFinding[]` diagnostics (`info`, `warn`, `fail`) against balance thresholds |
+| `compareSimulations` | `(baseline: SimulationBatchReport, candidate: SimulationBatchReport, options?: CompareSimulationOptions) → SimulationComparisonReport` | Computes signed `SimulationMetricDelta[]` and `'improved' \| 'unchanged' \| 'regressed'` verdict |
+
+## Opt-In C2 Combat — `combat-timeline.ts`
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `createCombatC2` | `(config?: CombatC2Config) → EngineModule` | Standalone C2 combat module (also wired via `buildCombatStack({ ..., c2: true })`) |
+| `previewCombatTimeline` | `(world: WorldState, options?: { horizon?: number; speedStat?: string }) → CombatTimelineSlot[]` | Pure `q1e6` turn-order projection without mutating `world` |
+| `queueTelegraphedIntent` | `(world: WorldState, intent: TelegraphedIntentRecord) → void` | Queue a telegraphed intent with `countdown` and tag-lock `interruptTags` |
+| `configureEntityShield` | `(world: WorldState, entityId: string, shield: EntityShieldState) → void` | Configure shield pips (`current`, `max`, `weaknesses`) for Break stun mechanics |
+| `getCombatC2State` | `(world: WorldState) → CombatC2ModuleState \| undefined` | Read persisted `world.modules['combat-c2']` slice (`undefined` when C2 is not enabled) |

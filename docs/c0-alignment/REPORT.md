@@ -1,3 +1,5 @@
+> **Status of companion JSON artifacts:** [`intake-table.json`](intake-table.json), [`reverse-table.json`](reverse-table.json), and [`version-skew.json`](version-skew.json) are **frozen historical C0 audit baseline artifacts** regenerated verbatim by `packages/cli/src/c0-intake-table.test.ts`, `packages/cli/src/c0-reverse-table.test.ts`, and `packages/cli/src/c0-version-skew.test.ts`. For current **`ai-rpg-engine v4.2.0` + `@world-forge/export-ai-rpg@5.4.0`** runtime closures (`bootContentPack`, `ZoneState.edgeGates`, `world-spawns`, `extractSessionContent`), see **Addendum 4** below.
+
 > ## ⚠ ADDENDUM — what C1 closed (2026-07-29)
 >
 > C1 (the Contract v1) built against this report and closed several of its
@@ -102,6 +104,35 @@
 > `DistrictEconomy.baseline`, not built), quests, `authority`, `RoomDefinition`,
 > and the C3.2 residue (strata / elevation / overworld / markets / lootTables /
 > transitions / landmarks).
+
+> ## ⚠ ADDENDUM 4 — what `ai-rpg-engine v4.2.0` + `@world-forge/export-ai-rpg@5.4.0` closed
+>
+> `ai-rpg-engine v4.2.0` and `@world-forge/export-ai-rpg@5.4.0` close the
+> remaining runtime intake, directed-gate, and dynamic-spawn gaps identified in
+> C0/C1/C3. Note: the export-side tables (`export-table.md` and
+> `export-table.json`) live in the `world-forge` repository at
+> [`world-forge/docs/c0-alignment/export-table.json`](https://github.com/mcp-tool-shop-org/world-forge/blob/main/docs/c0-alignment/export-table.json)
+> and
+> [`world-forge/docs/c0-alignment/export-table.md`](https://github.com/mcp-tool-shop-org/world-forge/blob/main/docs/c0-alignment/export-table.md),
+> not in `ai-rpg-engine`.
+>
+> | Finding | v4.2.0 + export-ai-rpg@5.4.0 State |
+> |---|---|
+> | §3.3 the boot gap — JSON pack host wiring | **CLOSED**. `@ai-rpg-engine/modules/host` exports browser-pure `bootContentPack(pack, options)` with pristine `manifest.contentHash` verification, `BUILTIN_INTENT_PROFILES` resolution, 4-tier `KeyLedgerEntry[]` reporting, `playable: boolean`, and per-Engine `dispose()`. `@ai-rpg-engine/pack-registry/browser` adds `packEntryFromJsonPack` / `registerFromJsonPack`. |
+> | §2 / §3.2 `zones[].exits[].condition` & `pack.connections[]` evaluated nowhere | **CLOSED**. `ZoneState.edgeGates?: Record<string, ZoneEntryGate>` hydrates directed exit/connection conditions onto the origin zone (omitted when empty to preserve legacy hashes). All 4 movement sites (`traversal-core`, `combat-core`, `npc-agency`, `cognition-core`) enforce `edgeGates`, `entryGate`, and hazard passability via `movement-gate.ts`. `checkEdgeGateSelfLocks` detects closed self-locks. |
+> | §2 `placements[].spawnCondition` static-only at tick 0 | **CLOSED**. `applyContentPack` defers conditional `placements[]` into `world.modules['world-spawns']` (`pendingEntities`) and `@ai-rpg-engine/modules` `world-spawns.ts` evaluates conditions on zone entry and `runWorldTick`, emitting `world.entity.spawned`. |
+> | §3.1 hidden / conditional `itemPlacements[]` | **CLOSED**. `ItemPlacementRecord` accepts `hidden?: boolean` and `spawnCondition?: ConditionSpec`; hidden/conditional records defer into `world.modules['world-spawns']` (`pendingItems`) and reveal dynamically via `world.item.revealed` (namespace omitted when empty to preserve legacy hashes). |
+> | §3.1 `playerTemplate` & `spawnPoints` unlifted | **CLOSED**. `extractSessionContent(pack)` lifts `playerTemplate` and `spawnPoints` and records them in `consumedKeys`. |
+> | §5 version skew (exporter pinned to 2.x / 3.8.0) | **CLOSED**. `@world-forge/export-ai-rpg@5.4.0` ships live against the 4.x/4.2.0 engine contract with updated `GENRE_MAP` (`mercantile`, `pursuit`) and major-bumped package lineage. |
+>
+> **Frozen historical JSON baseline artifacts (`intake-table.json`, `reverse-table.json`, `version-skew.json`):**
+> These three JSON files are **not** hand-edited separately because they are regenerated verbatim via `fs.writeFileSync` by `packages/cli/src/c0-intake-table.test.ts`, `packages/cli/src/c0-reverse-table.test.ts`, and `packages/cli/src/c0-version-skew.test.ts` (and therefore remain pinned to the historical C0 audit snapshot, aside from automated Wave 20 advisory output in `intake-table.json`). Readers should treat the following pre-`v4.2.0` JSON entries as **superseded by Addendum 4**:
+>
+> - **`intake-table.json`:** `loaderVerdict.comment` (`engineVersion 2.0.0` vs `3.8.0`), `bootGap` (`zoneDefinitionToZoneStateConverter: null`, JS-only `externalPackContract`, single `validate.ts` call site — superseded by `bootContentPack` and `packEntryFromJsonPack` / `registerFromJsonPack`), `exportedKeys` row `playerTemplate` ("zero hits" — superseded by `extractSessionContent(pack)`), and `zoneDefinitionFields` row `exits` (`ConditionSpec` "evaluated NOWHERE" / no `ZoneState` field — superseded by `ZoneState.edgeGates` and `movement-gate.ts`).
+> - **`reverse-table.json`:** Historical C0 baseline (untouched by later waves); pre-`v4.2.0` claims that `createGame(seed)` has no JSON boot path, `ZoneState.roomId` has no converter, `encounterAnchors` has zero engine hits, and `intent profiles` have no built-in set are superseded by C1/C3 and `v4.2.0` (`bootContentPack`, `BUILTIN_INTENT_PROFILES`, `world-spawns`).
+> - **`version-skew.json`:** `engineVersionAtAudit: "3.8.0"`, item 4 (`GENRE_MAP` `"open"` for `mercantile` / `pursuit`), and item 8 (`"open"`, `@world-forge/export-ai-rpg` at `4.5.0`) — superseded by `@world-forge/export-ai-rpg@5.4.0` targeting the `v4.2.0` contract.
+>
+> Updating the JSON files in place requires updating their generator test scripts under `packages/cli/src/c0-*.test.ts` in the same change so test runs do not overwrite them.
 
 # C0 — The Forge↔Engine Alignment Audit
 

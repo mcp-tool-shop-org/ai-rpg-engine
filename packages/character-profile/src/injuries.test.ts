@@ -272,4 +272,42 @@ describe('computeInjuryPenalties', () => {
     expect(penalties.resourcePenalties).toEqual({});
     expect(penalties.grantedTags).toEqual([]);
   });
+
+  it('F-e22a0c96: skips forbidden prototype keys, non-finite values, and guards Object.hasOwn on inherited keys', () => {
+    let profile = makeProfile();
+    const pollutedStats = JSON.parse('{"__proto__":-5,"constructor":-3,"prototype":-2,"toString":-1,"vigor":-2}') as Record<string, number>;
+    pollutedStats.badNaN = Number.NaN;
+    pollutedStats.badInf = Number.POSITIVE_INFINITY;
+    const pollutedRes = JSON.parse('{"__proto__":-4,"toString":-2,"hp":-6}') as Record<string, number>;
+    pollutedRes.badInf = Number.NEGATIVE_INFINITY;
+
+    profile = {
+      ...profile,
+      injuries: [
+        {
+          id: 'inj-1',
+          name: 'Corrupt Wound',
+          description: 'Malformed penalty maps.',
+          statPenalties: pollutedStats,
+          resourcePenalties: pollutedRes,
+          grantedTags: ['cursed'],
+          sustainedAt: 'turn-1',
+          healed: false,
+        },
+      ],
+    };
+
+    const penalties = computeInjuryPenalties(profile);
+    expect(Object.hasOwn(penalties.statPenalties, '__proto__')).toBe(false);
+    expect(Object.hasOwn(penalties.statPenalties, 'constructor')).toBe(false);
+    expect(Object.hasOwn(penalties.statPenalties, 'prototype')).toBe(false);
+    expect(Object.hasOwn(penalties.statPenalties, 'badNaN')).toBe(false);
+    expect(Object.hasOwn(penalties.statPenalties, 'badInf')).toBe(false);
+    expect(penalties.statPenalties.vigor).toBe(-2);
+    expect(penalties.statPenalties.toString).toBe(-1);
+    expect(penalties.resourcePenalties.hp).toBe(-6);
+    expect(penalties.resourcePenalties.toString).toBe(-2);
+    expect(Object.hasOwn(penalties.resourcePenalties, '__proto__')).toBe(false);
+    expect(Object.hasOwn(penalties.resourcePenalties, 'badInf')).toBe(false);
+  });
 });

@@ -129,4 +129,56 @@ describe('validateManifest', () => {
     const errs = validateManifest(wrap([validEntry(), validEntry()]));
     expect(errs.some((e) => e.message.includes('duplicate id'))).toBe(true);
   });
+
+  it('validates description/author, rejects unsafe variant paths and __proto__/malformed hashes (F-907dad9b)', () => {
+    const missingMeta = validateManifest({ name: 'p', version: '1.0.0', entries: [] });
+    expect(missingMeta.some((e) => e.field === 'description')).toBe(true);
+    expect(missingMeta.some((e) => e.field === 'author')).toBe(true);
+
+    const badVariants = validateManifest(
+      wrap([{ ...validEntry(), variants: ['', '/etc/passwd', '../escape.wav', 'a\0b.wav', 'C:\\win\\a.wav'] }]),
+    );
+    expect(badVariants.some((e) => e.field === 'entries[0].variants[0]')).toBe(true);
+    expect(badVariants.some((e) => e.field === 'entries[0].variants[1]')).toBe(true);
+    expect(badVariants.some((e) => e.field === 'entries[0].variants[2]')).toBe(true);
+    expect(badVariants.some((e) => e.field === 'entries[0].variants[3]')).toBe(true);
+    expect(badVariants.some((e) => e.field === 'entries[0].variants[4]')).toBe(true);
+
+    const protoHashes = JSON.parse('{"__proto__":"abc","ok.wav":"","ws.wav":"bad hash"}') as Record<string, string>;
+    const hashErrs = validateManifest(wrap([{ ...validEntry(), hashes: protoHashes }]));
+    expect(hashErrs.some((e) => e.field === 'entries[0].hashes.__proto__')).toBe(true);
+    expect(hashErrs.some((e) => e.field === 'entries[0].hashes.ok.wav')).toBe(true);
+    expect(hashErrs.some((e) => e.field === 'entries[0].hashes.ws.wav')).toBe(true);
+  });
+
+  it('rejects FORBIDDEN_OBJECT_KEYS (__proto__, constructor, prototype) as variant filenames (F-d549d960)', () => {
+    const errs = validateManifest(
+      wrap([{ ...validEntry(), variants: ['__proto__', 'constructor', 'prototype', 'safe.wav'] }]),
+    );
+    expect(errs.some((e) => e.field === 'entries[0].variants[0]')).toBe(true);
+    expect(errs.some((e) => e.field === 'entries[0].variants[1]')).toBe(true);
+    expect(errs.some((e) => e.field === 'entries[0].variants[2]')).toBe(true);
+    expect(errs.some((e) => e.field === 'entries[0].variants[3]')).toBe(false);
+  });
+
+  it('keeps browser entrypoint free of node:* builtins while exposing Node helpers on ./node (F-4e456841)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { dirname, join } = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
+    const srcDir = fileURLToPath(dirname(import.meta.url));
+    const browserFiles = ['browser.ts', 'authoring-json.ts', 'core-pack.ts', 'cue-map.ts', 'registry.ts', 'types.ts', 'validate.ts'];
+    for (const file of browserFiles) {
+      const content = readFileSync(join(srcDir, file), 'utf8');
+      expect(content, `${file} must not import node:*`).not.toMatch(/from\s+['"]node:/);
+    }
+    const browserMod = await import('./browser.js');
+    expect(browserMod.CORE_SOUND_PACK).toBeDefined();
+    expect(browserMod.resolveSoundCue).toBeTypeOf('function');
+    expect('loadFile' in browserMod).toBe(false);
+    expect('ingestFilePack' in browserMod).toBe(false);
+
+    const nodeMod = await import('./node.js');
+    expect(nodeMod.loadFile).toBeTypeOf('function');
+    expect(nodeMod.ingestFilePack).toBeTypeOf('function');
+  });
 });

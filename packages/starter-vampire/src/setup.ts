@@ -1,6 +1,7 @@
 // Game setup — wire content into engine
 
-import { Engine } from '@ai-rpg-engine/core';
+import {
+  Engine } from '@ai-rpg-engine/core';
 import {
   traversalCore,
   statusCore,
@@ -19,23 +20,16 @@ import {
   applyStatus,
   removeStatus,
   buildCombatStack,
-  aggressiveProfile,
-  cautiousProfile,
-} from '@ai-rpg-engine/modules';
+  BUILTIN_INTENT_PROFILES,
+  getRegisteredIntentProfiles,
+  } from '@ai-rpg-engine/modules';
 import { createEquipmentCore } from '@ai-rpg-engine/equipment';
-import * as engineModules from '@ai-rpg-engine/modules';
-import type { PresentationRule, CombatResourceProfile, IntentProfile } from '@ai-rpg-engine/modules';
+import type { PresentationRule,
+  CombatResourceProfile,
+  IntentProfile } from '@ai-rpg-engine/modules';
 import {
   manifest,
-  player,
-  duchessMorvaine,
-  cassius,
-  servantElara,
-  witchHunter,
-  feralThrall,
-  elderVampire,
   elderVampireBoss,
-  zones,
   districts,
   duchessDialogue,
   bloodVialEffect,
@@ -46,9 +40,12 @@ import {
   encounterSpawnContent,
   vampireQuests,
   itemCatalog,
+  pack,
 } from './content.js';
 import { vampireMinimalRuleset } from './ruleset.js';
-import { seedWorldFactionsFromMembership } from '@ai-rpg-engine/content-schema';
+import { seedWorldFactionsFromMembership,
+  applyContentPack,
+} from '@ai-rpg-engine/content-schema';
 
 // Vampire-specific presentation rule: vampires perceive humans as vessels
 const vampireHungerPerception: PresentationRule = {
@@ -95,36 +92,15 @@ const vampireCombatProfile: CombatResourceProfile = {
   ],
 };
 
-// ─── Intent profiles (F1-cs-a) ──────────────────────────────────────────────
-// Every hostile entity in content.ts declares an ai.profileId. The cognition
-// config must supply an IntentProfile for each declared id — with an empty
-// profileMap no enemy ever resolves an intent, so enemies never act.
-// `calculating` is a newer built-in; resolve it from the installed modules
-// build when present, otherwise back the same id with the closest established
-// behavior so every declared id still resolves.
-function resolveBuiltinProfile(
-  id: 'territorial' | 'calculating',
-  fallbackEvaluate: IntentProfile['evaluate'],
-): IntentProfile {
-  const candidate = (engineModules as unknown as Record<string, unknown>)[`${id}Profile`] as
-    | IntentProfile
-    | undefined;
-  if (candidate && candidate.id === id && typeof candidate.evaluate === 'function') {
-    return candidate;
-  }
-  return { id, evaluate: fallbackEvaluate };
-}
-
 /**
- * Intent profiles wired into this pack's cognition config:
+ * All six built-in intent profiles from @ai-rpg-engine/modules (aggressive,
+ * cautious, territorial, calculating, passive, follower), spread from
+ * BUILTIN_INTENT_PROFILES. Authored entity assignments in content.ts:
  * - feral-thrall → aggressive (bloodlust-driven feeder)
  * - witch-hunter → calculating (methodical hunter who picks his moment)
  * - elder-vampire → calculating (court schemer who feeds selectively)
  */
-export const vampireIntentProfiles: IntentProfile[] = [
-  aggressiveProfile,
-  resolveBuiltinProfile('calculating', cautiousProfile.evaluate),
-];
+export const vampireIntentProfiles: IntentProfile[] = [...BUILTIN_INTENT_PROFILES];
 
 export function createGame(seed?: number): Engine {
   registerStatusDefinitions(vampireStatusDefinitions);
@@ -197,13 +173,12 @@ export function createGame(seed?: number): Engine {
     // explicit reason. quest-core validates at construction (fail loud) and
     // drives offer -> track -> complete -> reward off the live event stream.
     quests: { gameId: manifest.id, quests: vampireQuests },
-    // V3-GEN-1/2 (genre-mechanical fix, wave 2): this starter's own bare
-    // genre key ('vampire-minimal' minus its '-minimal' suffix). 'vampire'
-    // has no GENRE_BUYABLE_STOCK/GENRE_RECIPES entry (today's fixed key set
-    // is fantasy/cyberpunk/pirate/zombie/detective/colony/weird-west), so
-    // buy/craft/repair/modify correctly keep resolving the universal/default
-    // tables — an honest fallback, not a bug to force with an invented remap
-    // (this pack is NOT rewired to 'fantasy' or any other table key).
+    // Bare genre key ('vampire-minimal' minus its '-minimal' suffix).
+    // Authored GENRE_* tables in @ai-rpg-engine/modules currently cover 8
+    // genres (fantasy, cyberpunk, pirate, zombie, detective, colony,
+    // weird-west, merchant); 'vampire' resolves cleanly through the
+    // universal/default stock, recipe, and supply tables without any invented
+    // cross-genre remap (and automatically picks up authored entries if added).
     tradeGenre: 'vampire',
     craftingGenre: 'vampire',
     economyGenre: 'vampire',
@@ -249,24 +224,12 @@ export function createGame(seed?: number): Engine {
     ],
   });
 
-  // Add zones
-  for (const zone of zones) {
-    engine.store.addZone(zone);
+    const applied = applyContentPack(engine, pack, { profiles: getRegisteredIntentProfiles(engine), unresolvedAiProfile: 'fail' });
+  if (!applied.ok) {
+    const detail = applied.errors.map((e) => `${e.path}: ${e.message}`).join('\n');
+    throw new Error(`applyContentPack failed:\n${detail}`);
   }
-
-  // Add entities
-  engine.store.addEntity(player);
-  engine.store.addEntity(duchessMorvaine);
-  engine.store.addEntity(cassius);
-  engine.store.addEntity(servantElara);
-  engine.store.addEntity(witchHunter);
-  engine.store.addEntity(feralThrall);
-  engine.store.addEntity(elderVampire);
-
-  // Set player
-  engine.store.state.playerId = 'player';
-  engine.store.state.locationId = 'grand-ballroom';
-  seedWorldFactionsFromMembership(engine.store.state, factions);
+    seedWorldFactionsFromMembership(engine.store.state, factions);
 
   // F-92c78519: seed a small starting coin balance. trade-core's buy verb
   // (always registered via buildWorldStack) reads actor.resources.coin, and

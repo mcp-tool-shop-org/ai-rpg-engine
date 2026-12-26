@@ -220,6 +220,33 @@ The module is backward-compatible. Packs that only use `attack` continue to work
 
 ---
 
+## Opt-In C2 Tactical Extensions (v4.2.0)
+
+Packs that want turn-order previews, telegraphed boss windups, and weakness-driven shield breaks can enable the opt-in C2 slice directly on `buildCombatStack`:
+
+```typescript
+import {
+  buildCombatStack,
+  previewCombatTimeline,
+  queueTelegraphedIntent,
+  configureEntityShield,
+  getCombatC2State,
+} from '@ai-rpg-engine/modules/combat';
+
+const combat = buildCombatStack({
+  statMapping: { attack: 'vigor', precision: 'instinct', resolve: 'will' },
+  playerId: 'player',
+  c2: true,
+});
+```
+
+- **Zero overhead when omitted:** Packs that omit `c2` never create `world.modules['combat-c2']` and stay 100% byte-identical.
+- **Pure timeline preview:** `previewCombatTimeline(world, { horizon: 6 })` computes integer `q1e6` `actionTimeQ` slots from resolved speed/precision stats and active telegraphs without mutating `world`.
+- **Telegraph & interrupt:** `queueTelegraphedIntent` persists an active telegraph (`combat.intent.telegraphed`); matching `interruptTags` on an incoming attack or ability cancels it (`combat.intent.interrupted`).
+- **Shield & Break:** `configureEntityShield` tracks `{ current, max, weaknesses }`; weakness hits decrement pips (`combat.shield.damaged`), `0` triggers a Break turn-slot stun (`combat.entity.broken`), and recovery restores pips (`combat.entity.break_recovered`).
+
+---
+
 ## See Also
 
 - [Combat Overview](49a-combat-overview.md) — The six pillars and how they fit together

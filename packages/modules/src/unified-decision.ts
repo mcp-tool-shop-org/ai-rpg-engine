@@ -181,10 +181,14 @@ export function selectBestAction(
 // Text formatter
 // ---------------------------------------------------------------------------
 
-export function formatUnifiedDecision(decision: UnifiedDecision): string {
+export function formatUnifiedDecision(
+  decision: UnifiedDecision,
+  opts?: { ascii?: boolean },
+): string {
+  const arrow = opts?.ascii ? '->' : '→';
   const lines: string[] = [];
   lines.push(`--- Unified AI Decision [tick ${decision.tick}] ---`);
-  lines.push(`${decision.entityName} → ${decision.chosen.source}:${decision.chosen.verb}`);
+  lines.push(`${decision.entityName} ${arrow} ${decision.chosen.source}:${decision.chosen.verb}`);
 
   if (decision.chosen.abilityId) {
     lines.push(`Ability: ${decision.chosen.abilityId}`);

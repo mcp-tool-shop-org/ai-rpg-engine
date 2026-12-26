@@ -6,23 +6,21 @@
   <img src="https://raw.githubusercontent.com/mcp-tool-shop-org/brand/main/logos/ai-rpg-engine/readme.png" width="400" alt="AI RPG Engine">
 </p>
 
-# @ai-rpg-engine/image-gen
+<p align="center">
+  <a href="https://www.npmjs.com/package/@ai-rpg-engine/image-gen"><img src="https://img.shields.io/npm/v/@ai-rpg-engine/image-gen.svg" alt="npm"></a>
+  <a href="https://github.com/mcp-tool-shop-org/ai-rpg-engine/actions/workflows/ci.yml"><img src="https://github.com/mcp-tool-shop-org/ai-rpg-engine/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/mcp-tool-shop-org/ai-rpg-engine/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
+  <a href="https://mcp-tool-shop-org.github.io/ai-rpg-engine/"><img src="https://img.shields.io/badge/Landing_Page-live-blue" alt="Landing Page"></a>
+</p>
 
-[![npm](https://img.shields.io/npm/v/@ai-rpg-engine/image-gen)](https://www.npmjs.com/package/@ai-rpg-engine/image-gen)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/mcp-tool-shop-org/ai-rpg-engine/blob/main/LICENSE)
+# @ai-rpg-engine/image-gen
 
 Headless portrait generation pipeline with provider abstraction for [AI RPG Engine](https://github.com/mcp-tool-shop-org/ai-rpg-engine).
 
 Placeholder output for the Aldric / Grave Warden request below (initials card — not a final portrait):
 
 <p align="center">
-<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160" role="img" aria-label="Portrait placeholder: Aldric">
-  <title>Portrait placeholder: Aldric</title>
-  <rect width="160" height="160" fill="hsl(27, 45%, 35%)"/>
-  <text x="80" y="70" font-size="56" fill="#ffffff" text-anchor="middle" dominant-baseline="central" font-family="sans-serif" font-weight="bold">A</text>
-  <text x="80" y="118" font-size="14" fill="#ffffff" text-anchor="middle" font-family="sans-serif">Grave Warden</text>
-  <text x="150" y="150" font-size="9" fill="#ffffff" text-anchor="end" font-family="sans-serif">placeholder</text>
-</svg>
+  <img src="https://raw.githubusercontent.com/mcp-tool-shop-org/ai-rpg-engine/main/packages/image-gen/docs/placeholder-aldric.svg" width="160" height="160" alt="Portrait placeholder: Aldric">
 </p>
 
 ## Install
@@ -162,3 +160,7 @@ This package is part of the [AI RPG Engine](https://github.com/mcp-tool-shop-org
 ## License
 
 MIT
+
+---
+
+Built by <a href="https://mcp-tool-shop.github.io/">MCP Tool Shop</a>

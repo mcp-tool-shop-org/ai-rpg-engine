@@ -1,4 +1,4 @@
-# Combat Overview
+# Chapter 49a — Combat Overview
 
 Combat in the AI RPG Engine is a deterministic, event-driven system built from six interlocking pillars. Every fight is a conversation between actions, states, positioning, and AI decision-making — not a spreadsheet race to zero HP.
 
@@ -145,11 +145,22 @@ const combat = buildCombatStack({
   resourceProfile: myResourceProfile,   // optional
   biasTags: ['undead', 'spirit'],       // optional
   engagement: { protectorTags: ['bodyguard'] },  // optional
+  c2: true,                             // optional v4.2.0 tactical slice (timeline, telegraphs, shield/Break)
 });
 
 // In Engine constructor:
 modules: [traversalCore, statusCore, ...combat.modules, /* other modules */]
 ```
+
+### Opt-In C2 Tactical Slice (v4.2.0)
+
+Passing `c2: true` (or a `CombatC2Config` object) to `buildCombatStack` enables three deterministic tactical extensions persisted under `world.modules['combat-c2']` without altering packs that omit `c2`:
+
+1. **Fixed-point `q1e6` round timeline & pure preview:** `previewCombatTimeline(world, { horizon, speedStat })` projects upcoming turn slots (`actionTimeQ`, `isBroken`, `telegraphLabel`) without mutating world state.
+2. **Telegraphed intents & tag-lock interrupts:** `queueTelegraphedIntent` declares a multi-turn heavy intent (`combat.intent.telegraphed`) carrying `interruptTags`; landing a matching tagged hit cancels the telegraph (`combat.intent.interrupted`).
+3. **Shield pips & Break stun:** `configureEntityShield` attaches weakness-gated shields (`combat.shield.damaged`); breaking a shield to `0` emits `combat.entity.broken`, applies a Break turn-slot stun, and later emits `combat.entity.break_recovered` when shield pips restore.
+
+Overdrive gauges, multi-actor joint abilities, and client-graded timing windows are intentionally deferred beyond v4.2.0.
 
 For full authoring guidance: [Build a Combat Pack Profile](55-combat-pack-guide.md)
 

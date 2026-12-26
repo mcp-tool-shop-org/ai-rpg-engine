@@ -16,7 +16,7 @@ How genres are defined.
 
 **Fantasy**
 
-```
+```text
 stats:     vigor, instinct, will
 resources: hp, stamina
 verbs:     move, inspect, speak, attack, use, rest
@@ -24,7 +24,7 @@ verbs:     move, inspect, speak, attack, use, rest
 
 **Cyberpunk**
 
-```
+```text
 stats:     chrome, reflex, netrunning
 resources: hp, heat
 verbs:     move, scan, speak, attack, jack-in, use

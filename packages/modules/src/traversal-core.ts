@@ -1,26 +1,38 @@
 // traversal-core — movement between zones
 
 import type { Engine, EngineModule, ActionIntent, WorldState, ResolvedEvent } from '@ai-rpg-engine/core';
-import { makeEvent } from './make-event.js';
+import { makeEvent, rejectAction } from './make-event.js';
 import { getDistrictForZone, getDistrictDefinition, getDistrictState } from './district-core.js';
 import { getDistrictEconomy, deriveEconomyDescriptor, formatEconomyForDirector } from './economy-core.js';
 import { computeDistrictMood, formatDistrictMoodForNarrator, type DistrictMood } from './district-mood.js';
-import { getPersistedMoveRecommendation } from './move-advisor.js';
-import { evaluateConditions } from './condition-eval.js';
+import { peekMoveRecommendation } from './state-keys.js';
 import { applyZoneItemRecognition } from './item-recognition.js';
+import { checkZoneEntry, applyZoneMove } from './movement-gate.js';
 
-export const traversalCore: EngineModule = {
-  id: 'traversal-core',
-  version: '0.1.0',
-
-  register(ctx) {
-    ctx.actions.registerVerb('move', moveHandler);
-
-    ctx.actions.registerVerb('inspect', inspectHandler);
-  },
+export type TraversalCoreOptions = {
+  /** Enforce typed hazard passability ('never' / 'flying-only') on player/actor move (default: false for legacy C0/C3 walking fixtures; true on strict hosts). */
+  enforceHazardPassability?: boolean;
 };
 
-function moveHandler(action: ActionIntent, world: WorldState): ResolvedEvent[] {
+export function createTraversalCore(options?: TraversalCoreOptions): EngineModule {
+  const enforceHazards = options?.enforceHazardPassability === true;
+  return {
+    id: 'traversal-core',
+    version: '0.1.0',
+
+    register(ctx) {
+      ctx.actions.registerVerb('move', (action, world) => {
+        return moveHandler(action, world, enforceHazards);
+      });
+
+      ctx.actions.registerVerb('inspect', inspectHandler);
+    },
+  };
+}
+
+export const traversalCore: EngineModule = createTraversalCore();
+
+function moveHandler(action: ActionIntent, world: WorldState, enforceHazards = false): ResolvedEvent[] {
   /**
    * A soft gate's warning, held until the move succeeds so the two events are
    * emitted in causal order (warned, then entered) rather than the warning
@@ -30,7 +42,7 @@ function moveHandler(action: ActionIntent, world: WorldState): ResolvedEvent[] {
 
   const targetZoneId = action.targetIds?.[0];
   if (!targetZoneId) {
-    return [makeEvent(action, 'action.rejected', { reason: 'no target zone specified' })];
+    return [rejectAction(action, 'no target zone specified')];
   }
 
   // Resolve the actor from action.actorId (falling back to playerId for
@@ -44,78 +56,73 @@ function moveHandler(action: ActionIntent, world: WorldState): ResolvedEvent[] {
   const actorId = action.actorId || world.playerId;
   const actor = world.entities[actorId];
   if (!actor) {
-    return [makeEvent(action, 'action.rejected', { reason: `actor not found: ${actorId}` })];
+    return [rejectAction(action, `actor not found: ${actorId}`)];
   }
 
   const actorZoneId = actor.zoneId ?? world.locationId;
   const currentZone = world.zones[actorZoneId];
   if (!currentZone) {
-    return [makeEvent(action, 'action.rejected', { reason: 'current zone not found' })];
+    return [rejectAction(action, 'current zone not found')];
   }
 
   // Check adjacency from the ACTOR's own zone, not the player's.
   if (!currentZone.neighbors.includes(targetZoneId)) {
-    return [makeEvent(action, 'action.rejected', { reason: `cannot reach ${targetZoneId} from ${currentZone.id}` })];
+    const exits = currentZone.neighbors.length > 0
+      ? `valid exits: ${currentZone.neighbors.join(', ')}`
+      : 'no exits available';
+    return [rejectAction(action, `cannot reach ${targetZoneId} from ${currentZone.id} (${exits})`)];
   }
 
   const targetZone = world.zones[targetZoneId];
   if (!targetZone) {
-    return [makeEvent(action, 'action.rejected', { reason: `zone ${targetZoneId} does not exist` })];
+    return [rejectAction(action, `zone ${targetZoneId} does not exist`)];
   }
 
-  // --- C3/P2: the entry gate --------------------------------------------
-  //
-  // Evaluated HERE — after adjacency and target-existence, before the mutation.
-  // The position is the contract: a gate that refuses after the actor has moved
-  // is not a gate, and a gate checked before adjacency would report "you need the
-  // rope" for a zone the player cannot reach anyway.
-  //
-  // A zone with no gate takes no branch and is byte-identical to before this
-  // field existed, which is what keeps the twelve shipped packs unchanged.
-  const gate = targetZone.entryGate;
-  if (gate) {
-    const { met, unmet } = evaluateConditions(gate.conditions ?? [], world, actorId);
-    if (!met) {
-      const payload = {
+  // --- Pillar 2A: unified movement gate (directed edgeGates, entryGate, typed hazards) ---
+  const enforceHazardCheck = enforceHazards || world.globals['__enforce_hazard_passability'] === true;
+  const gateCheck = checkZoneEntry(world, currentZone.id, targetZoneId, actor, {
+    enforceHazards: enforceHazardCheck,
+  });
+
+  if (!gateCheck.allowed) {
+    return [
+      makeEvent(action, 'world.zone.gate.refused', {
         zoneId: targetZoneId,
         zoneName: targetZone.name,
         fromZoneId: currentZone.id,
-        mode: gate.mode,
-        // The AUTHORED message, verbatim. The fallback is deliberately plain:
-        // an author who wrote no reason gets a true statement, not invented prose.
-        reason: gate.reason ?? `${targetZone.name} is closed to you.`,
-        unmet: unmet.map((u) => ({ type: u.condition.type, reason: u.reason, unevaluable: u.unevaluable })),
-      };
+        mode: 'hard',
+        reason: gateCheck.reason ?? `${targetZone.name} is closed to you.`,
+        ...(gateCheck.hazardName ? { hazardName: gateCheck.hazardName } : {}),
+        unmet: gateCheck.unmet,
+      }, {
+        presentation: {
+          channels: ['objective'],
+          priority: 'high',
+          soundCues: ['gate.refused'],
+        },
+      }),
+    ];
+  }
 
-      if (gate.mode === 'hard') {
-        // REFUSED. The actor does not move and `world.locationId` does not change.
-        return [
-          makeEvent(action, 'world.zone.gate.refused', payload, {
-            presentation: {
-              channels: ['objective'],
-              priority: 'high',
-              soundCues: ['gate.refused'],
-            },
-          }),
-        ];
-      }
-
-      // SOFT: warn AND permit. The warning rides the same payload shape so a
-      // renderer has one case, not two, and then the move proceeds below exactly
-      // as an ungated one would.
-      softWarning = makeEvent(action, 'world.zone.gate.warned', payload, {
-        presentation: { channels: ['narrator'], priority: 'normal' },
-      });
-    }
+  if (gateCheck.warnings.length > 0) {
+    const firstWarning = gateCheck.warnings[0]!;
+    const allUnmet = gateCheck.warnings.flatMap((w) => w.unmet);
+    softWarning = makeEvent(action, 'world.zone.gate.warned', {
+      zoneId: targetZoneId,
+      zoneName: targetZone.name,
+      fromZoneId: currentZone.id,
+      mode: 'soft',
+      reason: firstWarning.reason,
+      unmet: allUnmet,
+    }, {
+      presentation: { channels: ['narrator'], priority: 'normal' },
+    });
   }
 
   // Move the ACTOR. world.locationId (the "current scene" pointer) only
   // follows the PLAYER — an NPC/companion moving around must never change
   // what zone the player-facing scene is anchored to.
-  actor.zoneId = targetZoneId;
-  if (actorId === world.playerId) {
-    world.locationId = targetZoneId;
-  }
+  applyZoneMove(world, actor, targetZoneId);
 
   // F-99de2f57: district-mood walk-in line. computeDistrictMood already runs
   // every round for every district that resolves elsewhere (strategic-map,
@@ -167,7 +174,7 @@ function inspectHandler(action: ActionIntent, world: WorldState): ResolvedEvent[
     const actorZoneId = world.entities[actorId]?.zoneId ?? world.locationId;
     const zone = world.zones[actorZoneId];
     if (!zone) {
-      return [makeEvent(action, 'action.rejected', { reason: 'no zone to inspect' })];
+      return [rejectAction(action, 'no zone to inspect')];
     }
 
     const entities = Object.values(world.entities).filter(e => e.zoneId === zone.id);
@@ -188,7 +195,7 @@ function inspectHandler(action: ActionIntent, world: WorldState): ResolvedEvent[
     // recomputed, so there is exactly one buildStrategicMap call per round.
     // World-level (not district-scoped), so it rides beside economyReport as
     // its own independent conditional, not nested inside the districtId gate.
-    const situationHint = getPersistedMoveRecommendation(world)?.situationHint;
+    const situationHint = peekMoveRecommendation(world)?.situationHint;
     // F-96c7710a: same moodHint/tone pair moveHandler attaches, omitted when
     // the zone is unmapped. Independent of situationHint (world-level
     // strategic-map line, not district tone).
@@ -222,7 +229,7 @@ function inspectHandler(action: ActionIntent, world: WorldState): ResolvedEvent[
   // Inspect a specific entity
   const entity = world.entities[targetId];
   if (!entity) {
-    return [makeEvent(action, 'action.rejected', { reason: `nothing to inspect: ${targetId}` })];
+    return [rejectAction(action, `nothing to inspect: ${targetId}`)];
   }
 
   return [makeEvent(action, 'world.entity.inspected', {

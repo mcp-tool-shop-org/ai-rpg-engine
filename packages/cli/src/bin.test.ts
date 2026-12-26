@@ -1,4 +1,19 @@
-import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach, type MockInstance } from 'vitest';
+
+let origTerm: string | undefined;
+let origAscii: string | undefined;
+beforeAll(() => {
+  origTerm = process.env.TERM;
+  origAscii = process.env.ASCII_ONLY;
+  if (process.env.TERM === 'dumb') process.env.TERM = 'xterm-256color';
+  delete process.env.ASCII_ONLY;
+});
+afterAll(() => {
+  if (origTerm === undefined) delete process.env.TERM;
+  else process.env.TERM = origTerm;
+  if (origAscii === undefined) delete process.env.ASCII_ONLY;
+  else process.env.ASCII_ONLY = origAscii;
+});
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -46,6 +61,7 @@ import {
   type CheckpointInfo,
 } from './bin.js';
 import { queueInputLine, drainInputQueue } from './prompts.js';
+import type { Session } from './restore-session.js';
 import { loadExternalPack, type LoadedPack } from './external-pack.js';
 import { allPacks } from './packs.js';
 import { runNpcTurns } from './turns.js';
@@ -226,12 +242,13 @@ describe('replayGame --replay (P8-WL-001/P8-PS-004: restore-then-continue, never
   it('--replay restores the SAVED world (created character + off-log state), never the pack default', async () => {
     writeDivergentSave();
     const session = await replayGame(['--replay']);
-    expect(session).toBeDefined();
+    expect(typeof session).toBe('object');
+    const live = session as Exclude<typeof session, number>;
     // The save's truth, byte-restored: the retired resim branch reconstructed
     // the pack's authored default player here (different name, full hp).
-    expect(session!.engine.world.entities['player'].name).toBe('Auditor');
-    expect(session!.engine.world.entities['player'].resources.hp).toBe(13);
-    expect(session!.engine.world.locationId).toBe('chapel-nave');
+    expect(live.engine.world.entities['player'].name).toBe('Auditor');
+    expect(live.engine.world.entities['player'].resources.hp).toBe(13);
+    expect(live.engine.world.locationId).toBe('chapel-nave');
     expect(exitSpy).not.toHaveBeenCalled();
   });
 
@@ -249,8 +266,8 @@ describe('replayGame --replay (P8-WL-001/P8-PS-004: restore-then-continue, never
 
   it('replay WITHOUT the flag stays exactly as before: same restore, no notice', async () => {
     writeDivergentSave();
-    const session = await replayGame([]);
-    expect(session!.engine.world.entities['player'].name).toBe('Auditor');
+    const session = (await replayGame([])) as Session;
+    expect(session.engine.world.entities['player'].name).toBe('Auditor');
     expect(loggedText()).not.toContain('[REPLAY_RESIM_UNSUPPORTED]');
   });
 
@@ -264,22 +281,22 @@ describe('replayGame --replay (P8-WL-001/P8-PS-004: restore-then-continue, never
     data.actionLog = 42;
     fs.writeFileSync(savePath, JSON.stringify(data), 'utf-8');
 
-    const session = await replayGame(['--replay']);
-    expect(session).toBeDefined();
-    expect(session!.engine.getActionLog()).toEqual([]);
-    expect(session!.engine.world.entities['player'].resources.hp).toBe(13);
+    const session = (await replayGame(['--replay'])) as Session;
+    expect(typeof session).toBe('object');
+    expect(session.engine.getActionLog()).toEqual([]);
+    expect(session.engine.world.entities['player'].resources.hp).toBe(13);
     expect(exitSpy).not.toHaveBeenCalled();
   });
 
-  it('--replay on a MALFORMED world still fails through the shared authority frame, exit 1', async () => {
+  it('--replay on a MALFORMED world returns exit code 1 through the shared authority frame without calling process.exit', async () => {
     fs.mkdirSync(path.join(tmpDir, '.ai-rpg-engine'), { recursive: true });
     fs.writeFileSync(
       path.join(tmpDir, '.ai-rpg-engine', 'save.json'),
       JSON.stringify({ world: { state: { meta: { gameId: 'chapel-threshold', seed: 1 } } } }),
       'utf-8',
     );
-    await expect(replayGame(['--replay'])).rejects.toThrow(ProcessExitSignal);
-    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(await replayGame(['--replay'])).toBe(1);
+    expect(exitSpy).not.toHaveBeenCalled();
   });
 });
 
@@ -347,12 +364,14 @@ describe('handlePlayerInput — first-word meta command routing (CS-C-001)', () 
     expect(engine.world.eventLog).toHaveLength(0);
   });
 
-  it('a word merely STARTING with a meta verb ("saved") is not hijacked — it goes to the engine as a normal action', () => {
+  it('a word merely STARTING with a meta verb ("saved") is not hijacked — it goes to the engine and reports rejected on unknown verb', () => {
     const engine = makeEngine();
     const result = handlePlayerInput(engine, 'saved', { log: vi.fn() });
-    expect(result).toEqual({ kind: 'action', via: 'text' });
-    // It reached the engine (and was rejected there as an unknown verb).
+    // F-9ec2576b: unknown free-text verb reaches the engine (not hijacked as meta 'save'),
+    // gets rejected there, and returns kind 'rejected' so it does not forfeit the turn.
+    expect(result).toEqual({ kind: 'rejected' });
     expect(eventTypes(engine)).toContain('action.declared');
+    expect(eventTypes(engine)).toContain('action.rejected');
   });
 
   it('empty and whitespace-only input is a no-op', () => {
@@ -984,13 +1003,13 @@ describe('resume-from-save (F1c)', () => {
     saveGameGuarded(original, vi.fn());
     vi.spyOn(console, 'log').mockImplementation(() => {});
 
-    const session = await replayGame([]);
-    expect(session).toBeDefined();
-    expect(session!.pack.meta.id).toBe('chapel-threshold');
-    expect(session!.engine.world.locationId).toBe('chapel-nave');
+    const session = (await replayGame([])) as Session;
+    expect(typeof session).toBe('object');
+    expect(session.pack.meta.id).toBe('chapel-threshold');
+    expect(session.engine.world.locationId).toBe('chapel-nave');
 
     // Playable, not a print-and-exit dead end.
-    const result = handlePlayerInput(session!.engine, '1', { log: vi.fn() });
+    const result = handlePlayerInput(session.engine, '1', { log: vi.fn() });
     expect(result.kind).toBe('action');
   });
 
@@ -999,11 +1018,11 @@ describe('resume-from-save (F1c)', () => {
     saveGameGuarded(original, vi.fn());
     vi.spyOn(console, 'log').mockImplementation(() => {});
 
-    const session = await replayGame(['--replay']);
-    expect(session).toBeDefined();
+    const session = (await replayGame(['--replay'])) as Session;
+    expect(typeof session).toBe('object');
     // Restored, not re-simulated: the OFF-LOG hp mutation survives too.
-    expect(session!.engine.world.locationId).toBe('chapel-nave');
-    expect(session!.engine.world.entities['player'].resources.hp).toBe(13);
+    expect(session.engine.world.locationId).toBe('chapel-nave');
+    expect(session.engine.world.entities['player'].resources.hp).toBe(13);
   });
 
   // F-SEED: the restore path round-trips meta.seed — a resumed session keeps
@@ -1030,8 +1049,8 @@ describe('resume-from-save (F1c)', () => {
     // And replayGame under --replay (the restore path since P8-WL-001) keeps
     // the SAVED seed as well.
     vi.spyOn(console, 'log').mockImplementation(() => {});
-    const session = await replayGame(['--replay']);
-    expect(session!.engine.world.meta.seed).toBe(777);
+    const session = (await replayGame(['--replay'])) as Session;
+    expect(session.engine.world.meta.seed).toBe(777);
   });
 });
 
@@ -2168,7 +2187,7 @@ describe('checkpoint rotation (F-b369c8c5)', () => {
   });
 
   it('formatCheckpointList renders "(round unknown)" for an unparseable tick', () => {
-    const rendered = formatCheckpointList([{ file: 'checkpoint-001.json', ordinal: 1, tick: null }]);
+    const rendered = formatCheckpointList([{ file: 'checkpoint-001.json', ordinal: 1, tick: null, gameId: null }]);
     expect(rendered).toContain('(round unknown)');
   });
 
@@ -2271,49 +2290,49 @@ describe('replayGame --checkpoint / --list-checkpoints (F-b369c8c5)', () => {
 
   it('--checkpoint 1 (newest) restores the SAME state as bare replay / save.json', async () => {
     writeThreeCheckpoints();
-    const session = await replayGame(['--checkpoint', '1']);
-    expect(session!.engine.world.locationId).toBe('crypt-chamber');
-    expect(session!.engine.world.entities['player'].resources.hp).toBe(5);
+    const session = (await replayGame(['--checkpoint', '1'])) as Session;
+    expect(session.engine.world.locationId).toBe('crypt-chamber');
+    expect(session.engine.world.entities['player'].resources.hp).toBe(5);
   });
 
   it("--checkpoint 2 restores the MIDDLE checkpoint, not save.json's latest state", async () => {
     writeThreeCheckpoints();
-    const session = await replayGame(['--checkpoint', '2']);
-    expect(session!.engine.world.locationId).toBe('vestry-door');
-    expect(session!.engine.world.entities['player'].resources.hp).toBe(15);
+    const session = (await replayGame(['--checkpoint', '2'])) as Session;
+    expect(session.engine.world.locationId).toBe('vestry-door');
+    expect(session.engine.world.entities['player'].resources.hp).toBe(15);
   });
 
   it('--checkpoint 3 (oldest of the three) restores the FIRST save byte-for-byte', async () => {
     writeThreeCheckpoints();
-    const session = await replayGame(['--checkpoint', '3']);
-    expect(session!.engine.world.locationId).toBe('chapel-nave');
-    expect(session!.engine.world.entities['player'].resources.hp).toBe(20);
+    const session = (await replayGame(['--checkpoint', '3'])) as Session;
+    expect(session.engine.world.locationId).toBe('chapel-nave');
+    expect(session.engine.world.entities['player'].resources.hp).toBe(20);
   });
 
   it('--checkpoint accepts an exact filename as well as an index', async () => {
     writeThreeCheckpoints();
-    const session = await replayGame(['--checkpoint', 'checkpoint-002.json']);
-    expect(session!.engine.world.locationId).toBe('vestry-door');
-    expect(session!.engine.world.entities['player'].resources.hp).toBe(15);
+    const session = (await replayGame(['--checkpoint', 'checkpoint-002.json'])) as Session;
+    expect(session.engine.world.locationId).toBe('vestry-door');
+    expect(session.engine.world.entities['player'].resources.hp).toBe(15);
   });
 
   it('bare replay (no --checkpoint) is UNCHANGED — reads save.json, the latest state', async () => {
     writeThreeCheckpoints();
-    const session = await replayGame([]);
-    expect(session!.engine.world.locationId).toBe('crypt-chamber');
-    expect(session!.engine.world.entities['player'].resources.hp).toBe(5);
+    const session = (await replayGame([])) as Session;
+    expect(session.engine.world.locationId).toBe('crypt-chamber');
+    expect(session.engine.world.entities['player'].resources.hp).toBe(5);
   });
 
-  it('an out-of-range --checkpoint fails structured, exit 1, never a raw throw', async () => {
+  it('an out-of-range --checkpoint returns exit code 1 without calling process.exit', async () => {
     writeThreeCheckpoints();
-    await expect(replayGame(['--checkpoint', '99'])).rejects.toThrow(ProcessExitSignal);
-    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(await replayGame(['--checkpoint', '99'])).toBe(1);
+    expect(exitSpy).not.toHaveBeenCalled();
   });
 
-  it('--list-checkpoints prints the numbered list and returns undefined — no restore, no exit', async () => {
+  it('--list-checkpoints prints the numbered list and returns exit code 0 — no restore, no exit', async () => {
     writeThreeCheckpoints();
-    const session = await replayGame(['--list-checkpoints']);
-    expect(session).toBeUndefined();
+    const code = await replayGame(['--list-checkpoints']);
+    expect(code).toBe(0);
     expect(exitSpy).not.toHaveBeenCalled();
     const text = loggedText();
     expect(text).toContain('[1] checkpoint-003.json');
@@ -2323,8 +2342,8 @@ describe('replayGame --checkpoint / --list-checkpoints (F-b369c8c5)', () => {
   });
 
   it('--list-checkpoints on a fresh save dir says so instead of printing an empty list', async () => {
-    const session = await replayGame(['--list-checkpoints']);
-    expect(session).toBeUndefined();
+    const code = await replayGame(['--list-checkpoints']);
+    expect(code).toBe(0);
     expect(loggedText()).toContain('No checkpoints yet');
   });
 });
@@ -2379,8 +2398,8 @@ describe('replayGame — ignored-arg honesty (F-fedb2573)', () => {
         throw new ProcessExitSignal(code);
       }) as never);
       const errSpy = console.error as unknown as { mock: { calls: unknown[][] } };
-      await expect(replayGame(['--seed', '999'])).rejects.toThrow(ProcessExitSignal);
-      expect(exitSpy).toHaveBeenCalledWith(1);
+      expect(await replayGame(['--seed', '999'])).toBe(1);
+      expect(exitSpy).not.toHaveBeenCalled();
       const err = errSpy.mock.calls.map((c) => String(c[0])).join('\n');
       expect(err).toContain('INVALID_FLAG');
       expect(err).toContain('--seed');
@@ -2618,10 +2637,10 @@ describe('replay --pack + positional save path (F-fef49820)', () => {
     const engine = pack.createGame(1);
     engine.store.state.entities['player'].resources.hp = 7;
     expect(saveGameGuarded(engine, vi.fn())).toBe(true);
-    const session = await replayGame(['--pack', MINI_PACK_DIR]);
-    expect(session).toBeDefined();
-    expect(session!.pack.meta.id).toBe('mini-quest');
-    expect(session!.engine.world.entities['player'].resources.hp).toBe(7);
+    const session = (await replayGame(['--pack', MINI_PACK_DIR])) as Session;
+    expect(typeof session).toBe('object');
+    expect(session.pack.meta.id).toBe('mini-quest');
+    expect(session.engine.world.entities['player'].resources.hp).toBe(7);
     expect(exitSpy).not.toHaveBeenCalled();
   });
 
@@ -2631,19 +2650,38 @@ describe('replay --pack + positional save path (F-fef49820)', () => {
     engine.store.state.entities['player'].resources.hp = 3;
     const custom = path.join(tmpDir, 'custom-save.json');
     fs.writeFileSync(custom, engine.serialize(), 'utf-8');
-    const session = await replayGame([custom, '--pack', MINI_PACK_DIR]);
-    expect(session!.engine.world.entities['player'].resources.hp).toBe(3);
+    const session = (await replayGame([custom, '--pack', MINI_PACK_DIR])) as Session;
+    expect(session.engine.world.entities['player'].resources.hp).toBe(3);
   });
 
   it('missing pack for a foreign gameId hints replay --pack <path>, not only bundled ids', async () => {
     fs.mkdirSync(path.join(tmpDir, '.ai-rpg-engine'), { recursive: true });
     const engine = await loadExternalPack(MINI_PACK_DIR).then((p) => p.createGame(1));
     fs.writeFileSync(path.join(tmpDir, '.ai-rpg-engine', 'save.json'), engine.serialize(), 'utf-8');
-    await expect(replayGame([])).rejects.toThrow(ProcessExitSignal);
+    expect(await replayGame([])).toBe(1);
     const err = (console.error as unknown as { mock: { calls: unknown[][] } }).mock.calls
       .map((c) => String(c[0]))
       .join('\n');
     expect(err).toContain('replay --pack');
-    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(exitSpy).not.toHaveBeenCalled();
+  });
+
+  it('F-86096fcb: replay refuses --pack mismatch and non-object JSON saves cleanly', async () => {
+    const engine = createFantasyGame(42);
+    expect(saveGameGuarded(engine, vi.fn())).toBe(true);
+    expect(await replayGame(['--pack', MINI_PACK_DIR])).toBe(1);
+    const err = (console.error as unknown as { mock: { calls: unknown[][] } }).mock.calls
+      .map((c) => String(c[0]))
+      .join('\n');
+    expect(err).toContain('REPLAY_PACK_MISMATCH');
+
+    const nullSave = path.join(tmpDir, 'null-save.json');
+    fs.writeFileSync(nullSave, 'null', 'utf-8');
+    expect(await replayGame([nullSave])).toBe(1);
+  });
+
+  it('F-dba89fd2: replay refuses combining --checkpoint with a positional save path', async () => {
+    const parsed = parseReplayArgs(['./custom.json', '--checkpoint', '1']);
+    expect(parsed.ok).toBe(false);
   });
 });

@@ -287,8 +287,10 @@ export function formatPartyForDirector(
   }>,
   departureRisks: Record<string, { risk: string; reason?: string }>,
   world?: WorldState,
+  opts?: { ascii?: boolean },
 ): string {
-  const DIVIDER = '─'.repeat(60);
+  const DIVIDER = (opts?.ascii ? '-' : '─').repeat(60);
+  const dash = opts?.ascii ? '--' : '—';
   const lines: string[] = [];
   const active = getActiveCompanions(party);
 
@@ -310,7 +312,7 @@ export function formatPartyForDirector(
       const hp = formatCompanionHp(world, comp.npcId);
       const hpStr = hp ? ` | HP: ${hp}` : '';
 
-      lines.push(`  ${name} (${comp.npcId}) — ${role}${hpStr} | Morale: ${comp.morale} | Breakpoint: ${breakpoint}${activeStr}`);
+      lines.push(`  ${name} (${comp.npcId}) ${dash} ${role}${hpStr} | Morale: ${comp.morale} | Breakpoint: ${breakpoint}${activeStr}`);
 
       if (comp.abilityTags.length > 0) {
         lines.push(`    Abilities: ${comp.abilityTags.join(', ')}`);
@@ -323,7 +325,7 @@ export function formatPartyForDirector(
 
       const risk = departureRisks[comp.npcId];
       if (risk) {
-        lines.push(`    Departure risk: ${risk.risk}${risk.reason ? ` — ${risk.reason}` : ''}`);
+        lines.push(`    Departure risk: ${risk.risk}${risk.reason ? ` ${dash} ${risk.reason}` : ''}`);
       }
 
       if (comp.personalGoal) {
@@ -527,6 +529,9 @@ export function validateCompanionState(party: PartyState): string[] {
  * COPY when a warning fires — world.modules is left untouched, preserving
  * this function's existing non-attaching-read contract.
  */
+/** Per-world warning deduplication so repeated getPartyState reads do not spam stderr (F-fcc2ccfc). */
+const warnedPartyMessages = new WeakMap<WorldState, Set<string>>();
+
 export function getPartyState(world: WorldState): PartyState {
   const ns = world.modules[COMPANION_MODULE_ID];
   if (
@@ -536,8 +541,16 @@ export function getPartyState(world: WorldState): PartyState {
     const raw = ns as PartyState;
     const warnings = validateCompanionState(raw);
     if (warnings.length === 0) return raw;
+    let seen = warnedPartyMessages.get(world);
+    if (!seen) {
+      seen = new Set<string>();
+      warnedPartyMessages.set(world, seen);
+    }
     for (const w of warnings) {
-      console.warn(`[companion-core] ${w}`);
+      if (!seen.has(w)) {
+        seen.add(w);
+        console.warn(`[companion-core] ${w}`);
+      }
     }
     return {
       ...raw,

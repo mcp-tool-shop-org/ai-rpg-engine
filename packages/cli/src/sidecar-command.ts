@@ -11,25 +11,23 @@
 // above the engine — `runWorldTick` is a per-round function the CLI drives, not
 // a verb, which v3.6 learned by shipping a probe that could never have seen it.
 
-import * as fs from 'node:fs';
 import { startStdioServer, startSocketServer, type PackIntakeSummary } from '@ai-rpg-engine/sidecar';
+import { sanitizeDiagnosticText } from '@ai-rpg-engine/content-schema';
 import {
-  applyContentPack,
-  loadContentFromFile,
-  sanitizeDiagnosticText,
-  type GateContext,
-} from '@ai-rpg-engine/content-schema';
-import {
-  createStandardChannels,
-  getRegisteredIntentProfiles,
   modifyDistrictMetric,
   emitZoneEnteredForPlacement,
 } from '@ai-rpg-engine/modules';
-import type { WorldState } from '@ai-rpg-engine/core';
+import type { Engine, WorldState } from '@ai-rpg-engine/core';
+import { applyGlyphPunctuation, glyphsFor } from '@ai-rpg-engine/terminal-ui';
 import { allPacks } from './packs.js';
 import { runHostileRound } from './bin.js';
 import { ENGINE_VERSION } from './engine-version.js';
 import { loadExternalPack, PackLoadError, type LoadedPack } from './external-pack.js';
+import {
+  applyJsonContentPackToHostEngine,
+  bootJsonContentPackFile,
+  isJsonPackPath,
+} from './content-boot.js';
 
 /** One value-flag: space form (`--flag value`) or equals form (`--flag=value`). */
 type FlagRead = {
@@ -50,7 +48,10 @@ function readFlag(args: string[], flag: string): FlagRead {
 }
 
 function isMissingValue(read: FlagRead): boolean {
-  return read.present && (read.raw === undefined || read.raw === '');
+  return (
+    read.present
+    && (read.raw === undefined || read.raw.trim() === '' || (read.valueSlot >= 0 && read.raw.startsWith('-')))
+  );
 }
 
 export interface SidecarDeps {
@@ -83,11 +84,41 @@ function looksLikePath(token: string): boolean {
   return /[\\/]/.test(token) || token.startsWith('.') || /^[A-Za-z]:/.test(token);
 }
 
+/** True when `host` resolves to a loopback interface (127.0.0.0/8, ::1, or localhost). */
+export function isLoopbackHost(host: string): boolean {
+  const normalized = host.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (normalized === 'localhost' || normalized === '::1') return true;
+  if (/^127(?:\.\d{1,3}){3}$/.test(normalized)) {
+    return normalized.split('.').every((octet) => Number(octet) >= 0 && Number(octet) <= 255);
+  }
+  return false;
+}
+
+const SIDECAR_VALUE_FLAGS = new Set([
+  '--seed',
+  '--listen',
+  '--host',
+  '--content',
+  '--start',
+  '--shock',
+  '--manifest',
+  '--unresolved-ai-profile',
+]);
+
+const SIDECAR_BOOLEAN_FLAGS = new Set([
+  '--allow-remote',
+  '--ascii',
+  '--plain',
+  '--help',
+  '-h',
+]);
+
 function printSidecarHelp(error: (msg: string) => void): void {
   error(
-    'Usage: ai-rpg-engine sidecar <pack-id|path> [--seed <n>] [--listen <port>] [--host <addr>]'
+    'Usage: ai-rpg-engine sidecar <pack-id|path> [--seed <n>] [--listen <port>] [--host <addr>] [--allow-remote]'
     + ' [--content <pack.json>] [--start <zone-id>] [--manifest <manifest.json>]'
-    + ' [--unresolved-ai-profile fail|warn]',
+    + ' [--unresolved-ai-profile fail|warn] [--shock <districtId>:<metric>:<delta>@<round>]'
+    + ' [--ascii|--plain]',
   );
   error('');
   error('Runs the simulation as a JSON-RPC server. One authoritative sim, N rendering');
@@ -104,9 +135,10 @@ function printSidecarHelp(error: (msg: string) => void): void {
   error('                   Use 0 for an ephemeral port; the chosen port is printed to');
   error('                   stderr as "[sidecar] listening <host>:<port>".');
   error('');
-  error('  --host <addr>    Interface for --listen. Defaults to 127.0.0.1, and should');
-  error('                   stay there: any other value accepts simulation commands');
-  error('                   from another machine.');
+  error('  --host <addr>    Interface for --listen. Defaults to 127.0.0.1. Non-loopback');
+  error('                   addresses are refused unless --allow-remote is also passed.');
+  error('  --allow-remote   Explicitly opt in to binding --host outside loopback.');
+  error('                   WARNING: the JSON-RPC sidecar is unauthenticated.');
   error('');
   error('CONTENT');
   error('  --content <pack.json>');
@@ -143,6 +175,13 @@ function printSidecarHelp(error: (msg: string) => void): void {
   error('                   host\'s opening zone with no path to the authored world.');
   error('                   Required when --content applied at least one zone.');
   error('');
+  error('SCENARIO & OUTPUT');
+  error('  --shock <districtId>:<metric>:<delta>@<round>');
+  error('                   Apply a host-side district metric delta before the given round');
+  error('                   (round >= 1, e.g. dockward:stability:-25@2).');
+  error('  --ascii, --plain Emit 7-bit ASCII glyphs in diagnostics (also ASCII_ONLY=1 or TERM=dumb).');
+  error('  --help, -h       Show this help.');
+  error('');
   error('One client at a time under --listen. Two clients would interleave in socket');
   error('arrival order, which is not deterministic, and determinism through the wire is');
   error('the property this server exists to preserve. A second connection is refused');
@@ -163,14 +202,7 @@ function printSidecarHelp(error: (msg: string) => void): void {
  * and `replay --pack` do (F-dda90fe8).
  */
 export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps): Promise<number | null> {
-  const error = (msg: string) => deps.error(sanitizeDiagnosticText(msg, 1024));
-
-  if (args.includes('--help') || args.includes('-h')) {
-    printSidecarHelp(error);
-    return 0;
-  }
-
-  // Every flag that takes a VALUE, so the positional scan can skip those values.
+  // Every flag that takes a VALUE, so boolean/unknown/positional scans can skip those values.
   // Space form (`--flag value`) AND equals form (`--flag=value`) — `run` already
   // accepts `--seed=<n>` and `replay` already accepts `--checkpoint=<selector>`.
   // `indexOf(flag)` alone dropped every equals-form sidecar flag with no error.
@@ -182,20 +214,84 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
   const shock = readFlag(args, '--shock');
   const manifest = readFlag(args, '--manifest');
   const unresolvedAiProfile = readFlag(args, '--unresolved-ai-profile');
+  // Scan left-to-right so every occurrence of any flag in SIDECAR_VALUE_FLAGS
+  // records its space-form value slot — duplicate flags cannot leak a value
+  // token into boolean/unknown/positional scans (F-f7334bec) and are rejected
+  // explicitly below (F-ad97e4e8).
   const valueIndices = new Set<number>();
-  for (const read of [seed, listen, host, content, start, shock, manifest, unresolvedAiProfile]) {
-    if (read.valueSlot >= 0) valueIndices.add(read.valueSlot);
+  const seenValueFlags = new Set<string>();
+  let duplicateFlag: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    if (valueIndices.has(i)) continue;
+    const arg = args[i];
+    const eqIdx = arg.indexOf('=');
+    const flagName = eqIdx >= 0 ? arg.slice(0, eqIdx) : arg;
+    if (SIDECAR_VALUE_FLAGS.has(flagName)) {
+      if (seenValueFlags.has(flagName) && duplicateFlag === undefined) {
+        duplicateFlag = flagName;
+      }
+      seenValueFlags.add(flagName);
+      if (eqIdx < 0 && i + 1 < args.length) {
+        const next = args[i + 1];
+        const nextEqIdx = next.indexOf('=');
+        const nextFlag = nextEqIdx >= 0 ? next.slice(0, nextEqIdx) : next;
+        if (!SIDECAR_VALUE_FLAGS.has(nextFlag)) {
+          valueIndices.add(i + 1);
+        }
+      }
+    }
+  }
+  const hasBooleanFlag = (flag: string): boolean =>
+    args.some((arg, i) => !valueIndices.has(i) && arg === flag);
+
+  const forceAscii = hasBooleanFlag('--ascii') || hasBooleanFlag('--plain');
+  const glyphOpts = forceAscii ? { ascii: true } : undefined;
+  const g = glyphsFor(glyphOpts);
+  const error = (msg: string) =>
+    deps.error(applyGlyphPunctuation(sanitizeDiagnosticText(msg, 1024), glyphOpts));
+
+  if (hasBooleanFlag('--help') || hasBooleanFlag('-h')) {
+    printSidecarHelp(error);
+    return 0;
+  }
+
+  const allowRemote = hasBooleanFlag('--allow-remote');
+
+  // Reject unknown flags before inspecting positionals or loading any external module.
+  for (let i = 0; i < args.length; i++) {
+    if (valueIndices.has(i)) continue;
+    const arg = args[i];
+    if (!arg.startsWith('-')) continue;
+    if (SIDECAR_BOOLEAN_FLAGS.has(arg)) continue;
+    const eqIdx = arg.indexOf('=');
+    const flagName = eqIdx >= 0 ? arg.slice(0, eqIdx) : arg;
+    if (SIDECAR_VALUE_FLAGS.has(flagName)) continue;
+    error(`${g.errorMark} [SIDECAR_UNKNOWN_FLAG] Unknown flag "${arg}".`);
+    printSidecarHelp(error);
+    return 1;
+  }
+
+  if (duplicateFlag !== undefined) {
+    error(`${g.errorMark} [SIDECAR_DUPLICATE_FLAG] Duplicate flag "${duplicateFlag}".`);
+    error(`  Hint: pass ${duplicateFlag} at most once.`);
+    return 1;
   }
 
   const seedRaw = seed.raw;
   const listenRaw = listen.raw;
   const trimmedHost = host.present && host.raw !== undefined ? host.raw.trim() : '';
-  const hostRaw = trimmedHost !== '' ? trimmedHost : undefined;
-  const contentRaw = content.present && content.raw !== '' ? content.raw : undefined;
-  const packId = args.find((a, i) => !a.startsWith('-') && !valueIndices.has(i));
+  const hostRaw = host.present && trimmedHost !== '' ? trimmedHost : undefined;
+  const contentRaw = content.present && content.raw !== undefined && content.raw.trim() !== '' ? content.raw : undefined;
+  const positionals = args.filter((a, i) => !a.startsWith('-') && !valueIndices.has(i));
+  const packId = positionals[0];
 
   if (!packId) {
-    error('✗ [SIDECAR_PACK_MISSING] Missing <pack-id|path>.');
+    error(`${g.errorMark} [SIDECAR_PACK_MISSING] Missing <pack-id|path>.`);
+    printSidecarHelp(error);
+    return 1;
+  }
+  if (positionals.length > 1) {
+    error(`${g.errorMark} [SIDECAR_UNEXPECTED_ARG] Unexpected extra argument "${positionals[1]}".`);
     printSidecarHelp(error);
     return 1;
   }
@@ -207,7 +303,7 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
   let seedValue: number | undefined;
   if (seed.present) {
     if (isMissingValue(seed) || seedRaw === undefined || !/^\d+$/.test(seedRaw) || Number(seedRaw) > MAX_SEED) {
-      error(`✗ [SIDECAR_INVALID_SEED] --seed must be a whole-token decimal integer (0-${MAX_SEED}), got "${seedRaw ?? '(missing)'}".`);
+      error(`${g.errorMark} [SIDECAR_INVALID_SEED] --seed must be a whole-token decimal integer (0-${MAX_SEED}), got "${seedRaw ?? '(missing)'}".`);
       error(`  Hint: pass --seed <n> or --seed=<n>, matching run (e.g. --seed 482913 or --seed=482913).`);
       return 1;
     }
@@ -217,23 +313,42 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
   let port: number | undefined;
   if (listen.present) {
     if (isMissingValue(listen)) {
-      error('✗ [SIDECAR_LISTEN_MISSING_PORT] --listen requires a port (use 0 for an ephemeral one).');
+      error(`${g.errorMark} [SIDECAR_LISTEN_MISSING_PORT] --listen requires a port (use 0 for an ephemeral one).`);
       error('  Hint: pass --listen <port> or --listen=<port>.');
       return 1;
     }
     // Whole-token digits only — Number('1e3') is 1000 and would silently bind
     // a different port than the spelling the operator typed (F-3d3c8eb5).
     if (listenRaw === undefined || !/^\d+$/.test(listenRaw) || Number(listenRaw) > 65535) {
-      error(`✗ [SIDECAR_INVALID_PORT] --listen must be a whole-token decimal port in 0..65535, got "${listenRaw}".`);
+      error(`${g.errorMark} [SIDECAR_INVALID_PORT] --listen must be a whole-token decimal port in 0..65535, got "${listenRaw}".`);
       error('  Hint: pass --listen <port> or --listen=<port> (use 0 for an ephemeral port).');
       return 1;
     }
     port = Number(listenRaw);
   }
 
-  if (hostRaw !== undefined && port === undefined) {
-    error('✗ [SIDECAR_HOST_WITHOUT_LISTEN] --host only applies to --listen; the stdio transport has no address.');
+  if (host.present && (isMissingValue(host) || trimmedHost === '')) {
+    error(`${g.errorMark} [SIDECAR_HOST_MISSING] --host requires a non-empty host address.`);
+    error('  Hint: pass --host <addr> or --host=<addr> (e.g. --host 127.0.0.1).');
     return 1;
+  }
+
+  if (hostRaw !== undefined && port === undefined) {
+    error(`${g.errorMark} [SIDECAR_HOST_WITHOUT_LISTEN] --host only applies to --listen; the stdio transport has no address.`);
+    return 1;
+  }
+
+  if (hostRaw !== undefined && !isLoopbackHost(hostRaw)) {
+    if (!allowRemote) {
+      error(
+        `${g.errorMark} [SIDECAR_REMOTE_HOST_REFUSED] Refusing to bind unauthenticated sidecar to non-loopback host "${hostRaw}" without --allow-remote.`,
+      );
+      error('  Hint: bind to 127.0.0.1 / ::1 / localhost, or pass --allow-remote to accept remote simulation commands.');
+      return 1;
+    }
+    error(
+      `${g.warningMark} [sidecar] WARNING: binding unauthenticated JSON-RPC sidecar to non-loopback host "${hostRaw}" (--allow-remote). Remote hosts can execute simulation commands.`,
+    );
   }
 
   let unresolvedAiProfilePolicy: 'fail' | 'warn' = 'fail';
@@ -241,7 +356,7 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
     const rawPolicy = unresolvedAiProfile.raw;
     if (isMissingValue(unresolvedAiProfile) || (rawPolicy !== 'fail' && rawPolicy !== 'warn')) {
       error(
-        `✗ [SIDECAR_INVALID_UNRESOLVED_AI_PROFILE] --unresolved-ai-profile must be "fail" or "warn", got "${rawPolicy ?? '(missing)'}".`,
+        `${g.errorMark} [SIDECAR_INVALID_UNRESOLVED_AI_PROFILE] --unresolved-ai-profile must be "fail" or "warn", got "${rawPolicy ?? '(missing)'}".`,
       );
       error('  Hint: pass --unresolved-ai-profile fail (default) or --unresolved-ai-profile warn.');
       error('');
@@ -251,200 +366,209 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
     unresolvedAiProfilePolicy = rawPolicy;
   }
 
-  // Bundled id first (replay --pack <path|id> contract). A token that is not
-  // an allPacks meta.id is a filesystem path — loadExternalPack, not SIDECAR_PACK_UNKNOWN.
-  let pack: LoadedPack | undefined = allPacks.find((p) => p.meta.id === packId);
-  if (!pack) {
-    try {
-      pack = await loadExternalPack(packId);
-    } catch (err) {
-      if (err instanceof PackLoadError) {
-        error(`✗ [SIDECAR_PACK_UNKNOWN] No pack "${packId}".`);
-        if (looksLikePath(packId)) {
-          error(`  Hint: sidecar <path> loads a scaffolded module the same way run [path] / replay --pack do.`);
-          error(`  ${err.message}`);
-          error(`  Hint: ${err.hint}`);
-        } else {
-          error(`  Available: ${allPacks.map((p) => p.meta.id).join(', ')}`);
-          error('  Hint: pass a bundled id, or sidecar <path> for a scaffolded module.');
-        }
-        return 1;
-      }
-      throw err;
-    }
-  }
-
+  // Validate --content / --manifest / --start / --shock flag syntax BEFORE importing external packs.
   if (content.present && isMissingValue(content)) {
-    error('✗ [SIDECAR_CONTENT_MISSING_PATH] --content requires a path to an exported content pack.');
+    error(`${g.errorMark} [SIDECAR_CONTENT_MISSING_PATH] --content requires a path to an exported content pack.`);
     return 1;
   }
 
-  if (content.present && manifest.present && (isMissingValue(manifest) || (manifest.raw?.startsWith('-') ?? false))) {
-    error('✗ [SIDECAR_MANIFEST_MISSING_PATH] --manifest needs a path.');
+  if (manifest.present && (isMissingValue(manifest) || (manifest.raw?.startsWith('-') ?? false))) {
+    error(`${g.errorMark} [SIDECAR_MANIFEST_MISSING_PATH] --manifest needs a path.`);
     error('  Hint: ai-rpg-engine sidecar <pack-id> --content ./content-pack.json --manifest ./manifest.json --start <zone-id>');
     return 1;
   }
 
-  const engine = pack.createGame(seedValue);
-  const loaded = { meta: pack.meta, createGame: pack.createGame };
+  const standaloneJsonPack = isJsonPackPath(packId);
 
-  // ── Authored content into the booted world ──────────────────────────────────
-  //
-  // C1 settled the boot contract on evidence: a pack stays a FUNCTION, and
-  // declarative content is routed INTO the world that code builds. It built
-  // `applyContentPack` for exactly that and proved it in tests — and until now
-  // nothing in production ever called it. C4 is the reason it exists: a diorama that
-  // could only render a bundled starter would make the whole authoring layer
-  // invisible, which is the gap C0 measured in the first place.
-  //
-  // `applyContentPack` runs the four-check load gate BEFORE any mutation, so a pack
-  // claiming the wrong engine version, naming a module this engine never registered,
-  // carrying an unknown top-level key, or failing its content hash is refused here
-  // rather than half-applied. And `dropped` is reported rather than swallowed: C0's
-  // headline failure was not that data was lost, it was that data was lost SILENTLY
-  // while an instrument reported 100% lossless.
-  //
-  // F-c6ff0f97: declared outside the block (like `cue` below) so its value
-  // survives to the serverOptions construction further down. Stays
-  // undefined when --content is never passed, or when nothing was dropped
-  // or advised — a JSON-RPC client sees no `packIntake` field at all rather
-  // than an empty-but-present one (matches the pack keys' own byte-absent
-  // convention elsewhere in this engine).
-  let packIntakeSummary: PackIntakeSummary | undefined;
-  if (contentRaw !== undefined) {
-    const load = loadContentFromFile(contentRaw);
-    if (!load.ok) {
-      error(`✗ [SIDECAR_CONTENT_INVALID] ${load.summary}`);
-      for (const e of load.errors) error(`  ${e.path}: ${e.message}`);
+  if (manifest.present && !content.present && !standaloneJsonPack) {
+    error(`${g.errorMark} [SIDECAR_MANIFEST_WITHOUT_CONTENT] --manifest requires --content <pack.json>.`);
+    error('  Hint: pass --content <pack.json> --manifest <manifest.json>, or omit --manifest.');
+    return 1;
+  }
+
+  if (isMissingValue(start)) {
+    error(`${g.errorMark} [SIDECAR_START_MISSING_ZONE] --start requires a zone id.`);
+    return 1;
+  }
+
+  let cue: { districtId: string; metric: string; delta: number; round: number } | undefined;
+  if (shock.present) {
+    const spec = shock.raw;
+    if (spec === undefined || spec === '') {
+      error(`${g.errorMark} [SIDECAR_SHOCK_MISSING_SPEC] --shock requires <districtId>:<metric>:<delta>@<round>.`);
       return 1;
     }
-
-    // ⚠ THE GATE IS OPT-IN, and forgetting to opt in is silent. `applyContentPack`
-    // runs the four checks only `if (options.gate)` (intake.ts:403). The first version
-    // of this command passed no gate while its own help text promised "the four-check
-    // load gate runs BEFORE any mutation" — a documented gate that executed nothing,
-    // measured by giving it a pack with a nonsense top-level key and watching it load
-    // clean. That is the studio's named `gates_verify_reality_not_attestation` failure,
-    // committed by the person who had just written the sentence.
-    //
-    // `registeredModuleIds` comes from the ENGINE, not from a catalog: resolution
-    // against reality is what kills C0's phantom nine and what lets a pack ship its own
-    // module without being wrongly refused.
-    if (!manifest.present) {
-      error('✗ [SIDECAR_MANIFEST_REQUIRED] --content requires --manifest <manifest.json>.');
-      error('  Hint: the four-check load gate cannot verify engine-version, module-ids, or content-hash without the exporter\'s sibling manifest.');
+    const m = /^([\w-]+):([\w-]+):(-?\d+)@(\d+)$/.exec(spec);
+    if (!m) {
+      error(`${g.errorMark} [SIDECAR_SHOCK_MALFORMED] could not parse "${spec}".`);
+      error('  Expected <districtId>:<metric>:<delta>@<round>, e.g. dockward:stability:-25@2');
       return 1;
     }
-
-    let gateManifest: GateContext['manifest'];
-    try {
-      const parsed: unknown = JSON.parse(fs.readFileSync(manifest.raw!, 'utf-8'));
-      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        error(`✗ [SIDECAR_MANIFEST_INVALID] "${manifest.raw}" is not a JSON object.`);
-        return 1;
-      }
-      gateManifest = parsed as GateContext['manifest'];
-    } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
-      error(`✗ [SIDECAR_MANIFEST_INVALID] could not read "${manifest.raw}": ${reason}`);
-      error('  Hint: point --manifest at the manifest.json the exporter wrote next to the content pack.');
-      return 1;
-    }
-
-    const applied = applyContentPack(engine, load.pack, {
-      channels: createStandardChannels(),
-      profiles: getRegisteredIntentProfiles(engine),
-      unresolvedAiProfile: unresolvedAiProfilePolicy,
-      gate: {
-        engineVersion: ENGINE_VERSION,
-        registeredModuleIds: engine.moduleManager.getModules().map((m) => m.id),
-        manifest: gateManifest,
-      },
-    });
-    if (!applied.ok) {
-      error('✗ [SIDECAR_CONTENT_REFUSED] the content pack was refused.');
-      // The gate's `report` is the diff-style "expected / actual / what to do" C1
-      // built, and it is where the offending KEY, VERSION or MODULE ID is actually
-      // named. `errors[]` keeps only message+hint — the conversion drops `expected`
-      // and `actual` — so a first version of this printed a refusal that never said
-      // WHAT was wrong. Printing the report first is the difference between a
-      // refusal and a usable one.
-      if (applied.gate?.report) {
-        for (const line of applied.gate.report.split('\n')) error(`  ${line}`);
-      }
-      for (const e of applied.errors) error(`  ${e.path}: ${e.message}`);
-      return 1;
-    }
-
-    const counts = Object.entries(applied.applied)
-      .map(([k, n]) => `${k}=${n}`)
-      .join(' ');
-    error(`[sidecar] applied ${contentRaw}${counts ? ` (${counts})` : ''}`);
-    // Dropped fields, advisories, and warn-mode profile warnings are all announced on stderr.
-    for (const d of applied.dropped) error(`[sidecar] dropped ${d.path}: ${d.reason} — ${d.detail}`);
-    for (const a of applied.advisories) error(`[sidecar] advisory ${a.path}: ${a.message}`);
-    for (const w of applied.warnings) error(`[sidecar] warning [${w.code}] ${w.path}: ${w.message}`);
-
-    // F-c6ff0f97: the same signal, structured, for a JSON-RPC client — 1:1
-    // field mapping off applied.dropped / applied.advisories / applied.warnings.
-    if (applied.dropped.length > 0 || applied.advisories.length > 0 || applied.warnings.length > 0) {
-      packIntakeSummary = {
-        dropped: applied.dropped.map((d) => ({ path: d.path, reason: d.reason, detail: d.detail })),
-        advisories: applied.advisories.map((a) => ({ path: a.path, message: a.message })),
-        ...(applied.warnings.length > 0
-          ? {
-              warnings: applied.warnings.map((w) => ({
-                code: w.code,
-                path: w.path,
-                ...(w.entityId !== undefined ? { entityId: w.entityId } : {}),
-                ...(w.profileId !== undefined ? { profileId: w.profileId } : {}),
-                message: w.message,
-              })),
-            }
-          : {}),
-      };
-    }
-
-    // Authored zones merge into the host graph and the two are not connected.
-    // Applying without --start leaves the player in the host opening zone.
-    const authoredZoneIds = (Array.isArray(load.pack.zones) ? load.pack.zones : [])
-      .map((z) => (z && typeof z === 'object' && typeof (z as { id?: unknown }).id === 'string'
-        ? (z as { id: string }).id
-        : null))
-      .filter((id): id is string => id !== null);
-    if ((applied.applied.zones ?? 0) > 0 && !start.present) {
-      error('✗ [SIDECAR_START_REQUIRED] --content applied authored zones but --start was not given.');
-      error(`  Zones: ${authoredZoneIds.join(', ')}`);
-      error('  Hint: pass --start <zone-id> so the player stands in the authored world (the graphs are not connected).');
+    cue = { districtId: m[1], metric: m[2], delta: Number(m[3]), round: Number(m[4]) };
+    if (cue.round < 1) {
+      error(`${g.errorMark} [SIDECAR_SHOCK_BAD_ROUND] the round must be 1 or greater.`);
       return 1;
     }
   }
 
-  // ── Where the session begins ────────────────────────────────────────────────
-  //
-  // Applying a world nobody can stand in is applying a world nobody plays.
-  //
-  // `applyContentPack` MERGES authored zones into the world the host pack built, and
-  // the two graphs are not connected — measured on Salt Road: the player starts in
-  // the host pack's opening zone with no path to any authored one, so a client would
-  // render six harbour zones and a player who cannot reach them. The forge authors a
-  // default `spawnPoint`; `spawnPoints` is now a declared pack key (`evaluated-not-mapped`)
-  // that still never crosses into the world.
-  //
-  // `setPlayerLocation` is the engine's own primitive — it moves `locationId` AND the
-  // player entity's `zoneId` together, which is the bookkeeping a caller writing
-  // `locationId` from outside would get half-right (a C3 ledger entry, learned by
-  // doing exactly that).
-  if (start.present) {
+  // Bundled id first. When the positional is a `.json` ContentPack, boot it
+  // directly via `@ai-rpg-engine/modules/host` (`bootContentPack`) through our
+  // shared `content-boot.ts` adapter. Otherwise only call `loadExternalPack`
+  // when the token looks like a filesystem path so a typo in a pack id never
+  // executes code from cwd.
+  let pack: LoadedPack | undefined = allPacks.find((p) => p.meta.id === packId);
+  let engine: Engine;
+  let packIntakeSummary: PackIntakeSummary | undefined;
+  let startAlreadyApplied = false;
+
+  if (!pack && standaloneJsonPack) {
+    if (contentRaw !== undefined) {
+      error(`${g.errorMark} [SIDECAR_CONTENT_INVALID] Cannot combine a JSON ContentPack positional with --content.`);
+      error('  Hint: pass either `sidecar <pack.json>` or `sidecar <host-pack> --content <pack.json>`.');
+      return 1;
+    }
+    const booted = bootJsonContentPackFile(packId, {
+      seed: seedValue,
+      manifestPath: manifest.present ? manifest.raw : undefined,
+      startZoneId: start.present ? start.raw : undefined,
+      unresolvedAiProfile: unresolvedAiProfilePolicy,
+      emitInitialZoneEntry: true,
+    });
+    if (!booted.ok) {
+      const codeMap: Record<typeof booted.code, string> = {
+        CONTENT_INVALID: 'SIDECAR_CONTENT_INVALID',
+        MANIFEST_REQUIRED: 'SIDECAR_MANIFEST_REQUIRED',
+        MANIFEST_INVALID: 'SIDECAR_MANIFEST_INVALID',
+        HOST_PACK_UNKNOWN: 'SIDECAR_PACK_UNKNOWN',
+        CONTENT_REFUSED: 'SIDECAR_CONTENT_REFUSED',
+        START_UNKNOWN_ZONE: 'SIDECAR_START_UNKNOWN_ZONE',
+      };
+      error(`${g.errorMark} [${codeMap[booted.code]}] ${booted.message}`);
+      if (booted.gateReport) {
+        for (const line of booted.gateReport.split('\n')) error(`  ${line}`);
+      }
+      if (booted.errors) {
+        for (const e of booted.errors) error(`  ${e.path}: ${e.message}`);
+      }
+      if (booted.availableZones) {
+        error(`  Zones: ${booted.availableZones.join(', ')}`);
+      } else if (booted.hint) {
+        error(`  Hint: ${booted.hint}`);
+      }
+      return 1;
+    }
+    pack = booted.loadedPack;
+    engine = booted.booted.engine;
+    packIntakeSummary = booted.packIntakeSummary;
+    startAlreadyApplied = start.present;
+    const appliedCounts = Object.entries(booted.booted.intake.applied)
+      .map(([k, n]) => `${k}=${n}`)
+      .join(' ');
+    error(`[sidecar] applied ${packId}${appliedCounts ? ` (${appliedCounts})` : ''}`);
+    for (const d of booted.booted.intake.dropped) {
+      error(`[sidecar] dropped ${d.path}: ${d.reason} ${g.emDash} ${d.detail}`);
+    }
+    for (const a of booted.booted.intake.advisories) {
+      error(`[sidecar] advisory ${a.path}: ${a.message}`);
+    }
+    for (const w of booted.booted.intake.warnings) {
+      error(`[sidecar] warning [${w.code}] ${w.path}: ${w.message}`);
+    }
+    if (start.present && start.raw) {
+      error(`[sidecar] player starts in ${start.raw}`);
+    }
+  } else {
+    if (!pack) {
+      if (!looksLikePath(packId)) {
+        error(`${g.errorMark} [SIDECAR_PACK_UNKNOWN] No pack "${packId}".`);
+        error(`  Available: ${allPacks.map((p) => p.meta.id).join(', ')}`);
+        error('  Hint: pass a bundled id, or sidecar <path> (e.g. ./my-pack) for a scaffolded module.');
+        return 1;
+      }
+      try {
+        pack = await loadExternalPack(packId);
+      } catch (err) {
+        if (err instanceof PackLoadError) {
+          error(`${g.errorMark} [SIDECAR_PACK_UNKNOWN] No pack "${packId}".`);
+          error(`  Hint: sidecar <path> loads a scaffolded module the same way run [path] / replay --pack do.`);
+          error(`  ${err.message}`);
+          error(`  Hint: ${err.hint}`);
+          return 1;
+        }
+        throw err;
+      }
+    }
+
+    engine = pack.createGame(seedValue);
+
+    // ── Authored content into the booted world ────────────────────────────────
+    //
+    // Shared bounded-read + gate + 1:1 PackIntakeSummary pipeline via
+    // `content-boot.ts` (`applyJsonContentPackToHostEngine`).
+    if (contentRaw !== undefined) {
+      const intake = applyJsonContentPackToHostEngine(engine, contentRaw, {
+        manifestPath: manifest.present ? manifest.raw : undefined,
+        unresolvedAiProfile: unresolvedAiProfilePolicy,
+      });
+      if (!intake.ok) {
+        const codeMap: Record<typeof intake.code, string> = {
+          CONTENT_INVALID: 'SIDECAR_CONTENT_INVALID',
+          MANIFEST_REQUIRED: 'SIDECAR_MANIFEST_REQUIRED',
+          MANIFEST_INVALID: 'SIDECAR_MANIFEST_INVALID',
+          CONTENT_REFUSED: 'SIDECAR_CONTENT_REFUSED',
+        };
+        error(`${g.errorMark} [${codeMap[intake.code]}] ${intake.message}`);
+        if (intake.gateReport) {
+          for (const line of intake.gateReport.split('\n')) error(`  ${line}`);
+        }
+        if (intake.errors) {
+          for (const e of intake.errors) error(`  ${e.path}: ${e.message}`);
+        }
+        if (intake.code === 'MANIFEST_REQUIRED' || intake.code === 'MANIFEST_INVALID') {
+          error(`  Hint: ${intake.hint}`);
+        }
+        return 1;
+      }
+
+      const { applied, pack: contentPack } = intake;
+      const counts = Object.entries(applied.applied)
+        .map(([k, n]) => `${k}=${n}`)
+        .join(' ');
+      error(`[sidecar] applied ${contentRaw}${counts ? ` (${counts})` : ''}`);
+      for (const d of applied.dropped) error(`[sidecar] dropped ${d.path}: ${d.reason} ${g.emDash} ${d.detail}`);
+      for (const a of applied.advisories) error(`[sidecar] advisory ${a.path}: ${a.message}`);
+      for (const w of applied.warnings) error(`[sidecar] warning [${w.code}] ${w.path}: ${w.message}`);
+
+      packIntakeSummary = intake.packIntakeSummary;
+
+      // Authored zones merge into the host graph and the two are not connected.
+      // Applying without --start leaves the player in the host opening zone.
+      const authoredZoneIds = (Array.isArray(contentPack.zones) ? contentPack.zones : [])
+        .map((z) => (z && typeof z === 'object' && typeof (z as { id?: unknown }).id === 'string'
+          ? (z as { id: string }).id
+          : null))
+        .filter((id): id is string => id !== null);
+      if ((applied.applied.zones ?? 0) > 0 && !start.present) {
+        error(`${g.errorMark} [SIDECAR_START_REQUIRED] --content applied authored zones but --start was not given.`);
+        error(`  Zones: ${authoredZoneIds.join(', ')}`);
+        error('  Hint: pass --start <zone-id> so the player stands in the authored world (the graphs are not connected).');
+        return 1;
+      }
+    }
+  }
+
+  const loaded = { meta: pack.meta, createGame: pack.createGame };
+
+  if (start.present && !startAlreadyApplied) {
     const zoneId = start.raw;
     if (zoneId === undefined || zoneId === '') {
-      error('✗ [SIDECAR_START_MISSING_ZONE] --start requires a zone id.');
+      error(`${g.errorMark} [SIDECAR_START_MISSING_ZONE] --start requires a zone id.`);
       return 1;
     }
     // Checked against the world AFTER intake, so a typo names the zones that exist
     // rather than putting the player nowhere and letting the first move fail.
     if (engine.world.zones[zoneId] === undefined) {
-      error(`✗ [SIDECAR_START_UNKNOWN_ZONE] no zone "${zoneId}" in the booted world.`);
+      error(`${g.errorMark} [SIDECAR_START_UNKNOWN_ZONE] no zone "${zoneId}" in the booted world.`);
       error(`  Zones: ${Object.keys(engine.world.zones).sort().join(', ')}`);
       return 1;
     }
@@ -481,25 +605,7 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
   //      reported and which variant tags result are all computed by the simulation.
   //
   // Format: `<districtId>:<metric>:<delta>@<round>` — e.g. `dockward:stability:-25@2`.
-  let cue: { districtId: string; metric: string; delta: number; round: number } | undefined;
-  if (shock.present) {
-    const spec = shock.raw;
-    if (spec === undefined || spec === '') {
-      error('✗ [SIDECAR_SHOCK_MISSING_SPEC] --shock requires <districtId>:<metric>:<delta>@<round>.');
-      return 1;
-    }
-    const m = /^([\w-]+):([\w-]+):(-?\d+)@(\d+)$/.exec(spec);
-    if (!m) {
-      error(`✗ [SIDECAR_SHOCK_MALFORMED] could not parse "${spec}".`);
-      error('  Expected <districtId>:<metric>:<delta>@<round>, e.g. dockward:stability:-25@2');
-      return 1;
-    }
-    cue = { districtId: m[1], metric: m[2], delta: Number(m[3]), round: Number(m[4]) };
-    if (cue.round < 1) {
-      error('✗ [SIDECAR_SHOCK_BAD_ROUND] the round must be 1 or greater.');
-      return 1;
-    }
-  }
+  // Parsed and validated above before external-pack import.
 
   // ── The cue's clock lives in the WORLD, not in this process ────────────────
   //
@@ -565,8 +671,14 @@ export async function runSidecar(args: string[], deps: SidecarDeps = defaultDeps
   };
 
   if (port !== undefined) {
+    const socketOptions = {
+      ...serverOptions,
+      port,
+      host: hostRaw,
+      ...(allowRemote ? { allowRemote: true } : {}),
+    } as Parameters<typeof startSocketServer>[0] & { allowRemote?: boolean };
     startSocketServer(
-      { ...serverOptions, port, host: hostRaw },
+      socketOptions,
       {
         // Machine-readable on purpose: a harness launching this with `--listen 0`
         // has no other way to learn the port, and parsing a prose sentence is how

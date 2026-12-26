@@ -1,4 +1,6 @@
-> Part VI — Starter Worlds
+# Chapter 22 — Gaslight Detective (Victorian Mystery Demo)
+
+> Part VI — Starter Examples
 
 A walkthrough of the detective starter.
 

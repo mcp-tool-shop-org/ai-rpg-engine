@@ -32,6 +32,11 @@ export class EventBus {
     this.onListenerError = options?.onListenerError;
   }
 
+  /** Return the configured listener-error hook so preview buses can preserve observability (F-5444bb1c). */
+  getListenerErrorHook(): EventBusListenerErrorHook | undefined {
+    return this.onListenerError;
+  }
+
   /**
    * Invoke one subscriber in isolation. A throwing consumer listener is caught
    * and routed to onListenerError (if any), then dispatch continues to the next
@@ -46,7 +51,13 @@ export class EventBus {
     try {
       handler(event, world);
     } catch (err) {
-      if (this.onListenerError) this.onListenerError(err, event);
+      if (this.onListenerError) {
+        try {
+          this.onListenerError(err, event);
+        } catch {
+          // A faulty telemetry/logging hook must not break event isolation (F-8aadcef8).
+        }
+      }
     }
   }
 

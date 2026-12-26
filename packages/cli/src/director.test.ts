@@ -3,7 +3,22 @@
 // director-mode formatter, and a throwing formatter degrades to one bounded
 // line while its siblings render.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+
+let origTerm: string | undefined;
+let origAscii: string | undefined;
+beforeAll(() => {
+  origTerm = process.env.TERM;
+  origAscii = process.env.ASCII_ONLY;
+  if (process.env.TERM === 'dumb') process.env.TERM = 'xterm-256color';
+  delete process.env.ASCII_ONLY;
+});
+afterAll(() => {
+  if (origTerm === undefined) delete process.env.TERM;
+  else process.env.TERM = origTerm;
+  if (origAscii === undefined) delete process.env.ASCII_ONLY;
+  else process.env.ASCII_ONLY = origAscii;
+});
 import { createGame } from '@ai-rpg-engine/starter-fantasy';
 import { createGame as createGladiatorGame } from '@ai-rpg-engine/starter-gladiator';
 import {
@@ -374,7 +389,7 @@ describe("renderDirectorLedger (F-ENG005) — the Director's Ledger", () => {
 
     expect(report).toContain('=== OPPORTUNITIES ===');
     expect(report).toContain('  AVAILABLE:');
-    expect(report).toContain('RECOVERY: Recover the sunken reliquary');
+    expect(report.replace(/\s+/g, ' ')).toContain('RECOVERY: Recover the sunken reliquary');
     expect(report).toContain('    Status: available | Urgency: URGENT | Deadline: 6 turns');
   });
 
@@ -493,7 +508,7 @@ describe("renderDirectorLedger (F-ENG005) — the Director's Ledger", () => {
 
     const report = renderDirectorLedger(fakeEngine(world));
 
-    expect(report).toContain('Breakpoint: wavering');
+    expect(report.replace(/\s+/g, ' ')).toContain('Breakpoint: wavering');
     expect(report).toContain('    Goals: Find her brother (0.8)');
     // morale 8 (<=10) + wavering breakpoint → evaluateDepartureRisk's 'high'
     // band, previously unreachable from this section.
@@ -617,7 +632,7 @@ describe("renderDirectorLedger (F-ENG005) — the Director's Ledger", () => {
       const report = renderDirectorLedger(engine);
 
       expect(report).toContain('Plain Knife (weapon, common)');
-      expect(report).toContain('Chronicle: 1 events, 0 kills, 0 recognitions');
+      expect(report).toContain('Chronicle: 1 event, 0 kills, 0 recognitions');
       // Still no epithet — one acquisition crosses nothing.
       expect(report).not.toContain('Relic:');
     });

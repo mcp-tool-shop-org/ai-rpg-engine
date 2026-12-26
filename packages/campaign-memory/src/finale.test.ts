@@ -174,7 +174,7 @@ describe('finale', () => {
       ];
       const outline = buildFinaleOutline('victory', null, makeJournal(), [], neutralFactions, [], 25);
       expect(outline.factionFates.find((f) => f.factionId === 'fence-sitters')?.outcome).toBe('neutral');
-      expect(outline.epilogueSeeds.some((s) => s.includes('fence-sitters'))).toBe(true);
+      expect(outline.epilogueSeeds.some((s) => s.includes('Fence Sitters'))).toBe(true);
     });
 
     it('includes an epilogue seed for a companion who ended as an enemy', () => {
@@ -193,6 +193,27 @@ describe('finale', () => {
       const outline = buildFinaleOutline('victory', null, makeJournal(), neutralCompanion, [], [], 25);
       expect(outline.companionFates.find((f) => f.npcId === 'drifter')?.outcome).toBe('neutral');
       expect(outline.epilogueSeeds.some((s) => s.includes('Sable'))).toBe(true);
+    });
+
+    it('F-b5775251: classifies a departed companion in companionFates and emits the departed epilogue seed', () => {
+      const journal = makeJournal();
+      journal.record({
+        tick: 24,
+        category: 'companion-departed',
+        actorId: 'player',
+        targetId: 'companion1',
+        description: 'Elena left the party',
+        significance: 0.8,
+        witnesses: [],
+        data: {},
+      });
+      const departedNpcs: FinaleNpcInput[] = [
+        { npcId: 'companion1', name: 'Elena', breakpoint: 'wavering', isCompanion: false },
+      ];
+      const outline = buildFinaleOutline('victory', null, journal, departedNpcs, [], [], 25);
+      const fate = outline.companionFates.find((f) => f.npcId === 'companion1');
+      expect(fate?.outcome).toBe('departed');
+      expect(outline.epilogueSeeds).toContain('Elena left before the end came.');
     });
   });
 
@@ -291,6 +312,154 @@ describe('finale', () => {
       expect(director).toContain('Merchant Guild: allied');
       expect(terminal).not.toMatch(/merchant-guild:/);
       expect(director).not.toMatch(/merchant-guild:/);
+    });
+
+    it('F-b6dadcbd: buildFinaleOutline marks companion dead when recorded solely under companion-died', () => {
+      const byActorJournal = new CampaignJournal();
+      byActorJournal.record({
+        tick: 12,
+        category: 'companion-died',
+        actorId: 'sara',
+        description: 'Sara fell defending the bridge',
+        significance: 0.9,
+        witnesses: ['player'],
+        data: {},
+      });
+      const byTargetJournal = new CampaignJournal();
+      byTargetJournal.record({
+        tick: 15,
+        category: 'companion-died',
+        actorId: 'bandit_1',
+        targetId: 'sara',
+        description: 'Bandit struck down Sara',
+        significance: 0.9,
+        witnesses: ['player'],
+        data: {},
+      });
+      const companionNpc: FinaleNpcInput[] = [
+        { npcId: 'sara', name: 'Sara', breakpoint: 'favorable', isCompanion: true },
+      ];
+
+      const outlineByActor = buildFinaleOutline(
+        'victory', null, byActorJournal, companionNpc, [], [], 20,
+      );
+      expect(outlineByActor.npcFates[0].outcome).toBe('dead');
+      expect(outlineByActor.companionFates[0].outcome).toBe('dead');
+
+      const outlineByTarget = buildFinaleOutline(
+        'victory', null, byTargetJournal, companionNpc, [], [], 20,
+      );
+      expect(outlineByTarget.npcFates[0].outcome).toBe('dead');
+      expect(outlineByTarget.companionFates[0].outcome).toBe('dead');
+    });
+
+    it('F-dc3d66b5: buildFinaleOutline does not mark killer actorId dead when companion-died specifies targetId', () => {
+      const journal = new CampaignJournal();
+      journal.record({
+        tick: 15,
+        category: 'companion-died',
+        actorId: 'bandit_1',
+        targetId: 'sara',
+        description: 'Bandit struck down Sara',
+        significance: 0.9,
+        witnesses: ['player'],
+        data: {},
+      });
+      const npcsWithKiller: FinaleNpcInput[] = [
+        { npcId: 'sara', name: 'Sara', breakpoint: 'favorable', isCompanion: true },
+        { npcId: 'bandit_1', name: 'Bandit', breakpoint: 'hostile', isCompanion: false },
+      ];
+
+      const outline = buildFinaleOutline(
+        'victory', null, journal, npcsWithKiller, [], [], 20,
+      );
+      const saraFate = outline.npcFates.find((f) => f.npcId === 'sara');
+      const banditFate = outline.npcFates.find((f) => f.npcId === 'bandit_1');
+      expect(saraFate?.outcome).toBe('dead');
+      expect(banditFate?.outcome).not.toBe('dead');
+      expect(outline.companionFates.find((f) => f.npcId === 'sara')?.outcome).toBe('dead');
+    });
+
+    it('F-5399ae7b: humanizes faction ids in epilogueSeeds, pluralizes counts, and supports ASCII mode', () => {
+      const singleJournal = new CampaignJournal();
+      singleJournal.record({
+        tick: 1,
+        category: 'discovery',
+        actorId: 'player',
+        description: 'Found the gate',
+        significance: 0.5,
+        witnesses: [],
+        data: {},
+      });
+      const allOutcomeFactions: FinaleFactionInput[] = [
+        { factionId: 'iron_watch', playerReputation: 60, alertLevel: 0, cohesion: 70 },
+        { factionId: 'ash-syndicate', playerReputation: -60, alertLevel: 80, cohesion: 50 },
+        { factionId: 'glass_court', playerReputation: 0, alertLevel: 0, cohesion: 10 },
+        { factionId: 'silver_ring', playerReputation: 0, alertLevel: 0, cohesion: 30 },
+        { factionId: 'sun-knights', playerReputation: 60, alertLevel: 0, cohesion: 40 },
+        { factionId: 'fence-sitters', playerReputation: 0, alertLevel: 0, cohesion: 60 },
+      ];
+      const outline = buildFinaleOutline(
+        'victory', null, singleJournal, [], allOutcomeFactions, [], 1,
+      );
+
+      for (const expectedName of [
+        'Iron Watch',
+        'Ash Syndicate',
+        'Glass Court',
+        'Silver Ring',
+        'Sun Knights',
+        'Fence Sitters',
+      ]) {
+        expect(outline.epilogueSeeds.some((s) => s.includes(expectedName))).toBe(true);
+      }
+      expect(outline.epilogueSeeds.some((s) => /iron_watch|ash-syndicate|glass_court/.test(s))).toBe(false);
+
+      const director = formatFinaleForDirector(outline);
+      expect(director).toContain('Duration: 1 turn, 1 event');
+      expect(director).not.toContain('1 turns');
+      expect(director).not.toContain('1 events');
+
+      const terminal = formatFinaleForTerminal(outline);
+      expect(terminal).toContain('Campaign Duration: 1 turn');
+      expect(terminal).not.toContain('1 turns');
+
+      const asciiTerminal = formatFinaleForTerminal(outline, { ascii: true });
+      expect(asciiTerminal).toContain('='.repeat(60));
+      expect(asciiTerminal).toContain('-'.repeat(60));
+      expect(asciiTerminal).not.toMatch(/[═─]/);
+
+      const asciiDirector = formatFinaleForDirector(
+        { ...outline, legacy: [{ label: 'Warrior', significance: 0.8, category: 'deed' }] },
+        { ascii: true },
+      );
+      expect(asciiDirector).toContain('Warrior - deed');
+      expect(asciiDirector).not.toContain('—');
+    });
+
+    it('F-a155379d & F-922be00c: humanizes snake_case resolution/arc and multi-colon faction IDs in epilogueSeeds with ASCII dash support', () => {
+      const multiColonFactions: FinaleFactionInput[] = [
+        { factionId: 'realm:faction:iron_watch', playerReputation: 0, alertLevel: 0, cohesion: 10 },
+      ];
+      const outline = buildFinaleOutline(
+        'pyrrhic_victory', 'fallen_crown', makeJournal(),
+        [], multiColonFactions, [], 12,
+        undefined, undefined, { ascii: true },
+      );
+
+      expect(outline.epilogueSeeds).toContain('The campaign concluded in pyrrhic victory.');
+      expect(outline.epilogueSeeds).toContain("The story's dominant thread was one of fallen crown.");
+      expect(outline.epilogueSeeds).toContain('Iron Watch is no more - scattered, broken, dissolved.');
+      expect(outline.epilogueSeeds.some((s) => s.includes('—'))).toBe(false);
+      expect(outline.epilogueSeeds.some((s) => /Faction:|pyrrhic_victory|fallen_crown/.test(s))).toBe(false);
+
+      const director = formatFinaleForDirector(outline);
+      expect(director).toContain('Iron Watch: destroyed');
+      expect(director).not.toContain('Faction:iron');
+
+      const terminal = formatFinaleForTerminal(outline);
+      expect(terminal).toContain('Iron Watch: destroyed');
+      expect(terminal).not.toContain('Faction:iron');
     });
   });
 });

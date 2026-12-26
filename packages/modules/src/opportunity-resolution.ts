@@ -30,7 +30,17 @@ import {
   MAX_ACTIVE_OPPORTUNITIES,
   isFactionSaturated,
 } from './opportunity-core.js';
-import { adjustLeverage, type LeverageCurrency } from './player-leverage.js';
+import {
+  HEAT_KEY,
+  CHAIN_TURNS_REMAINING,
+  adjustLeverageDirect,
+  type LeverageCurrencyKey,
+} from './state-keys.js';
+import {
+  recordMilestone,
+  pushActivePressure,
+  resolvePressureByPlayer,
+} from './pressure-lifecycle.js';
 import type { SupplyCategory } from './economy-core.js';
 import { getDistrictEconomy, setDistrictEconomy, applyEconomyShift } from './economy-core.js';
 import type { ObligationKind, ObligationDirection, NpcObligationLedger } from './npc-agency.js';
@@ -57,7 +67,6 @@ import { makeEvent } from './make-event.js';
 import { getDistrictForZone } from './district-core.js';
 import { grantTitleToEntity } from './player-titles.js';
 import { adjustMaterial } from './crafting-core.js';
-import { HEAT_KEY, recordMilestone, pushActivePressure, CHAIN_TURNS_REMAINING, resolvePressureByPlayer } from './world-tick.js';
 import {
   getPartyState,
   setPartyState,
@@ -78,7 +87,7 @@ export type OpportunityResolutionType =
 
 export type OpportunityFalloutEffect =
   | { type: 'reputation'; factionId: string; delta: number }
-  | { type: 'leverage'; currency: LeverageCurrency; delta: number }
+  | { type: 'leverage'; currency: LeverageCurrencyKey; delta: number }
   | { type: 'materials'; category: SupplyCategory; quantity: number }
   | { type: 'economy-shift'; districtId: string; category: SupplyCategory; delta: number; cause: string }
   | { type: 'rumor'; claim: string; valence: RumorValence; spreadTo: string[] }
@@ -412,8 +421,11 @@ function getBountyFallout(
       // you in to explain, and evaluatePressureLinkedOpportunities turns a
       // live faction-summons into a `faction-job` — the work that makes it
       // right. You took their money and let the clock run out, so now there is
-      // a conversation, and the conversation has a job attached.
-      if (faction) {
+      // a conversation, and the conversation has a job attached. Only an
+      // accepted bounty (`acceptedAtTick !== undefined`) represents an advance
+      // the player took; an unclaimed notice-board posting simply costs minor
+      // standing as the mark slips away.
+      if (faction && opp.acceptedAtTick !== undefined) {
         effects.push({
           type: 'spawn-pressure',
           kind: 'faction-summons',
@@ -422,6 +434,8 @@ function getBountyFallout(
           urgency: BOUNTY_LAPSE_ESCALATION_URGENCY,
           tags: ['pursuit', 'bounty'],
         });
+      } else if (faction) {
+        effects.push({ type: 'reputation', factionId: faction, delta: -2 });
       }
       break;
     case 'declined':
@@ -662,17 +676,22 @@ function getFactionJobFallout(
 
 // --- Formatting ---
 
-export function formatOpportunityFalloutForDirector(fallout: OpportunityFallout): string {
+export function formatOpportunityFalloutForDirector(
+  fallout: OpportunityFallout,
+  opts?: { ascii?: boolean },
+): string {
+  const arrow = opts?.ascii ? '->' : '→';
   const { resolution, effects, summary } = fallout;
+  const formattedSummary = opts?.ascii ? summary.replace(/\u2014/g, '--') : summary;
   const parts = [
-    `  [${resolution.opportunityId}] ${resolution.opportunityKind} → ${resolution.resolutionType}`,
-    `    ${summary}`,
+    `  [${resolution.opportunityId}] ${resolution.opportunityKind} ${arrow} ${resolution.resolutionType}`,
+    `    ${formattedSummary}`,
   ];
 
   if (effects.length > 0) {
     parts.push('    Effects:');
     for (const e of effects) {
-      parts.push(`      ${formatFalloutEffect(e)}`);
+      parts.push(`      ${formatFalloutEffect(e, opts)}`);
     }
   }
 
@@ -683,13 +702,14 @@ export function formatOpportunityFalloutForNarrator(fallout: OpportunityFallout)
   return fallout.summary;
 }
 
-function formatFalloutEffect(e: OpportunityFalloutEffect): string {
+function formatFalloutEffect(e: OpportunityFalloutEffect, opts?: { ascii?: boolean }): string {
+  const norm = (s: string) => (opts?.ascii ? s.replace(/\u2014/g, '--') : s);
   switch (e.type) {
     case 'reputation': return `${e.delta >= 0 ? '+' : ''}${e.delta} reputation (${e.factionId})`;
     case 'leverage': return `${e.delta >= 0 ? '+' : ''}${e.delta} ${e.currency}`;
     case 'materials': return `+${e.quantity} ${e.category}`;
     case 'economy-shift': return `${e.delta >= 0 ? '+' : ''}${e.delta} ${e.category} in ${e.districtId}`;
-    case 'rumor': return `rumor: "${e.claim}" (${e.valence})`;
+    case 'rumor': return `rumor: "${norm(e.claim)}" (${e.valence})`;
     case 'obligation': return `${e.direction}: ${e.kind} with ${e.npcId} (${e.magnitude})`;
     case 'spawn-pressure': return `spawns ${e.kind} from ${e.sourceFactionId}`;
     case 'spawn-opportunity': return `spawns ${e.kind} opportunity`;
@@ -913,7 +933,7 @@ export function applyOpportunityFallout(world: WorldState, actorId: string, fall
     switch (effect.type) {
       case 'leverage':
         if (actor) {
-          actor.custom = adjustLeverage(actor.custom ?? {}, effect.currency, effect.delta);
+          actor.custom = adjustLeverageDirect(actor.custom ?? {}, effect.currency, effect.delta);
         }
         break;
       case 'reputation': {

@@ -1,6 +1,6 @@
 # Chapter 62 — Salt Road Ledger (Mercantile)
 
-> Part X — On-Ledger Play (optional)
+> Part VI — Starter Examples
 
 The eleventh starter, and the first authored backwards from a system rather than a genre. `@ai-rpg-engine/starter-merchant` exists because the [ledger adapter](./60-xrpl-ledger-adapter.md) had accumulated capabilities that no shipped pack was shaped to use: escrow was plumbing, unique gear was a sword with a receipt, and `reconcile()` was something a test called. Salt Road Ledger makes those the game.
 
@@ -13,7 +13,7 @@ Two resources do the work, and the distinction between them is the whole design:
 - **`coin`** is what you hold.
 - **`liquidity`** is what you can deploy *without calling in a debt*.
 
-Selling on terms raises coin while consuming liquidity. At liquidity 0 you do not die — every `haggle` fails and every `consign` is refused, which is a more specific kind of stuck.
+Contesting prices spends working capital. Below **5 liquidity** you do not die — every `haggle` is refused until you raise liquidity again (by underwriting a counterparty, honouring an open consignment, or letting liquidity recover), which is a more specific kind of stuck. `consign` does not spend liquidity; it is gated instead by holding your Guild Seal and keeping `lien` below **70**.
 
 **`lien`** is the failure mode, and it is *inverse*: it starts empty and fills. Overdue consignments accrue it at `overdueTicks × value ÷ 10`. At **70** the Assay Guild seizes a consigned asset and marks you `encumbered`. At **90** your Guild Seal is revoked — the run's soft fail.
 
@@ -24,7 +24,7 @@ Nothing on the Salt Road is scarce. The `merchant` genre supply profile is delib
 | Verb | What it does |
 |------|--------------|
 | `appraise` | Reads an item's true worth, rarity and provenance against the asking price. A higher `ledger` narrows the estimate band; no roll is involved. |
-| `haggle` | Contests a price. Costs liquidity; `tongue` against the counterparty's `ledger`. The won margin is **banked against that counterparty** and consumed by your next `consign` with them. |
+| `haggle` | Contests a price. Costs **5 liquidity**; `tongue` against the counterparty's `ledger`. The won margin is **banked against that counterparty** and consumed by your next `consign` with them. |
 | `consign` | Hands goods over against future payment, creating an obligation with a due tick. **The goods leave your inventory immediately** — you are holding a promise instead of an object, and that gap is the risk. |
 | `underwrite` | Takes on another party's risk for a fee. Liquidity now; if the party you guaranteed actually defaults, the claim fires and the lien lands. Otherwise the policy lapses and you keep the premium. |
 | `audit` | Reconciles your books against a district's records and reports the discrepancies. Requires the Ledger Book — you cannot audit from memory. |

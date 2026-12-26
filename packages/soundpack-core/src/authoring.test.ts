@@ -56,6 +56,19 @@ describe('loadJson / loadFile (F-2181892d)', () => {
     const pack = await loadFile(path);
     expect(pack.author).toBe('test');
   });
+
+  it('loadFile rejects non-regular files and files exceeding maxFileBytes (F-de374afd)', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'sp-auth-bounds-'));
+    await expect(loadFile(dir)).rejects.toThrow(/not a regular file/);
+
+    const path = join(dir, 'big-pack.json');
+    const json = JSON.stringify(validPack);
+    await writeFile(path, json, 'utf8');
+    await expect(loadFile(path, { maxFileBytes: 16 })).rejects.toThrow(/exceeds maximum size/);
+    // Succeeds when limit accommodates the file size
+    const pack = await loadFile(path, { maxFileBytes: Buffer.byteLength(json, 'utf8') });
+    expect(pack.name).toBe('medieval-tavern');
+  });
 });
 
 describe('scaffoldManifest (F-2181892d)', () => {
@@ -79,6 +92,28 @@ describe('scaffoldManifest (F-2181892d)', () => {
     const pack = scaffoldManifest({ name: 'tavern', author: 'ada', from: validPack as typeof CORE_SOUND_PACK });
     expect(pack.entries).toHaveLength(1);
     expect(pack.entries[0].id).toBe('tavern_chatter');
+  });
+
+  it('drops non-plain-object hashes (string/array/null) while cloning valid plain-object hashes (F-44851413)', () => {
+    const validHashes = { 'ok.wav': 'deadbeef' };
+    const sourcePack = {
+      name: 'bad-hashes',
+      version: '1.0.0',
+      description: 'test',
+      author: 'test',
+      entries: [
+        { ...validEntry, id: 'str_h', hashes: 'oops' },
+        { ...validEntry, id: 'arr_h', hashes: ['x', 'y'] },
+        { ...validEntry, id: 'null_h', hashes: null },
+        { ...validEntry, id: 'ok_h', hashes: validHashes },
+      ],
+    };
+    const pack = scaffoldManifest({ name: 'clean', author: 'ada', from: sourcePack as unknown as typeof CORE_SOUND_PACK });
+    expect(pack.entries.find((e) => e.id === 'str_h')?.hashes).toBeUndefined();
+    expect(pack.entries.find((e) => e.id === 'arr_h')?.hashes).toBeUndefined();
+    expect(pack.entries.find((e) => e.id === 'null_h')?.hashes).toBeUndefined();
+    validHashes['ok.wav'] = 'mutated';
+    expect(pack.entries.find((e) => e.id === 'ok_h')?.hashes).toEqual({ 'ok.wav': 'deadbeef' });
   });
 });
 

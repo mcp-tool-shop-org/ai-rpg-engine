@@ -5,7 +5,7 @@
 // everything is deterministic. Playback itself is out of scope BY DESIGN —
 // there is no terminal audio backend (see presentation.ts header).
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createTestEngine } from '@ai-rpg-engine/core';
 import type { EntityState, ResolvedEvent, ZoneState } from '@ai-rpg-engine/core';
 import { validateNarrationPlan } from '@ai-rpg-engine/presentation';
@@ -20,6 +20,21 @@ import {
   QUIET_TURN_TEXT,
 } from './presentation.js';
 import { stripAnsi } from './styles.js';
+
+let origTerm: string | undefined;
+let origAscii: string | undefined;
+beforeAll(() => {
+  origTerm = process.env.TERM;
+  origAscii = process.env.ASCII_ONLY;
+  if (process.env.TERM === 'dumb') process.env.TERM = 'xterm-256color';
+  delete process.env.ASCII_ONLY;
+});
+afterAll(() => {
+  if (origTerm === undefined) delete process.env.TERM;
+  else process.env.TERM = origTerm;
+  if (origAscii === undefined) delete process.env.ASCII_ONLY;
+  else process.env.ASCII_ONLY = origAscii;
+});
 
 function makeWorld() {
   const zones: ZoneState[] = [
@@ -455,6 +470,13 @@ describe('narrationTextFromEvents', () => {
     it('single-fragment narration is byte-identical to its formatEventLine text', () => {
       const round = [ev('resource.changed', { resource: 'stamina', previous: 5, current: 4 })];
       expect(narrationTextFromEvents(round)).toBe('stamina: 5 → 4');
+    });
+
+    it('F-db8f1527: presentTurn forwards ascii:true into narrationText', () => {
+      const world = makeWorld();
+      const round = [ev('resource.changed', { resource: 'hp', previous: 10, current: 7 })];
+      const presented = presentTurn(world, round, { ascii: true });
+      expect(presented.narrationText).toBe('hp: 10 -> 7');
     });
   });
 });

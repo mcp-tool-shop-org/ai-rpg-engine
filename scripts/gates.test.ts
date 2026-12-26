@@ -23,6 +23,7 @@ import vitestConfig from '../vitest.config.js';
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const docsIntegrity = join(repoRoot, 'docs', 'check-docs-integrity.mjs');
 const checkPackaging = join(repoRoot, 'scripts', 'check-packaging.mjs');
+const topoPublishOrder = join(repoRoot, 'scripts', 'topo-publish-order.mjs');
 
 function runNode(args: string[], extraEnv: Record<string, string> = {}) {
   const result = spawnSync(process.execPath, args, {
@@ -245,6 +246,33 @@ describe('PG-6: docs-integrity I18N-01 code-span script gate', () => {
       rmSync(okDir, { recursive: true, force: true });
     }
   }, 120_000);
+
+  it('ignores non-Latin backtick template literals inside fenced code blocks (F-384b9ab3)', () => {
+    const fencedDir = mkdtempSync(join(tmpdir(), 'gate-i18n-fenced-'));
+    try {
+      writeFileSync(join(fencedDir, 'README.md'), 'Run `run <path>`.\n');
+      writeFileSync(
+        join(fencedDir, 'README.hi.md'),
+        [
+          'चलाएँ `run <path>`।',
+          '',
+          '```js',
+          'const msg = `नमस्ते ${name}`;',
+          '```',
+          '',
+          '~~~js',
+          'const other = `रन <पथ>`;',
+          '~~~',
+          '',
+        ].join('\n'),
+      );
+      const { status, output } = runNode([docsIntegrity], { DOCS_INTEGRITY_I18N_ROOT: fencedDir });
+      expect(output).toMatch(/ok {3}- no translated README transliterates a code identifier/);
+      expect(status).toBe(0);
+    } finally {
+      rmSync(fencedDir, { recursive: true, force: true });
+    }
+  }, 120_000);
 });
 
 // ---------------------------------------------------------------------------
@@ -438,6 +466,21 @@ describe('workflow wiring: ship gates run in CI and release', () => {
     expect(pages).toContain("'site/**'");
     expect(pages).toContain('npm run build');
     expect(pages).toMatch(/if:\s*github\.ref == 'refs\/heads\/main'/);
+  });
+
+  it('scorecard.yml guards both upload steps on results.sarif presence and sets overwrite: true (F-1598eeee)', () => {
+    const scorecard = readFileSync(join(repoRoot, '.github/workflows/scorecard.yml'), 'utf8');
+    const guards = scorecard.match(/if:\s*\$\{\{\s*always\(\)\s*&&\s*hashFiles\('results\.sarif'\)\s*!=\s*''\s*\}\}/g) ?? [];
+    expect(guards).toHaveLength(2);
+    expect(scorecard).toContain('overwrite: true');
+  });
+
+  it('release.yml restricts {{major}}.{{minor}} to non-prerelease releases and traps temp prefix cleanup (F-5aa4b3cf)', () => {
+    expect(release).toContain(
+      "type=semver,pattern={{major}}.{{minor}},enable=${{ github.event_name == 'release' && github.event.release.prerelease == false }}",
+    );
+    expect(release).toContain('trap \'rm -rf "${prefix:-}"\' EXIT');
+    expect(release).not.toContain('2026-09-16');
   });
 });
 
@@ -751,6 +794,11 @@ describe('release.yml publish tag-selection parity with prerelease detection', (
       mkdirSync(join(workspace, 'packages', 'core'), { recursive: true });
       mkdirSync(join(workspace, 'packages', 'cli'), { recursive: true });
       mkdirSync(join(workspace, 'templates'), { recursive: true });
+      mkdirSync(join(workspace, 'scripts'), { recursive: true });
+      writeFileSync(
+        join(workspace, 'scripts', 'topo-publish-order.mjs'),
+        readFileSync(topoPublishOrder, 'utf8'),
+      );
       writeFileSync(
         join(workspace, 'packages', 'core', 'package.json'),
         JSON.stringify({ name: '@ai-rpg-engine/core', version }),
@@ -841,6 +889,705 @@ describe('release.yml publish tag-selection parity with prerelease detection', (
           expect(call).not.toContain('--tag');
         }
       }
+    }
+  });
+});
+
+describe('PG-5: extended exports (types/node/require), browser purity, and starter dep manifests', () => {
+  it('FIRES when exports.types or exports.require target is missing from tarball (F-1d405e28)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gate-exports-ext-'));
+    try {
+      writeFileSync(join(dir, 'LICENSE'), 'MIT\n');
+      writeFileSync(join(dir, 'README.md'), '# ext\n');
+      writeFileSync(join(dir, 'index.js'), 'export const x = 1;\n');
+      writeFileSync(
+        join(dir, 'package.json'),
+        JSON.stringify({
+          name: 'gate-ext-pkg',
+          version: '0.0.0',
+          type: 'module',
+          exports: {
+            '.': {
+              types: './dist/index.d.ts',
+              import: './index.js',
+              require: './dist/index.cjs',
+            },
+          },
+          files: ['index.js', 'LICENSE', 'README.md'],
+          license: 'MIT',
+        }, null, 2),
+      );
+      const { status, output } = runNode([checkPackaging, `--dir=${dir}`]);
+      expect(status).not.toBe(0);
+      expect(output).toContain('dist/index.d.ts');
+      expect(output).toContain('dist/index.cjs');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it('FIRES when a browser export target statically imports node:* (F-1d405e28)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gate-browser-node-'));
+    try {
+      writeFileSync(join(dir, 'LICENSE'), 'MIT\n');
+      writeFileSync(join(dir, 'README.md'), '# browser\n');
+      writeFileSync(join(dir, 'browser.js'), "import fs from 'node:fs';\nexport const x = fs;\n");
+      writeFileSync(
+        join(dir, 'package.json'),
+        JSON.stringify({
+          name: 'gate-browser-pkg',
+          version: '0.0.0',
+          type: 'module',
+          exports: {
+            '.': {
+              browser: './browser.js',
+              import: './browser.js',
+            },
+          },
+          files: ['browser.js', 'LICENSE', 'README.md'],
+          license: 'MIT',
+        }, null, 2),
+      );
+      const { status, output } = runNode([checkPackaging, `--dir=${dir}`]);
+      expect(status).not.toBe(0);
+      expect(output).toContain('node:fs');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it('FIRES when a starter package imports an undeclared @ai-rpg-engine/* dependency (F-0fae1b61)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gate-starter-dep-'));
+    try {
+      mkdirSync(join(dir, 'src'), { recursive: true });
+      writeFileSync(join(dir, 'LICENSE'), 'MIT\n');
+      writeFileSync(join(dir, 'README.md'), '# starter\n');
+      writeFileSync(join(dir, 'index.js'), 'export {};\n');
+      writeFileSync(join(dir, 'src', 'content.ts'), "import type { BuildCatalog } from '@ai-rpg-engine/character-creation';\nexport type X = BuildCatalog;\n");
+      writeFileSync(
+        join(dir, 'package.json'),
+        JSON.stringify({
+          name: '@ai-rpg-engine/starter-gate-fixture',
+          version: '0.0.0',
+          type: 'module',
+          main: './index.js',
+          files: ['index.js', 'LICENSE', 'README.md'],
+          dependencies: {},
+          license: 'MIT',
+        }, null, 2),
+      );
+      const { status, output } = runNode([checkPackaging, `--dir=${dir}`]);
+      expect(status).not.toBe(0);
+      expect(output).toContain('@ai-rpg-engine/character-creation');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it('FIRES on dynamic import("node:*") and transitive relative JS imports in browser targets (F-44ea80d6)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gate-browser-trans-'));
+    try {
+      writeFileSync(join(dir, 'LICENSE'), 'MIT\n');
+      writeFileSync(join(dir, 'README.md'), '# browser trans\n');
+      writeFileSync(join(dir, 'browser.js'), "import { read } from './helper.js';\nexport const fn = () => import('node:crypto').then(() => read());\n");
+      writeFileSync(join(dir, 'helper.js'), "export { readFileSync as read } from 'node:fs';\n");
+      writeFileSync(
+        join(dir, 'package.json'),
+        JSON.stringify({
+          name: 'gate-browser-trans-pkg',
+          version: '0.0.0',
+          type: 'module',
+          exports: { '.': { browser: './browser.js', import: './browser.js' } },
+          files: ['browser.js', 'helper.js', 'LICENSE', 'README.md'],
+          license: 'MIT',
+        }, null, 2),
+      );
+      const { status, output } = runNode([checkPackaging, `--dir=${dir}`]);
+      expect(status).not.toBe(0);
+      expect(output).toContain('node:crypto');
+      expect(output).toContain('node:fs');
+      expect(output).toContain('browser.js -> helper.js');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it('ignores node:* mentions in comments, strings, and regex literals for browser targets (F-44ea80d6)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gate-browser-clean-'));
+    try {
+      writeFileSync(join(dir, 'LICENSE'), 'MIT\n');
+      writeFileSync(join(dir, 'README.md'), '# browser clean\n');
+      writeFileSync(join(dir, 'browser.d.ts'), 'export declare const url: string;\n');
+      writeFileSync(
+        join(dir, 'browser.js'),
+        [
+          "// import fs from 'node:fs';",
+          '/* require("node:path") */',
+          'export const url = "https://example.com/a//b";',
+          "export const msg = \"import('node:os')\";",
+          'export const re = /import\\s+"node:fs"/;',
+          '',
+        ].join('\n'),
+      );
+      writeFileSync(
+        join(dir, 'package.json'),
+        JSON.stringify({
+          name: 'gate-browser-clean-pkg',
+          version: '0.0.0',
+          type: 'module',
+          exports: { '.': { types: './browser.d.ts', browser: './browser.js', import: './browser.js' } },
+          files: ['browser.js', 'browser.d.ts', 'LICENSE', 'README.md'],
+          license: 'MIT',
+        }, null, 2),
+      );
+      const { status, output } = runNode([checkPackaging, `--dir=${dir}`]);
+      expect(status, output).toBe(0);
+      expect(output).toContain('ok    gate-browser-clean-pkg');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it('recurses into src/ subdirs and catches side-effect, re-export, and dynamic imports while ignoring JSDoc (F-44ea80d6)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gate-starter-deep-'));
+    try {
+      mkdirSync(join(dir, 'src', 'nested'), { recursive: true });
+      writeFileSync(join(dir, 'LICENSE'), 'MIT\n');
+      writeFileSync(join(dir, 'README.md'), '# starter deep\n');
+      writeFileSync(join(dir, 'index.js'), 'export {};\n');
+      writeFileSync(
+        join(dir, 'src', 'nested', 'mod.ts'),
+        [
+          "/** @see import('@ai-rpg-engine/fake-jsdoc-only') */",
+          "import '@ai-rpg-engine/side-effect-pkg';",
+          "export { thing } from '@ai-rpg-engine/reexport-pkg';",
+          "export const load = () => import('@ai-rpg-engine/dynamic-pkg');",
+          '',
+        ].join('\n'),
+      );
+      writeFileSync(
+        join(dir, 'package.json'),
+        JSON.stringify({
+          name: '@ai-rpg-engine/starter-deep-fixture',
+          version: '0.0.0',
+          type: 'module',
+          main: './index.js',
+          files: ['index.js', 'LICENSE', 'README.md'],
+          dependencies: {},
+          license: 'MIT',
+        }, null, 2),
+      );
+      const { status, output } = runNode([checkPackaging, `--dir=${dir}`]);
+      expect(status).not.toBe(0);
+      expect(output).toContain('src/nested/mod.ts');
+      expect(output).toContain('@ai-rpg-engine/side-effect-pkg');
+      expect(output).toContain('@ai-rpg-engine/reexport-pkg');
+      expect(output).toContain('@ai-rpg-engine/dynamic-pkg');
+      expect(output).not.toContain('@ai-rpg-engine/fake-jsdoc-only');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it('accepts peerDependencies and optionalDependencies for starter imports (F-65598d06)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gate-starter-peer-'));
+    try {
+      mkdirSync(join(dir, 'src'), { recursive: true });
+      writeFileSync(join(dir, 'LICENSE'), 'MIT\n');
+      writeFileSync(join(dir, 'README.md'), '# starter peer\n');
+      writeFileSync(join(dir, 'index.js'), 'export {};\n');
+      writeFileSync(
+        join(dir, 'src', 'mod.ts'),
+        [
+          "import '@ai-rpg-engine/peer-pkg';",
+          "import '@ai-rpg-engine/opt-pkg';",
+          '',
+        ].join('\n'),
+      );
+      writeFileSync(
+        join(dir, 'package.json'),
+        JSON.stringify({
+          name: '@ai-rpg-engine/starter-peer-fixture',
+          version: '0.0.0',
+          type: 'module',
+          main: './index.js',
+          files: ['index.js', 'LICENSE', 'README.md'],
+          dependencies: {},
+          peerDependencies: { '@ai-rpg-engine/peer-pkg': '^4.0.0' },
+          optionalDependencies: { '@ai-rpg-engine/opt-pkg': '^4.0.0' },
+          license: 'MIT',
+        }, null, 2),
+      );
+      const { status, output } = runNode([checkPackaging, `--dir=${dir}`]);
+      expect(status, output).toBe(0);
+      expect(output).toContain('ok    @ai-rpg-engine/starter-peer-fixture');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it('prints category-specific failure headers and hints for browser node:* and starter dep failures (F-b5d4b5c8)', () => {
+    const browserDir = mkdtempSync(join(tmpdir(), 'gate-hint-browser-'));
+    const depDir = mkdtempSync(join(tmpdir(), 'gate-hint-dep-'));
+    try {
+      writeFileSync(join(browserDir, 'LICENSE'), 'MIT\n');
+      writeFileSync(join(browserDir, 'README.md'), '# browser\n');
+      writeFileSync(join(browserDir, 'browser.d.ts'), 'export declare const x: unknown;\n');
+      writeFileSync(join(browserDir, 'browser.js'), "import fs from 'node:fs';\nexport const x = fs;\n");
+      writeFileSync(
+        join(browserDir, 'package.json'),
+        JSON.stringify({
+          name: 'gate-hint-browser-pkg',
+          version: '0.0.0',
+          type: 'module',
+          exports: { '.': { types: './browser.d.ts', browser: './browser.js', import: './browser.js' } },
+          files: ['browser.js', 'browser.d.ts', 'LICENSE', 'README.md'],
+          license: 'MIT',
+        }, null, 2),
+      );
+      const browserRes = runNode([checkPackaging, `--dir=${browserDir}`]);
+      expect(browserRes.status).not.toBe(0);
+      expect(browserRes.output).toContain('failed the packaging gate:');
+      expect(browserRes.output).toContain('Hint (browser `node:*` imports):');
+      expect(browserRes.output).not.toContain('would publish without required files');
+      expect(browserRes.output).not.toContain('Copy the root LICENSE');
+
+      mkdirSync(join(depDir, 'src'), { recursive: true });
+      writeFileSync(join(depDir, 'LICENSE'), 'MIT\n');
+      writeFileSync(join(depDir, 'README.md'), '# starter\n');
+      writeFileSync(join(depDir, 'index.js'), 'export {};\n');
+      writeFileSync(join(depDir, 'src', 'index.ts'), "import '@ai-rpg-engine/missing-dep';\n");
+      writeFileSync(
+        join(depDir, 'package.json'),
+        JSON.stringify({
+          name: '@ai-rpg-engine/starter-hint-dep',
+          version: '0.0.0',
+          type: 'module',
+          main: './index.js',
+          files: ['index.js', 'LICENSE', 'README.md'],
+          dependencies: {},
+          license: 'MIT',
+        }, null, 2),
+      );
+      const depRes = runNode([checkPackaging, `--dir=${depDir}`]);
+      expect(depRes.status).not.toBe(0);
+      expect(depRes.output).toContain('failed the packaging gate:');
+      expect(depRes.output).toContain('Hint (undeclared starter dependencies):');
+      expect(depRes.output).not.toContain('would publish without required files');
+      expect(depRes.output).not.toContain('Copy the root LICENSE');
+    } finally {
+      rmSync(browserDir, { recursive: true, force: true });
+      rmSync(depDir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it('traverses shorthand string exports on workspace packages when scanning browser node:* imports (F-91af5d35)', () => {
+    const wsRoot = mkdtempSync(join(tmpdir(), 'gate-string-exports-ws-'));
+    try {
+      const depPkgDir = join(wsRoot, 'packages', 'shorthand-dep');
+      const consumerPkgDir = join(wsRoot, 'packages', 'browser-consumer');
+      mkdirSync(join(depPkgDir, 'dist'), { recursive: true });
+      mkdirSync(consumerPkgDir, { recursive: true });
+      writeFileSync(
+        join(wsRoot, 'package.json'),
+        JSON.stringify({ name: 'ws-root', private: true, workspaces: ['packages/*'] }, null, 2),
+      );
+      writeFileSync(
+        join(depPkgDir, 'package.json'),
+        JSON.stringify({
+          name: '@ai-rpg-engine/shorthand-dep',
+          version: '0.0.0',
+          type: 'module',
+          exports: './dist/index.js',
+          files: ['dist/index.js', 'LICENSE', 'README.md'],
+          license: 'MIT',
+        }, null, 2),
+      );
+      writeFileSync(join(depPkgDir, 'dist', 'index.js'), "import path from 'node:path';\nexport const p = path.join('a', 'b');\n");
+      writeFileSync(join(depPkgDir, 'LICENSE'), 'MIT\n');
+      writeFileSync(join(depPkgDir, 'README.md'), '# dep\n');
+
+      writeFileSync(
+        join(consumerPkgDir, 'package.json'),
+        JSON.stringify({
+          name: '@ai-rpg-engine/browser-consumer',
+          version: '0.0.0',
+          type: 'module',
+          exports: { '.': { types: './browser.d.ts', browser: './browser.js', import: './browser.js' } },
+          files: ['browser.js', 'browser.d.ts', 'LICENSE', 'README.md'],
+          license: 'MIT',
+        }, null, 2),
+      );
+      writeFileSync(join(consumerPkgDir, 'browser.d.ts'), 'export declare const out: string;\n');
+      writeFileSync(join(consumerPkgDir, 'browser.js'), "import { p } from '@ai-rpg-engine/shorthand-dep';\nexport const out = p;\n");
+      writeFileSync(join(consumerPkgDir, 'LICENSE'), 'MIT\n');
+      writeFileSync(join(consumerPkgDir, 'README.md'), '# consumer\n');
+
+      const { status, output } = runNode([checkPackaging, `--root=${wsRoot}`, `--dir=${consumerPkgDir}`]);
+      expect(status).not.toBe(0);
+      expect(output).toContain('node:path');
+      expect(output).toContain('Hint (browser `node:*` imports):');
+    } finally {
+      rmSync(wsRoot, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it('FIRES when a runtime subpath export omits "types" or lists "types" after "import"/"default" (F-33334dbb)', () => {
+    const missingTypesDir = mkdtempSync(join(tmpdir(), 'gate-subpath-no-types-'));
+    const wrongOrderDir = mkdtempSync(join(tmpdir(), 'gate-subpath-order-'));
+    const okDir = mkdtempSync(join(tmpdir(), 'gate-subpath-ok-'));
+    try {
+      for (const dir of [missingTypesDir, wrongOrderDir, okDir]) {
+        mkdirSync(join(dir, 'dist'), { recursive: true });
+        writeFileSync(join(dir, 'LICENSE'), 'MIT\n');
+        writeFileSync(join(dir, 'README.md'), '# subpath\n');
+        writeFileSync(join(dir, 'dist', 'index.js'), 'export const root = 1;\n');
+        writeFileSync(join(dir, 'dist', 'index.d.ts'), 'export declare const root: number;\n');
+        writeFileSync(join(dir, 'dist', 'host.js'), 'export const host = 1;\n');
+        writeFileSync(join(dir, 'dist', 'host.d.ts'), 'export declare const host: number;\n');
+        writeFileSync(join(dir, 'data.json'), '{"ok":true}\n');
+      }
+
+      writeFileSync(
+        join(missingTypesDir, 'package.json'),
+        JSON.stringify({
+          name: 'gate-subpath-no-types',
+          version: '0.0.0',
+          type: 'module',
+          exports: {
+            '.': { types: './dist/index.d.ts', import: './dist/index.js' },
+            './host': { import: './dist/host.js' },
+          },
+          files: ['dist', 'LICENSE', 'README.md'],
+          license: 'MIT',
+        }, null, 2),
+      );
+      const missingRes = runNode([checkPackaging, `--dir=${missingTypesDir}`]);
+      expect(missingRes.status).not.toBe(0);
+      expect(missingRes.output).toContain('exports["./host"]');
+      expect(missingRes.output).toContain('missing a "types" condition');
+      expect(missingRes.output).toContain('Hint (exports types condition ordering):');
+
+      writeFileSync(
+        join(wrongOrderDir, 'package.json'),
+        JSON.stringify({
+          name: 'gate-subpath-wrong-order',
+          version: '0.0.0',
+          type: 'module',
+          exports: {
+            '.': { types: './dist/index.d.ts', import: './dist/index.js' },
+            './host': { import: './dist/host.js', types: './dist/host.d.ts' },
+          },
+          files: ['dist', 'LICENSE', 'README.md'],
+          license: 'MIT',
+        }, null, 2),
+      );
+      const orderRes = runNode([checkPackaging, `--dir=${wrongOrderDir}`]);
+      expect(orderRes.status).not.toBe(0);
+      expect(orderRes.output).toContain('exports["./host"]');
+      expect(orderRes.output).toContain('"types" condition must precede "import"');
+      expect(orderRes.output).toContain('Hint (exports types condition ordering):');
+
+      writeFileSync(
+        join(okDir, 'package.json'),
+        JSON.stringify({
+          name: 'gate-subpath-ok',
+          version: '0.0.0',
+          type: 'module',
+          exports: {
+            '.': {
+              browser: { types: './dist/index.d.ts', import: './dist/index.js' },
+              types: './dist/index.d.ts',
+              import: './dist/index.js',
+            },
+            './host': { types: './dist/host.d.ts', import: './dist/host.js' },
+            './data.json': './data.json',
+          },
+          files: ['dist', 'data.json', 'LICENSE', 'README.md'],
+          license: 'MIT',
+        }, null, 2),
+      );
+      const okRes = runNode([checkPackaging, `--dir=${okDir}`]);
+      expect(okRes.status, okRes.output).toBe(0);
+      expect(okRes.output).toContain('ok    gate-subpath-ok');
+    } finally {
+      rmSync(missingTypesDir, { recursive: true, force: true });
+      rmSync(wrongOrderDir, { recursive: true, force: true });
+      rmSync(okDir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it('traverses wildcard subpath exports on workspace packages when scanning browser node:* imports (F-33334dbb)', () => {
+    const wsRoot = mkdtempSync(join(tmpdir(), 'gate-wildcard-exports-ws-'));
+    try {
+      const depPkgDir = join(wsRoot, 'packages', 'wildcard-dep');
+      const consumerPkgDir = join(wsRoot, 'packages', 'wildcard-consumer');
+      mkdirSync(join(depPkgDir, 'dist'), { recursive: true });
+      mkdirSync(consumerPkgDir, { recursive: true });
+      writeFileSync(
+        join(wsRoot, 'package.json'),
+        JSON.stringify({ name: 'ws-root', private: true, workspaces: ['packages/*'] }, null, 2),
+      );
+      writeFileSync(
+        join(depPkgDir, 'package.json'),
+        JSON.stringify({
+          name: '@ai-rpg-engine/wildcard-dep',
+          version: '0.0.0',
+          type: 'module',
+          exports: {
+            './*': {
+              browser: { types: './dist/*.d.ts', import: './dist/*.js' },
+              types: './dist/*.d.ts',
+              import: './dist/*.js',
+            },
+          },
+          files: ['dist', 'LICENSE', 'README.md'],
+          license: 'MIT',
+        }, null, 2),
+      );
+      writeFileSync(join(depPkgDir, 'dist', 'host.js'), "import fs from 'node:fs';\nexport const r = fs;\n");
+      writeFileSync(join(depPkgDir, 'dist', 'host.d.ts'), 'export declare const r: unknown;\n');
+      writeFileSync(join(depPkgDir, 'LICENSE'), 'MIT\n');
+      writeFileSync(join(depPkgDir, 'README.md'), '# dep\n');
+
+      writeFileSync(
+        join(consumerPkgDir, 'package.json'),
+        JSON.stringify({
+          name: '@ai-rpg-engine/wildcard-consumer',
+          version: '0.0.0',
+          type: 'module',
+          exports: { '.': { types: './browser.d.ts', browser: './browser.js', import: './browser.js' } },
+          files: ['browser.js', 'browser.d.ts', 'LICENSE', 'README.md'],
+          license: 'MIT',
+        }, null, 2),
+      );
+      writeFileSync(join(consumerPkgDir, 'browser.d.ts'), 'export declare const x: unknown;\n');
+      writeFileSync(join(consumerPkgDir, 'browser.js'), "import { r } from '@ai-rpg-engine/wildcard-dep/host';\nexport const x = r;\n");
+      writeFileSync(join(consumerPkgDir, 'LICENSE'), 'MIT\n');
+      writeFileSync(join(consumerPkgDir, 'README.md'), '# consumer\n');
+
+      const { status, output } = runNode([checkPackaging, `--root=${wsRoot}`, `--dir=${consumerPkgDir}`]);
+      expect(status).not.toBe(0);
+      expect(output).toContain('node:fs');
+      expect(output).toContain('Hint (browser `node:*` imports):');
+    } finally {
+      rmSync(wsRoot, { recursive: true, force: true });
+    }
+  }, 120_000);
+});
+
+describe('isolated-consumer cleanup and offline toolchain diagnostics (F-ba6d3ac3, F-5b96fc67)', () => {
+  const verifyIsolated = join(repoRoot, 'scripts', 'verify-isolated-consumer.mjs');
+
+  it('never calls process.exit inside host script logic while preserving process.exit(1) inside generated proof.ts', () => {
+    const src = readFileSync(verifyIsolated, 'utf8');
+    const proofStart = src.indexOf("writeFileSync(join(appDir, 'src', 'proof.ts'), `");
+    const proofEnd = src.indexOf("console.log('PASSED ('", proofStart);
+    expect(proofStart).toBeGreaterThan(-1);
+    expect(proofEnd).toBeGreaterThan(proofStart);
+    const proofTemplate = src.slice(proofStart, proofEnd);
+    const hostCode = src.slice(0, proofStart) + src.slice(proofEnd);
+    expect(proofTemplate).toContain('process.exit(1)');
+    expect(hostCode).not.toMatch(/\bprocess\.exit\s*\(/);
+  });
+
+  it('cleans up temp dir on failure and names missing offline toolchain paths with npm ci hint', () => {
+    const emptyRoot = mkdtempSync(join(tmpdir(), 'isolated-offline-root-'));
+    try {
+      mkdirSync(join(emptyRoot, 'packages', 'core'), { recursive: true });
+      writeFileSync(join(emptyRoot, 'package.json'), JSON.stringify({ name: 'empty-root', private: true, workspaces: [] }));
+      writeFileSync(join(emptyRoot, 'packages', 'core', 'package.json'), JSON.stringify({ name: '@ai-rpg-engine/core', version: '1.0.0' }));
+
+      const { status, output } = runNode([verifyIsolated, `--root=${emptyRoot}`, '--offline']);
+      expect(status).toBe(1);
+      expect(output).toContain(join(emptyRoot, 'node_modules', 'typescript'));
+      expect(output).toContain(join(emptyRoot, 'node_modules', '@types', 'node'));
+      expect(output).toContain('npm ci');
+
+      const tempMatch = output.match(/^Temp:\s*(.+)$/m);
+      expect(tempMatch, `expected Temp: line in output:\n${output}`).toBeTruthy();
+      const leakedDir = tempMatch![1].trim();
+      expect(existsSync(leakedDir), `temp dir ${leakedDir} was leaked after failure`).toBe(false);
+    } finally {
+      rmSync(emptyRoot, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it('emits static TypeScript subpath type checks and runs a --conditions=browser runtime import pass (F-33334dbb)', () => {
+    const src = readFileSync(verifyIsolated, 'utf8');
+    expect(src).toContain('import type * as _subpathTypes_');
+    expect(src).toContain('_StaticSubpathTypeProof');
+    expect(src).toContain('hasBrowserCondition');
+    expect(src).toContain('node --conditions=browser browser-proof.mjs');
+    expect(src).toContain('BROWSER_PASSED');
+  });
+});
+
+describe('release.yml publish order helper and fail-closed wiring (F-0c1bb291, F-631b3157)', () => {
+  function resolveBash(): string {
+    if (process.platform === 'win32') {
+      const candidates = [
+        process.env.ProgramFiles ? join(process.env.ProgramFiles, 'Git', 'bin', 'bash.exe') : '',
+        'C:\\Program Files\\Git\\bin\\bash.exe',
+      ].filter(Boolean);
+      for (const candidate of candidates) {
+        if (existsSync(candidate)) return candidate;
+      }
+    }
+    return 'bash';
+  }
+
+  it('orders packages across dependencies, peerDependencies, and optionalDependencies and skips private', () => {
+    const workspace = mkdtempSync(join(tmpdir(), 'topo-order-ok-'));
+    try {
+      const write = (rel: string, pkg: Record<string, unknown>) => {
+        mkdirSync(join(workspace, rel), { recursive: true });
+        writeFileSync(join(workspace, rel, 'package.json'), JSON.stringify(pkg, null, 2));
+      };
+      write('packages/app', {
+        name: '@scope/app',
+        dependencies: { '@scope/mid': '1.0.0' },
+        optionalDependencies: { '@scope/opt': '1.0.0' },
+      });
+      write('packages/mid', {
+        name: '@scope/mid',
+        peerDependencies: { '@scope/base': '1.0.0' },
+      });
+      write('packages/opt', { name: '@scope/opt' });
+      write('packages/base', { name: '@scope/base' });
+      write('packages/secret', { name: '@scope/secret', private: true });
+      const res = spawnSync(process.execPath, [topoPublishOrder, `--root=${workspace}`], {
+        cwd: workspace,
+        encoding: 'utf8',
+        timeout: 30_000,
+      });
+      expect(res.status, res.stderr).toBe(0);
+      const order = res.stdout.trim().split(/\r?\n/);
+      expect(order).not.toContain('packages/secret');
+      expect(order.indexOf('packages/base')).toBeLessThan(order.indexOf('packages/mid'));
+      expect(order.indexOf('packages/mid')).toBeLessThan(order.indexOf('packages/app'));
+      expect(order.indexOf('packages/opt')).toBeLessThan(order.indexOf('packages/app'));
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it('resolves repo root via import.meta.url even when invoked from scripts/ and fails closed on empty roots (F-0e79e3b9)', () => {
+    const fromScripts = spawnSync(process.execPath, [topoPublishOrder], {
+      cwd: join(repoRoot, 'scripts'),
+      encoding: 'utf8',
+      timeout: 30_000,
+    });
+    expect(fromScripts.status, fromScripts.stderr).toBe(0);
+    const lines = fromScripts.stdout.trim().split(/\r?\n/).filter(Boolean);
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines).toContain('packages/core');
+
+    const emptyWs = mkdtempSync(join(tmpdir(), 'topo-order-empty-'));
+    try {
+      const missingDirs = spawnSync(process.execPath, [topoPublishOrder, `--root=${emptyWs}`], {
+        cwd: emptyWs,
+        encoding: 'utf8',
+        timeout: 30_000,
+      });
+      expect(missingDirs.status).toBe(1);
+      expect(missingDirs.stderr).toContain('Neither packages/ nor templates/ exists');
+
+      mkdirSync(join(emptyWs, 'packages'), { recursive: true });
+      const noPkgs = spawnSync(process.execPath, [topoPublishOrder, `--root=${emptyWs}`], {
+        cwd: emptyWs,
+        encoding: 'utf8',
+        timeout: 30_000,
+      });
+      expect(noPkgs.status).toBe(1);
+      expect(noPkgs.stderr).toContain('No publishable workspace packages found');
+    } finally {
+      rmSync(emptyWs, { recursive: true, force: true });
+    }
+  });
+
+  it('exits 1 on circular dependencies (including optionalDependencies) and malformed package.json', () => {
+    const cycleWs = mkdtempSync(join(tmpdir(), 'topo-order-cycle-'));
+    try {
+      mkdirSync(join(cycleWs, 'packages', 'a'), { recursive: true });
+      mkdirSync(join(cycleWs, 'packages', 'b'), { recursive: true });
+      writeFileSync(
+        join(cycleWs, 'packages', 'a', 'package.json'),
+        JSON.stringify({ name: '@scope/a', optionalDependencies: { '@scope/b': '1.0.0' } }),
+      );
+      writeFileSync(
+        join(cycleWs, 'packages', 'b', 'package.json'),
+        JSON.stringify({ name: '@scope/b', dependencies: { '@scope/a': '1.0.0' } }),
+      );
+      const res = spawnSync(process.execPath, [topoPublishOrder, `--root=${cycleWs}`], {
+        cwd: cycleWs,
+        encoding: 'utf8',
+        timeout: 30_000,
+      });
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain('Circular workspace dependency detected');
+    } finally {
+      rmSync(cycleWs, { recursive: true, force: true });
+    }
+
+    const badWs = mkdtempSync(join(tmpdir(), 'topo-order-bad-'));
+    try {
+      mkdirSync(join(badWs, 'packages', 'bad'), { recursive: true });
+      writeFileSync(join(badWs, 'packages', 'bad', 'package.json'), '{ not json');
+      const res = spawnSync(process.execPath, [topoPublishOrder, `--root=${badWs}`], {
+        cwd: badWs,
+        encoding: 'utf8',
+        timeout: 30_000,
+      });
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain('Malformed package.json');
+    } finally {
+      rmSync(badWs, { recursive: true, force: true });
+    }
+  });
+
+  it('both release.yml publish steps invoke scripts/topo-publish-order.mjs fail-closed without process substitution', () => {
+    const releaseYml = readFileSync(join(repoRoot, '.github/workflows/release.yml'), 'utf8');
+    expect(releaseYml).not.toMatch(/mapfile\s+-t\s+ORDERED_DIRS\s*<\s*<\(/);
+    const invocations = releaseYml.match(/raw_ordered="\$\(node scripts\/topo-publish-order\.mjs\)"/g) ?? [];
+    expect(invocations).toHaveLength(2);
+    const emptyGuards = releaseYml.match(/topological publish order is empty — refusing to publish/g) ?? [];
+    expect(emptyGuards).toHaveLength(4);
+
+    // Execute the real dry-run step against a cyclic workspace to prove bash exits non-zero.
+    const stepStart = releaseYml.indexOf('- name: Publish (dry-run)');
+    const stepSlice = releaseYml.slice(stepStart);
+    const runMatch = stepSlice.match(/run:\s*\|\r?\n([\s\S]*?)\r?\n(?:[ \t]*\r?\n)*[ \t]*-\s+name:/);
+    expect(runMatch).toBeTruthy();
+    const lines = runMatch![1].split(/\r?\n/);
+    const indents = lines.filter((l) => l.trim().length > 0).map((l) => l.match(/^[ \t]*/)![0].length);
+    const minIndent = Math.min(...indents);
+    const dryRunScript = lines.map((l) => l.slice(minIndent)).join('\n');
+
+    const cycleWs = mkdtempSync(join(tmpdir(), 'release-failclosed-'));
+    try {
+      mkdirSync(join(cycleWs, 'scripts'), { recursive: true });
+      mkdirSync(join(cycleWs, 'packages', 'a'), { recursive: true });
+      mkdirSync(join(cycleWs, 'packages', 'b'), { recursive: true });
+      writeFileSync(join(cycleWs, 'scripts', 'topo-publish-order.mjs'), readFileSync(topoPublishOrder, 'utf8'));
+      writeFileSync(
+        join(cycleWs, 'packages', 'a', 'package.json'),
+        JSON.stringify({ name: '@scope/a', dependencies: { '@scope/b': '1.0.0' } }),
+      );
+      writeFileSync(
+        join(cycleWs, 'packages', 'b', 'package.json'),
+        JSON.stringify({ name: '@scope/b', dependencies: { '@scope/a': '1.0.0' } }),
+      );
+      const res = spawnSync(resolveBash(), ['-s'], {
+        cwd: cycleWs,
+        input: dryRunScript,
+        encoding: 'utf8',
+        timeout: 30_000,
+      });
+      expect(res.status, `stdout=${res.stdout}\nstderr=${res.stderr}`).not.toBe(0);
+      expect(res.stderr).toContain('Circular workspace dependency detected');
+    } finally {
+      rmSync(cycleWs, { recursive: true, force: true });
     }
   });
 });

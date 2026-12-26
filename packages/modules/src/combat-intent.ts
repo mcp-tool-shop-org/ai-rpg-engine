@@ -13,12 +13,12 @@ import type {
 } from '@ai-rpg-engine/core';
 import { genId } from '@ai-rpg-engine/core';
 import { hasStatus } from './status-core.js';
-import { COMBAT_STATES, DEFAULT_STAT_MAPPING } from './combat-core.js';
-import type { CombatStatMapping } from './combat-core.js';
+import { getReachableExits } from './combat-core.js';
+import { COMBAT_STATES, DEFAULT_STAT_MAPPING, type CombatStatMapping } from './state-keys.js';
+import { WorldBindingRegistry } from './world-binding.js';
 import { ENGAGEMENT_STATES } from './engagement-core.js';
 import { getCognition } from './cognition-core.js';
-import { BUILTIN_COMBAT_ROLES, COMPANION_ROLE_BIAS } from './combat-roles.js';
-import type { CombatRole } from './combat-roles.js';
+import { BUILTIN_COMBAT_ROLES, COMPANION_ROLE_BIAS, type CombatRole } from './combat-role-data.js';
 import type { CompanionRole } from './companion-core.js';
 import type { CombatResourceProfile } from './combat-resources.js';
 import { applyResourceIntentModifiers } from './combat-resources.js';
@@ -57,8 +57,14 @@ type ModuleState = {
   defeatLog: Record<string, DefeatEntry>;
 };
 
-function getModuleState(world: WorldState): ModuleState {
-  return (world.modules['combat-intent'] ?? { recentDecisions: [], defeatLog: {} }) as ModuleState;
+function getModuleState(world: WorldState, attach = false): ModuleState {
+  const existing = world.modules['combat-intent'] as ModuleState | undefined;
+  if (existing) return existing;
+  const fresh: ModuleState = { recentDecisions: [], defeatLog: {} };
+  if (attach) {
+    world.modules['combat-intent'] = fresh;
+  }
+  return fresh;
 }
 
 /** A defeat counts as "recent" only on its own tick or the immediately prior tick. */
@@ -229,22 +235,22 @@ function buildContext(entity: EntityState, world: WorldState, config?: CombatInt
 
   const mapping = config?.statMapping ?? DEFAULT_STAT_MAPPING;
 
-  // Evaluate best exit zone quality (non-chokepoint +5, has allies +5, no enemies +5)
+  const reachableExits = getReachableExits(world, zone, entity);
+
+  // Evaluate best exit zone quality over REACHABLE exits only (F-ae75fd32 parity with combat-core)
   let bestExitScore = 0;
-  if (zone?.neighbors) {
-    for (const nid of zone.neighbors) {
-      const nzone = world.zones[nid];
-      let exitScore = 0;
-      if (!nzone?.tags?.includes('chokepoint')) exitScore += 5;
-      const nEntities = Object.values(world.entities).filter(
-        e => e.zoneId === nid && (e.resources.hp ?? 0) > 0,
-      );
-      // Exit quality via the faction predicate (M3): flee TOWARD allies, away
-      // from enemies — a same-faction different-type companion counts as an ally.
-      if (nEntities.some(e => affiliationOf(entity, e) === 'ally')) exitScore += 5;
-      if (!nEntities.some(e => affiliationOf(entity, e) === 'enemy')) exitScore += 5;
-      bestExitScore = Math.max(bestExitScore, exitScore);
-    }
+  for (const nid of reachableExits) {
+    const nzone = world.zones[nid];
+    let exitScore = 0;
+    if (!nzone?.tags?.includes('chokepoint')) exitScore += 5;
+    const nEntities = Object.values(world.entities).filter(
+      e => e.zoneId === nid && (e.resources.hp ?? 0) > 0,
+    );
+    // Exit quality via the faction predicate (M3): flee TOWARD allies, away
+    // from enemies — a same-faction different-type companion counts as an ally.
+    if (nEntities.some(e => affiliationOf(entity, e) === 'ally')) exitScore += 5;
+    if (!nEntities.some(e => affiliationOf(entity, e) === 'enemy')) exitScore += 5;
+    bestExitScore = Math.max(bestExitScore, exitScore);
   }
 
   const attackStat = entity.stats[mapping.attack] ?? 5;
@@ -283,7 +289,7 @@ function buildContext(entity: EntityState, world: WorldState, config?: CombatInt
     hpRatio: entityHpRatio(entity),
     enemies,
     allies,
-    hasExit: (zone?.neighbors?.length ?? 0) > 0,
+    hasExit: reachableExits.length > 0,
     bestExitScore,
     engagementState: {
       isEngaged: hasStatus(entity, ENGAGEMENT_STATES.ENGAGED),
@@ -849,12 +855,23 @@ function scoreFinish(_entity: EntityState, ctx: ScoringContext): IntentScore[] {
 // Core function
 // ---------------------------------------------------------------------------
 
+export const COMBAT_INTENT_CONFIG_FORMULA = 'combat-intent:config';
+
+/** Non-serialized per-world CombatIntentConfig storage populated by createCombatIntent. */
+const intentConfigByWorld = new WorldBindingRegistry<CombatIntentConfig>();
+
+/** Read the CombatIntentConfig registered for `world` by createCombatIntent (if any). */
+export function getCombatIntentConfig(world: WorldState): CombatIntentConfig | undefined {
+  return intentConfigByWorld.get(world);
+}
+
 export function selectNpcCombatAction(
   entity: EntityState,
   world: WorldState,
   config?: CombatIntentConfig,
 ): CombatDecision {
-  const ctx = buildContext(entity, world, config);
+  const effectiveConfig = config ?? getCombatIntentConfig(world);
+  const ctx = buildContext(entity, world, effectiveConfig);
 
   const allScores: IntentScore[] = [
     ...scoreAttack(entity, ctx),
@@ -868,8 +885,8 @@ export function selectNpcCombatAction(
   ];
 
   // Resource-aware scoring pass (additive — no profile = no change)
-  if (config?.resourceProfile) {
-    applyResourceIntentModifiers(config.resourceProfile, entity, allScores);
+  if (effectiveConfig?.resourceProfile) {
+    applyResourceIntentModifiers(effectiveConfig.resourceProfile, entity, allScores);
   }
 
   // Sort descending by score
@@ -1008,27 +1025,37 @@ export function emitDecisionEvent(
 // Module factory
 // ---------------------------------------------------------------------------
 
-export function createCombatIntent(_config?: CombatIntentConfig): EngineModule {
+export function createCombatIntent(config?: CombatIntentConfig): EngineModule {
   const maxDecisions = 50;
+  const unbinders: Array<() => void> = [];
 
   return {
     id: 'combat-intent',
     version: '1.0.0',
 
     register(ctx) {
-      ctx.persistence.registerNamespace('combat-intent', {
-        recentDecisions: [] as CombatDecision[],
-        defeatLog: {} as Record<string, DefeatEntry>,
-      } as ModuleState);
+      if (config) {
+        ctx.formulas.register(COMBAT_INTENT_CONFIG_FORMULA, () => config);
+        unbinders.push(intentConfigByWorld.bind(ctx, config));
+      }
+
+      ctx.persistence.registerNamespace('combat-intent', (world: WorldState) => {
+        if (config) intentConfigByWorld.setWorld(world, config);
+        return {
+          recentDecisions: [] as CombatDecision[],
+          defeatLog: {} as Record<string, DefeatEntry>,
+        } as ModuleState;
+      });
 
       // Track defeats for AI scoring context, stamped with the tick they occurred.
       // Recency is decided by tick comparison in buildContext (see isRecentDefeat),
       // so no clear-on-tick.start signal is needed — that event is never emitted
       // by the engine, which is exactly the MC-01 leak this replaces.
       ctx.events.on('combat.entity.defeated', (event, world) => {
+        if (config && !intentConfigByWorld.has(world)) intentConfigByWorld.setWorld(world, config);
         const defeatedId = event.payload.entityId as string;
         const defeated = world.entities[defeatedId];
-        const state = getModuleState(world);
+        const state = getModuleState(world, true);
         // Faction recorded alongside type so recency checks can use the same
         // faction-first predicate as affiliationOf (M3) after the entity is gone.
         if (defeated) state.defeatLog[defeatedId] = { type: defeated.type, faction: defeated.faction, tick: event.tick };
@@ -1048,7 +1075,7 @@ export function createCombatIntent(_config?: CombatIntentConfig): EngineModule {
       // objectiveLog. Re-fetch fresh from world.modules on every access.
       ctx.events.on('combat.ai.decision', (event, world) => {
         const decision = event.payload.decision as CombatDecision;
-        const state = getModuleState(world);
+        const state = getModuleState(world, true);
         state.recentDecisions.push(decision);
         if (state.recentDecisions.length > maxDecisions) {
           state.recentDecisions.splice(0, state.recentDecisions.length - maxDecisions);
@@ -1067,6 +1094,15 @@ export function createCombatIntent(_config?: CombatIntentConfig): EngineModule {
         },
       });
     },
+
+    init(ctx) {
+      const world = ctx.getWorld?.();
+      if (config && world) intentConfigByWorld.setWorld(world, config);
+    },
+
+    teardown() {
+      for (const unbind of unbinders.splice(0)) unbind();
+    },
   };
 }
 
@@ -1074,10 +1110,14 @@ export function createCombatIntent(_config?: CombatIntentConfig): EngineModule {
 // Text formatter
 // ---------------------------------------------------------------------------
 
-export function formatCombatDecision(decision: CombatDecision): string {
+export function formatCombatDecision(
+  decision: CombatDecision,
+  opts?: { ascii?: boolean },
+): string {
+  const arrow = opts?.ascii ? '->' : '→';
   const lines: string[] = [];
   lines.push(`--- AI Decision [tick ${decision.tick}] ---`);
-  lines.push(`${decision.entityName} → ${decision.chosen.intent}`);
+  lines.push(`${decision.entityName} ${arrow} ${decision.chosen.intent}`);
   if (decision.packBias) {
     lines.push(`Pack bias: ${decision.packBias}`);
   }
@@ -1086,7 +1126,7 @@ export function formatCombatDecision(decision: CombatDecision): string {
   for (const c of decision.chosen.contributions) {
     const sign = c.delta >= 0 ? '+' : '';
     if (c.factor === 'base') {
-      lines.push(`  base                             = ${Math.round(c.delta)}`);
+      lines.push(`  ${'base'.padEnd(34)}= ${Math.round(c.delta)}`);
     } else {
       const label = `${c.factor} (${typeof c.value === 'number' ? (c.value % 1 === 0 ? c.value : c.value.toFixed(2)) : c.value})`;
       lines.push(`  ${label.padEnd(35)} ${sign}${Math.round(c.delta)}`);
@@ -1107,6 +1147,6 @@ export function formatCombatDecision(decision: CombatDecision): string {
     lines.push(`Alternatives: ${altParts.join(' | ')}`);
   }
 
-  lines.push(`Summary: ${decision.chosen.reason} → ${decision.chosen.intent} score highest`);
+  lines.push(`Summary: ${decision.chosen.reason} ${arrow} ${decision.chosen.intent} score highest`);
   return lines.join('\n');
 }

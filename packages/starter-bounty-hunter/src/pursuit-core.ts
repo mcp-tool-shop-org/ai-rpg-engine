@@ -159,7 +159,7 @@ export function getPursuitState(world: WorldState): PursuitModuleState {
   return {
     marks: Array.isArray(typed.marks) ? typed.marks : [],
     posted: Array.isArray(typed.posted) ? typed.posted : [],
-    words: typed.words && typeof typed.words === 'object' ? typed.words : {},
+    words: typed.words && typeof typed.words === 'object' && !Array.isArray(typed.words) ? typed.words : {},
     ...(typed.lastState ? { lastState: typed.lastState } : {}),
   };
 }
@@ -262,7 +262,7 @@ function coLocated(world: WorldState, actor: EntityState): EntityState[] {
  * thing `impeach` later converts into money and standing. Taking someone is
  * not the same as being paid for them, and the pack refuses to blur that.
  */
-function collarHandler(action: ActionIntent, world: WorldState): ResolvedEvent[] {
+function collarHandler(action: ActionIntent, world: WorldState, wantedSet?: ReadonlySet<string>): ResolvedEvent[] {
   const actor = world.entities[action.actorId];
   if (!actor) return reject(action, 'actor not found', 'Only a live entity can collar a mark.');
 
@@ -270,9 +270,15 @@ function collarHandler(action: ActionIntent, world: WorldState): ResolvedEvent[]
   if (!targetId) {
     return reject(action, 'no mark named', 'collar <mark> — name who you are taking.');
   }
+  if (targetId === actor.id) {
+    return reject(action, 'cannot collar yourself', 'Name a mark other than yourself.', { targetId });
+  }
   const target = world.entities[targetId];
   if (!target || target.zoneId !== actor.zoneId) {
     return reject(action, `${targetId} is not here`, 'You have to be standing over them.', { targetId });
+  }
+  if (wantedSet && !wantedSet.has(targetId)) {
+    return reject(action, `${target.name} is not a wanted mark`, 'The office only pays for named warrants.', { targetId });
   }
 
   const warrant = resource(actor, 'warrant');
@@ -287,17 +293,36 @@ function collarHandler(action: ActionIntent, world: WorldState): ResolvedEvent[]
 
   // ALIVE, and barely standing. A mark at full strength is not collared, they
   // are fought — which is the loud, expensive path this verb exists to avoid.
-  const hp = resource(target, 'hp');
-  const maxHp = resource(target, 'maxHp') || hp;
-  if (hp <= 0) {
+  const rawHp = target.resources?.hp;
+  if (typeof rawHp === 'number' && rawHp <= 0) {
     return reject(action, `${target.name} is dead`, 'The office pays for people, not bodies.', { targetId });
   }
-  if (maxHp > 0 && hp > Math.ceil(maxHp / 2)) {
+  if (typeof rawHp !== 'number' || !Number.isFinite(rawHp)) {
+    return reject(
+      action,
+      `${target.name} has no hp recorded`,
+      'Collar requires an explicit hp resource to verify the mark is worn down.',
+      { targetId },
+    );
+  }
+  const hp = rawHp;
+  const rawMaxHp = target.resources?.['maxHp'];
+  if (typeof rawMaxHp !== 'number' || !Number.isFinite(rawMaxHp) || rawMaxHp <= 0) {
+    return reject(
+      action,
+      `${target.name} has no maxHp recorded`,
+      'Collar requires an explicit maxHp resource to verify the mark is worn down.',
+      { targetId, hp },
+    );
+  }
+  const maxHp = rawMaxHp;
+  const threshold = Math.ceil(maxHp / 2);
+  if (hp > threshold) {
     return reject(
       action,
       `${target.name} is still on their feet (${hp}/${maxHp})`,
-      'Wear them down first. A collar is what you do to someone who has stopped running.',
-      { targetId, hp, maxHp },
+      `Wear them down to <= ${threshold} HP first. A collar is what you do to someone who has stopped running.`,
+      { targetId, hp, maxHp, threshold },
     );
   }
 
@@ -340,6 +365,15 @@ function impeachHandler(action: ActionIntent, world: WorldState): ResolvedEvent[
     : [...held].sort((a, b) => a.takenAtTick - b.takenAtTick)[0];
 
   if (!mark) {
+    if (held.length > 0 && targetId) {
+      const candidates = held.map((m) => m.entityId);
+      return reject(
+        action,
+        `you are not holding ${targetId}`,
+        `Testify against a mark you currently hold (${candidates.join(', ')}): impeach <mark>.`,
+        { targetId, candidates },
+      );
+    }
     return reject(
       action,
       targetId ? `you are not holding ${targetId}` : 'you are holding nobody',
@@ -373,13 +407,50 @@ function impeachHandler(action: ActionIntent, world: WorldState): ResolvedEvent[
  * function of your own standing with them, so a player can always answer "why
  * did that cost that".
  */
-function informantHandler(action: ActionIntent, world: WorldState): ResolvedEvent[] {
+function informantHandler(action: ActionIntent, world: WorldState, wantedSet?: ReadonlySet<string>): ResolvedEvent[] {
   const actor = world.entities[action.actorId];
   if (!actor) return reject(action, 'actor not found', 'Only a live entity can buy a word.');
 
   const targetId = action.targetIds?.[0] ?? action.toolId;
   if (!targetId) {
     return reject(action, 'no mark named', 'informant <mark> — name who you are asking after.');
+  }
+  if (targetId === actor.id) {
+    return reject(
+      action,
+      'cannot buy a word on yourself',
+      'Ask after a mark other than yourself.',
+      { targetId },
+    );
+  }
+
+  const mark = world.entities[targetId];
+  if (!mark && (!wantedSet || !wantedSet.has(targetId))) {
+    return reject(action, `nobody knows ${targetId}`, 'Ask after a real mark on the streets or on the warrant list.', { targetId });
+  }
+  if (!mark) {
+    return reject(
+      action,
+      `${targetId} has not been seen on the streets`,
+      'The mark is not currently in play. Save your coin until they surface.',
+      { targetId },
+    );
+  }
+  if (typeof mark.resources?.hp === 'number' && mark.resources.hp <= 0) {
+    return reject(
+      action,
+      `${mark.name} is already dead`,
+      'No need to buy a word on a body.',
+      { targetId },
+    );
+  }
+  if (!mark.zoneId) {
+    return reject(
+      action,
+      `nobody has seen ${mark.name}`,
+      'No trail to buy yet. Save your coin until they turn up.',
+      { targetId },
+    );
   }
 
   const price = informantPrice(resource(actor, 'infamy'));
@@ -393,8 +464,7 @@ function informantHandler(action: ActionIntent, world: WorldState): ResolvedEven
     );
   }
 
-  const mark = world.entities[targetId];
-  const whereabouts = mark?.zoneId ?? 'nobody has seen them';
+  const whereabouts = mark.zoneId;
 
   adjust(actor, 'coin', -price, 0, 9999);
   adjust(actor, 'infamy', INFORMANT_INFAMY_GAIN);
@@ -403,7 +473,7 @@ function informantHandler(action: ActionIntent, world: WorldState): ResolvedEven
 
   return [event(action, 'pursuit.word.bought', {
     markId: targetId,
-    markName: mark?.name ?? targetId,
+    markName: mark.name,
     whereabouts,
     price,
     infamyGained: INFORMANT_INFAMY_GAIN,
@@ -417,13 +487,28 @@ function informantHandler(action: ActionIntent, world: WorldState): ResolvedEven
  * office lends you. The Wild texture: a thief-taker who can post bounties is
  * running a business, not doing a job.
  */
-function postBountyHandler(action: ActionIntent, world: WorldState): ResolvedEvent[] {
+function postBountyHandler(action: ActionIntent, world: WorldState, wantedSet?: ReadonlySet<string>): ResolvedEvent[] {
   const actor = world.entities[action.actorId];
   if (!actor) return reject(action, 'actor not found', 'Only a live entity can post a price.');
 
   const targetId = action.targetIds?.[0] ?? action.toolId;
   if (!targetId) {
     return reject(action, 'no name given', 'post-bounty <name> — whose head are you pricing?');
+  }
+  if (targetId === actor.id) {
+    return reject(
+      action,
+      'cannot post a bounty on yourself',
+      'You cannot post a price on your own name.',
+      { targetId },
+    );
+  }
+  const mark = world.entities[targetId];
+  if (!mark && (!wantedSet || !wantedSet.has(targetId))) {
+    return reject(action, `nobody knows ${targetId}`, 'Post a price on an existing mark or a wanted name.', { targetId });
+  }
+  if (mark && typeof mark.resources?.hp === 'number' && mark.resources.hp <= 0) {
+    return reject(action, `${mark.name} is already dead`, 'No need to post a price on a body.', { targetId });
   }
 
   const warrant = resource(actor, 'warrant');
@@ -438,7 +523,8 @@ function postBountyHandler(action: ActionIntent, world: WorldState): ResolvedEve
 
   const state = getPursuitState(world);
   if (state.posted.includes(targetId)) {
-    return reject(action, `there is already a price on ${targetId}`, 'One price per name.', { targetId });
+    const displayName = mark?.name ?? targetId;
+    return reject(action, `there is already a price on ${displayName}`, 'One price per name.', { targetId });
   }
 
   adjust(actor, 'warrant', -POST_BOUNTY_WARRANT_COST);
@@ -462,17 +548,24 @@ function fenceHandler(action: ActionIntent, world: WorldState): ResolvedEvent[] 
   const actor = world.entities[action.actorId];
   if (!actor) return reject(action, 'actor not found', 'Only a live entity can fence.');
 
+  const inventory = actor.inventory ?? [];
   const itemId = action.toolId ?? action.targetIds?.[0];
   if (!itemId) {
-    return reject(action, 'nothing named', 'fence <item> — what are you moving?');
+    return reject(action, 'nothing named', 'fence <item> — what are you moving?', { candidates: inventory });
   }
-  const inventory = actor.inventory ?? [];
   if (!inventory.includes(itemId)) {
-    return reject(action, `you are not carrying ${itemId}`, 'You can only fence what is in your hands.', { itemId });
+    return reject(
+      action,
+      `you are not carrying ${itemId}`,
+      'You can only fence what is in your hands.',
+      { itemId, candidates: inventory },
+    );
   }
 
-  // A fence needs a fence. Someone unbonded has to be standing here.
-  const buyer = coLocated(world, actor).find((e) => e.tags.includes('fence'));
+  // A fence needs a fence. Someone unbonded and still standing has to be here.
+  const buyer = coLocated(world, actor).find(
+    (e) => e.tags.includes('fence') && (typeof e.resources?.hp !== 'number' || e.resources.hp > 0),
+  );
   if (!buyer) {
     return reject(
       action,
@@ -557,17 +650,19 @@ export type PursuitCoreConfig = {
  * contract-core states for itself.
  */
 export function createPursuitCore(config: PursuitCoreConfig = {}): EngineModule {
-  void config;
+  const wantedSet = config.wantedIds && config.wantedIds.length > 0
+    ? new Set(config.wantedIds)
+    : undefined;
   return {
     id: 'pursuit-core',
     version: '1.0.0',
     dependsOn: ['status-core'],
 
     register(ctx) {
-      ctx.actions.registerVerb('collar', collarHandler);
+      ctx.actions.registerVerb('collar', (a, w) => collarHandler(a, w, wantedSet));
       ctx.actions.registerVerb('impeach', impeachHandler);
-      ctx.actions.registerVerb('informant', informantHandler);
-      ctx.actions.registerVerb('post-bounty', postBountyHandler);
+      ctx.actions.registerVerb('informant', (a, w) => informantHandler(a, w, wantedSet));
+      ctx.actions.registerVerb('post-bounty', (a, w) => postBountyHandler(a, w, wantedSet));
       ctx.actions.registerVerb('fence', fenceHandler);
       ctx.actions.registerVerb('lay-low', layLowHandler);
     },

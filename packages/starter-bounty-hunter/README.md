@@ -14,7 +14,7 @@
 
 # @ai-rpg-engine/starter-bounty-hunter
 
-> **Composition Example** — This starter demonstrates how to build a game whose loop is pursuit, and whose real currency is which half of a city will still open a door to you. It is an example to learn from, not a template to copy. See the [Composition Guide](../../docs/handbook/57-composition-guide.md) to build your own game.
+> **Composition Example** — This starter demonstrates how to build a game whose loop is pursuit, and whose real currency is which half of a city will still open a door to you. It is an example to learn from, not a template to copy. See the [Composition Guide](https://mcp-tool-shop-org.github.io/ai-rpg-engine/handbook/57-composition-guide/) to build your own game.
 
 **Hue and Cry** — There is no law here. There is a price, and there is you.
 
@@ -104,6 +104,16 @@ Combat maps `attack → grip`, `precision → nose`, `resolve → authority`. Vi
 
 The pursuit-state derivation, if your game has a chase: three words, deterministic, every transition naming its trigger, and no state the engine does not already own. The two-sided reputation, if your game has factions that want incompatible things from the same person. And `anti-inert.test.ts` — every pack-native verb gets a row proving it changes something *and* a row proving its refusal is a structured rejection rather than silence.
 
+## Documentation
+
+- [Hue and Cry (Ch. 67)](https://mcp-tool-shop-org.github.io/ai-rpg-engine/handbook/67-hue-and-cry/)
+- [Handbook](https://mcp-tool-shop-org.github.io/ai-rpg-engine/handbook/)
+- [GitHub](https://github.com/mcp-tool-shop-org/ai-rpg-engine)
+
 ## License
 
 MIT
+
+---
+
+Built by <a href="https://mcp-tool-shop.github.io/">MCP Tool Shop</a>

@@ -61,8 +61,9 @@ import {
   toWireEvent,
   validateDigestState,
 } from './serializer.js';
-import { MessageTooLargeError, type RpcMessage } from './framing.js';
-import { FeltPresenter } from './felt.js';
+import { MAX_MESSAGE_BYTES, MessageTooLargeError, type RpcMessage } from './framing.js';
+import { FeltPresenter, type FeltPresenterOptions } from './felt.js';
+import { projectCombatTimeline } from './combat-timeline.js';
 
 export type SidecarServerOptions = {
   /** The booted sim. Built by pack CODE — this server never constructs one. */
@@ -98,6 +99,11 @@ export type SidecarServerOptions = {
    * socket connection already does.
    */
   packIntake?: PackIntakeSummary;
+  /**
+   * Optional soundpack and cue/sting resolver overrides for `capabilities.audio`
+   * (F-ada7105a). Defaults to CORE_SOUND_PACK + built-in resolvers.
+   */
+  felt?: FeltPresenterOptions;
 };
 
 type Outbound = (msg: RpcMessage) => void;
@@ -115,13 +121,20 @@ type ActionOptions = Partial<{
  * hole (F-aca8c299) is a sibling session whose instance flag stayed false.
  */
 type QueuedWrite = {
+  server: SidecarServer;
   sessionOrder: number;
-  seq: number;
+  seqIsNum: number;
+  seqNum: number;
+  seqStr: string;
   run: () => void;
 };
 
+const MAX_RECENT_EMITTED = 2048;
+
 type PreparedRebase = {
-  nextEmitted: string[];
+  nextLogCursor: number;
+  nextLogLastId: string | undefined;
+  nextRecentIds: string[];
   nextLastState: WorldState;
   nextSnapshotSeq: number;
   hash: string;
@@ -219,8 +232,14 @@ export class SidecarServer {
    * `readonly` for exactly that reason (F-9bb888dc, composes F-7d41ae63).
    */
   private packIntake?: PackIntakeSummary;
-  /** Events already pushed, keyed by id — the basis of idempotent re-emission. */
-  private readonly emitted = new Set<string>();
+  /**
+   * Append-only eventLog cursor + bounded recent-ID set (F-7a70eeec).
+   * Keeps memory O(1) and per-turn commit work O(k) instead of cloning an
+   * unbounded Set<string> on every turn.
+   */
+  private emittedLogCursor = 0;
+  private emittedLogLastId: string | undefined = undefined;
+  private readonly recentEmitted = new Set<string>();
   private lastState: WorldState;
   private clientCapabilities: ClientCapabilities = {};
   private clientName = '';
@@ -242,7 +261,7 @@ export class SidecarServer {
   readonly sessionOrder: number;
   private readonly gate: SimGate;
   /** One composer per session so audio cooldowns survive across turns. */
-  private readonly felt = new FeltPresenter();
+  private readonly felt: FeltPresenter;
 
   constructor(
     options: SidecarServerOptions,
@@ -254,8 +273,12 @@ export class SidecarServer {
     this.advanceRound = options.advanceRound ?? ((engine) => engine.advanceRound(1));
     this.onWorldCommitted = options.onWorldCommitted;
     this.packIntake = options.packIntake;
+    this.felt = new FeltPresenter(options.felt);
     this.lastState = structuredClone(this.engine.world) as WorldState;
-    for (const e of this.engine.world.eventLog ?? []) this.emitted.add(e.id);
+    const initLog = (this.engine.world.eventLog ?? []) as ResolvedEvent[];
+    this.emittedLogCursor = initLog.length;
+    this.emittedLogLastId = initLog.length > 0 ? initLog[initLog.length - 1].id : undefined;
+    this.rememberEmitted(initLog.slice(-MAX_RECENT_EMITTED).map((e) => e.id));
     this.gate = attachSession(this.engine, this);
     this.sessionOrder = this.gate.nextSessionOrder++;
     if (this.gate.closed) this.closed = true;
@@ -278,12 +301,24 @@ export class SidecarServer {
     if (this.clientCapabilities.listActions) caps.listActions = true;
     if (this.clientCapabilities.presentation) caps.presentation = true;
     if (this.clientCapabilities.audio) caps.audio = true;
+    if (this.clientCapabilities.combatTimeline) caps.combatTimeline = true;
     return caps;
   }
 
   /** Feed one inbound message. Responses and notifications go out via `send`. */
   handle(message: RpcMessage): void {
-    const id = message.id;
+    const rawId = message.id;
+    // F-9e7393cc: per JSON-RPC 2.0, present `id` must be string | number | null.
+    if (
+      rawId !== undefined &&
+      rawId !== null &&
+      typeof rawId !== 'string' &&
+      !(typeof rawId === 'number' && Number.isFinite(rawId))
+    ) {
+      this.fail(null, ERROR_CODES.INVALID_REQUEST, '"id" must be a string, number, or null when present.');
+      return;
+    }
+    const id = rawId;
     const hasId = id !== undefined && id !== null;
 
     if (message.jsonrpc !== '2.0') {
@@ -365,7 +400,8 @@ export class SidecarServer {
         if (err instanceof StateDigestError) {
           this.fail(id, ERROR_CODES.STATE_DIGEST_INVALID, err.message, err.toJSON());
         } else {
-          this.fail(id, ERROR_CODES.INTERNAL_ERROR, err instanceof Error ? err.message : String(err));
+          const detail = err instanceof Error ? err.message : String(err);
+          this.fail(id, ERROR_CODES.INTERNAL_ERROR, sanitizeDiagnosticMessage(detail, 256));
         }
       }
     }
@@ -413,7 +449,7 @@ export class SidecarServer {
         ) {
           result.packIntake = this.packIntake;
         }
-        if (hasId) this.reply(id, result);
+        if (hasId) this.reply(id, result, name);
         return;
       }
 
@@ -427,7 +463,10 @@ export class SidecarServer {
         const includeCanonical = this.clientCapabilities.canonicalHashes === true;
         const digest = buildProjectedDigest(state, view.view, includeCanonical);
         const delta = snapshotDelta(digest.projected);
-        const nextEventIds = (state.eventLog ?? []).map((e) => e.id);
+        const snapLog = (state.eventLog ?? []) as ResolvedEvent[];
+        const nextLogCursor = snapLog.length;
+        const nextLogLastId = nextLogCursor > 0 ? snapLog[nextLogCursor - 1].id : undefined;
+        const nextRecentIds = snapLog.slice(-MAX_RECENT_EMITTED).map((e) => e.id);
         const nextSnapshotSeq = this.snapshotSeq + 1;
         // SNAPSHOT is a resync: the next incremental diff must start from this
         // projection, not construct-time lastState (F-98b60cd0) and not from
@@ -435,7 +474,9 @@ export class SidecarServer {
         // after validation, quantization, hashing, and delta construction succeed.
         this.snapshotView = view.view;
         this.lastState = digest.nextLastState;
-        for (const eid of nextEventIds) this.emitted.add(eid);
+        this.emittedLogCursor = nextLogCursor;
+        this.emittedLogLastId = nextLogLastId;
+        this.rememberEmitted(nextRecentIds);
         this.snapshotSeq = nextSnapshotSeq;
         this.hasSnapshotted = true;
         this.rebaseInvalidated = false;
@@ -448,7 +489,10 @@ export class SidecarServer {
         if (digest.canonicalHash !== undefined) {
           result.canonicalHash = digest.canonicalHash;
         }
-        if (hasId) this.reply(id, result);
+        if (this.clientCapabilities.combatTimeline) {
+          result.combatTimeline = projectCombatTimeline(state);
+        }
+        if (hasId) this.reply(id, result, name);
         return;
       }
 
@@ -470,7 +514,7 @@ export class SidecarServer {
             ? this.engine.submitActionAs(parsed.actorId, parsed.verb, parsed.options)
             : this.engine.submitAction(parsed.verb, parsed.options),
         );
-        if (hasId) this.reply(id, result satisfies SubmitActionResult);
+        if (hasId) this.reply(id, result satisfies SubmitActionResult, name);
         this.pushTick(result);
         this.onWorldCommitted?.();
         return;
@@ -492,7 +536,7 @@ export class SidecarServer {
           for (let i = 0; i < rounds; i++) this.advanceRound(this.engine);
           return [];
         });
-        if (hasId) this.reply(id, result);
+        if (hasId) this.reply(id, result, name);
         this.pushTick(result);
         this.onWorldCommitted?.();
         return;
@@ -509,7 +553,7 @@ export class SidecarServer {
             canonical: this.clientCapabilities.canonicalHashes === true,
           });
         }
-        if (hasId) this.reply(id, this.preview(parsed.verb, params));
+        if (hasId) this.reply(id, this.preview(parsed.verb, params), name);
         return;
       }
 
@@ -541,7 +585,13 @@ export class SidecarServer {
         const fromTick = typeof params.fromTick === 'number' ? params.fromTick : 0;
         const toTick = typeof params.toTick === 'number' ? params.toTick : this.engine.store.tick;
         if (fromTick > toTick) {
-          if (hasId) this.fail(id, ERROR_CODES.INVALID_PARAMS, '"fromTick" and "toTick" must be integers, from <= to.');
+          if (hasId) {
+            this.fail(
+              id,
+              ERROR_CODES.INVALID_PARAMS,
+              `"fromTick" (${fromTick}) must be <= "toTick" (${toTick}).`,
+            );
+          }
           return;
         }
         if (typeof params.limit === 'number' && params.limit < 0) {
@@ -557,7 +607,7 @@ export class SidecarServer {
           ...(typeof params.limit === 'number' ? { limit: params.limit } : {}),
         });
         const result: ReplayResult = { fromTick, toTick, events: this.presentWire(queried) };
-        if (hasId) this.reply(id, result);
+        if (hasId) this.reply(id, result, name);
         return;
       }
 
@@ -588,7 +638,7 @@ export class SidecarServer {
           return row;
         });
         const result: ListActionsResult = { actorId, actions };
-        if (hasId) this.reply(id, result);
+        if (hasId) this.reply(id, result, name);
         return;
       }
 
@@ -598,7 +648,7 @@ export class SidecarServer {
           serialized: this.engine.serialize(),
           tick: this.engine.store.tick,
         };
-        if (hasId) this.reply(id, result);
+        if (hasId) this.reply(id, result, name);
         return;
       }
 
@@ -642,7 +692,7 @@ export class SidecarServer {
             } else {
               const message =
                 err instanceof SaveLoadError || err instanceof Error ? err.message : String(err);
-              this.fail(id, ERROR_CODES.INVALID_PARAMS, `load refused: ${message}`);
+              this.fail(id, ERROR_CODES.INVALID_PARAMS, `load refused: ${sanitizeDiagnosticMessage(message, 256)}`);
             }
           }
           return;
@@ -667,7 +717,7 @@ export class SidecarServer {
         if (selfDigest.canonicalHash !== undefined) {
           result.canonicalHash = selfDigest.canonicalHash;
         }
-        if (hasId) this.reply(id, result);
+        if (hasId) this.reply(id, result, name);
         return;
       }
 
@@ -678,7 +728,7 @@ export class SidecarServer {
         // Engine.shutdown() only teardowns modules; it does not refuse
         // submitAction; the gate is the refusal (F-aca8c299).
         this.closeSharedSim();
-        if (hasId) this.reply(id, { ok: true });
+        if (hasId) this.reply(id, { ok: true }, name);
         this.fanoutClosing();
         // Unregister every session so a reconnect loop cannot retain lastState
         // clones via the gate (F-f64330ad). Fan-out first, while the set is live.
@@ -832,7 +882,7 @@ export class SidecarServer {
       if (!isPlainObject(params.capabilities)) {
         return { ok: false, message: '"capabilities" must be an object when present.' };
       }
-      for (const key of ['notifications', 'hashes', 'canonicalHashes', 'writes', 'listActions', 'presentation', 'audio'] as const) {
+      for (const key of ['notifications', 'hashes', 'canonicalHashes', 'writes', 'listActions', 'presentation', 'audio', 'combatTimeline'] as const) {
         if (Object.hasOwn(params.capabilities, key) && typeof params.capabilities[key] !== 'boolean') {
           return { ok: false, message: `"capabilities.${key}" must be a boolean when present.` };
         }
@@ -874,6 +924,9 @@ export class SidecarServer {
           ? { presentation: params.capabilities.presentation }
           : {}),
         ...(typeof params.capabilities.audio === 'boolean' ? { audio: params.capabilities.audio } : {}),
+        ...(typeof params.capabilities.combatTimeline === 'boolean'
+          ? { combatTimeline: params.capabilities.combatTimeline }
+          : {}),
       };
     }
     return {
@@ -946,7 +999,7 @@ export class SidecarServer {
       return this.commit(direct);
     } catch (err) {
       for (const key of Object.keys(state)) {
-        if (!(key in preWorld)) delete state[key];
+        if (!Object.hasOwn(preWorld, key)) delete state[key];
       }
       Object.assign(state, preWorld);
       if (hasRng) rng.setState(preRng);
@@ -957,15 +1010,39 @@ export class SidecarServer {
     }
   }
 
+  private rememberEmitted(ids: readonly string[]): void {
+    for (const id of ids) {
+      if (this.recentEmitted.has(id)) {
+        this.recentEmitted.delete(id);
+      }
+      this.recentEmitted.add(id);
+    }
+    while (this.recentEmitted.size > MAX_RECENT_EMITTED) {
+      const oldest = this.recentEmitted.values().next().value;
+      if (oldest === undefined) break;
+      this.recentEmitted.delete(oldest);
+    }
+  }
+
   /** Fold newly emitted events into a tick result, deduplicated by event id. */
   private commit(direct: readonly ResolvedEvent[]): SubmitActionResult {
     const log = (this.engine.world.eventLog ?? []) as ResolvedEvent[];
-    const seen = new Set(this.emitted);
+    const cursorValid =
+      this.emittedLogCursor <= log.length &&
+      (this.emittedLogCursor === 0 || log[this.emittedLogCursor - 1]?.id === this.emittedLogLastId);
+    // Falling back to index 0 is only safe when the log fits within MAX_RECENT_EMITTED;
+    // on larger logs evicted ids would re-emit as fresh events, so skip historical replay
+    // and ask the client to resync from snapshot instead (F-2d634719).
+    const cursorOverflow = !cursorValid && log.length > MAX_RECENT_EMITTED;
+    const startIdx = cursorValid ? this.emittedLogCursor : cursorOverflow ? log.length : 0;
+
+    const seenTurn = new Set<string>();
     const freshIds: string[] = [];
     const freshRaw: ResolvedEvent[] = [];
-    for (const e of log) {
-      if (seen.has(e.id)) continue;
-      seen.add(e.id);
+    for (let i = startIdx; i < log.length; i++) {
+      const e = log[i];
+      if (seenTurn.has(e.id) || this.recentEmitted.has(e.id)) continue;
+      seenTurn.add(e.id);
       freshIds.push(e.id);
       freshRaw.push(e);
     }
@@ -973,8 +1050,8 @@ export class SidecarServer {
     // the log, so it is only used as a tie-break when a pack emits outside the
     // log — the dedup by id is what makes re-emission idempotent (GGPO).
     for (const e of direct) {
-      if (seen.has(e.id)) continue;
-      seen.add(e.id);
+      if (seenTurn.has(e.id) || this.recentEmitted.has(e.id)) continue;
+      seenTurn.add(e.id);
       freshIds.push(e.id);
       freshRaw.push(e);
     }
@@ -989,10 +1066,24 @@ export class SidecarServer {
     const felt = this.clientCapabilities.audio
       ? this.felt.present(this.engine.world, freshRaw)
       : undefined;
+    const combatTimeline = this.clientCapabilities.combatTimeline
+      ? projectCombatTimeline(this.engine.world, freshRaw)
+      : undefined;
 
     // Commit bookkeeping only after validation, quantization, hashing, and delta build succeed.
-    for (const id of freshIds) this.emitted.add(id);
+    this.emittedLogCursor = log.length;
+    this.emittedLogLastId = log.length > 0 ? log[log.length - 1].id : undefined;
+    this.rememberEmitted(freshIds);
     this.lastState = digest.nextLastState;
+
+    if (cursorOverflow) {
+      this.notifyResyncRequired(
+        'tick_skipped',
+        new Error(
+          `eventLog cursor mismatch on log of ${log.length} entries (> MAX_RECENT_EMITTED=${MAX_RECENT_EMITTED}); skipped historical replay`,
+        ),
+      );
+    }
 
     const result: SubmitActionResult = {
       tick: this.engine.store.tick,
@@ -1006,6 +1097,9 @@ export class SidecarServer {
     }
     if (felt !== undefined) {
       result.felt = felt;
+    }
+    if (combatTimeline !== undefined) {
+      result.combatTimeline = combatTimeline;
     }
     return result;
   }
@@ -1074,7 +1168,10 @@ export class SidecarServer {
       this.snapshotView,
       this.clientCapabilities.canonicalHashes === true,
     );
-    const nextEmitted = (world.eventLog ?? []).map((e) => e.id);
+    const log = (world.eventLog ?? []) as ResolvedEvent[];
+    const nextLogCursor = log.length;
+    const nextLogLastId = nextLogCursor > 0 ? log[nextLogCursor - 1].id : undefined;
+    const nextRecentIds = log.slice(-MAX_RECENT_EMITTED).map((e) => e.id);
     const nextSnapshotSeq = this.snapshotSeq + 1;
     let tickResult: SubmitActionResult | undefined;
     if (!this.closed && !this.gate.closed && this.hasSnapshotted) {
@@ -1085,10 +1182,15 @@ export class SidecarServer {
         delta: snapshotDelta(digest.projected),
         snapshotSeq: nextSnapshotSeq,
         ...(digest.canonicalHash !== undefined ? { canonicalHash: digest.canonicalHash } : {}),
+        ...(this.clientCapabilities.combatTimeline
+          ? { combatTimeline: projectCombatTimeline(world) }
+          : {}),
       };
     }
     return {
-      nextEmitted,
+      nextLogCursor,
+      nextLogLastId,
+      nextRecentIds,
       nextLastState: digest.nextLastState,
       nextSnapshotSeq,
       hash: digest.hash,
@@ -1098,12 +1200,15 @@ export class SidecarServer {
   }
 
   private applyPreparedRebase(prepared: PreparedRebase): void {
-    this.emitted.clear();
-    for (const id of prepared.nextEmitted) this.emitted.add(id);
+    this.recentEmitted.clear();
+    this.emittedLogCursor = prepared.nextLogCursor;
+    this.emittedLogLastId = prepared.nextLogLastId;
+    this.rememberEmitted(prepared.nextRecentIds);
     this.lastState = prepared.nextLastState;
     this.snapshotSeq = prepared.nextSnapshotSeq;
     this.rebaseInvalidated = false;
     this.packIntake = undefined;
+    this.felt.reset();
     if (prepared.tickResult) {
       this.pushTick(prepared.tickResult);
     }
@@ -1127,11 +1232,14 @@ export class SidecarServer {
     reason?: ResyncRequiredReason,
     err?: unknown,
   ): void {
-    this.emitted.clear();
+    this.emittedLogCursor = 0;
+    this.emittedLogLastId = undefined;
+    this.recentEmitted.clear();
     this.snapshotSeq += 1;
     this.hasSnapshotted = false;
     this.rebaseInvalidated = true;
     this.packIntake = undefined;
+    this.felt.reset();
     if (reason) {
       this.notifyResyncRequired(reason, err);
     }
@@ -1168,26 +1276,51 @@ export class SidecarServer {
 
   /**
    * Socket transport: when two writers share this Engine, batch write methods
-   * onto setImmediate and run them in sessionOrder-then-seq, not TCP arrival.
+   * onto setImmediate and run them in sessionOrder-then-id, not TCP arrival.
    * In-process `handle()` stays synchronous so existing dualLoopback tests pin
    * call order. One writer (plus any observers) still runs immediately.
+   *
+   * F-d4fab52a: checks `this.closed` before running and uses deterministic
+   * lexicographic secondary sorting for string JSON-RPC IDs.
    */
   queueWrite(requestId: unknown, run: () => void): void {
+    if (this.closed || this.gate.closed) return;
     const writers = [...this.gate.servers].filter((s) => s.sessionRole === 'writer' && !s.isClosed).length;
     if (writers <= 1) {
       run();
       return;
     }
-    const seq = typeof requestId === 'number' ? requestId : Number.MAX_SAFE_INTEGER;
-    this.gate.writePending.push({ sessionOrder: this.sessionOrder, seq, run });
+    const seqIsNum = typeof requestId === 'number' && Number.isFinite(requestId) ? 0 : 1;
+    const seqNum = seqIsNum === 0 ? (requestId as number) : 0;
+    const seqStr = typeof requestId === 'string' ? requestId : '';
+    this.gate.writePending.push({
+      server: this,
+      sessionOrder: this.sessionOrder,
+      seqIsNum,
+      seqNum,
+      seqStr,
+      run,
+    });
     if (this.gate.writeScheduled) return;
     this.gate.writeScheduled = true;
     setImmediate(() => {
       this.gate.writeScheduled = false;
       const batch = this.gate.writePending.splice(0).sort(
-        (a, b) => a.sessionOrder - b.sessionOrder || a.seq - b.seq,
+        (a, b) =>
+          a.sessionOrder - b.sessionOrder ||
+          a.seqIsNum - b.seqIsNum ||
+          (a.seqIsNum === 0
+            ? a.seqNum - b.seqNum
+            : a.seqStr < b.seqStr
+              ? -1
+              : a.seqStr > b.seqStr
+                ? 1
+                : 0),
       );
-      for (const item of batch) item.run();
+      for (const item of batch) {
+        if (item.server.isClosed) continue;
+        item.run();
+      }
     });
   }
 
@@ -1201,7 +1334,11 @@ export class SidecarServer {
   /** `sim/closing` on every session's send, not only the requester. */
   private fanoutClosing(): void {
     for (const peer of this.gate.servers) {
-      peer.outbound({ jsonrpc: '2.0', method: NOTIFICATIONS.CLOSING, params: {} });
+      peer.outbound({
+        jsonrpc: '2.0',
+        method: NOTIFICATIONS.CLOSING,
+        params: { code: 'SHUTDOWN', reason: 'server shutting down' },
+      });
     }
   }
 
@@ -1210,10 +1347,12 @@ export class SidecarServer {
   }
 
   /**
-   * Drop this session from the sim-local gate. Socket close and SHUTDOWN
-   * fan-out call this so a reconnect loop cannot retain lastState clones.
+   * Drop this session from the sim-local gate and mark it closed so any
+   * `setImmediate`-queued write from before disconnect cannot mutate the
+   * live Engine after socket teardown (F-d4fab52a).
    */
   detach(): void {
+    this.closed = true;
     detachSession(this.engine, this);
   }
 
@@ -1231,6 +1370,7 @@ export class SidecarServer {
     };
     if (result.canonicalHash !== undefined) notification.canonicalHash = result.canonicalHash;
     if (result.felt !== undefined) notification.felt = result.felt;
+    if (result.combatTimeline !== undefined) notification.combatTimeline = result.combatTimeline;
     this.outbound({ jsonrpc: '2.0', method: NOTIFICATIONS.TICK, params: notification });
   }
 
@@ -1251,8 +1391,8 @@ export class SidecarServer {
     }
   }
 
-  private reply(id: unknown, result: unknown): void {
-    this.outbound({ jsonrpc: '2.0', id: id as string | number, result }, id);
+  private reply(id: unknown, result: unknown, method?: MethodName): void {
+    this.outbound({ jsonrpc: '2.0', id: id as string | number, result }, id, method);
   }
 
   private fail(id: unknown, code: number, message: string, data?: unknown): void {
@@ -1261,35 +1401,114 @@ export class SidecarServer {
     this.outbound({ jsonrpc: '2.0', id: id as string | number, error });
   }
 
+  private formatTooLargeError(
+    err: MessageTooLargeError,
+    method?: MethodName,
+  ): { message: string; data: Record<string, unknown> } {
+    if (method === METHODS.SNAPSHOT) {
+      return {
+        message: err.message,
+        data: {
+          byteLength: err.byteLength,
+          method,
+          retry: { omitEventLog: true },
+        },
+      };
+    }
+    if (method === METHODS.REPLAY) {
+      return {
+        message:
+          `encoded "replay" response is ${err.byteLength} bytes; ceiling is ${MAX_MESSAGE_BYTES}. ` +
+          'Refusing to write a frame the peer cannot parse. ' +
+          'Retry replay with a narrower fromTick/toTick range or a smaller limit.',
+        data: {
+          byteLength: err.byteLength,
+          method,
+          retry: { hint: 'narrow fromTick/toTick or specify a smaller limit' },
+        },
+      };
+    }
+    const label = method ? `"${method}" ` : '';
+    return {
+      message:
+        `encoded ${label}response is ${err.byteLength} bytes; ceiling is ${MAX_MESSAGE_BYTES}. ` +
+        'Refusing to write a frame the peer cannot parse. ' +
+        'Reduce the response payload size and retry.',
+      data: {
+        byteLength: err.byteLength,
+        ...(method ? { method } : {}),
+      },
+    };
+  }
+
   /**
    * Write one outbound frame. If encodeMessage (in the transport) refuses a
    * body above MAX_MESSAGE_BYTES, fail the originating RPC with
    * SNAPSHOT_TOO_LARGE instead of emitting a frame the peer cannot parse.
    */
-  private outbound(msg: RpcMessage, requestId?: unknown): void {
+  private outbound(msg: RpcMessage, requestId?: unknown, method?: MethodName): void {
     try {
       this.send(msg);
     } catch (err) {
       if (err instanceof MessageTooLargeError) {
-        process.stderr.write(`[sidecar] ${err.message}\n`);
-        if (requestId !== undefined && requestId !== null && msg.error === undefined) {
-          this.send({
-            jsonrpc: '2.0',
-            id: requestId as string | number,
-            error: {
-              code: ERROR_CODES.SNAPSHOT_TOO_LARGE,
-              message: err.message,
-              data: {
-                byteLength: err.byteLength,
-                retry: { omitEventLog: true },
+        const formatted =
+          requestId !== undefined && requestId !== null && msg.error === undefined
+            ? this.formatTooLargeError(err, method)
+            : undefined;
+        process.stderr.write(`[sidecar] ${formatted?.message ?? err.message}\n`);
+        if (formatted) {
+          try {
+            this.send({
+              jsonrpc: '2.0',
+              id: requestId as string | number,
+              error: {
+                code: ERROR_CODES.SNAPSHOT_TOO_LARGE,
+                message: formatted.message,
+                data: formatted.data,
               },
-            },
-          });
+            });
+          } catch (fallbackErr) {
+            const detail = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
+            process.stderr.write(
+              `[sidecar] failed to send SNAPSHOT_TOO_LARGE reply: ${sanitizeDiagnosticMessage(detail, 256)}\n`,
+            );
+          }
+        } else if (
+          msg.method === NOTIFICATIONS.TICK &&
+          !this.closed &&
+          !this.gate.closed &&
+          this.initialized &&
+          this.clientCapabilities.notifications !== false
+        ) {
+          const tickParams = msg.params as TickNotification | undefined;
+          const notice: ResyncRequiredNotification = {
+            tick: typeof tickParams?.tick === 'number' ? tickParams.tick : this.engine.store.tick,
+            snapshotSeq:
+              typeof tickParams?.snapshotSeq === 'number' ? tickParams.snapshotSeq : this.snapshotSeq,
+            reason: 'tick_skipped',
+            code: 'SNAPSHOT_TOO_LARGE',
+            message: sanitizeDiagnosticMessage(
+              `outbound sim/tick exceeded MAX_MESSAGE_BYTES (${err.byteLength} bytes); call snapshot with omitEventLog: true or windowed collections to resync.`,
+              256,
+            ),
+          };
+          try {
+            this.send({ jsonrpc: '2.0', method: NOTIFICATIONS.RESYNC_REQUIRED, params: notice });
+          } catch (fallbackErr) {
+            const detail = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
+            process.stderr.write(
+              `[sidecar] failed to send sim/resyncRequired for oversized tick: ${sanitizeDiagnosticMessage(detail, 256)}\n`,
+            );
+          }
         }
         return;
       }
       throw err;
     }
+  }
+
+  get isInitialized(): boolean {
+    return this.initialized;
   }
 
   get isClosed(): boolean {

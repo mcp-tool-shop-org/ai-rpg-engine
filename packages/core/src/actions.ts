@@ -65,11 +65,41 @@ function describeInvalidEventElement(value: unknown, index: number): string {
   return `element at index ${index} with missing, empty, or non-string type`;
 }
 
+/**
+ * Optional hook invoked when an action expander throws or returns a non-array
+ * during {@link ActionDispatcher.expandVerb}. Mirrors EventBus /
+ * PresentationChannels error hooks: the broken expander is always isolated so
+ * later expanders and catalog listing continue normally.
+ */
+export type ActionExpanderErrorHook = (
+  err: unknown,
+  verb: string,
+  actorId: string,
+) => void;
+
+export type ActionDispatcherOptions = {
+  onExpanderError?: ActionExpanderErrorHook;
+};
+
+const MAX_LISTED_VERBS = 12;
+
+function formatRegisteredVerbs(verbs: readonly string[]): string {
+  if (verbs.length === 0) return 'No verbs are currently registered.';
+  const shown = verbs.slice(0, MAX_LISTED_VERBS).join(', ');
+  const suffix = verbs.length > MAX_LISTED_VERBS ? `, ... (+${verbs.length - MAX_LISTED_VERBS} more)` : '';
+  return `Registered verbs: ${shown}${suffix}.`;
+}
+
 export class ActionDispatcher {
   private verbs: Map<string, VerbHandler> = new Map();
   private validators: ActionValidator[] = [];
   private effectAppliers: RuleEffectApplier[] = [];
   private expanders: Map<string, ActionExpander[]> = new Map();
+  private onExpanderError?: ActionExpanderErrorHook;
+
+  constructor(options?: ActionDispatcherOptions) {
+    this.onExpanderError = options?.onExpanderError;
+  }
 
   /**
    * Register a verb handler.
@@ -111,22 +141,58 @@ export class ActionDispatcher {
   }
 
   /**
-   * Run registered expanders for a verb. A throwing expander is isolated so one
-   * broken target enumerator cannot hide the rest of the catalog.
+   * Run registered expanders for a verb. A throwing or non-array-returning
+   * expander is isolated so one broken target enumerator cannot hide the rest
+   * of the catalog, and reported to the optional error hook (F-aced85d3).
    */
-  expandVerb(verb: string, actorId: string, world: WorldState): AvailableActionExpansion[] {
+  expandVerb(
+    verb: string,
+    actorId: string,
+    world: WorldState,
+    onError?: ActionExpanderErrorHook,
+  ): AvailableActionExpansion[] {
     const list = this.expanders.get(verb);
     if (!list || list.length === 0) return [];
+    const errorHook = onError ?? this.onExpanderError;
     const out: AvailableActionExpansion[] = [];
     for (const expander of list) {
       try {
         const items = expander(verb, actorId, world);
-        if (Array.isArray(items)) out.push(...items);
-      } catch {
+        if (Array.isArray(items)) {
+          out.push(...items);
+        } else if (errorHook) {
+          try {
+            errorHook(
+              new TypeError(
+                `Action expander for verb "${verb}" (actor "${actorId}") returned non-array: ${describeValue(items)}. Return an array of AvailableActionExpansion objects.`,
+              ),
+              verb,
+              actorId,
+            );
+          } catch {
+            // Host hook must not abort remaining expanders.
+          }
+        }
+      } catch (err) {
+        if (errorHook) {
+          try {
+            errorHook(err, verb, actorId);
+          } catch {
+            // Host hook must not abort remaining expanders.
+          }
+        }
         // Isolate: skip this expander, keep later ones.
       }
     }
     return out;
+  }
+
+  private unknownVerbReason(verb: string): string {
+    const registered = formatRegisteredVerbs([...this.verbs.keys()]);
+    return (
+      `unknown verb: ${verb}. ${registered} ` +
+      `Register a handler via ctx.actions.registerVerb("${verb}", handler) or check the verb name for a typo.`
+    );
   }
 
   /**
@@ -155,7 +221,7 @@ export class ActionDispatcher {
       }
     }
     if (!this.verbs.has(action.verb)) {
-      return { valid: false, reason: `unknown verb: ${action.verb}` };
+      return { valid: false, reason: this.unknownVerbReason(action.verb) };
     }
     return { valid: true };
   }
@@ -197,7 +263,7 @@ export class ActionDispatcher {
     if (!handler) {
       store.emitEvent('action.rejected', {
         verb: action.verb,
-        reason: `unknown verb: ${action.verb}`,
+        reason: this.unknownVerbReason(action.verb),
       }, { actorId: action.actorId });
       return [];
     }

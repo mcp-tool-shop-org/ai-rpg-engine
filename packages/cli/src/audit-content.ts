@@ -45,8 +45,8 @@
 // visual voice. Do not merge the two — one is a save-file-safe player
 // screen, the other is a dev tool over authored (not persisted) content.
 
-import * as fs from 'node:fs';
 import type { EntityState, WorldState, WorldMeta } from '@ai-rpg-engine/core';
+import { sanitizeDiagnosticText } from '@ai-rpg-engine/content-schema';
 import {
   type EncounterDefinition,
   type BossDefinition,
@@ -66,6 +66,18 @@ import {
   auditProjectCombat,
   formatAuditForDirector,
 } from '@ai-rpg-engine/modules';
+import {
+  applyGlyphPunctuation,
+  clipToWidth,
+  frameRule,
+  glyphsFor,
+  resolveRenderWidth,
+  UNICODE_GLYPHS,
+  withGlyphs,
+  wrapToWidth,
+} from '@ai-rpg-engine/terminal-ui';
+import { CLI_JSON_FILE_MAX_BYTES, readBoundedRegularFileSync } from './bounded-read.js';
+import { parseJsonFlag } from './cli-flags.js';
 
 /** Injectable output sink (defaults to console) so tests can capture lines — the validate.ts contract. */
 export interface AuditContentDeps {
@@ -221,7 +233,7 @@ function buildSyntheticWorld(
 export function loadAuditContentFile(filePath: string): LoadAuditContentResult {
   let raw: string;
   try {
-    raw = fs.readFileSync(filePath, 'utf-8');
+    raw = readBoundedRegularFileSync(filePath, CLI_JSON_FILE_MAX_BYTES);
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     return {
@@ -291,14 +303,104 @@ export function loadAuditContentFile(filePath: string): LoadAuditContentResult {
       }
     }
   }
+  // Validate encounter.id and encounter.participants shapes (F-575b2fa6, F-6989171d)
+  if (Array.isArray(parsed.encounters)) {
+    for (let i = 0; i < parsed.encounters.length; i++) {
+      const enc = parsed.encounters[i];
+      if (!isPlainObject(enc)) continue;
+      if (typeof enc.id !== 'string' || enc.id.trim() === '') {
+        errors.push({
+          path: `encounters[${i}].id`,
+          message: 'must be a non-empty string',
+        });
+      }
+      if (!Array.isArray(enc.participants)) {
+        errors.push({
+          path: `encounters[${i}].participants`,
+          message: `must be an array (got ${describe(enc.participants)})`,
+        });
+        continue;
+      }
+      for (let j = 0; j < enc.participants.length; j++) {
+        const p = enc.participants[j];
+        if (!isPlainObject(p) || typeof p.entityId !== 'string' || p.entityId.trim() === '') {
+          errors.push({
+            path: `encounters[${i}].participants[${j}]`,
+            message: 'must be an object with a non-empty string "entityId"',
+          });
+        }
+      }
+    }
+  }
+
+  // Validate district.id and district.zoneIds shapes (F-6989171d)
+  if (Array.isArray(parsed.districts)) {
+    for (let i = 0; i < parsed.districts.length; i++) {
+      const d = parsed.districts[i];
+      if (!isPlainObject(d)) continue;
+      if (typeof d.id !== 'string' || d.id.trim() === '') {
+        errors.push({
+          path: `districts[${i}].id`,
+          message: 'must be a non-empty string',
+        });
+      }
+      if (d.zoneIds !== undefined && !isStringArray(d.zoneIds)) {
+        errors.push({
+          path: `districts[${i}].zoneIds`,
+          message: `must be an array of strings if provided (got ${describe(d.zoneIds)})`,
+        });
+      }
+    }
+  }
+
+  // Validate bossDefinitions[].entityId (BossDefinition's identifier field; F-6989171d)
+  if (Array.isArray(parsed.bossDefinitions)) {
+    for (let i = 0; i < parsed.bossDefinitions.length; i++) {
+      const boss = parsed.bossDefinitions[i];
+      if (!isPlainObject(boss)) continue;
+      if (typeof boss.entityId !== 'string' || boss.entityId.trim() === '') {
+        errors.push({
+          path: `bossDefinitions[${i}].entityId`,
+          message: 'must be a non-empty string',
+        });
+      }
+    }
+  }
+
+  // Validate statMapping shape if provided (F-575b2fa6)
+  if (parsed.statMapping !== undefined) {
+    if (!isPlainObject(parsed.statMapping)) {
+      errors.push({
+        path: 'statMapping',
+        message: `must be a plain object with non-empty string keys attack, precision, resolve (got ${describe(parsed.statMapping)})`,
+      });
+    } else {
+      for (const role of ['attack', 'precision', 'resolve'] as const) {
+        const val = parsed.statMapping[role];
+        if (typeof val !== 'string' || val.trim() === '') {
+          errors.push({
+            path: `statMapping.${role}`,
+            message: 'must be a non-empty string',
+          });
+        }
+      }
+    }
+  }
+
   if (errors.length > 0) return { ok: false, errors };
 
   const entityInputs = rawEntities as unknown[];
+  const seenEntityIds = new Set<string>();
   for (let i = 0; i < entityInputs.length; i++) {
     const e = entityInputs[i];
     if (!isPlainObject(e) || typeof e.id !== 'string' || e.id === '') {
       errors.push({ path: `entities[${i}]`, message: 'must be an object with a non-empty string "id"' });
       continue;
+    }
+    if (seenEntityIds.has(e.id)) {
+      errors.push({ path: `entities[${i}].id`, message: `duplicate entity id "${e.id}"` });
+    } else {
+      seenEntityIds.add(e.id);
     }
     if (e.tags !== undefined && !isStringArray(e.tags)) {
       errors.push({ path: `entities[${i}].tags`, message: 'must be an array of strings if provided' });
@@ -319,7 +421,18 @@ export function loadAuditContentFile(filePath: string): LoadAuditContentResult {
 
   const explicitPlayerId = parsed.playerId;
   let playerId: string | undefined;
-  if (typeof explicitPlayerId === 'string') {
+  if (explicitPlayerId !== undefined) {
+    if (typeof explicitPlayerId !== 'string' || explicitPlayerId.trim() === '') {
+      return {
+        ok: false,
+        errors: [
+          {
+            path: 'playerId',
+            message: `must be a non-empty string if provided (got ${describe(explicitPlayerId)})`,
+          },
+        ],
+      };
+    }
     if (!entities[explicitPlayerId]) {
       return {
         ok: false,
@@ -364,10 +477,19 @@ export function loadAuditContentFile(filePath: string): LoadAuditContentResult {
 // Report — the 6 content-audit formatters, composed
 // ---------------------------------------------------------------------------
 
-const DIVIDER = '='.repeat(60);
+const EMBEDDED_RULE_RE = /^\s*[-\u2500\u2550]{10,}\s*$/;
 
-function sectionHeader(title: string): string {
-  return `-- ${title} --`;
+function sectionHeader(title: string, width: number): string {
+  const r = glyphsFor().rule;
+  const r2 = `${r}${r}`;
+  return `  ${clipToWidth(`${r2} ${title} ${r2}`, Math.max(1, width - 2))}`;
+}
+
+function normalizeAuditBlock(block: string, divider: string): string {
+  return block
+    .split('\n')
+    .map((line) => (EMBEDDED_RULE_RE.test(line) ? divider : applyGlyphPunctuation(line)))
+    .join('\n');
 }
 
 /**
@@ -377,12 +499,19 @@ function sectionHeader(title: string): string {
  */
 export function buildContentAuditReport(loaded: AuditContentLoaded): string {
   const { entities, player, encounters, bossDefinitions, districts, statMapping, world } = loaded;
+  const width = resolveRenderWidth();
+  const divider = frameRule({ width });
   const lines: string[] = [];
 
-  lines.push(DIVIDER);
-  lines.push('  CONTENT AUDIT REPORT');
-  lines.push('  (dev tool over authored combat content — not the player Ledger)');
-  lines.push(DIVIDER);
+  lines.push(divider);
+  lines.push(`  ${clipToWidth('CONTENT AUDIT REPORT', Math.max(1, width - 2))}`);
+  lines.push(
+    ...wrapToWidth(
+      `  (dev tool over authored combat content ${glyphsFor().emDash} not the player Ledger)`,
+      width,
+    ),
+  );
+  lines.push(divider);
   lines.push(
     `  Entities: ${Object.keys(entities).length} | Encounters: ${encounters.length} | ` +
       `Boss defs: ${bossDefinitions.length} | Districts: ${districts.length}`,
@@ -390,43 +519,53 @@ export function buildContentAuditReport(loaded: AuditContentLoaded): string {
 
   // 1. SUMMARY — summarizeCombatContent -> formatCombatSummaryForDirector
   lines.push('');
-  lines.push(sectionHeader('SUMMARY'));
-  lines.push(formatCombatSummaryForDirector(summarizeCombatContent(encounters, entities, player, bossDefinitions, statMapping)));
+  lines.push(sectionHeader('SUMMARY', width));
+  lines.push(
+    normalizeAuditBlock(
+      formatCombatSummaryForDirector(summarizeCombatContent(encounters, entities, player, bossDefinitions, statMapping)),
+      divider,
+    ),
+  );
 
   // 2. PROJECT AUDIT — auditProjectCombat -> formatAuditForDirector
   lines.push('');
-  lines.push(sectionHeader('PROJECT AUDIT'));
-  lines.push(formatAuditForDirector(auditProjectCombat(encounters, entities, world, bossDefinitions, player, statMapping)));
+  lines.push(sectionHeader('PROJECT AUDIT', width));
+  lines.push(
+    normalizeAuditBlock(
+      formatAuditForDirector(auditProjectCombat(encounters, entities, world, bossDefinitions, player, statMapping)),
+      divider,
+    ),
+  );
 
   // 3. REGIONS (optional) — summarizeRegionCombat -> formatRegionCombatForDirector, per district
   if (districts.length > 0) {
     lines.push('');
-    lines.push(sectionHeader('REGIONS'));
+    lines.push(sectionHeader('REGIONS', width));
     for (const district of districts) {
       const overview = summarizeRegionCombat(district.id, encounters, entities, world, player, bossDefinitions, statMapping);
       lines.push('');
-      lines.push(formatRegionCombatForDirector(overview));
+      lines.push(normalizeAuditBlock(formatRegionCombatForDirector(overview), divider));
     }
   }
 
   // 4. ENCOUNTER ANALYSIS — analyzeEncounter -> formatEncounterForDirector, per encounter
   if (encounters.length > 0) {
     lines.push('');
-    lines.push(sectionHeader('ENCOUNTER ANALYSIS'));
+    lines.push(sectionHeader('ENCOUNTER ANALYSIS', width));
     for (const encounter of encounters) {
       lines.push('');
-      lines.push(formatEncounterForDirector(analyzeEncounter(encounter, entities, player, statMapping)));
+      lines.push(normalizeAuditBlock(formatEncounterForDirector(analyzeEncounter(encounter, entities, player, statMapping)), divider));
     }
   }
 
   // 5. ENCOUNTER DETAIL — buildEncounterDetail -> formatEncounterDetailForDirector, per encounter
   if (encounters.length > 0) {
     lines.push('');
-    lines.push(sectionHeader('ENCOUNTER DETAIL'));
+    lines.push(sectionHeader('ENCOUNTER DETAIL', width));
     for (const encounter of encounters) {
       const detail = buildEncounterDetail(encounter, entities, player, { world, bossDefs: bossDefinitions, statMapping });
       lines.push('');
-      lines.push(formatEncounterDetailForDirector(detail));
+      lines.push(normalizeAuditBlock(formatEncounterDetailForDirector(detail), divider));
     }
   }
 
@@ -434,15 +573,15 @@ export function buildContentAuditReport(loaded: AuditContentLoaded): string {
   const bossProfiles = bossDefinitions.length > 0 ? getEncounterBosses(encounters, bossDefinitions, entities) : [];
   if (bossProfiles.length > 0) {
     lines.push('');
-    lines.push(sectionHeader('BOSSES'));
+    lines.push(sectionHeader('BOSSES', width));
     for (const profile of bossProfiles) {
       lines.push('');
-      lines.push(formatBossProfileForDirector(profile));
+      lines.push(normalizeAuditBlock(formatBossProfileForDirector(profile), divider));
     }
   }
 
   lines.push('');
-  lines.push(DIVIDER);
+  lines.push(divider);
   return lines.join('\n');
 }
 
@@ -479,14 +618,12 @@ function printAuditContentHelp(log: (msg: string) => void): void {
   log('file, bad JSON, missing entities, or no resolvable player).');
   log('');
   log('Options:');
-  log('  --json  print the six audit sections as one JSON object (no director-voice prose)');
+  log('  --json            print the six audit sections as one JSON object (no director-voice prose)');
+  log('  --ascii, --plain  emit 7-bit ASCII glyphs (also ASCII_ONLY=1 or TERM=dumb)');
+  log('  --help, -h        show this help');
   log('');
   log('Example:');
   log('  ai-rpg-engine audit-content ./content/encounters.audit.json');
-}
-
-function wantsJsonFlag(args: string[]): boolean {
-  return args.includes('--json') || args.some((a) => a.startsWith('--json='));
 }
 
 /** Six audit sections as data — inspect-save --json's sibling. */
@@ -515,15 +652,49 @@ export function buildContentAuditData(loaded: AuditContentLoaded): Record<string
  * unit-testable without spawning a process.
  */
 export function runAuditContent(args: string[], deps: AuditContentDeps = defaultDeps): number {
-  const { log, error } = deps;
-  const json = wantsJsonFlag(args);
+  const jsonFlag = parseJsonFlag(args);
+  const json = jsonFlag.ok && jsonFlag.json;
+  const forceAscii = args.includes('--ascii') || args.includes('--plain');
+  const glyphOpts = forceAscii ? { ascii: true } : undefined;
+  const g = glyphsFor(glyphOpts);
+  const sanitizeHuman = (msg: string) => {
+    const punctuated = applyGlyphPunctuation(sanitizeDiagnosticText(msg, 1024), glyphOpts);
+    return g.rule === UNICODE_GLYPHS.rule
+      ? punctuated
+      : punctuated.replaceAll(UNICODE_GLYPHS.rule, g.rule);
+  };
+  const log = json ? deps.log : (msg: string) => deps.log(sanitizeHuman(msg));
+  const error = (msg: string) => deps.error(sanitizeHuman(msg));
 
   if (args.includes('--help') || args.includes('-h')) {
     printAuditContentHelp(log);
     return 0;
   }
 
-  const file = args.find((a) => !a.startsWith('-'));
+  if (!jsonFlag.ok) {
+    error(`${g.errorMark} [AUDIT_CONTENT_UNKNOWN_FLAG] Unknown flag "${jsonFlag.token}".`);
+    error('  Hint: --json is a boolean flag and does not take a value.');
+    printAuditContentHelp(error);
+    return 1;
+  }
+
+  for (const arg of args) {
+    if (!arg.startsWith('-')) continue;
+    if (arg === '--json' || arg === '--ascii' || arg === '--plain') continue;
+    if (json) {
+      log(JSON.stringify({
+        ok: false,
+        errors: [{ path: 'args', message: `[AUDIT_CONTENT_UNKNOWN_FLAG] Unknown flag "${arg}".` }],
+      }));
+      return 1;
+    }
+    error(`${g.errorMark} [AUDIT_CONTENT_UNKNOWN_FLAG] Unknown flag "${arg}".`);
+    printAuditContentHelp(error);
+    return 1;
+  }
+
+  const positionals = args.filter((a) => !a.startsWith('-'));
+  const file = positionals[0];
   if (!file) {
     if (json) {
       log(JSON.stringify({
@@ -532,9 +703,21 @@ export function runAuditContent(args: string[], deps: AuditContentDeps = default
       }));
       return 1;
     }
-    error('✗ [AUDIT_CONTENT_FILE_MISSING] Missing <file.json>.');
+    error(`${g.errorMark} [AUDIT_CONTENT_FILE_MISSING] Missing <file.json>.`);
     error('  Hint: provide a path to a content-audit JSON file, e.g. ai-rpg-engine audit-content ./content/encounters.audit.json');
-    printAuditContentHelp(log);
+    printAuditContentHelp(error);
+    return 1;
+  }
+  if (positionals.length > 1) {
+    if (json) {
+      log(JSON.stringify({
+        ok: false,
+        errors: [{ path: 'args', message: `[AUDIT_CONTENT_UNEXPECTED_ARG] Unexpected extra argument "${positionals[1]}".` }],
+      }));
+      return 1;
+    }
+    error(`${g.errorMark} [AUDIT_CONTENT_UNEXPECTED_ARG] Unexpected extra argument "${positionals[1]}".`);
+    printAuditContentHelp(error);
     return 1;
   }
 
@@ -547,7 +730,7 @@ export function runAuditContent(args: string[], deps: AuditContentDeps = default
       log(JSON.stringify({ ok: false, errors: [{ path: 'file', message: reason }] }));
       return 1;
     }
-    error(`✗ Content-audit file invalid — load threw: ${reason}`);
+    error(`${g.errorMark} Content-audit file invalid ${g.emDash} load threw: ${reason}`);
     return 1;
   }
   if (!loaded.ok) {
@@ -555,8 +738,8 @@ export function runAuditContent(args: string[], deps: AuditContentDeps = default
       log(JSON.stringify({ ok: false, errors: loaded.errors }));
       return 1;
     }
-    error(`✗ Content-audit file invalid — ${loaded.errors.length} error${loaded.errors.length === 1 ? '' : 's'} in ${file}:`);
-    for (const e of loaded.errors) error(`  ✗ ${e.path}: ${e.message}`);
+    error(`${g.errorMark} Content-audit file invalid ${g.emDash} ${loaded.errors.length} error${loaded.errors.length === 1 ? '' : 's'} in ${file}:`);
+    for (const e of loaded.errors) error(`  ${g.errorMark} ${e.path}: ${e.message}`);
     return 1;
   }
 
@@ -586,19 +769,21 @@ export function runAuditContent(args: string[], deps: AuditContentDeps = default
 
   let report: string;
   try {
-    report = buildContentAuditReport(loaded);
+    report = forceAscii
+      ? withGlyphs(true, () => buildContentAuditReport(loaded))
+      : buildContentAuditReport(loaded);
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
-    error(`✗ Content-audit report failed: ${reason}`);
+    error(`${g.errorMark} Content-audit report failed: ${reason}`);
     return 1;
   }
 
-  log(`✓ Content-audit loaded: ${file}`);
+  log(`${g.okMark} Content-audit loaded: ${file}`);
   log(
     `  ${Object.keys(loaded.entities).length} entities, ${loaded.encounters.length} encounters, ` +
       `${loaded.bossDefinitions.length} boss definitions, ${loaded.districts.length} districts`,
   );
   log('');
-  log(report);
+  deps.log(report.split('\n').map((line) => sanitizeHuman(line)).join('\n'));
   return 0;
 }

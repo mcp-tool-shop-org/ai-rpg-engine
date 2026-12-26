@@ -72,6 +72,11 @@ function cloneRumor(r: Rumor): Rumor {
   return structuredClone(r);
 }
 
+/** Deterministic UTF-16 code-unit comparator (locale-independent, F-5e1bb308). */
+function compareCodeUnits(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 export class RumorEngine {
   private rumors: Map<string, Rumor> = new Map();
   /** entityId → rumorId → stance. Not a field on Rumor so two hearers can disagree. */
@@ -95,14 +100,22 @@ export class RumorEngine {
   }
 
   constructor(config?: RumorEngineConfig) {
-    this.maxHops = config?.maxHops ?? DEFAULT_CONFIG.maxHops;
-    this.confidenceDecayPerHop = config?.confidenceDecayPerHop ?? DEFAULT_CONFIG.confidenceDecayPerHop;
-    this.fadingThreshold = config?.fadingThreshold ?? DEFAULT_CONFIG.fadingThreshold;
-    this.deathThreshold = config?.deathThreshold ?? DEFAULT_CONFIG.deathThreshold;
-    this.maxDeadRumors = Math.max(0, config?.maxDeadRumors ?? DEFAULT_CONFIG.maxDeadRumors);
+    const finiteOr = (value: number | undefined, fallback: number): number =>
+      typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+    this.maxHops = Math.max(0, finiteOr(config?.maxHops, DEFAULT_CONFIG.maxHops));
+    this.confidenceDecayPerHop = Math.max(
+      0,
+      finiteOr(config?.confidenceDecayPerHop, DEFAULT_CONFIG.confidenceDecayPerHop),
+    );
+    this.fadingThreshold = finiteOr(config?.fadingThreshold, DEFAULT_CONFIG.fadingThreshold);
+    this.deathThreshold = finiteOr(config?.deathThreshold, DEFAULT_CONFIG.deathThreshold);
+    this.maxDeadRumors = Math.max(0, finiteOr(config?.maxDeadRumors, DEFAULT_CONFIG.maxDeadRumors));
     // No DEFAULT_CONFIG entry: omitted stays undefined so stances never
     // decay unless a caller opts in (F-16e227f2).
-    this.stanceFadeTicks = config?.stanceFadeTicks;
+    this.stanceFadeTicks =
+      typeof config?.stanceFadeTicks === 'number' && Number.isFinite(config.stanceFadeTicks)
+        ? config.stanceFadeTicks
+        : undefined;
     this.mutations = config?.mutations ?? DEFAULT_MUTATIONS;
   }
 
@@ -117,13 +130,23 @@ export class RumorEngine {
     confidence: number;
     emotionalCharge?: number;
   }): Rumor {
+    if (!Number.isFinite(params.originTick)) {
+      throw new Error('RumorEngine.create() originTick must be a finite number');
+    }
+    if (!Number.isFinite(params.confidence)) {
+      throw new Error('RumorEngine.create() confidence must be a finite number');
+    }
+    if (params.emotionalCharge !== undefined && !Number.isFinite(params.emotionalCharge)) {
+      throw new Error('RumorEngine.create() emotionalCharge must be a finite number');
+    }
+
     const rumor: Rumor = {
       id: this.generateId(),
       claim: params.claim,
       subject: params.subject,
       key: params.key,
-      value: params.value,
-      originalValue: params.value,
+      value: structuredClone(params.value),
+      originalValue: structuredClone(params.value),
       sourceId: params.sourceId,
       originTick: params.originTick,
       confidence: Math.max(0, Math.min(1, params.confidence)),
@@ -136,7 +159,7 @@ export class RumorEngine {
     };
 
     this.rumors.set(rumor.id, rumor);
-    return rumor;
+    return cloneRumor(rumor);
   }
 
   /** Spread a rumor to a new entity. Applies mutations and confidence decay. */
@@ -149,15 +172,21 @@ export class RumorEngine {
     // F-8c128e3d: a dead rumor must not hop. aboutSubject/activeCount ignore
     // dead records, so writing a path onto one announced the rumor without
     // persisting it as living. Refuse rather than resurrect.
-    if (original.status === 'dead') return original;
+    if (original.status === 'dead') return cloneRumor(original);
 
-    if (original.spreadPath.includes(ctx.receiverId)) return original;
+    if (original.spreadPath.includes(ctx.receiverId)) return cloneRumor(original);
 
     if (!Number.isFinite(ctx.currentTick)) {
       throw new Error('MutationContext.currentTick must be a finite number');
     }
 
-    let spreading: Rumor = { ...original, spreadPath: [...original.spreadPath] };
+    let spreading: Rumor = {
+      ...original,
+      value: structuredClone(original.value),
+      originalValue: structuredClone(original.originalValue),
+      spreadPath: [...original.spreadPath],
+      factionUptake: [...original.factionUptake],
+    };
 
     // Apply confidence decay
     spreading.confidence = Math.max(
@@ -191,7 +220,7 @@ export class RumorEngine {
 
     // Update the stored rumor
     this.rumors.set(rumorId, spreading);
-    return spreading;
+    return cloneRumor(spreading);
   }
 
   /** Record that a faction absorbed this rumor */
@@ -205,6 +234,9 @@ export class RumorEngine {
 
   /** Update lifecycle statuses based on current tick */
   tick(currentTick: number): void {
+    if (!Number.isFinite(currentTick)) {
+      throw new Error('RumorEngine.tick() currentTick must be a finite number');
+    }
     for (const rumor of this.rumors.values()) {
       if (rumor.status === 'dead') continue;
 
@@ -278,7 +310,7 @@ export class RumorEngine {
   private capDead(): void {
     const dead = [...this.rumors.values()]
       .filter((r) => r.status === 'dead')
-      .sort((a, b) => a.lastSpreadTick - b.lastSpreadTick || a.originTick - b.originTick || a.id.localeCompare(b.id));
+      .sort((a, b) => a.lastSpreadTick - b.lastSpreadTick || a.originTick - b.originTick || compareCodeUnits(a.id, b.id));
     const overflow = dead.length - this.maxDeadRumors;
     if (overflow <= 0) return;
     const dropped: string[] = [];
@@ -409,7 +441,7 @@ export class RumorEngine {
   private lookupLive(subject: string, key: string): Rumor | undefined {
     const hits = [...this.rumors.values()]
       .filter((r) => r.subject === subject && r.key === key && r.status !== 'dead');
-    hits.sort((a, b) => b.confidence - a.confidence || a.originTick - b.originTick || a.id.localeCompare(b.id));
+    hits.sort((a, b) => b.confidence - a.confidence || a.originTick - b.originTick || compareCodeUnits(a.id, b.id));
     return hits[0];
   }
 
@@ -517,7 +549,7 @@ export class RumorEngine {
       }
     }
     stances.sort(
-      (a, b) => a.entityId.localeCompare(b.entityId) || a.rumorId.localeCompare(b.rumorId),
+      (a, b) => compareCodeUnits(a.entityId, b.entityId) || compareCodeUnits(a.rumorId, b.rumorId),
     );
     return {
       rumors: structuredClone(values),
@@ -545,10 +577,10 @@ export class RumorEngine {
     input: Rumor[] | EngineSnapshot,
     config?: RumorEngineConfig,
   ): DeserializeResult {
-    const { rumors, stances } = unwrapSnapshot(input);
+    const warnings: DeserializeWarning[] = [];
+    const { rumors, stances } = unwrapSnapshot(input, warnings);
 
     const engine = new RumorEngine(config);
-    const warnings: DeserializeWarning[] = [];
     let restored = 0;
     let maxNum = 0;
 
@@ -605,12 +637,25 @@ function describeType(value: unknown): string {
   return typeof value;
 }
 
-function unwrapSnapshot(input: unknown): { rumors: Rumor[]; stances: StanceRecord[] } {
+function unwrapSnapshot(
+  input: unknown,
+  warnings: DeserializeWarning[],
+): { rumors: Rumor[]; stances: StanceRecord[] } {
   if (Array.isArray(input)) return { rumors: input, stances: [] };
   if (input !== null && typeof input === 'object' && Array.isArray((input as EngineSnapshot).rumors)) {
-    const stances = Array.isArray((input as EngineSnapshot).stances)
-      ? (input as EngineSnapshot).stances
-      : [];
+    const rawStances = (input as { stances?: unknown }).stances;
+    let stances: StanceRecord[];
+    if (rawStances === undefined) {
+      stances = [];
+    } else if (Array.isArray(rawStances)) {
+      stances = rawStances as StanceRecord[];
+    } else {
+      warnings.push({
+        field: 'stances',
+        message: `ignored malformed stances: expected an array, got ${describeType(rawStances)}`,
+      });
+      stances = [];
+    }
     return { rumors: (input as EngineSnapshot).rumors, stances };
   }
   throw new Error(
@@ -633,7 +678,13 @@ function restoreStances(
       });
       continue;
     }
-    if (!engine.get(entry.rumorId)) continue;
+    if (!engine.get(entry.rumorId)) {
+      warnings.push({
+        field: `stances[${i}].rumorId`,
+        message: `skipped stance for unknown or skipped rumor "${entry.rumorId}"`,
+      });
+      continue;
+    }
     engine.setStance(entry.entityId, entry.rumorId, entry.stance, entry.tick);
   }
 }

@@ -2,9 +2,9 @@
 // Transcripts are line-delimited JSON (one message per line).
 // Chat engine calls save() after each exchange. Reads are on demand.
 
-import { writeFile, readFile, mkdir } from 'node:fs/promises';
+import { readFile, mkdir } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
-import { withinRoot, resolveUnderRoot } from './apply-preview.js';
+import { withinRootReal, resolveUnderRoot, writeFileNoFollow } from './apply-preview.js';
 import type { ChatMessage, ChatTranscript } from './chat-types.js';
 
 /** Sandboxed save: success returns the path written, failure never writes. */
@@ -48,8 +48,9 @@ export async function saveTranscript(
   transcript: ChatTranscript,
   projectRoot?: string,
 ): Promise<TranscriptSaveResult> {
-  const resolved = resolveUnderRoot(path, projectRoot);
-  if (!withinRoot(resolved, projectRoot)) {
+  const root = projectRoot ?? process.cwd();
+  const resolved = resolveUnderRoot(path, root);
+  if (!(await withinRootReal(resolved, root))) {
     return { ok: false, error: `Error: target path escapes project root (${resolved})` };
   }
 
@@ -71,8 +72,17 @@ export async function saveTranscript(
   }
 
   await mkdir(dirname(resolved), { recursive: true });
-  await writeFile(resolved, lines.join('\n') + '\n', 'utf-8');
+  try {
+    await writeFileNoFollow(resolved, lines.join('\n') + '\n', root, 'transcript');
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { ok: false, error: message };
+  }
   return { ok: true, path: resolved };
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -85,7 +95,7 @@ export async function saveTranscript(
  */
 export async function loadTranscript(path: string, projectRoot?: string): Promise<ChatTranscript | null> {
   const resolved = resolveUnderRoot(path, projectRoot);
-  if (!withinRoot(resolved, projectRoot)) return null;
+  if (!(await withinRootReal(resolved, projectRoot))) return null;
 
   let raw: string;
   try {
@@ -99,23 +109,32 @@ export async function loadTranscript(path: string, projectRoot?: string): Promis
 
   // A malformed header means we can't trust the file's metadata — honor the
   // documented `ChatTranscript | null` contract and bail rather than throw.
-  let header: { sessionName?: string; startedAt?: string };
+  let rawHeader: unknown;
   try {
-    header = JSON.parse(lines[0]) as { sessionName?: string; startedAt?: string };
+    rawHeader = JSON.parse(lines[0]);
   } catch {
     return null;
   }
+  if (!isPlainObject(rawHeader)) return null;
+  const header = rawHeader as { sessionName?: unknown; startedAt?: unknown };
   const messages: ChatMessage[] = [];
 
   for (let i = 1; i < lines.length; i++) {
     // Skip a corrupt line instead of throwing — one bad line shouldn't sink
     // the whole transcript (contract: never throw, return null on total failure).
-    let parsed: { role?: ChatMessage['role']; content?: string; timestamp?: string; actions?: ChatMessage['actions'] };
+    let rawParsed: unknown;
     try {
-      parsed = JSON.parse(lines[i]);
+      rawParsed = JSON.parse(lines[i]);
     } catch {
       continue;
     }
+    if (!isPlainObject(rawParsed)) continue;
+    const parsed = rawParsed as {
+      role?: ChatMessage['role'];
+      content?: string;
+      timestamp?: string;
+      actions?: ChatMessage['actions'];
+    };
     messages.push({
       role: parsed.role as ChatMessage['role'],
       content: parsed.content as string,
@@ -125,8 +144,8 @@ export async function loadTranscript(path: string, projectRoot?: string): Promis
   }
 
   return {
-    sessionName: header.sessionName ?? 'unnamed',
-    startedAt: header.startedAt ?? '',
+    sessionName: typeof header.sessionName === 'string' ? header.sessionName : 'unnamed',
+    startedAt: typeof header.startedAt === 'string' ? header.startedAt : '',
     messages,
   };
 }

@@ -101,12 +101,20 @@ export function validateBuild(
 
   // Start with archetype base
   for (const [stat, val] of Object.entries(archetype.statPriorities)) {
+    if (!isSafeRecordKey(stat)) continue;
+    if (typeof val !== 'number' || !Number.isFinite(val)) continue;
     finalStats[stat] = val;
   }
 
   // Apply background modifiers
   for (const [stat, mod] of Object.entries(background.statModifiers)) {
-    finalStats[stat] = (finalStats[stat] ?? 0) + mod;
+    if (!isSafeRecordKey(stat)) continue;
+    if (typeof mod !== 'number' || !Number.isFinite(mod)) continue;
+    const current =
+      Object.hasOwn(finalStats, stat) && Number.isFinite(finalStats[stat])
+        ? finalStats[stat]
+        : 0;
+    finalStats[stat] = current + mod;
   }
 
   // Apply trait stat effects
@@ -120,13 +128,19 @@ export function validateBuild(
     applyStatEffects([discipline.drawback], finalStats);
   }
 
+  // Resolve entanglements early so their stat & resource effects are applied
+  // BEFORE ruleset clamping and maxHp derivation (F-48f1bbda).
+  const entanglements = build.disciplineId
+    ? resolveEntanglements(build.archetypeId, build.disciplineId, catalog)
+    : [];
+
   // Apply stat allocations. Each per-stat value must be a finite number >= 0
   // (F-3a74d1fe): a sum-only check lets { str: -5, dex: 8 } dump one stat
   // into another while allocTotal stays inside catalog.statBudget.
   let allocTotal = 0;
   if (build.statAllocations) {
     for (const [stat, amount] of Object.entries(build.statAllocations)) {
-      if (!(stat in finalStats)) {
+      if (!Object.hasOwn(finalStats, stat)) {
         errors.push(`Cannot allocate to unknown stat: ${stat}`);
         continue;
       }
@@ -147,9 +161,14 @@ export function validateBuild(
     errors.push(`Negative stat allocation total: ${allocTotal}`);
   }
 
+  // Apply entanglement stat effects before clamping to ruleset bounds (F-48f1bbda).
+  for (const ent of entanglements) {
+    applyStatEffects(ent.effects, finalStats);
+  }
+
   // Clamp stats to ruleset bounds
   for (const statDef of ruleset.stats) {
-    if (statDef.id in finalStats) {
+    if (Object.hasOwn(finalStats, statDef.id)) {
       const lo = statDef.min ?? 0;
       const hi = statDef.max ?? 99;
       finalStats[statDef.id] = Math.max(lo, Math.min(hi, finalStats[statDef.id]));
@@ -167,6 +186,8 @@ export function validateBuild(
   // Apply archetype overrides
   if (archetype.resourceOverrides) {
     for (const [res, val] of Object.entries(archetype.resourceOverrides)) {
+      if (!isSafeRecordKey(res)) continue;
+      if (typeof val !== 'number' || !Number.isFinite(val)) continue;
       finalResources[res] = val;
     }
   }
@@ -182,9 +203,14 @@ export function validateBuild(
     applyResourceEffects([discipline.drawback], finalResources);
   }
 
+  // Apply entanglement resource effects before clamping & maxHp derivation (F-48f1bbda).
+  for (const ent of entanglements) {
+    applyResourceEffects(ent.effects, finalResources);
+  }
+
   // Clamp resources to ruleset bounds
   for (const resDef of ruleset.resources) {
-    if (resDef.id in finalResources) {
+    if (Object.hasOwn(finalResources, resDef.id)) {
       const lo = resDef.min ?? 0;
       const hi = resDef.max ?? 999;
       finalResources[resDef.id] = Math.max(lo, Math.min(hi, finalResources[resDef.id]));
@@ -224,7 +250,13 @@ export function validateBuild(
   const resolvedRelations: Record<string, number> = {};
   if (background.factionModifiers) {
     for (const [faction, amount] of Object.entries(background.factionModifiers)) {
-      resolvedRelations[faction] = (resolvedRelations[faction] ?? 0) + amount;
+      if (!isSafeRecordKey(faction)) continue;
+      if (typeof amount !== 'number' || !Number.isFinite(amount)) continue;
+      const current =
+        Object.hasOwn(resolvedRelations, faction) && Number.isFinite(resolvedRelations[faction])
+          ? resolvedRelations[faction]
+          : 0;
+      resolvedRelations[faction] = current + amount;
     }
   }
   for (const trait of validTraits) {
@@ -246,22 +278,17 @@ export function validateBuild(
     }
   }
 
-  // --- Resolve entanglements (warnings) ---
-  if (build.disciplineId) {
-    const entanglements = resolveEntanglements(build.archetypeId, build.disciplineId, catalog);
-    for (const ent of entanglements) {
-      warnings.push(`Entanglement: ${ent.description}`);
-      applyStatEffects(ent.effects, finalStats);
-      applyResourceEffects(ent.effects, finalResources);
-      applyFactionEffects(ent.effects, resolvedRelations);
-      for (const eff of ent.effects) {
-        if (eff.type === 'grant-tag') resolvedTags.push(eff.tag);
-      }
+  // --- Resolve entanglements (warnings, faction & tag effects) ---
+  for (const ent of entanglements) {
+    warnings.push(`Entanglement: ${ent.description}`);
+    applyFactionEffects(ent.effects, resolvedRelations);
+    for (const eff of ent.effects) {
+      if (eff.type === 'grant-tag') resolvedTags.push(eff.tag);
     }
   }
 
   // --- Name check ---
-  if (!build.name || build.name.trim().length === 0) {
+  if (typeof build.name !== 'string' || build.name.trim().length === 0) {
     errors.push('Character name is required');
   }
 
@@ -277,10 +304,17 @@ export function validateBuild(
   };
 }
 
+function isSafeRecordKey(key: string): boolean {
+  return key !== '__proto__' && key !== 'constructor' && key !== 'prototype';
+}
+
 function applyStatEffects(effects: TraitEffect[], stats: Record<string, number>): void {
   for (const eff of effects) {
     if (eff.type === 'stat-modifier') {
-      stats[eff.stat] = (stats[eff.stat] ?? 0) + eff.amount;
+      if (!isSafeRecordKey(eff.stat)) continue;
+      if (typeof eff.amount !== 'number' || !Number.isFinite(eff.amount)) continue;
+      const current = Object.hasOwn(stats, eff.stat) && Number.isFinite(stats[eff.stat]) ? stats[eff.stat] : 0;
+      stats[eff.stat] = current + eff.amount;
     }
   }
 }
@@ -288,7 +322,13 @@ function applyStatEffects(effects: TraitEffect[], stats: Record<string, number>)
 function applyResourceEffects(effects: TraitEffect[], resources: Record<string, number>): void {
   for (const eff of effects) {
     if (eff.type === 'resource-modifier') {
-      resources[eff.resource] = (resources[eff.resource] ?? 0) + eff.amount;
+      if (!isSafeRecordKey(eff.resource)) continue;
+      if (typeof eff.amount !== 'number' || !Number.isFinite(eff.amount)) continue;
+      const current =
+        Object.hasOwn(resources, eff.resource) && Number.isFinite(resources[eff.resource])
+          ? resources[eff.resource]
+          : 0;
+      resources[eff.resource] = current + eff.amount;
     }
   }
 }
@@ -296,7 +336,13 @@ function applyResourceEffects(effects: TraitEffect[], resources: Record<string, 
 function applyFactionEffects(effects: TraitEffect[], relations: Record<string, number>): void {
   for (const eff of effects) {
     if (eff.type === 'faction-modifier') {
-      relations[eff.faction] = (relations[eff.faction] ?? 0) + eff.amount;
+      if (!isSafeRecordKey(eff.faction)) continue;
+      if (typeof eff.amount !== 'number' || !Number.isFinite(eff.amount)) continue;
+      const current =
+        Object.hasOwn(relations, eff.faction) && Number.isFinite(relations[eff.faction])
+          ? relations[eff.faction]
+          : 0;
+      relations[eff.faction] = current + eff.amount;
     }
   }
 }

@@ -26,6 +26,7 @@ npx vitest run     # run the pack's tests
 |------|--------------|
 | `package.json` | name and description |
 | `src/content.ts` | `packMeta`, the `ContentPack` (`entities` / `zones` / `placements`), plus session catalogs (`buildCatalog`, `itemCatalog`, `districts`, `progressionTree`, `statusDefinitions`). Keep each enemy's `aiProfile` paired with a profile in `src/setup.ts`: `createGame()` throws on an unresolved profile, and `validate` / `sidecar --content` exit `1` (`SIDECAR_CONTENT_REFUSED`) when `src/content.json` names one not registered on the host unless `--unresolved-ai-profile warn` is passed. |
+| `src/content.json` | JSON twin of `toContentPack()`, consumed by `ai-rpg-engine validate` and `sidecar --content`. `src/starter.test.ts` asserts exact parity between `src/content.json` and `toContentPack()`, so mirror every edit you make to `src/content.ts` or `src/ruleset.ts` here. |
 | `src/ruleset.ts` | your stats, resources, verbs |
 | `src/setup.ts` | wire your modules alongside `buildCombatStack`; the intent profiles list lives here |
 | `src/starter.test.ts` | grows with your content — register dialogues/abilities in the integrity lists |

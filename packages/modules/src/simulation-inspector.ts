@@ -67,6 +67,7 @@ export type EntityInspection = {
 export type FactionInspection = {
   id: string;
   members: string[];
+  memberNames?: Record<string, string>;
   beliefs: FactionBelief[];
   alertLevel: number;
   cohesion: number;
@@ -325,9 +326,9 @@ export function inspectEntity(
     : null;
 
   // Ability state
-  const abilityMod = (world.modules['ability-core'] ?? { cooldowns: {}, useCounts: {} }) as AbilityModuleState;
-  const entityCooldowns = abilityMod.cooldowns[entityId] ?? {};
-  const entityUseCounts = abilityMod.useCounts[entityId] ?? {};
+  const abilityMod = (world.modules['ability-core'] ?? { cooldowns: {}, useCounts: {} }) as Partial<AbilityModuleState>;
+  const entityCooldowns = abilityMod.cooldowns?.[entityId] ?? {};
+  const entityUseCounts = abilityMod.useCounts?.[entityId] ?? {};
 
   let availableAbilities: string[];
   if (abilities && abilities.length > 0) {
@@ -407,10 +408,16 @@ export function inspectFaction(world: WorldState, factionId: string): FactionIns
   const factionCog = getFactionCognition(world, factionId);
   const members = getFactionMembers(world, factionId);
   const rumors = getRumorsToFaction(world, factionId);
+  const memberNames: Record<string, string> = {};
+  for (const memberId of members) {
+    const name = world.entities[memberId]?.name;
+    if (name) memberNames[memberId] = name;
+  }
 
   return {
     id: factionId,
     members,
+    ...(Object.keys(memberNames).length > 0 ? { memberNames } : {}),
     beliefs: factionCog.beliefs,
     alertLevel: factionCog.alertLevel,
     cohesion: factionCog.cohesion,
@@ -423,8 +430,9 @@ export function inspectAllFactions(world: WorldState): Record<string, FactionIns
   if (!world.modules['faction-cognition']) return {};
 
   const modState = world.modules['faction-cognition'] as {
-    factionCognition: Record<string, FactionCognitionState>;
-  };
+    factionCognition?: Record<string, FactionCognitionState>;
+  } | undefined;
+  if (!modState?.factionCognition) return {};
 
   const result: Record<string, FactionInspection> = {};
   for (const factionId of Object.keys(modState.factionCognition)) {
@@ -584,10 +592,18 @@ export function formatEntityInspection(inspection: EntityInspection): string {
 }
 
 /** Format faction inspection as readable text */
-export function formatFactionInspection(inspection: FactionInspection): string {
+export function formatFactionInspection(
+  inspection: FactionInspection,
+  opts?: { ascii?: boolean },
+): string {
+  const arrow = opts?.ascii ? '->' : '\u2192';
+  const formatMember = (id: string): string => {
+    const name = inspection.memberNames?.[id];
+    return name && name !== id ? `${name} (${id})` : id;
+  };
   const lines: string[] = [];
   lines.push(`Faction: ${inspection.id}`);
-  lines.push(`  Members: ${inspection.members.join(', ')}`);
+  lines.push(`  Members: ${inspection.members.map(formatMember).join(', ')}`);
   lines.push(`  Alert Level: ${inspection.alertLevel}  Cohesion: ${inspection.cohesion.toFixed(2)}`);
 
   if (inspection.beliefs.length > 0) {
@@ -600,7 +616,7 @@ export function formatFactionInspection(inspection: FactionInspection): string {
   if (inspection.recentRumors.length > 0) {
     lines.push(`  Recent Rumors (${inspection.recentRumors.length}):`);
     for (const r of inspection.recentRumors.slice(-5)) {
-      lines.push(`    [tick ${r.originTick}] ${r.sourceEntityId} → ${r.subject}.${r.key} (distortion: ${r.distortion.toFixed(3)})`);
+      lines.push(`    [tick ${r.originTick}] ${r.sourceEntityId} ${arrow} ${r.subject}.${r.key} (distortion: ${r.distortion.toFixed(3)})`);
     }
   }
 
@@ -620,6 +636,8 @@ export function formatDistrictInspection(inspection: DistrictInspection): string
   lines.push(`    Intruder Likelihood: ${inspection.metrics.intruderLikelihood.toFixed(1)}`);
   lines.push(`    Surveillance: ${inspection.metrics.surveillance.toFixed(1)}`);
   lines.push(`    Stability: ${inspection.metrics.stability.toFixed(1)}`);
+  lines.push(`    Commerce: ${inspection.metrics.commerce.toFixed(1)}`);
+  lines.push(`    Morale: ${inspection.metrics.morale.toFixed(1)}`);
   lines.push(`  Events Recorded: ${inspection.eventCount}`);
   return lines.join('\n');
 }

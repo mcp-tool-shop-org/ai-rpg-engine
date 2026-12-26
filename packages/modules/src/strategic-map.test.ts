@@ -216,6 +216,6 @@ describe('formatting', () => {
     const map = buildStrategicMap(world, [], [], [], []);
     const line = formatStrategicMapForPlayer(map);
     expect(line).toContain('The slums');
-    expect(line).toContain('watch');
+    expect(line).toContain('Watch');
   });
 });

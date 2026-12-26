@@ -6,8 +6,8 @@ name: Release
 # retag `latest`). workflow_dispatch offers a dry-run to validate the pipeline
 # first.
 #
-# Kept separate from ci.yml/pages.yml (dogfood-swarm F-a160dfa6, one of 4
-# workflow files vs the org's 2-file guideline): this is the only workflow
+# Kept separate from ci.yml/pages.yml (dogfood-swarm F-a160dfa6, one of 5
+# workflow files vs the org's 2-file guideline, including scorecard.yml): this is the only workflow
 # triggered by `release: published`. npm OIDC and GHCR credentials are
 # job-scoped — a compromised docker/* action cannot mint the npm provenance
 # token, and the docker job cannot push when npm is red (`needs: [npm]`).
@@ -32,8 +32,8 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
-# Force the docker/* JS actions (login/metadata/build-push) onto Node 24 — they
-# still ship Node 20 entrypoints, which GitHub removes from runners on 2026-09-16.
+# Keep the docker/* JS actions (login/metadata/build-push) on the Node 24
+# runtime now that Node 20 has been retired from GitHub runners.
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
@@ -46,7 +46,7 @@ jobs:
       contents: read
       id-token: write # npm Trusted Publishing (OIDC). GHCR push stays on docker.
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -98,10 +98,17 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.dry_run
         run: |
           set -euo pipefail
-          for dir in packages/* templates/*; do
-            [ -f "$dir/package.json" ] || continue
-            priv=$(node -p "require('./$dir/package.json').private === true")
-            [ "$priv" = "true" ] && { echo "skip private $dir"; continue; }
+          raw_ordered="$(node scripts/topo-publish-order.mjs)"
+          if [ -z "$raw_ordered" ]; then
+            echo "::error::topological publish order is empty — refusing to publish"
+            exit 1
+          fi
+          mapfile -t ORDERED_DIRS <<< "$raw_ordered"
+          if [ "${#ORDERED_DIRS[@]}" -eq 0 ]; then
+            echo "::error::topological publish order is empty — refusing to publish"
+            exit 1
+          fi
+          for dir in "${ORDERED_DIRS[@]}"; do
             name=$(node -p "require('./$dir/package.json').name")
             echo "::group::dry-run $name"
             npm publish -w "$name" --access public --provenance --dry-run
@@ -114,10 +121,17 @@ jobs:
           RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
         run: |
           set -euo pipefail
-          for dir in packages/* templates/*; do
-            [ -f "$dir/package.json" ] || continue
-            priv=$(node -p "require('./$dir/package.json').private === true")
-            [ "$priv" = "true" ] && { echo "skip private $dir"; continue; }
+          raw_ordered="$(node scripts/topo-publish-order.mjs)"
+          if [ -z "$raw_ordered" ]; then
+            echo "::error::topological publish order is empty — refusing to publish"
+            exit 1
+          fi
+          mapfile -t ORDERED_DIRS <<< "$raw_ordered"
+          if [ "${#ORDERED_DIRS[@]}" -eq 0 ]; then
+            echo "::error::topological publish order is empty — refusing to publish"
+            exit 1
+          fi
+          for dir in "${ORDERED_DIRS[@]}"; do
             name=$(node -p "require('./$dir/package.json').name")
             ver=$(node -p "require('./$dir/package.json').version")
             ver_core="${ver%%+*}"
@@ -165,6 +179,7 @@ jobs:
           set -euo pipefail
           ver=$(node -p "require('./packages/cli/package.json').version")
           prefix=$(mktemp -d)
+          trap 'rm -rf "${prefix:-}"' EXIT
           echo "installing @ai-rpg-engine/cli@$ver from https://registry.npmjs.org into $prefix"
           delays=(5 10 20 30 45 45)
           max_attempts=$(( ${#delays[@]} + 1 ))
@@ -368,7 +383,7 @@ jobs:
       contents: read
       packages: write # GHCR docker push. npm OIDC stays on the npm job.
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -382,7 +397,7 @@ jobs:
           images: ghcr.io/${{ github.repository }}
           tags: |
             type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}},enable=${{ github.event_name != 'release' || github.event.release.prerelease == false }}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ github.event_name == 'release' && github.event.release.prerelease == false }}
             type=raw,value=latest,enable=${{ github.event_name == 'release' && github.event.release.prerelease == false }}
             type=raw,value=edge,enable=${{ github.event_name == 'workflow_dispatch' }}
 

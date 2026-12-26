@@ -47,8 +47,8 @@ export function createProfile(
   packId: string,
   id?: string,
   portraits?: PortraitOps,
+  now = 'tick:0',
 ): CharacterProfile {
-  const now = new Date().toISOString();
   const isolated = structuredClone(build);
   if (!isolated.portraitRef && portraits) {
     const ensured = portraits.ensure(isolated);
@@ -85,9 +85,13 @@ export function createProfile(
   };
 }
 
-/** Update the timestamp on a profile. Returns a new profile. */
-export function touch(profile: CharacterProfile): CharacterProfile {
-  return { ...profile, updatedAt: new Date().toISOString() };
+/**
+ * Update the timestamp on a profile. Returns a new profile.
+ * Deterministic (F-988766d5): preserves `profile.updatedAt` unless an explicit
+ * `now` timestamp is provided (never reads wall-clock `Date`).
+ */
+export function touch(profile: CharacterProfile, now?: string): CharacterProfile {
+  return { ...profile, updatedAt: now ?? profile.updatedAt };
 }
 
 /** Increment the turn counter. */
@@ -101,12 +105,25 @@ export function incrementTurns(profile: CharacterProfile, count = 1): CharacterP
   return touch({ ...profile, totalTurns: Math.max(0, profile.totalTurns + count) });
 }
 
-/** Set a custom metadata value. */
+const FORBIDDEN_CUSTOM_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/**
+ * Set a custom metadata value. Skips forbidden prototype keys and non-finite or
+ * non-scalar values so profiles stay round-trip safe with deserializeProfile (F-3a7e6dfd).
+ */
 export function setCustom(
   profile: CharacterProfile,
   key: string,
   value: string | number | boolean,
 ): CharacterProfile {
+  if (typeof key !== 'string' || FORBIDDEN_CUSTOM_KEYS.has(key)) {
+    return profile;
+  }
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return profile;
+  } else if (typeof value !== 'string' && typeof value !== 'boolean') {
+    return profile;
+  }
   return touch({
     ...profile,
     custom: { ...profile.custom, [key]: value },
@@ -118,7 +135,7 @@ export function setCustom(
  * Ids already hyphenate the display names, so no catalog lookup is required.
  */
 function humanizeId(id: string): string {
-  const base = id.includes(':') ? id.slice(id.indexOf(':') + 1) : id;
+  const base = id.includes(':') ? id.slice(id.lastIndexOf(':') + 1) : id;
   return base
     .split(/[_\-\s]+/)
     .filter(Boolean)
@@ -126,13 +143,31 @@ function humanizeId(id: string): string {
     .join(' ');
 }
 
-/** Compact print of an active injury, e.g. 'Broken Arm (vigor -2)'. */
+/** Humanize a stat/resource key for compact penalty readouts (e.g. 'maxHp' -> 'max hp'). */
+function humanizePenaltyKey(key: string): string {
+  const base = key.includes(':') ? key.slice(key.lastIndexOf(':') + 1) : key;
+  return base
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .split(/[_\-\s]+/)
+    .filter(Boolean)
+    .map((w) => w.toLowerCase())
+    .join(' ');
+}
+
+/** Compact print of an active injury, e.g. 'Broken Arm (vigor -2, max hp -5)'. */
 function formatActiveInjury(injury: Injury): string {
   const parts: string[] = [];
-  for (const [stat, amount] of Object.entries(injury.statPenalties)) {
-    if (typeof amount !== 'number' || amount === 0) continue;
-    parts.push(`${stat} ${amount}`);
-  }
+  const appendRecord = (record: Record<string, number> | undefined): void => {
+    if (!record || typeof record !== 'object') return;
+    for (const [key, amount] of Object.entries(record)) {
+      if (FORBIDDEN_CUSTOM_KEYS.has(key)) continue;
+      if (typeof amount !== 'number' || !Number.isFinite(amount) || amount === 0) continue;
+      const signed = amount > 0 ? `+${amount}` : String(amount);
+      parts.push(`${humanizePenaltyKey(key)} ${signed}`);
+    }
+  };
+  appendRecord(injury.statPenalties);
+  appendRecord(injury.resourcePenalties);
   return parts.length > 0 ? `${injury.name} (${parts.join(', ')})` : injury.name;
 }
 

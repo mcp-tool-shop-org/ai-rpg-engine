@@ -1,4 +1,4 @@
-# Tuning Philosophy
+# Chapter 56 — Tuning Philosophy
 
 This chapter explains what to tune, what to leave alone, and how to avoid number soup.
 
@@ -20,7 +20,7 @@ Guard breakthrough requires `attackStat - resolveStat > 2`. If every entity in y
 
 ### Entity Stat Distributions
 
-This is where most "balance problems" actually live. The engine formulas are stable — they produce well-distributed outcomes across 10 very different starter worlds. What varies is how each world's entities exercise them.
+This is where most "balance problems" actually live. The engine formulas are stable — they produce well-distributed outcomes across 12 very different starter worlds. What varies is how each world's entities exercise them.
 
 **Levers:**
 - Wider attack/resolve gaps → more breakthrough
@@ -50,7 +50,7 @@ Which built-in biases you include shapes AI personality. A world with only `fera
 
 ### Engine Constants
 
-These constants were validated across all 10 starter worlds. They produce correct outcomes at every stat distribution tested:
+These constants were validated across the original 10 combat starter worlds and carried into all 12 shipped starter worlds. They produce correct outcomes at every stat distribution tested:
 
 | Constant | Value | Why It's Right |
 |----------|-------|----------------|
@@ -68,7 +68,7 @@ These constants were validated across all 10 starter worlds. They produce correc
 
 ### Formula Structure
 
-The standard formulas (hitChance, damage, guardReduction, disengageChance) are shared by all 10 starter worlds. They're the right abstraction — simple enough to reason about, expressive enough for genre variance through stat mapping.
+The standard formulas (hitChance, damage, guardReduction, disengageChance) are shared by all 12 starter worlds. They're the right abstraction — simple enough to reason about, expressive enough for genre variance through stat mapping.
 
 If you need truly different math, use `formulaOverrides` in `buildCombatStack`. Don't modify the engine defaults.
 

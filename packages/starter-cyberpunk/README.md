@@ -14,7 +14,7 @@
 
 # @ai-rpg-engine/starter-cyberpunk
 
-> **Composition Example** — This starter demonstrates how to wire the engine for cyberpunk. It is an example to learn from, not a template to copy. See the [Composition Guide](../../docs/handbook/57-composition-guide.md) to build your own game.
+> **Composition Example** — This starter demonstrates how to wire the engine for cyberpunk. It is an example to learn from, not a template to copy. See the [Composition Guide](https://mcp-tool-shop-org.github.io/ai-rpg-engine/handbook/57-composition-guide/) to build your own game.
 
 **Neon Lockbox** — A rain-slicked alley hides a data vault guarded by autonomous ICE.
 

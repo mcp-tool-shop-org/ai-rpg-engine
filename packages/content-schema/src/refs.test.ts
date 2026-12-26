@@ -760,3 +760,149 @@ describe('validateRefs districts', () => {
     }
   });
 });
+
+describe('Wave 4 refs hardening', () => {
+  it('F-23f6e598: validateRefs and validateGameContent degrade cleanly on malformed nested arrays/records', () => {
+    const badPack = {
+      zones: [
+        {
+          id: 'z1',
+          name: 'Z1',
+          neighbors: 'not-an-array',
+          exits: [null, 'bad', { targetZoneId: 123 }],
+          entities: 42,
+        },
+        {
+          id: 'z2',
+          name: 'Z2',
+          neighbors: ['z1', 99],
+        },
+      ],
+      dialogues: [
+        {
+          id: 'd1',
+          speakers: 'not-an-array',
+          entryNodeId: 's',
+          nodes: {},
+        },
+      ],
+      entities: [
+        {
+          id: 'e1',
+          type: 'npc',
+          name: 'E1',
+          inventory: 'not-an-array',
+          startingStatuses: { bad: true },
+          equipment: 'not-an-object',
+        },
+      ],
+      archetypes: [{ id: 'a1', startingInventory: 123 }],
+      backgrounds: [{ id: 'b1', startingInventory: { bad: true } }],
+      quests: [{ id: 'q1', name: 'Q1', stages: [], rewards: 'not-an-array' }],
+    } as unknown as ContentPack;
+
+    expect(() => validateRefs(badPack)).not.toThrow();
+    expect(() =>
+      validateGameContent(badPack, {
+        statusIds: ['burn'],
+        itemIds: ['torch'],
+      }),
+    ).not.toThrow();
+  });
+
+  it('F-a20ea802: validateGameContent checks pack.itemPlacements[].itemId against external registries.itemIds', () => {
+    const r = validateGameContent(
+      {
+        entities: [{ id: 'hero', type: 'player', name: 'Hero' }],
+        itemPlacements: [{ itemId: 'missing-item', entityId: 'hero' }],
+      },
+      { itemIds: ['sword'] },
+    );
+    expect(r.ok).toBe(false);
+    expect(
+      r.errors.some(
+        (e) => e.path === 'game.itemPlacements[0].itemId' && e.message.includes('missing-item'),
+      ),
+    ).toBe(true);
+
+    const okRes = validateGameContent(
+      {
+        entities: [{ id: 'hero', type: 'player', name: 'Hero' }],
+        itemPlacements: [{ itemId: 'sword', entityId: 'hero' }],
+      },
+      { itemIds: ['sword'] },
+    );
+    expect(okRes.ok).toBe(true);
+  });
+
+  it('F-800e3ab5: ignores non-string quest stage hops in validateRefs and avoids duplicate itemPlacements errors in validateGameContent', () => {
+    const stageRef = validateRefs({
+      quests: [
+        {
+          id: 'q1',
+          name: 'Q1',
+          stages: [{ id: 's1', name: 'S1', nextStage: 123 as unknown as string, failStage: true as unknown as string }],
+        },
+      ],
+    });
+    expect(stageRef.errors.some((e) => e.message.includes('unknown stage'))).toBe(false);
+
+    const dupItemCheck = validateGameContent({
+      entities: [{ id: 'hero', type: 'player', name: 'Hero' }],
+      items: [{ id: 'sword', name: 'Sword' }],
+      itemPlacements: [{ itemId: 'ghost-blade', entityId: 'hero' }],
+    });
+    expect(dupItemCheck.ok).toBe(false);
+    expect(
+      dupItemCheck.errors.filter((e) => e.message.includes('ghost-blade')),
+    ).toHaveLength(1);
+  });
+
+  it('F-f67fc009: buildRegistry guards non-array registries fields and null registries without throwing TypeError', () => {
+    expect(() =>
+      validateGameContent(
+        { statuses: [] },
+        { statusIds: 42 as unknown as string[], itemIds: 'nope' as unknown as string[] },
+      ),
+    ).not.toThrow();
+    const r = validateGameContent(
+      { statuses: [] },
+      { statusIds: 42 as unknown as string[] },
+    );
+    expect(r.ok).toBe(true);
+
+    expect(() =>
+      validateGameContent(
+        { zones: [{ id: 'z1', name: 'Z1' }] },
+        null as unknown as { statusIds?: string[] },
+      ),
+    ).not.toThrow();
+  });
+
+  it('F-e06ded62: sanitizes ANSI/control sequences in untrusted IDs across validateRefs() and validateGameContent()', () => {
+    const dirtyZone = 'z\x1b[31m\nbad';
+    const dirtyMissing = 'm\x1b[32m\nmissing';
+    const r = validateGameContent(
+      {
+        zones: [
+          { id: dirtyZone, name: 'Bad', neighbors: [dirtyMissing] },
+          { id: dirtyZone, name: 'Dup', neighbors: [] },
+        ],
+        entities: [
+          { id: 'e\x1b[33m\n1', type: 'npc', name: 'E', startingStatuses: ['s\x1b[34m\nmissing'] },
+        ],
+        statuses: [{ id: 'real-status', name: 'Real', tags: [], stacking: 'replace' }],
+      },
+    );
+    expect(r.ok).toBe(false);
+    for (const err of [...r.errors, ...r.advisories]) {
+      expect(err.path).not.toContain('\x1b');
+      expect(err.path).not.toContain('\n');
+      expect(err.message).not.toContain('\x1b');
+      expect(err.message).not.toContain('\n');
+    }
+    expect(r.errors.some((e) => e.path.includes('z\\x1b[31m\\nbad'))).toBe(true);
+    expect(r.errors.some((e) => e.message.includes('m\\x1b[32m\\nmissing'))).toBe(true);
+    expect(r.errors.some((e) => e.message.includes('s\\x1b[34m\\nmissing'))).toBe(true);
+  });
+});

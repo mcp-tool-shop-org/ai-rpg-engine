@@ -64,6 +64,16 @@ type InspectResult =
   | { ok: true; parsed: Record<string, unknown> }
   | { ok: false; errors: string[]; code: BuildLoadErrorShape['code'] };
 
+function describeValue(value: unknown): string {
+  if (value === null) return 'null';
+  if (value === undefined) return 'undefined';
+  if (Array.isArray(value)) return 'an array';
+  if (typeof value === 'number' && !Number.isFinite(value)) {
+    return `non-finite number (${String(value)})`;
+  }
+  return typeof value;
+}
+
 function inspectSerializedBuild(json: string): InspectResult {
   const errors: string[] = [];
 
@@ -71,57 +81,80 @@ function inspectSerializedBuild(json: string): InspectResult {
   try {
     parsed = JSON.parse(json);
   } catch {
-    return { ok: false, errors: ['Invalid JSON'], code: 'BUILD_MALFORMED' };
+    return {
+      ok: false,
+      errors: ['Invalid JSON: check for truncation or re-export with serializeBuild()'],
+      code: 'BUILD_MALFORMED',
+    };
   }
 
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    return { ok: false, errors: ['Root must be an object'], code: 'BUILD_MALFORMED' };
+    return {
+      ok: false,
+      errors: [`Root must be an object (got ${describeValue(parsed)})`],
+      code: 'BUILD_MALFORMED',
+    };
   }
 
   const obj = parsed as Record<string, unknown>;
 
+  const missing = new Set<string>();
   for (const field of REQUIRED_FIELDS) {
-    if (!(field in obj)) {
+    if (!Object.hasOwn(obj, field)) {
+      missing.add(field);
       errors.push(`Missing required field: ${field}`);
     }
   }
 
-  if (typeof obj.name !== 'string') errors.push('name must be a string');
-  if (typeof obj.archetypeId !== 'string') errors.push('archetypeId must be a string');
-  if (typeof obj.backgroundId !== 'string') errors.push('backgroundId must be a string');
+  if (!missing.has('name') && typeof obj.name !== 'string') {
+    errors.push(`name must be a string (got ${describeValue(obj.name)})`);
+  }
+  if (!missing.has('archetypeId') && typeof obj.archetypeId !== 'string') {
+    errors.push(`archetypeId must be a string (got ${describeValue(obj.archetypeId)})`);
+  }
+  if (!missing.has('backgroundId') && typeof obj.backgroundId !== 'string') {
+    errors.push(`backgroundId must be a string (got ${describeValue(obj.backgroundId)})`);
+  }
 
-  if (!Array.isArray(obj.traitIds)) {
-    errors.push('traitIds must be an array');
-  } else {
-    for (const tid of obj.traitIds) {
-      if (typeof tid !== 'string') errors.push('traitIds entries must be strings');
+  if (!missing.has('traitIds')) {
+    if (!Array.isArray(obj.traitIds)) {
+      errors.push(`traitIds must be an array (got ${describeValue(obj.traitIds)})`);
+    } else {
+      for (let i = 0; i < obj.traitIds.length; i++) {
+        const tid = obj.traitIds[i];
+        if (typeof tid !== 'string') {
+          errors.push(`traitIds[${i}] must be a string (got ${describeValue(tid)})`);
+        }
+      }
     }
   }
 
   if (obj.disciplineId !== undefined && typeof obj.disciplineId !== 'string') {
-    errors.push('disciplineId must be a string if provided');
+    errors.push(`disciplineId must be a string if provided (got ${describeValue(obj.disciplineId)})`);
   }
 
   if (obj.portraitRef !== undefined && typeof obj.portraitRef !== 'string') {
-    errors.push('portraitRef must be a string if provided');
+    errors.push(`portraitRef must be a string if provided (got ${describeValue(obj.portraitRef)})`);
   }
 
   if (obj.statAllocations !== undefined) {
     if (typeof obj.statAllocations !== 'object' || obj.statAllocations === null || Array.isArray(obj.statAllocations)) {
-      errors.push('statAllocations must be an object');
+      errors.push(`statAllocations must be an object (got ${describeValue(obj.statAllocations)})`);
     } else {
       for (const [key, val] of Object.entries(obj.statAllocations as Record<string, unknown>)) {
-        if (typeof val !== 'number') errors.push(`statAllocations.${key} must be a number`);
+        if (typeof val !== 'number' || !Number.isFinite(val)) {
+          errors.push(`statAllocations.${key} must be a finite number (got ${describeValue(val)})`);
+        }
       }
     }
   }
 
   // Schema version: optional (legacy builds predate it), but if present it
-  // must be a number and must not come from a newer schema than this engine.
+  // must be a finite number and must not come from a newer schema than this engine.
   let versionUnsupported = false;
   if (obj.version !== undefined) {
-    if (typeof obj.version !== 'number' || Number.isNaN(obj.version)) {
-      errors.push('version must be a number if provided');
+    if (typeof obj.version !== 'number' || !Number.isFinite(obj.version)) {
+      errors.push(`version must be a number (finite) if provided (got ${describeValue(obj.version)})`);
     } else if (obj.version > BUILD_VERSION) {
       errors.push(`build version ${obj.version} is newer than supported version ${BUILD_VERSION}`);
       versionUnsupported = true;

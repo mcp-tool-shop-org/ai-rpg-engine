@@ -1,9 +1,24 @@
 // Deterministic PRNG — seedable, replayable
 // Uses a simple mulberry32 algorithm for reproducibility
 
-/** Structured error shape for RNG misuse (out-of-range / empty input). */
+import { sha256Bytes } from './sha256.js';
+
+const utf8Encoder = new TextEncoder();
+
+/**
+ * Deterministically derive an unsigned 32-bit child seed for a named RNG domain
+ * from `(baseSeed, domain)` using pure-JS FIPS 180-4 SHA-256 (zero `node:*`
+ * imports). Hashes UTF-8 `${baseSeed}\0${domain}` and returns the unsigned
+ * big-endian first 32 bits.
+ */
+export function deriveDomainSeed(baseSeed: number, domain: string): number {
+  const digest = sha256Bytes(utf8Encoder.encode(`${baseSeed}\0${domain}`));
+  return new DataView(digest.buffer, digest.byteOffset, digest.byteLength).getUint32(0, false);
+}
+
+/** Structured error shape for RNG misuse (out-of-range / empty input / invalid state). */
 export type RngErrorShape = {
-  code: 'RNG_RANGE_INVALID' | 'RNG_EMPTY_INPUT';
+  code: 'RNG_RANGE_INVALID' | 'RNG_EMPTY_INPUT' | 'RNG_STATE_INVALID';
   message: string;
   hint: string;
 };
@@ -60,7 +75,15 @@ export class SeededRNG {
         hint: 'Ensure min <= max. An inverted range is a caller bug; swap the arguments at the call site.',
       });
     }
-    return Math.floor(this.next() * (max - min + 1)) + min;
+    const span = max - min + 1;
+    if (!Number.isFinite(span)) {
+      throw new RngError({
+        code: 'RNG_RANGE_INVALID',
+        message: `SeededRNG.int range (${min}, ${max}) overflows finite precision.`,
+        hint: 'Pass a narrower min/max range whose span (max - min + 1) is finite.',
+      });
+    }
+    return Math.floor(this.next() * span) + min;
   }
 
   /** Roll under a value (0-100 scale). Returns true if roll <= target. */
@@ -91,6 +114,13 @@ export class SeededRNG {
 
   /** Restore state from save */
   setState(state: number): void {
+    if (typeof state !== 'number' || !Number.isFinite(state)) {
+      throw new RngError({
+        code: 'RNG_STATE_INVALID',
+        message: `SeededRNG.setState requires a finite number, got ${String(state)}.`,
+        hint: 'Pass a finite numeric state from SeededRNG.getState(); non-finite values would silently reset the PRNG stream to seed 0.',
+      });
+    }
     this.state = state;
   }
 }

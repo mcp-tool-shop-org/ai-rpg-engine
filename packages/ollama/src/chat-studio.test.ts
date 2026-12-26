@@ -419,6 +419,14 @@ describe('formatHistoryBrowser', () => {
     const output = formatHistoryBrowser([], session, {});
     expect(output).toContain('No matching events');
   });
+
+  it('omits tail filter badge when tail is non-positive or NaN (F-a9c63dd0)', () => {
+    const session = makeSession({ history: [makeEvent('session_start', 'Started')] });
+    for (const badTail of [-5, 0, Number.NaN]) {
+      const output = formatHistoryBrowser(session.history, session, { tail: badTail });
+      expect(output).not.toContain('tail=');
+    }
+  });
 });
 
 // ============================================================
@@ -675,6 +683,45 @@ describe('formatExperimentBrowser', () => {
     );
     expect(output).toContain('stability dropped');
   });
+
+  it('renders provenance source, synthetic warning, and comparison warnings (F-555e8bd1)', () => {
+    const simSummary = makeExperimentSummary({
+      provenance: {
+        source: 'simulation',
+        provenance: 'simulation',
+        simulationMode: 'full-round',
+        packSource: 'in-memory',
+        packId: 'chapel-demo',
+        syntheticFallback: false,
+        sources: ['simulation'],
+      },
+    });
+    const synthSummary = makeExperimentSummary({
+      spec: { id: 'exp-2', label: 'Synthetic Run', runs: 5 },
+      provenance: {
+        source: 'synthetic',
+        provenance: 'synthetic',
+        syntheticFallback: true,
+        sources: ['synthetic'],
+      },
+    });
+
+    const output = formatExperimentBrowser(
+      [simSummary, synthSummary],
+      {
+        verdict: 'Mixed',
+        improvements: [],
+        regressions: [],
+        warnings: ['Provenance mismatch: comparing "simulation" baseline against "synthetic" candidate'],
+      },
+    );
+
+    expect(output).toContain('Source: simulation (full-round, pack: chapel-demo)');
+    expect(output).toContain('Source: synthetic (synthetic fallback)');
+    expect(output).toContain('WARNING: Synthetic fallback ticks');
+    expect(output).toContain('Warnings:');
+    expect(output).toContain('Provenance mismatch');
+  });
 });
 
 // ============================================================
@@ -742,6 +789,16 @@ describe('COMMAND_ALIASES', () => {
 
   it('resolves src to sources', () => {
     expect(COMMAND_ALIASES['src']).toBe('sources');
+  });
+
+  it('resolves dashboard to studio and has no dead next/plan aliases (F-b2686652)', () => {
+    expect(COMMAND_ALIASES['dashboard']).toBe('studio');
+    expect(COMMAND_ALIASES['next']).toBeUndefined();
+    expect(COMMAND_ALIASES['plan']).toBeUndefined();
+    const studioGroup = COMMAND_GROUPS.find((g) => g.name === 'Studio');
+    const studioCmd = studioGroup?.commands.find((c) => c.cmd === '/studio');
+    expect(studioCmd?.aliases).toContain('/dashboard');
+    expect(formatGroupedHelp('dashboard')).toContain('/studio');
   });
 });
 

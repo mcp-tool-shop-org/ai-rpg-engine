@@ -13,11 +13,24 @@
 // it serializes a `LedgerAdapterState` and throws if anything shaped like an
 // XRPL seed shows up anywhere in it, however deeply nested.
 
+import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import type { IssuerMode, LedgerAdapterState, SecretsSidecar } from '../contracts.js';
 
 // ── Sidecar CRUD (pure — no file IO) ────────────────────────────────────────
+
+const FORBIDDEN_SIDECAR_KEYS: ReadonlySet<string> = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+]);
+
+function assertSafeSidecarKey(key: string): void {
+  if (FORBIDDEN_SIDECAR_KEYS.has(key)) {
+    throw new Error(`refusing forbidden secrets sidecar key: ${JSON.stringify(key)}`);
+  }
+}
 
 /** A fresh, empty secrets sidecar. */
 export function createSidecar(): SecretsSidecar {
@@ -26,12 +39,16 @@ export function createSidecar(): SecretsSidecar {
 
 /** Store (or overwrite) the seed for `address`. */
 export function putSeed(sidecar: SecretsSidecar, address: string, seed: string): void {
+  assertSafeSidecarKey(address);
   sidecar.seeds[address] = seed;
 }
 
 /** Look up the seed for `address`; `undefined` if the sidecar has none. */
 export function getSeed(sidecar: SecretsSidecar, address: string): string | undefined {
-  return sidecar.seeds[address];
+  if (FORBIDDEN_SIDECAR_KEYS.has(address)) return undefined;
+  return Object.prototype.hasOwnProperty.call(sidecar.seeds, address)
+    ? sidecar.seeds[address]
+    : undefined;
 }
 
 // ── Serialization (pure) ─────────────────────────────────────────────────────
@@ -41,26 +58,63 @@ export function serializeSidecar(sidecar: SecretsSidecar): string {
   return JSON.stringify(sidecar, null, 2);
 }
 
-/** Parse a sidecar from JSON text. Throws on malformed shape. */
+/** Describe why a parsed value is not a valid SecretsSidecar without echoing raw JSON or secret values. */
+function describeSidecarShapeError(value: unknown): string {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return `expected object with string-valued seeds record, got ${Array.isArray(value) ? 'array' : typeof value}`;
+  }
+  if (!Object.prototype.hasOwnProperty.call(value, 'seeds')) {
+    return 'expected object with own "seeds" property';
+  }
+  const seeds = (value as { seeds: unknown }).seeds;
+  if (typeof seeds !== 'object' || seeds === null || Array.isArray(seeds)) {
+    return `expected "seeds" to be a plain object, got ${Array.isArray(seeds) ? 'array' : seeds === null ? 'null' : typeof seeds}`;
+  }
+  for (const key of Object.getOwnPropertyNames(seeds)) {
+    if (FORBIDDEN_SIDECAR_KEYS.has(key)) {
+      return `forbidden key "${key}" inside "seeds"`;
+    }
+    const entry = (seeds as Record<string, unknown>)[key];
+    if (typeof entry !== 'string') {
+      return `expected string value for seeds entry "${redactSeedsInText(key)}", got ${Array.isArray(entry) ? 'array' : entry === null ? 'null' : typeof entry}`;
+    }
+  }
+  return 'expected { seeds: Record<string, string> }';
+}
+
+/** Parse a sidecar from JSON text. Throws on malformed shape without leaking raw JSON. */
 export function deserializeSidecar(json: string): SecretsSidecar {
-  const parsed: unknown = JSON.parse(json);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    throw new Error('invalid secrets sidecar JSON: failed to parse JSON (content redacted)');
+  }
   if (!isSecretsSidecarShape(parsed)) {
-    throw new Error(
-      `invalid secrets sidecar JSON: expected { seeds: Record<string, string> }, got: ${json.slice(0, 120)}`,
-    );
+    throw new Error(`invalid secrets sidecar JSON: ${describeSidecarShapeError(parsed)}`);
   }
   return parsed;
 }
 
 function isSecretsSidecarShape(value: unknown): value is SecretsSidecar {
-  if (typeof value !== 'object' || value === null || !('seeds' in value)) {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    Array.isArray(value) ||
+    !Object.prototype.hasOwnProperty.call(value, 'seeds')
+  ) {
     return false;
   }
   const seeds = (value as { seeds: unknown }).seeds;
   if (typeof seeds !== 'object' || seeds === null || Array.isArray(seeds)) {
     return false;
   }
-  return Object.values(seeds).every((v) => typeof v === 'string');
+  const keys = Object.getOwnPropertyNames(seeds);
+  for (const key of keys) {
+    if (FORBIDDEN_SIDECAR_KEYS.has(key)) return false;
+    if (typeof (seeds as Record<string, unknown>)[key] !== 'string') return false;
+  }
+  return true;
 }
 
 // ── Path convention (pure — returns a string, does not touch disk) ──────────
@@ -89,10 +143,17 @@ export function sidecarPath(gameDir: string): string {
  */
 const XRPL_SEED_RE = /\bs(?:Ed[1-9A-HJ-NP-Za-km-z]{20,}|[1-9A-HJ-NP-Za-km-z]{25,})\b/;
 
+const XRPL_SEED_RE_GLOBAL = /\bs(?:Ed[1-9A-HJ-NP-Za-km-z]{20,}|[1-9A-HJ-NP-Za-km-z]{25,})\b/g;
+
 /** Show only the edges of a matched secret in error output — never echo it whole. */
 function redact(secret: string): string {
   if (secret.length <= 8) return '*'.repeat(secret.length);
   return `${secret.slice(0, 4)}...${secret.slice(-4)}`;
+}
+
+/** Scrub any XRPL seed-shaped substrings from arbitrary error/log text. */
+export function redactSeedsInText(text: string): string {
+  return text.replace(XRPL_SEED_RE_GLOBAL, (m) => redact(m));
 }
 
 /**
@@ -121,15 +182,74 @@ export function assertNoSeedsInState(state: LedgerAdapterState): void {
 
 // ── Optional file IO (thin wrappers over the pure functions above) ──────────
 
-/** Read + parse a sidecar from `path`. Throws if missing or malformed. */
+/** Maximum accepted secrets sidecar file size (1 MiB) before reading into memory. */
+export const MAX_SIDECAR_BYTES = 1024 * 1024;
+
+/** Read + parse a sidecar from `path`. Throws if missing, unsafe, oversized, or malformed. */
 export function loadSidecar(path: string): SecretsSidecar {
+  const st = lstatSync(path);
+  if (st.isSymbolicLink() || !st.isFile()) {
+    throw new Error('refusing to read secrets sidecar through symbolic link or non-regular file');
+  }
+  if (st.size > MAX_SIDECAR_BYTES) {
+    throw new Error(
+      `refusing to read secrets sidecar exceeding size cap (${st.size} bytes > ${MAX_SIDECAR_BYTES})`,
+    );
+  }
   return deserializeSidecar(readFileSync(path, 'utf-8'));
 }
 
-/** Serialize + write a sidecar to `path`, creating parent directories. */
+function assertRegularOrMissing(targetPath: string, label: string): void {
+  try {
+    const st = lstatSync(targetPath);
+    if (st.isSymbolicLink() || !st.isFile()) {
+      throw new Error(`refusing to write ${label} through symbolic link or non-regular file`);
+    }
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | null)?.code;
+    if (code === 'ENOENT') return;
+    throw err;
+  }
+}
+
+/** Serialize + write a sidecar atomically with owner-only permissions (0o700 dir / 0o600 file). */
 export function saveSidecar(path: string, sidecar: SecretsSidecar): void {
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, serializeSidecar(sidecar), 'utf-8');
+  const dir = dirname(path);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  try {
+    chmodSync(dir, 0o700);
+  } catch {
+    // Best-effort on platforms that ignore POSIX mode bits (e.g., win32).
+  }
+  assertRegularOrMissing(path, 'secrets sidecar');
+  const tmpPath = `${path}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`;
+  let tmpCreated = false;
+  try {
+    writeFileSync(tmpPath, serializeSidecar(sidecar), { encoding: 'utf-8', mode: 0o600, flag: 'wx' });
+    tmpCreated = true;
+    try {
+      chmodSync(tmpPath, 0o600);
+    } catch {
+      // Best-effort on win32.
+    }
+    assertRegularOrMissing(path, 'secrets sidecar');
+    renameSync(tmpPath, path);
+    tmpCreated = false;
+    try {
+      chmodSync(path, 0o600);
+    } catch {
+      // Best-effort on win32.
+    }
+  } catch (err) {
+    if (tmpCreated) {
+      try {
+        if (existsSync(tmpPath)) unlinkSync(tmpPath);
+      } catch {
+        // Best-effort temp cleanup.
+      }
+    }
+    throw err;
+  }
 }
 
 /** Well-known sidecar key for a persistent issuer seed (not an XRPL address). */
@@ -167,7 +287,17 @@ export type SidecarBindings = {
  */
 export function bindSidecar(gameDir: string, opts?: BindSidecarOpts): SidecarBindings {
   const path = sidecarPath(gameDir);
-  const sidecar: SecretsSidecar = existsSync(path) ? loadSidecar(path) : createSidecar();
+  let sidecar: SecretsSidecar;
+  try {
+    lstatSync(path);
+    sidecar = loadSidecar(path);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') {
+      sidecar = createSidecar();
+    } else {
+      throw err;
+    }
+  }
   const persistIssuer = opts?.issuerMode === 'persistent';
 
   function readIssuerSeed(): string | undefined {

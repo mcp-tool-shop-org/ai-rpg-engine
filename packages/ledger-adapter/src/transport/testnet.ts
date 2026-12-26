@@ -64,6 +64,7 @@ import {
   assertTestnetHost,
   assertTestnetLedgerIdentity,
   networkNameFromEndpoint,
+  redactSeedsInText,
   resolveTestnetEndpoint,
 } from '../security/index.js';
 
@@ -77,6 +78,9 @@ const WRITE_DEADLINE_MS = 60_000; // submitAndWait's own validation-poll loop (2
 const MAX_LEDGER_PAGES = 32;
 /** Per-page size when accountTx is asked for every page (rippled max is 400). */
 const ACCOUNT_TX_PAGE = 400;
+const MAX_MEMO_DATA_BYTES = 1024;
+const MAX_NFT_URI_BYTES = 256;
+const MAX_NFT_TRANSFER_FEE = 50_000;
 /** After the write deadline fires, observe a dangling submitAndWait this long
  *  so a late tesSUCCESS is still checkpointed. If the node is actually stalled,
  *  this second race returns `{ ok: false }` instead of hanging the caller. */
@@ -135,11 +139,21 @@ function safeHexDecode(hexText: string): string | undefined {
 }
 
 function memoEntry(memo: string): xrpl.Memo {
+  const byteLen = Buffer.byteLength(memo, 'utf8');
+  if (byteLen > MAX_MEMO_DATA_BYTES) {
+    throw new Error(`memo exceeds XRPL ${MAX_MEMO_DATA_BYTES}-byte limit (got ${byteLen} bytes)`);
+  }
   return { Memo: { MemoData: hexEncode(memo), MemoType: hexEncode('text/plain') } };
 }
 
 function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+  return redactSeedsInText(err instanceof Error ? err.message : String(err));
+}
+
+function redactedError(err: unknown): Error {
+  const safe = errorMessage(err);
+  if (err instanceof Error && err.message === safe) return err;
+  return new Error(safe);
 }
 
 /** Best-effort engine result code out of a submitAndWait response's `meta`
@@ -175,14 +189,14 @@ function withDeadline<T>(work: Promise<T>, ms: number, label: string): Promise<T
       },
       (err: unknown) => {
         clearTimeout(timer);
-        reject(err instanceof Error ? err : new Error(errorMessage(err)));
+        reject(redactedError(err));
       },
     );
   });
 }
 
 function escrowKey(owner: string, sequence: number): string {
-  return `${owner} ${sequence}`;
+  return `${owner}\0${sequence}`;
 }
 
 // ── The mockable slice of xrpl.js's Client ──────────────────────────────
@@ -299,7 +313,7 @@ export class TestnetTransport implements LedgerTransport, NFTTransport {
       } catch {
         // Best-effort close — the identity failure is what the caller sees.
       }
-      throw err instanceof Error ? err : new Error(errorMessage(err));
+      throw redactedError(err);
     }
     this.connected = true;
   }
@@ -333,7 +347,7 @@ export class TestnetTransport implements LedgerTransport, NFTTransport {
       if (next === undefined) return out;
       marker = next;
     }
-    return out;
+    throw new Error(`${label} exceeded MAX_LEDGER_PAGES (${MAX_LEDGER_PAGES}) — results truncated`);
   }
 
   async disconnect(): Promise<void> {
@@ -520,7 +534,9 @@ export class TestnetTransport implements LedgerTransport, NFTTransport {
    *  still paginates until that many entries are collected. */
   async accountTx(address: string, limit?: number): Promise<TxEntry[]> {
     await this.ensureConnected();
-    const pageLimit = limit !== undefined ? Math.min(Math.max(limit, 1), ACCOUNT_TX_PAGE) : ACCOUNT_TX_PAGE;
+    const hasFiniteLimit = typeof limit === 'number' && Number.isFinite(limit);
+    const clampedLimit = limit !== undefined ? (hasFiniteLimit ? Math.max(1, Math.floor(limit)) : ACCOUNT_TX_PAGE) : undefined;
+    const pageLimit = clampedLimit !== undefined ? Math.min(clampedLimit, ACCOUNT_TX_PAGE) : ACCOUNT_TX_PAGE;
     return this.collectPages(
       `account_tx(${address})`,
       async (marker) => {
@@ -549,9 +565,11 @@ export class TestnetTransport implements LedgerTransport, NFTTransport {
           const memoHex = tx?.Memos?.[0]?.Memo?.MemoData;
           const memo = memoHex !== undefined ? safeHexDecode(memoHex) : undefined;
           const sequence = typeof tx?.Sequence === 'number' ? tx.Sequence : undefined;
+          const metaResult = (raw as { meta?: { TransactionResult?: unknown } }).meta?.TransactionResult;
           const mapped: TxEntry = { hash, type };
           if (memo !== undefined) mapped.memo = memo;
           if (sequence !== undefined) mapped.sequence = sequence;
+          if (typeof metaResult === 'string') mapped.result = metaResult;
           if (typeof tx?.Destination === 'string') mapped.destination = tx.Destination;
           const amount = tx?.Amount;
           if (amount && typeof amount === 'object') {
@@ -562,7 +580,7 @@ export class TestnetTransport implements LedgerTransport, NFTTransport {
         }
         return { items: entries, marker: res.result.marker };
       },
-      limit,
+      clampedLimit,
     );
   }
 
@@ -587,6 +605,18 @@ export class TestnetTransport implements LedgerTransport, NFTTransport {
     flags: NFTMintFlags,
     transferFee?: number,
   ): Promise<NFTMintResult> {
+    const uriBytes = Buffer.byteLength(uri, 'utf8');
+    if (uriBytes > MAX_NFT_URI_BYTES) {
+      throw new Error(`NFTokenMint URI exceeds XRPL ${MAX_NFT_URI_BYTES}-byte limit (got ${uriBytes} bytes)`);
+    }
+    if (transferFee !== undefined) {
+      if (!Number.isInteger(transferFee) || transferFee < 0 || transferFee > MAX_NFT_TRANSFER_FEE) {
+        throw new Error(`NFTokenMint transferFee must be an integer in [0, ${MAX_NFT_TRANSFER_FEE}], got ${String(transferFee)}`);
+      }
+      if (transferFee > 0 && !flags.transferable) {
+        throw new Error('NFTokenMint transferFee > 0 requires flags.transferable === true');
+      }
+    }
     const wallet = xrpl.Wallet.fromSeed(seed);
     const tx: xrpl.NFTokenMint = {
       TransactionType: 'NFTokenMint',
@@ -628,6 +658,10 @@ export class TestnetTransport implements LedgerTransport, NFTTransport {
    *  this transport only builds and submits the tx. `owner` (the current
    *  holder) is omitted from the wire tx when it equals the signer. */
   async nftModify(seed: string, nftId: string, uri: string, owner: string): Promise<TxResult> {
+    const uriBytes = Buffer.byteLength(uri, 'utf8');
+    if (uriBytes > MAX_NFT_URI_BYTES) {
+      throw new Error(`NFTokenModify URI exceeds XRPL ${MAX_NFT_URI_BYTES}-byte limit (got ${uriBytes} bytes)`);
+    }
     const wallet = xrpl.Wallet.fromSeed(seed);
     const tx: xrpl.NFTokenModify = {
       TransactionType: 'NFTokenModify',
@@ -693,6 +727,7 @@ export class TestnetTransport implements LedgerTransport, NFTTransport {
           nftId,
           destination: o.destination,
           owner: o.owner,
+          ...(typeof o.amount === 'string' ? { amount: o.amount } : {}),
         })),
         marker: res.result.marker,
       };

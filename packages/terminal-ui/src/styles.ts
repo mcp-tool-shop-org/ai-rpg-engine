@@ -34,11 +34,8 @@ export type Palette = {
  *   1. NO_COLOR set to a non-empty value  -> false  (user opt-out is sacred)
  *   2. FORCE_COLOR set, non-empty, not '0' -> true  (explicit opt-in, e.g. piping
  *      to a pager that understands ANSI)
- *   3. Running under vitest               -> false  (test output is captured,
- *      never interactive; keeps every existing plain-text assertion
- *      deterministic regardless of how the runner wires stdout)
- *   4. TERM=dumb                          -> false
- *   5. stdout is an interactive TTY       -> true, otherwise false
+ *   3. TERM=dumb                          -> false
+ *   4. stdout is an interactive TTY       -> true, otherwise false
  */
 export function detectColorEnabled(
   env: Record<string, string | undefined> = process.env,
@@ -48,7 +45,6 @@ export function detectColorEnabled(
   if (noColor !== undefined && noColor !== '') return false;
   const force = env.FORCE_COLOR;
   if (force !== undefined && force !== '' && force !== '0') return true;
-  if (env.VITEST !== undefined) return false;
   if (env.TERM === 'dumb') return false;
   return stream?.isTTY === true;
 }

@@ -21,10 +21,12 @@ export {
   serializeSidecar,
   deserializeSidecar,
   sidecarPath,
+  redactSeedsInText,
   assertNoSeedsInState,
   loadSidecar,
   saveSidecar,
   bindSidecar,
+  MAX_SIDECAR_BYTES,
   PERSISTENT_ISSUER_ALIAS,
 } from './secrets.js';
 export type { SidecarBindings, BindSidecarOpts } from './secrets.js';
