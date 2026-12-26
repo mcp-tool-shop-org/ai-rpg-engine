@@ -562,4 +562,25 @@ describe('loadContent', () => {
     expect(r.advisories.some((a) => a.message.includes('one-way passage') && a.path.includes('zone(ledge).neighbors'))).toBe(true);
     expect(r.advisories.some((a) => a.message.includes('missing-rope') && a.path.includes('zone(pit).entryGate'))).toBe(true);
   });
+
+  it('F-a9f0be65: loadContent rejects duplicate verb IDs in pack.verbs', () => {
+    const r = loadContent({
+      verbs: [{ id: 'slash' }, { id: 'slash' }],
+    });
+    expect(r.ok).toBe(false);
+    expect(r.errors.some((e) => e.path === 'verbs[1](slash).id' && e.message.includes('duplicate verb id "slash"'))).toBe(true);
+  });
+
+  it('F-8ee9498e: notes skipped validateRefs in summary on structural failure and includes fix hint on faction key mismatch', () => {
+    const r = loadContent({
+      factions: {
+        guild: { id: 'other', name: 'Guild', reputation: 0, disposition: 'neutral' },
+      },
+    });
+    expect(r.ok).toBe(false);
+    const mismatch = r.errors.find((e) => e.path === 'factions.guild.id');
+    expect(mismatch?.message).toContain('does not match map key');
+    expect(mismatch?.message).toContain('applyContentPack will drop it');
+    expect(r.summary).toContain('cross-reference validation (validateRefs) was skipped');
+  });
 });

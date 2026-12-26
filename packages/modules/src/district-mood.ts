@@ -183,9 +183,11 @@ export function formatDistrictForDirector(
   state: DistrictState,
   mood: DistrictMood,
   modifiers: DistrictModifiers,
+  opts?: { ascii?: boolean },
 ): string {
   const lines: string[] = [];
-  const DIVIDER = '─'.repeat(60);
+  const DIVIDER = (opts?.ascii ? '-' : '─').repeat(60);
+  const times = opts?.ascii ? 'x' : '×';
 
   lines.push('');
   lines.push(DIVIDER);
@@ -200,7 +202,7 @@ export function formatDistrictForDirector(
   lines.push(`    surveillance: ${state.surveillance} | stability: ${state.stability.toFixed(1)} | commerce: ${state.commerce} | morale: ${state.morale}`);
   lines.push('');
   lines.push('  Modifiers:');
-  lines.push(`    Leverage cost: ×${modifiers.leverageCostScale} | Rumor spread: ×${modifiers.rumorSpreadScale}`);
+  lines.push(`    Leverage cost: ${times}${modifiers.leverageCostScale} | Rumor spread: ${times}${modifiers.rumorSpreadScale}`);
   lines.push(`    NPC cooperation: ${modifiers.npcCooperationBias >= 0 ? '+' : ''}${modifiers.npcCooperationBias} | Pressure urgency: +${modifiers.pressureUrgencyBias}`);
   lines.push('');
   lines.push(`  Tags: ${def.tags.join(', ') || 'none'}`);
@@ -214,12 +216,16 @@ export function formatDistrictForDirector(
 }
 
 /** Compact overview of all districts with mood. */
-export function formatAllDistrictsForDirector(world: WorldState): string {
+export function formatAllDistrictsForDirector(
+  world: WorldState,
+  opts?: { ascii?: boolean },
+): string {
   const districtIds = getAllDistrictIds(world);
   if (districtIds.length === 0) return '  No districts defined.';
 
   const lines: string[] = [];
-  const DIVIDER = '─'.repeat(60);
+  const DIVIDER = (opts?.ascii ? '-' : '─').repeat(60);
+  const dash = opts?.ascii ? '--' : '—';
 
   lines.push('');
   lines.push(DIVIDER);
@@ -235,7 +241,7 @@ export function formatAllDistrictsForDirector(world: WorldState): string {
     const mood = computeDistrictMood(state, def.tags);
     const factionStr = def.controllingFaction ? `Faction: ${def.controllingFaction}` : 'Faction: none';
 
-    lines.push(`  ${def.name} (${dId}) — "${mood.descriptor}"`);
+    lines.push(`  ${def.name} (${dId}) ${dash} "${mood.descriptor}"`);
     lines.push(`    Safety: ${mood.safety} | Prosperity: ${mood.prosperity} | Spirit: ${mood.spirit}`);
     lines.push(`    Raw: alert=${state.alertPressure} rumor=${state.rumorDensity} intruder=${state.intruderLikelihood} surveillance=${state.surveillance} stability=${state.stability.toFixed(1)} commerce=${state.commerce} morale=${state.morale}`);
     lines.push(`    Tags: ${def.tags.join(', ') || 'none'} | ${factionStr}`);

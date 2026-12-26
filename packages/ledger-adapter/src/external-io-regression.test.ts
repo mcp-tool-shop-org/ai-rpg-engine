@@ -27,6 +27,8 @@ import {
   deserializeState,
   assignTokenCode,
   getTokenCode,
+  computeDeltas,
+  advanceBaseline,
 } from './state/index.js';
 import type { LedgerTransport, NFTTransport, TxEntry } from './contracts.js';
 
@@ -600,5 +602,105 @@ describe('external-io wave-11 regressions (ledger-adapter)', () => {
     const xrpUpperCode = assignTokenCode(state, 'XRP-bar');
     expect(xrpUpperCode).not.toBe('XRP');
     expect(xrpUpperCode).not.toBe(xrpCode);
+  });
+});
+
+describe('external-io wave-14 regressions (ledger-adapter)', () => {
+  it('F-026a56ba: rejects forbidden prototype keys in deserializeState, computeDeltas, advanceBaseline, and adapter currencyCodeFor', async () => {
+    const baseState = createInitialState({
+      mode: 'ledger',
+      issuerMode: 'per-run',
+      settlement: 'token-escrow',
+      network: 'testnet',
+    });
+
+    // 1) deserializeState rejects __proto__, constructor, prototype in tokenMap, lastSettled, mintedInitial, deltas, receipts, and nfts
+    for (const badKey of ['__proto__', 'constructor', 'prototype']) {
+      const baseJson = JSON.stringify(baseState);
+      expect(() =>
+        deserializeState(baseJson.replace('"tokenMap":{}', `"tokenMap":{"${badKey}":"ABC"}`)),
+      ).toThrow(/tokenMap/);
+      expect(() =>
+        deserializeState(baseJson.replace('"lastSettled":{}', `"lastSettled":{"${badKey}":10}`)),
+      ).toThrow(/lastSettled/);
+      expect(() =>
+        deserializeState(baseJson.replace('"mintedInitial":{}', `"mintedInitial":{"${badKey}":10}`)),
+      ).toThrow(/mintedInitial/);
+
+      const withDelta = baseJson.replace(
+        '"settlements":[]',
+        `"settlements":[{"checkpoint":1,"location":"dock","deltas":{"${badKey}":5},"txids":[],"status":"settled","memo":"m","timestamp":"t"}]`,
+      );
+      expect(() => deserializeState(withDelta)).toThrow(/deltas/);
+
+      const withReceipt = baseJson.replace(
+        '"settlements":[]',
+        `"settlements":[{"checkpoint":1,"location":"dock","deltas":{"coin":5},"txids":[],"status":"settled","memo":"m","timestamp":"t","receipts":{"${badKey}":{"txids":[]}}}]`,
+      );
+      expect(() => deserializeState(withReceipt)).toThrow(/forbidden/);
+
+      const nftBody = '{"gameItemId":"blade","nftId":"N1","uri":"u","relicVersion":0,"taxon":1,"mutable":true,"mintTxid":"T1","status":"minted"}';
+      const withNft = baseJson.replace('"nfts":{}', `"nfts":{"${badKey}":${nftBody}}`);
+      expect(() => deserializeState(withNft)).toThrow(/forbidden/);
+    }
+
+    // 2) computeDeltas & advanceBaseline reject forbidden keys and use own-property checks for non-forbidden prototype names
+    const s = createInitialState({
+      mode: 'ledger',
+      issuerMode: 'per-run',
+      settlement: 'token-escrow',
+      network: 'testnet',
+    });
+    for (const badKey of ['__proto__', 'constructor', 'prototype']) {
+      const badItems = JSON.parse(`{"${badKey}": 5}`) as Record<string, number>;
+      expect(() => computeDeltas(s, { coin: 0, items: badItems })).toThrow(/forbidden/i);
+      expect(() => advanceBaseline(s, badItems)).toThrow(/forbidden/i);
+    }
+    const toStringDelta = computeDeltas(s, { coin: 0, items: { toString: 7 } });
+    expect(toStringDelta).toEqual({ toString: 7 });
+    advanceBaseline(s, toStringDelta);
+    expect(s.lastSettled.toString).toBe(7);
+
+    // 3) adapter currencyCodeFor uses getTokenCode(state, key) and rejects 'constructor' via assignTokenCode
+    const transport: LedgerTransport = {
+      networkName: 'dry-run',
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      fundWallet: vi.fn(),
+      walletFromSeed: vi.fn((seed: string) => ({
+        address: seed === 'sI' ? 'rIssuer' : seed === 'sP' ? 'rPlayer' : 'rMerchant',
+        seed,
+      })),
+      setAccountFlag: vi.fn(),
+      trustSet: vi.fn().mockResolvedValue({ ok: true, hash: 'TS', code: 'tesSUCCESS' }),
+      payment: vi.fn().mockResolvedValue({ ok: true, hash: 'PAY', code: 'tesSUCCESS' }),
+      escrowCreate: vi.fn(),
+      escrowFinish: vi.fn(),
+      anchorMemo: vi.fn(),
+      accountLines: vi.fn().mockResolvedValue([]),
+      accountTx: vi.fn().mockResolvedValue([]),
+    };
+    const adapterState = createInitialState({
+      mode: 'ledger',
+      issuerMode: 'per-run',
+      settlement: 'token-escrow',
+      network: 'testnet',
+    });
+    adapterState.enabled = true;
+    adapterState.trustLinesReady = true;
+    adapterState.issuerAddress = 'rIssuer';
+    adapterState.playerAddress = 'rPlayer';
+    adapterState.merchantAddress = 'rMerchant';
+    adapterState.tokenMap = { coin: 'COI' };
+    adapterState.lastSettled = { coin: 10 };
+    const adapter = createLedgerAdapter(
+      transport,
+      { mode: 'ledger', issuerMode: 'per-run', settlement: 'token-escrow', network: 'testnet' },
+      { getSeed: (addr) => (addr === 'rIssuer' ? 'sI' : addr === 'rPlayer' ? 'sP' : 'sM') },
+    );
+    const constructorItems = JSON.parse('{"constructor": 3}') as Record<string, number>;
+    const settleRes = await adapter.settle(adapterState, { coin: 10, items: constructorItems }, 1, 'dock');
+    expect(settleRes.success).toBe(false);
+    expect(settleRes.message).toMatch(/forbidden/i);
   });
 });

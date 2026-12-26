@@ -605,7 +605,7 @@ describe('buildNarrationPlan: dialogue asides (TTS pipeline expansion)', () => {
     expect(plan.speaker).toBeUndefined();
   });
 
-  it('multiple dialogue nodes in one turn contribute their surrounding fragments in event order (F-f1c74adc: spoken lines excluded from both)', () => {
+  it('multiple dialogue nodes in one turn align asides to the active final dialogue node matching plan.speaker (F-cee40c31)', () => {
     const first: NarrationSourceEvent = {
       type: 'dialogue.node.entered',
       payload: { nodeId: 'entry', speaker: 'Weary Pilgrim', text: 'Turn back, traveler.', textureHint: 'The pilgrim raises a hand.' },
@@ -617,7 +617,66 @@ describe('buildNarrationPlan: dialogue asides (TTS pipeline expansion)', () => {
       presentation: { priority: 'high' },
     };
     const plan = buildNarrationPlan({ sceneText: 'ignored', events: [first, later] });
-    expect(plan.asides).toEqual(['The pilgrim raises a hand.', 'His voice drops.']);
+    expect(plan.speaker?.text).toBe('The crypt hungers.');
+    expect(plan.asides).toEqual(['His voice drops.']);
+
+    const laterPlain: NarrationSourceEvent = {
+      type: 'dialogue.node.entered',
+      payload: { nodeId: 'final', speaker: 'Weary Pilgrim', text: 'Leave now.' },
+      presentation: { priority: 'high' },
+    };
+    const planPlain = buildNarrationPlan({ sceneText: 'ignored', events: [first, laterPlain] });
+    expect(planPlain.speaker?.text).toBe('Leave now.');
+    expect(planPlain.asides).toBeUndefined();
+  });
+
+  it('trim-checks dialogue text, speaker, dialogueHint, and asides, and normalizes voiceId separators (F-dbe5e8a0)', () => {
+    const whitespaceText: NarrationSourceEvent = {
+      type: 'dialogue.node.entered',
+      payload: { nodeId: 'blank', speaker: 'Ghost', text: '   \t\n  ', textureHint: 'a chill' },
+      presentation: { priority: 'high' },
+    };
+    const blankPlan = buildNarrationPlan({ sceneText: 'Silence.', events: [whitespaceText] });
+    expect(blankPlan.speaker).toBeUndefined();
+    expect(blankPlan.asides).toBeUndefined();
+
+    const whitespaceMeta: NarrationSourceEvent = {
+      type: 'dialogue.node.entered',
+      payload: {
+        nodeId: 'meta',
+        speaker: '   ',
+        text: 'Hello there.',
+        dialogueHint: '  \t ',
+        textureHint: '   ',
+        dialogueBias: 'Cautious tone.',
+      },
+      presentation: { priority: 'high' },
+    };
+    const metaPlan = buildNarrationPlan({ sceneText: 'A voice speaks.', events: [whitespaceMeta] });
+    expect(metaPlan.speaker).toEqual({
+      entityId: 'narrator',
+      voiceId: 'voice.narrator',
+      emotion: 'neutral',
+      speed: 1,
+      text: 'Hello there.',
+    });
+    expect(metaPlan.asides).toEqual(['Cautious tone.']);
+
+    const paddedSpeaker: NarrationSourceEvent = {
+      type: 'dialogue.node.entered',
+      payload: { nodeId: 'pad', speaker: ' -- Weary   --  Pilgrim -- ', text: 'Step lightly.' },
+      presentation: { priority: 'high' },
+    };
+    const paddedPlan = buildNarrationPlan({ sceneText: 'Step lightly.', events: [paddedSpeaker] });
+    expect(paddedPlan.speaker?.voiceId).toBe('voice.weary-pilgrim');
+
+    const dashOnlySpeaker: NarrationSourceEvent = {
+      type: 'dialogue.node.entered',
+      payload: { nodeId: 'dash', speaker: '---', text: 'Whisper.' },
+      presentation: { priority: 'high' },
+    };
+    const dashPlan = buildNarrationPlan({ sceneText: 'Whisper.', events: [dashOnlySpeaker] });
+    expect(dashPlan.speaker?.voiceId).toBe('voice.narrator');
   });
 
   describe('deriveSpeaker emotion (dialogueHint -> SpeakerCue.emotion, verbatim)', () => {

@@ -69,6 +69,21 @@ export function getActiveInjuries(profile: CharacterProfile): Injury[] {
   return profile.injuries.filter((i) => !i.healed);
 }
 
+const FORBIDDEN_PENALTY_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function accumulatePenalties(
+  target: Record<string, number>,
+  source: Record<string, number> | undefined,
+): void {
+  if (!source || typeof source !== 'object') return;
+  for (const [key, value] of Object.entries(source)) {
+    if (FORBIDDEN_PENALTY_KEYS.has(key)) continue;
+    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+    const current = Object.hasOwn(target, key) ? target[key]! : 0;
+    target[key] = current + value;
+  }
+}
+
 /** Compute aggregate stat penalties from active injuries. */
 export function computeInjuryPenalties(profile: CharacterProfile): {
   statPenalties: Record<string, number>;
@@ -80,12 +95,8 @@ export function computeInjuryPenalties(profile: CharacterProfile): {
   const tags: string[] = [];
 
   for (const injury of getActiveInjuries(profile)) {
-    for (const [stat, value] of Object.entries(injury.statPenalties)) {
-      statPenalties[stat] = (statPenalties[stat] ?? 0) + value;
-    }
-    for (const [res, value] of Object.entries(injury.resourcePenalties)) {
-      resourcePenalties[res] = (resourcePenalties[res] ?? 0) + value;
-    }
+    accumulatePenalties(statPenalties, injury.statPenalties);
+    accumulatePenalties(resourcePenalties, injury.resourcePenalties);
     tags.push(...injury.grantedTags);
   }
 

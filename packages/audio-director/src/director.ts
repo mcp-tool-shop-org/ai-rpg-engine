@@ -141,6 +141,17 @@ export class AudioDirector {
     // cooldowns never suppress loop-stem music or voice playback (F-3cabf273).
     // Key by logical effectId so per-resource cooldownMs overrides still apply
     // when soundRegistry rewrites resourceId to a hash (F-5651113e).
+    // Emit a structured warning when `now` is non-finite (F-d78782c5), keeping
+    // fail-closed suppression on SFX playback.
+    const nowFinite = Number.isFinite(now);
+    if (!nowFinite) {
+      const warning: ScheduleWarning = {
+        field: 'now',
+        message: `schedule() received a non-finite clock value (${String(now)}); SFX playback was suppressed (pass a finite ms timestamp)`,
+      };
+      this.lastWarnings.push(warning);
+      this.onWarn?.(warning);
+    }
     const playedSfxInBatch = new Set<string>();
     const filtered = resolved.filter((cmd) => {
       if (cmd.action !== 'play' || cmd.domain !== 'sfx') return true;
@@ -156,7 +167,7 @@ export class AudioDirector {
 
     // Update cooldowns for played resources (only when `now` is finite so NaN
     // never poisons the cooldown map).
-    if (Number.isFinite(now)) {
+    if (nowFinite) {
       for (const cmd of filtered) {
         if (cmd.action === 'play' && cmd.domain === 'sfx') {
           const cdKey = this.cooldownKey(cmd);

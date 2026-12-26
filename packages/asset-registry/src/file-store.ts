@@ -36,6 +36,9 @@ export type FileAssetStoreDiagnosticCode =
   | 'corrupt_sidecar'
   | 'invalid_sidecar_shape'
   | 'hash_mismatch'
+  | 'blob_hash_mismatch'
+  | 'missing_blob'
+  | 'io_error'
   | 'unsafe_path'
   | 'touch_failed'
   | 'rollback_failed'
@@ -55,32 +58,53 @@ export type FileAssetStoreOptions = {
 };
 
 /**
- * Runtime shape check for a parsed metadata sidecar (F-4d8f612a, F-a920595e, F-fa70326c).
- * Validates hash format (64-char lowercase SHA-256 hex), non-negative finite sizeBytes,
- * string-only tags array, and finite non-negative optional width/height.
+ * Runtime shape check for a parsed metadata sidecar (F-4d8f612a, F-a920595e, F-fa70326c, F-123d0787).
+ * Returns `null` when valid, or a specific field-level failure reason naming the offending field
+ * and expectation so callers can diagnose and repair corrupt sidecars.
  */
-function isAssetMetadataShape(v: unknown): v is AssetMetadata {
-  if (typeof v !== 'object' || v === null || Array.isArray(v)) return false;
+function validateAssetMetadataShape(v: unknown): string | null {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) {
+    const got = v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v;
+    return `sidecar root must be a plain JSON object (got ${got})`;
+  }
   const m = v as Record<string, unknown>;
-  return (
-    typeof m.hash === 'string' &&
-    isValidHash(m.hash) &&
-    typeof m.kind === 'string' &&
-    (VALID_ASSET_KINDS as readonly string[]).includes(m.kind) &&
-    typeof m.mimeType === 'string' &&
-    typeof m.sizeBytes === 'number' &&
-    Number.isFinite(m.sizeBytes) &&
-    m.sizeBytes >= 0 &&
-    Array.isArray(m.tags) &&
-    m.tags.every((t) => typeof t === 'string') &&
-    typeof m.createdAt === 'string' &&
-    (m.width === undefined || (typeof m.width === 'number' && Number.isFinite(m.width) && m.width >= 0)) &&
-    (m.height === undefined || (typeof m.height === 'number' && Number.isFinite(m.height) && m.height >= 0)) &&
-    (m.source === undefined || typeof m.source === 'string') &&
-    (m.pinned === undefined || typeof m.pinned === 'boolean') &&
-    (m.keep === undefined || typeof m.keep === 'boolean') &&
-    (m.accessedAt === undefined || typeof m.accessedAt === 'string')
-  );
+  if (typeof m.hash !== 'string' || !isValidHash(m.hash)) {
+    return 'field "hash" must be a 64-character lowercase SHA-256 hex string';
+  }
+  if (typeof m.kind !== 'string' || !(VALID_ASSET_KINDS as readonly string[]).includes(m.kind)) {
+    return `field "kind" must be one of: ${VALID_ASSET_KINDS.join(', ')}`;
+  }
+  if (typeof m.mimeType !== 'string') {
+    return `field "mimeType" must be a string (got ${typeof m.mimeType})`;
+  }
+  if (typeof m.sizeBytes !== 'number' || !Number.isFinite(m.sizeBytes) || m.sizeBytes < 0) {
+    return `field "sizeBytes" must be a finite non-negative number (got ${String(m.sizeBytes)})`;
+  }
+  if (!Array.isArray(m.tags) || !m.tags.every((t) => typeof t === 'string')) {
+    return 'field "tags" must be an array of strings';
+  }
+  if (typeof m.createdAt !== 'string') {
+    return `field "createdAt" must be a string (got ${typeof m.createdAt})`;
+  }
+  if (m.width !== undefined && (typeof m.width !== 'number' || !Number.isFinite(m.width) || m.width < 0)) {
+    return `field "width" must be a finite non-negative number when provided (got ${String(m.width)})`;
+  }
+  if (m.height !== undefined && (typeof m.height !== 'number' || !Number.isFinite(m.height) || m.height < 0)) {
+    return `field "height" must be a finite non-negative number when provided (got ${String(m.height)})`;
+  }
+  if (m.source !== undefined && typeof m.source !== 'string') {
+    return `field "source" must be a string when provided (got ${typeof m.source})`;
+  }
+  if (m.pinned !== undefined && typeof m.pinned !== 'boolean') {
+    return `field "pinned" must be a boolean when provided (got ${typeof m.pinned})`;
+  }
+  if (m.keep !== undefined && typeof m.keep !== 'boolean') {
+    return `field "keep" must be a boolean when provided (got ${typeof m.keep})`;
+  }
+  if (m.accessedAt !== undefined && typeof m.accessedAt !== 'string') {
+    return `field "accessedAt" must be a string when provided (got ${typeof m.accessedAt})`;
+  }
+  return null;
 }
 
 /** True when `candidate` sits strictly inside `realRoot`. */
@@ -121,6 +145,17 @@ export class FileAssetStore implements AssetStore {
     this.onDiagnostic?.({ code, path: filePath, message });
   }
 
+  private emitIoErrorIfNotEnoent(filePath: string, action: string, err: unknown): void {
+    const code = (err as NodeJS.ErrnoException | null)?.code;
+    if (code === 'ENOENT') return;
+    const reason = err instanceof Error ? err.message : String(err);
+    this.emitDiagnostic(
+      'io_error',
+      filePath,
+      `filesystem I/O error while ${action}${code ? ` (${code})` : ''}: ${reason}`,
+    );
+  }
+
   private withLock<T>(fn: () => Promise<T>): Promise<T> {
     const prev = this.writeQueue;
     let release!: () => void;
@@ -136,7 +171,8 @@ export class FileAssetStore implements AssetStore {
       const real = await fs.realpath(this.root);
       const stat = await fs.stat(real);
       return stat.isDirectory() ? real : null;
-    } catch {
+    } catch (err) {
+      this.emitIoErrorIfNotEnoent(this.root, 'resolving store root', err);
       return null;
     }
   }
@@ -157,8 +193,37 @@ export class FileAssetStore implements AssetStore {
         return null;
       }
       return real;
-    } catch {
+    } catch (err) {
+      this.emitIoErrorIfNotEnoent(shardPath, 'inspecting shard directory', err);
       return null;
+    }
+  }
+
+  /**
+   * Verify a regular file (never a symlink) contained inside `realRoot`,
+   * distinguishing ENOENT (`missing: true`) from unsafe/IO failures.
+   */
+  private async verifyRegularFileDetailed(
+    realRoot: string,
+    filePath: string,
+  ): Promise<{ ok: true; realPath: string; size: number } | { ok: false; missing: boolean }> {
+    try {
+      const lstat = await fs.lstat(filePath);
+      if (lstat.isSymbolicLink() || !lstat.isFile()) {
+        this.emitDiagnostic('unsafe_path', filePath, 'file path is a symlink or non-regular file');
+        return { ok: false, missing: false };
+      }
+      const real = await fs.realpath(filePath);
+      if (!isContainedPath(realRoot, real)) {
+        this.emitDiagnostic('unsafe_path', filePath, 'file path escapes store root');
+        return { ok: false, missing: false };
+      }
+      return { ok: true, realPath: real, size: lstat.size };
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException | null)?.code;
+      if (code === 'ENOENT') return { ok: false, missing: true };
+      this.emitIoErrorIfNotEnoent(filePath, 'inspecting regular file', err);
+      return { ok: false, missing: false };
     }
   }
 
@@ -170,21 +235,8 @@ export class FileAssetStore implements AssetStore {
     realRoot: string,
     filePath: string,
   ): Promise<{ realPath: string; size: number } | null> {
-    try {
-      const lstat = await fs.lstat(filePath);
-      if (lstat.isSymbolicLink() || !lstat.isFile()) {
-        this.emitDiagnostic('unsafe_path', filePath, 'file path is a symlink or non-regular file');
-        return null;
-      }
-      const real = await fs.realpath(filePath);
-      if (!isContainedPath(realRoot, real)) {
-        this.emitDiagnostic('unsafe_path', filePath, 'file path escapes store root');
-        return null;
-      }
-      return { realPath: real, size: lstat.size };
-    } catch {
-      return null;
-    }
+    const res = await this.verifyRegularFileDetailed(realRoot, filePath);
+    return res.ok ? { realPath: res.realPath, size: res.size } : null;
   }
 
   /**
@@ -366,7 +418,7 @@ export class FileAssetStore implements AssetStore {
     return hashBytes(bytes) === hash ? bytes : null;
   }
 
-  private async readBlobUnlocked(hash: string): Promise<Uint8Array | null> {
+  private async readBlobWithPathUnlocked(hash: string): Promise<{ bytes: Uint8Array; realPath: string } | null> {
     if (!isValidHash(hash)) return null;
     const realRoot = await this.resolveRoot();
     if (!realRoot) return null;
@@ -376,21 +428,37 @@ export class FileAssetStore implements AssetStore {
     if (!file) return null;
     try {
       const buf = await fs.readFile(file.realPath);
-      return new Uint8Array(buf);
-    } catch {
+      return { bytes: new Uint8Array(buf), realPath: file.realPath };
+    } catch (err) {
+      this.emitIoErrorIfNotEnoent(file.realPath, 'reading blob bytes', err);
       return null;
     }
   }
 
+  private async readBlobUnlocked(hash: string): Promise<Uint8Array | null> {
+    const res = await this.readBlobWithPathUnlocked(hash);
+    return res ? res.bytes : null;
+  }
+
   async get(hash: string, opts?: AssetGetOptions): Promise<Uint8Array | null> {
     if (!isValidHash(hash)) return null;
-    const bytes = await this.readBlobUnlocked(hash);
-    if (!bytes) return null;
-    if (opts?.verify && hashBytes(bytes) !== hash) return null;
+    const res = await this.readBlobWithPathUnlocked(hash);
+    if (!res) return null;
+    if (opts?.verify) {
+      const actualHash = hashBytes(res.bytes);
+      if (actualHash !== hash) {
+        this.emitDiagnostic(
+          'blob_hash_mismatch',
+          res.realPath,
+          `blob SHA-256 integrity mismatch: expected "${hash}" but read bytes hashed to "${actualHash}" (possible bit-rot or tampering) — delete the corrupt asset or re-put the original bytes`,
+        );
+        return null;
+      }
+    }
     if (opts?.touch !== false) {
       await this.withLock(() => this.stampNowUnlocked(hash));
     }
-    return bytes;
+    return res.bytes;
   }
 
   /** Sidecar only — does not require the blob (used by put to repair ghosts). */
@@ -419,15 +487,21 @@ export class FileAssetStore implements AssetStore {
       this.emitDiagnostic('corrupt_sidecar', file.realPath, `failed to read/parse sidecar JSON: ${reason}`);
       return null;
     }
-    if (!isAssetMetadataShape(parsed)) {
-      this.emitDiagnostic('invalid_sidecar_shape', file.realPath, 'sidecar JSON failed AssetMetadata shape validation');
+    const shapeError = validateAssetMetadataShape(parsed);
+    if (shapeError !== null) {
+      this.emitDiagnostic(
+        'invalid_sidecar_shape',
+        file.realPath,
+        `sidecar JSON failed AssetMetadata shape validation: ${shapeError} — remove the corrupt sidecar or re-put the asset`,
+      );
       return null;
     }
-    if (parsed.hash !== hash) {
-      this.emitDiagnostic('hash_mismatch', file.realPath, `sidecar hash "${parsed.hash}" does not match expected "${hash}"`);
+    const validMeta = parsed as AssetMetadata;
+    if (validMeta.hash !== hash) {
+      this.emitDiagnostic('hash_mismatch', file.realPath, `sidecar hash "${validMeta.hash}" does not match expected "${hash}"`);
       return null;
     }
-    return cloneMetadata(parsed);
+    return cloneMetadata(validMeta);
   }
 
   async getMeta(hash: string): Promise<AssetMetadata | null> {
@@ -472,7 +546,8 @@ export class FileAssetStore implements AssetStore {
     let shards: string[];
     try {
       shards = await fs.readdir(realRoot);
-    } catch {
+    } catch (err) {
+      this.emitIoErrorIfNotEnoent(realRoot, 'listing store root directory', err);
       return results;
     }
 
@@ -484,7 +559,8 @@ export class FileAssetStore implements AssetStore {
       let files: string[];
       try {
         files = await fs.readdir(shardPath);
-      } catch {
+      } catch (err) {
+        this.emitIoErrorIfNotEnoent(shardPath, 'listing shard directory', err);
         continue;
       }
 
@@ -513,22 +589,38 @@ export class FileAssetStore implements AssetStore {
           this.emitDiagnostic('corrupt_sidecar', sidecar.realPath, `failed to read/parse sidecar JSON: ${reason}`);
           continue;
         }
-        if (!isAssetMetadataShape(parsed)) {
-          this.emitDiagnostic('invalid_sidecar_shape', sidecar.realPath, 'sidecar JSON failed AssetMetadata shape validation');
+        const shapeError = validateAssetMetadataShape(parsed);
+        if (shapeError !== null) {
+          this.emitDiagnostic(
+            'invalid_sidecar_shape',
+            sidecar.realPath,
+            `sidecar JSON failed AssetMetadata shape validation: ${shapeError} — remove the corrupt sidecar or re-put the asset`,
+          );
           continue;
         }
-        if (parsed.hash !== stem || parsed.hash.slice(0, 2) !== shard) {
-          this.emitDiagnostic('hash_mismatch', sidecar.realPath, `sidecar hash "${parsed.hash}" does not match filename stem "${stem}"`);
+        const validMeta = parsed as AssetMetadata;
+        if (validMeta.hash !== stem || validMeta.hash.slice(0, 2) !== shard) {
+          this.emitDiagnostic('hash_mismatch', sidecar.realPath, `sidecar hash "${validMeta.hash}" does not match filename stem "${stem}"`);
           continue;
         }
 
-        const blob = await this.verifyRegularFile(realRoot, path.join(shardPath, `${parsed.hash}.bin`));
-        if (!blob) continue;
+        const blobPath = path.join(shardPath, `${validMeta.hash}.bin`);
+        const blobRes = await this.verifyRegularFileDetailed(realRoot, blobPath);
+        if (!blobRes.ok) {
+          if (blobRes.missing) {
+            this.emitDiagnostic(
+              'missing_blob',
+              blobPath,
+              `orphaned ghost sidecar "${sidecar.realPath}" references missing blob "${validMeta.hash}.bin" — call delete("${validMeta.hash}") to clean up the ghost sidecar or re-put the asset bytes`,
+            );
+          }
+          continue;
+        }
 
-        const overlaid = cloneMetadata(parsed);
-        overlaid.sizeBytes = blob.size;
+        const overlaid = cloneMetadata(validMeta);
+        overlaid.sizeBytes = blobRes.size;
         if (!filter || matchesFilter(overlaid, filter)) {
-          results.push({ meta: overlaid, actualBytes: blob.size });
+          results.push({ meta: overlaid, actualBytes: blobRes.size });
         }
       }
     }
@@ -553,6 +645,7 @@ export class FileAssetStore implements AssetStore {
     if (!shard) return false;
 
     let existed = false;
+    let blobDeleted = false;
     const binPath = path.join(shard, `${hash}.bin`);
     const jsonPath = path.join(shard, `${hash}.json`);
 
@@ -560,6 +653,7 @@ export class FileAssetStore implements AssetStore {
       try {
         await fs.unlink(binPath);
         existed = true;
+        blobDeleted = true;
       } catch (err) {
         const code = (err as NodeJS.ErrnoException).code;
         if (code !== 'ENOENT') {
@@ -576,9 +670,24 @@ export class FileAssetStore implements AssetStore {
       } catch (err) {
         const code = (err as NodeJS.ErrnoException).code;
         if (code !== 'ENOENT') {
-          const reason = err instanceof Error ? err.message : String(err);
-          this.emitDiagnostic('delete_failed', jsonPath, `failed to unlink sidecar: ${reason}`);
-          return false;
+          // Retry sidecar unlink once in case of a transient lock before reporting partial delete (F-0f47df13).
+          try {
+            await fs.unlink(jsonPath);
+            existed = true;
+          } catch (retryErr) {
+            const retryCode = (retryErr as NodeJS.ErrnoException).code;
+            if (retryCode !== 'ENOENT') {
+              const reason = retryErr instanceof Error ? retryErr.message : String(retryErr);
+              this.emitDiagnostic(
+                'delete_failed',
+                jsonPath,
+                blobDeleted
+                  ? `partial delete: blob "${binPath}" was already permanently removed, leaving an orphaned sidecar at "${jsonPath}" because sidecar unlink failed (${reason}) — retry delete("${hash}") or remove the orphaned sidecar manually`
+                  : `failed to unlink sidecar: ${reason}`,
+              );
+              return blobDeleted;
+            }
+          }
         }
       }
     }
@@ -734,6 +843,8 @@ export class FileAssetStore implements AssetStore {
           sizeBytes: bytes + deltaBytes,
           count,
           quota,
+          incomingBytes,
+          reason: 'single_item_too_large',
         });
       }
 
@@ -743,20 +854,31 @@ export class FileAssetStore implements AssetStore {
             sizeBytes: bytes + deltaBytes,
             count,
             quota,
+            incomingBytes,
+            reason: 'reject',
           });
         }
         return;
       }
 
       const ordered = sortOldestFirst(candidates, undefined, quota.policy);
-      const protectedBytes = metasWithActualSizes
-        .filter((m) => m.hash === replace.existingHash || !ordered.some((o) => o.hash === m.hash))
-        .reduce((s, m) => s + (m.hash === replace.existingHash ? incomingBytes : m.sizeBytes), 0);
+      const protectedEntries = metasWithActualSizes.filter(
+        (m) => m.hash === replace.existingHash || !ordered.some((o) => o.hash === m.hash),
+      );
+      const protectedCount = protectedEntries.length;
+      const protectedBytes = protectedEntries.reduce(
+        (s, m) => s + (m.hash === replace.existingHash ? incomingBytes : m.sizeBytes),
+        0,
+      );
       if (targetMaxBytes !== undefined && protectedBytes > targetMaxBytes) {
         throw new OverQuotaError({
           sizeBytes: bytes + deltaBytes,
           count,
           quota,
+          incomingBytes,
+          protectedCount,
+          protectedBytes,
+          reason: 'pinned_saturation',
         });
       }
 
@@ -774,6 +896,10 @@ export class FileAssetStore implements AssetStore {
           sizeBytes: bytes + deltaBytes,
           count,
           quota,
+          incomingBytes,
+          protectedCount,
+          protectedBytes,
+          reason: 'pinned_saturation',
         });
       }
       return;
@@ -801,10 +927,22 @@ export class FileAssetStore implements AssetStore {
     }
 
     if (wouldExceedQuota(count, bytes, quota, 1, incomingBytes)) {
+      let protectedCount = 0;
+      let protectedBytes = 0;
+      for (const m of metasWithActualSizes) {
+        if (m.pinned === true || m.keep === true || m.tags.includes('pinned') || m.tags.includes('keep')) {
+          protectedCount++;
+          protectedBytes += m.sizeBytes;
+        }
+      }
       throw new OverQuotaError({
         sizeBytes: bytes + incomingBytes,
         count: count + 1,
         quota,
+        incomingBytes,
+        ...(isEvictingPolicy(quota.policy)
+          ? { protectedCount, protectedBytes, reason: 'pinned_saturation' as const }
+          : { reason: 'reject' as const }),
       });
     }
   }

@@ -389,13 +389,6 @@ export async function applyConfirmed(input: ApplyPreviewInput): Promise<ApplyWri
   }
   await mkdir(dirname(resolved), { recursive: true });
 
-  const tmpPath = `${resolved}.tmp`;
-  try {
-    await assertSafeWritePath(tmpPath, root, 'temp');
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
-  }
-
   let existing: string | undefined;
   try {
     const info = await lstat(resolved);
@@ -422,10 +415,8 @@ export async function applyConfirmed(input: ApplyPreviewInput): Promise<ApplyWri
   }
 
   try {
-    await writeFileNoFollow(tmpPath, input.content, root, 'temp');
-    await atomicReplace(tmpPath, resolved, root, 'target');
+    await writeFileNoFollow(resolved, input.content, root, 'target');
   } catch (err) {
-    try { await unlink(tmpPath); } catch { /* best-effort temp cleanup */ }
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
   return { ok: true, path: resolved, bytes: input.content.length, backupPath };

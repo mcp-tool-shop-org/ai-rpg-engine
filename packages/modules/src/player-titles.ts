@@ -118,14 +118,16 @@ export function grantTitleToEntity(
 /** Director view — evolved display title first, raw tag + tick as secondary. */
 export function formatTitlesForDirector(
   custom: Record<string, string | number | boolean>,
+  opts?: { ascii?: boolean },
 ): string | null {
   const titles = getEarnedTitles(custom);
   if (titles.length === 0) return null;
+  const dash = opts?.ascii ? '--' : '—';
   const display = getDisplayTitle(custom);
   const lines = [`  Earned titles (${titles.length}):`];
   if (display) lines.push(`    ${display}`);
   for (const title of titles) {
-    lines.push(`    ${title.tag} — since tick ${title.earnedAtTick}`);
+    lines.push(`    ${title.tag} ${dash} since tick ${title.earnedAtTick}`);
   }
   return lines.join('\n');
 }

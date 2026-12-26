@@ -3,7 +3,7 @@
 import type {
   EngineModule,
   ResolvedEvent,
-  EventChannel,
+  WorldState,
 } from '@ai-rpg-engine/core';
 import { PresentationChannels, type ChannelFilter, type PresentedEvent } from '@ai-rpg-engine/core';
 
@@ -39,17 +39,64 @@ export type Contradiction = {
 };
 
 /**
- * Objective log ring-buffer cap. Every other comparable trace log in this
- * package caps its buffer (combat-review.ts's `traces`, ability-review.ts's
- * `traces`); objectiveLog previously had none and grew unboundedly for the
- * life of the process (F-fe16be5e).
+ * Ring-buffer caps for narrative authority logs. Every other comparable trace
+ * log in this package caps its buffer (combat-review.ts's `traces`,
+ * ability-review.ts's `traces`); capping objectiveLog, presentedLog,
+ * contradictions, and revealedTruths prevents unbounded persisted WorldState
+ * growth across long campaigns (F-fe16be5e, F-35fb6765).
  */
+export type NarrativeAuthorityLimits = {
+  maxObjectiveLog?: number;
+  maxPresentedLog?: number;
+  maxContradictions?: number;
+  maxRevealedTruths?: number;
+};
+
 const DEFAULT_MAX_OBJECTIVE_LOG = 500;
+const DEFAULT_MAX_PRESENTED_LOG = 500;
+const DEFAULT_MAX_CONTRADICTIONS = 200;
+const DEFAULT_MAX_REVEALED_TRUTHS = 200;
+
+function trimRingBuffer<T>(items: T[], maxLength: number): void {
+  if (maxLength <= 0) {
+    items.length = 0;
+    return;
+  }
+  if (items.length > maxLength) {
+    items.splice(0, items.length - maxLength);
+  }
+}
+
+function getNarrativeAuthorityState(
+  world: WorldState,
+  attach = false,
+): NarrativeAuthorityState {
+  const existing = world.modules['narrative-authority'] as NarrativeAuthorityState | undefined;
+  if (existing) {
+    if (!Array.isArray(existing.objectiveLog)) existing.objectiveLog = [];
+    if (!Array.isArray(existing.presentedLog)) existing.presentedLog = [];
+    if (!Array.isArray(existing.contradictions)) existing.contradictions = [];
+    if (!Array.isArray(existing.revealedTruths)) existing.revealedTruths = [];
+    return existing;
+  }
+  const fresh: NarrativeAuthorityState = {
+    objectiveLog: [],
+    presentedLog: [],
+    contradictions: [],
+    revealedTruths: [],
+  };
+  if (attach) {
+    world.modules['narrative-authority'] = fresh;
+  }
+  return fresh;
+}
 
 export function createNarrativeAuthority(
   channels: PresentationChannels,
   personality?: NarratorPersonality,
+  limits?: NarrativeAuthorityLimits,
 ): EngineModule {
+  const maxObjectiveLog = limits?.maxObjectiveLog ?? DEFAULT_MAX_OBJECTIVE_LOG;
   // Registration-time default only — NEVER mutated directly by game logic.
   // The live, per-world copy is world.modules['narrative-authority'], a
   // structuredClone taken from this object when the namespace initializes
@@ -104,15 +151,13 @@ export function createNarrativeAuthority(
         });
       }
 
-      // Listen to all events and track objective truth. Re-fetch the LIVE
-      // state from world.modules on every event (F-fe16be5e) — see the note
-      // on defaultState above for why.
+      // Listen to all events and track objective truth. Attach a fresh per-world
+      // state object when world.modules['narrative-authority'] is absent instead
+      // of mutating closure-shared defaultState (F-fe16be5e, F-df33ce03).
       ctx.events.on('*', (event, world) => {
-        const state = (world.modules['narrative-authority'] ?? defaultState) as NarrativeAuthorityState;
+        const state = getNarrativeAuthorityState(world, true);
         state.objectiveLog.push(event);
-        if (state.objectiveLog.length > DEFAULT_MAX_OBJECTIVE_LOG) {
-          state.objectiveLog.shift();
-        }
+        trimRingBuffer(state.objectiveLog, maxObjectiveLog);
       });
     },
 
@@ -127,8 +172,13 @@ export function recordPresentation(
   state: NarrativeAuthorityState,
   objective: ResolvedEvent,
   presented: PresentedEvent[],
+  limits?: Pick<NarrativeAuthorityLimits, 'maxPresentedLog' | 'maxContradictions'>,
 ): void {
+  const maxPresentedLog = limits?.maxPresentedLog ?? DEFAULT_MAX_PRESENTED_LOG;
+  const maxContradictions = limits?.maxContradictions ?? DEFAULT_MAX_CONTRADICTIONS;
+
   state.presentedLog.push(...presented);
+  trimRingBuffer(state.presentedLog, maxPresentedLog);
 
   // Detect contradictions
   for (const p of presented) {
@@ -145,6 +195,7 @@ export function recordPresentation(
       // Check if payload was actually changed
       if (JSON.stringify(objective.payload) !== JSON.stringify(p.payload)) {
         state.contradictions.push(contradiction);
+        trimRingBuffer(state.contradictions, maxContradictions);
       }
     }
   }
@@ -155,7 +206,9 @@ export function revealTruth(
   state: NarrativeAuthorityState,
   eventId: string,
   tick: number,
+  limits?: Pick<NarrativeAuthorityLimits, 'maxRevealedTruths'>,
 ): Contradiction | undefined {
+  const maxRevealedTruths = limits?.maxRevealedTruths ?? DEFAULT_MAX_REVEALED_TRUTHS;
   const contradiction = state.contradictions.find(
     (c) => c.eventId === eventId && !c.discovered,
   );
@@ -163,6 +216,7 @@ export function revealTruth(
     contradiction.discovered = true;
     contradiction.discoveredAtTick = tick;
     state.revealedTruths.push(eventId);
+    trimRingBuffer(state.revealedTruths, maxRevealedTruths);
   }
   return contradiction;
 }

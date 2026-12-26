@@ -1,6 +1,7 @@
 // Browser-pure pack module lifting and registration helpers (zero node:* imports).
 
 import type { Engine, GameManifest, RulesetDefinition } from '@ai-rpg-engine/core';
+import { sanitizeDiagnosticText } from '@ai-rpg-engine/content-schema/browser';
 import { getPack, registerPack } from './registry.js';
 import type {
   PackBuildCatalog,
@@ -11,6 +12,12 @@ import type {
   PackProgressionTree,
   PackStatusDefinition,
 } from './types.js';
+
+const MAX_DIAG_LEN = 256;
+
+function safeErrorReason(err: unknown): string {
+  return sanitizeDiagnosticText(err instanceof Error ? err.message : String(err), MAX_DIAG_LEN);
+}
 
 export function isObj(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -54,13 +61,25 @@ export function isPackMeta(v: unknown): v is PackMetadata {
   return (
     isObj(v) &&
     typeof v.id === 'string' &&
-    v.id.length > 0 &&
+    v.id.trim().length > 0 &&
     typeof v.name === 'string' &&
     v.name.trim().length > 0 &&
     Array.isArray(v.genres) &&
     Array.isArray(v.tones) &&
     Array.isArray(v.tags)
   );
+}
+
+function describeInvalidPackMeta(v: unknown): string {
+  if (v === undefined) return 'missing packMeta export';
+  if (!isObj(v)) return `packMeta must be an object (got ${describeValue(v)})`;
+  const missing: string[] = [];
+  if (typeof v.id !== 'string' || v.id.trim().length === 0) missing.push('non-empty string id');
+  if (typeof v.name !== 'string' || v.name.trim().length === 0) missing.push('non-empty string name');
+  if (!Array.isArray(v.genres)) missing.push('genres array');
+  if (!Array.isArray(v.tones)) missing.push('tones array');
+  if (!Array.isArray(v.tags)) missing.push('tags array');
+  return `invalid packMeta (requires ${missing.join(', ')})`;
 }
 
 export function isProgressionTree(v: unknown): v is PackProgressionTree {
@@ -111,7 +130,7 @@ function liftContent(mod: Record<string, unknown>): { content?: PackContent; err
       const packed = (mod.toContentPack as () => unknown)();
       if (isObj(packed)) return { content: packed as PackContent };
     } catch (err) {
-      toContentPackError = err instanceof Error ? err.message : String(err);
+      toContentPackError = safeErrorReason(err);
     }
   }
   if (isObj(mod.pack)) {
@@ -192,17 +211,27 @@ export function attachCatalogsFromContent(entry: PackEntry, content: PackContent
 export type LiftModuleResult = {
   entry: PackEntry | null;
   toContentPackError?: string;
+  /** Specific reason why `entry` is null, distinguishing all failure modes (F-a771394d). */
+  reason?: string;
 };
 
 /** Internal lifter that preserves any error thrown by `toContentPack()` (F-40ae713a). */
 export function liftPackModule(mod: unknown): LiftModuleResult {
-  if (!isObj(mod)) return { entry: null };
-  if (!isPackMeta(mod.packMeta)) return { entry: null };
+  if (!isObj(mod)) {
+    return { entry: null, reason: `module export is not an object (got ${describeValue(mod)})` };
+  }
+  if (!isPackMeta(mod.packMeta)) {
+    return { entry: null, reason: describeInvalidPackMeta(mod.packMeta) };
+  }
 
   const { content, error: toContentPackError } = liftContent(mod);
   const hasCreateGame = typeof mod.createGame === 'function';
   if (!hasCreateGame && !content) {
-    return { entry: null, ...(toContentPackError !== undefined ? { toContentPackError } : {}) };
+    return {
+      entry: null,
+      reason: 'missing createGame() factory and missing pack / toContentPack() content export',
+      ...(toContentPackError !== undefined ? { toContentPackError } : {}),
+    };
   }
 
   const fromContent = content && isRuleset(content.ruleset) ? content.ruleset : undefined;
@@ -210,7 +239,14 @@ export function liftPackModule(mod: unknown): LiftModuleResult {
   const manifest = isManifest(mod.manifest) ? mod.manifest : undefined;
 
   if (hasCreateGame && (!ruleset || !manifest)) {
-    return { entry: null, ...(toContentPackError !== undefined ? { toContentPackError } : {}) };
+    const missingExports: string[] = [];
+    if (!ruleset) missingExports.push('valid RulesetDefinition (ruleset)');
+    if (!manifest) missingExports.push('valid GameManifest (manifest)');
+    return {
+      entry: null,
+      reason: `playable module exports packMeta + createGame, but is missing ${missingExports.join(' and ')}`,
+      ...(toContentPackError !== undefined ? { toContentPackError } : {}),
+    };
   }
 
   const resolvedRuleset = ruleset ?? stubRuleset(mod.packMeta);
@@ -256,11 +292,15 @@ export function registerEntryIdempotent(entry: PackEntry): PackEntry {
  * Idempotent: a second call for the same meta.id returns the existing entry.
  */
 export function registerFromModule(mod: unknown, source = 'module'): PackEntry {
-  const { entry, toContentPackError } = liftPackModule(mod);
+  const { entry, toContentPackError, reason } = liftPackModule(mod);
   if (!entry) {
-    const extra = toContentPackError ? ` (toContentPack() threw: ${toContentPackError})` : '';
+    const detailParts: string[] = [];
+    if (reason) detailParts.push(reason);
+    if (toContentPackError) detailParts.push(`toContentPack() threw: ${toContentPackError}`);
+    const extra = detailParts.length > 0 ? ` (${detailParts.join('; ')})` : '';
+    const safeSource = sanitizeDiagnosticText(source, MAX_DIAG_LEN);
     throw new Error(
-      `registerFromModule: ${source} does not advertise packMeta + (createGame or pack/toContentPack)${extra} ` +
+      `registerFromModule: ${safeSource} does not advertise packMeta + (createGame or pack/toContentPack)${extra} ` +
         `(got ${describeValue(mod)}) — export packMeta and either createGame or a ContentPack ` +
         '(mod.pack / toContentPack()), plus manifest and a RulesetDefinition for a playable entry',
     );

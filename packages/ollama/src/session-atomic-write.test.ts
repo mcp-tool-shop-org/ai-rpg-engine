@@ -2,7 +2,7 @@
 // file-wide vi.mock of rename cannot change session.test.ts's other cases.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { PathLike } from 'node:fs';
@@ -107,6 +107,11 @@ describe('atomic session writes (F-3eee19a1)', () => {
     addThemes(next, ['new-theme']);
     await saveSession(tempDir, next);
     expect(JSON.parse(await readFile(dest, 'utf-8')).themes).toEqual(['new-theme']);
+    // F-5376a42f: no stale .bak / .swapbak / .tmp files remain after successful replacement
+    const leftover = (await readdir(tempDir)).filter(
+      (f) => f.endsWith('.bak') || f.endsWith('.swapbak') || f.endsWith('.tmp') || f.endsWith('.new'),
+    );
+    expect(leftover).toEqual([]);
   });
 
   it('switchSession EPERM interrupt leaves dest bytes unchanged', async () => {

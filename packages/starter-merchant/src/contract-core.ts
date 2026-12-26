@@ -282,13 +282,13 @@ function appraiseHandler(action: ActionIntent, world: WorldState, catalog: ItemC
   const actor = world.entities[action.actorId];
   if (!actor) return reject(action, 'actor not found', 'Only a live entity can appraise.');
 
+  const carried = (actor.inventory ?? []).filter((id) => findItem(catalog, id));
   const ref = itemRefOf(action);
   if (!ref) {
-    const carried = (actor.inventory ?? []).filter((id) => findItem(catalog, id));
     return reject(action, 'appraise what?', 'appraise <item-id>', { candidates: carried });
   }
   const item = findItem(catalog, ref);
-  if (!item) return reject(action, `no such item: ${ref}`, 'appraise <item-id>');
+  if (!item) return reject(action, `no such item: ${ref}`, 'appraise <item-id>', { candidates: carried });
 
   // Accuracy is a function of ledger vs the item's rarity — a common bale is
   // easy to price, a legendary instrument is not. Deterministic: no roll.
@@ -372,14 +372,15 @@ function haggleHandler(action: ActionIntent, world: WorldState): ResolvedEvent[]
   const actor = world.entities[action.actorId];
   if (!actor) return reject(action, 'actor not found', 'Only a live entity can haggle.');
 
-  if (resource(actor, 'liquidity') < HAGGLE_LIQUIDITY_COST) {
-    // The liquidity floor from the design: at 0 every haggle fails. You cannot
-    // push on a price with nothing behind you.
+  const available = resource(actor, 'liquidity');
+  if (available < HAGGLE_LIQUIDITY_COST) {
+    // Contesting a price requires HAGGLE_LIQUIDITY_COST (5) liquidity. You
+    // cannot push on a price without enough working capital behind you.
     return reject(
       action,
-      'no liquidity to push with',
-      'Free up capital before contesting a price.',
-      { required: HAGGLE_LIQUIDITY_COST, available: resource(actor, 'liquidity') },
+      `not enough liquidity to push with (${available}/${HAGGLE_LIQUIDITY_COST})`,
+      `Need at least ${HAGGLE_LIQUIDITY_COST} liquidity to haggle. Underwrite a counterparty, honour an open consignment, or let liquidity recover before contesting a price.`,
+      { required: HAGGLE_LIQUIDITY_COST, available },
     );
   }
 
@@ -467,16 +468,21 @@ function consignHandler(
     );
   }
 
+  const carried = (actor.inventory ?? []).filter((id) => findItem(catalog, id));
   const ref = itemRefOf(action);
   if (!ref) {
-    const carried = (actor.inventory ?? []).filter((id) => findItem(catalog, id));
-    return reject(action, 'consign what?', 'consign <item-id>', { candidates: carried });
+    return reject(action, 'consign what?', 'consign <item-id> <broker-id>', { candidates: carried });
   }
   if (!(actor.inventory ?? []).includes(ref)) {
-    return reject(action, `not carrying ${ref}`, 'You can only consign goods in hand.');
+    return reject(
+      action,
+      `not carrying ${ref}`,
+      'You can only consign goods in hand: consign <item-id> <broker-id>.',
+      { candidates: carried },
+    );
   }
   const item = findItem(catalog, ref);
-  if (!item) return reject(action, `no such item: ${ref}`, 'consign <item-id>');
+  if (!item) return reject(action, `no such item: ${ref}`, 'consign <item-id> <broker-id>', { candidates: carried });
 
   const counterpartyId = action.targetIds?.[0];
   const counterparty = counterpartyId ? world.entities[counterpartyId] : undefined;
@@ -540,9 +546,27 @@ function consignHandler(
 
 // ── underwrite ──────────────────────────────────────────────────────────────
 
-function underwriteHandler(action: ActionIntent, world: WorldState): ResolvedEvent[] {
+function underwriteHandler(action: ActionIntent, world: WorldState, termTicks: number): ResolvedEvent[] {
   const actor = world.entities[action.actorId];
   if (!actor) return reject(action, 'actor not found', 'Only a live entity can underwrite.');
+
+  if (world.globals['seal-revoked']) {
+    return reject(
+      action,
+      'your guild seal has been revoked — nobody will accept your underwriting',
+      'The Assay Guild struck your name off the rolls.',
+    );
+  }
+
+  const lien = resource(actor, 'lien');
+  if (lien >= SEIZURE_THRESHOLD) {
+    return reject(
+      action,
+      `nobody will accept your guarantee at lien ${lien}/${SEIZURE_THRESHOLD}`,
+      `Bring your lien below ${SEIZURE_THRESHOLD} before underwriting another counterparty.`,
+      { lien, threshold: SEIZURE_THRESHOLD },
+    );
+  }
 
   const targetId = action.targetIds?.[0];
   const target = targetId ? world.entities[targetId] : undefined;
@@ -557,32 +581,21 @@ function underwriteHandler(action: ActionIntent, world: WorldState): ResolvedEve
   if (badTarget) return badTarget;
   const counterparty = target!;
 
-  if (world.globals['seal-revoked']) {
-    return reject(
-      action,
-      'your guild seal has been revoked — nobody will accept your underwriting',
-      'The Assay Guild struck your name off the rolls.',
-    );
-  }
-
-  if (resource(actor, 'lien') >= SEIZURE_THRESHOLD) {
-    return reject(
-      action,
-      'nobody will accept your guarantee at this lien',
-      'Pay down what you owe first.',
-      { lien: resource(actor, 'lien') },
-    );
-  }
-
   const existingPolicy = getContractState(world).underwritten.find(
     (p) => !p.claimed && p.counterparty === counterparty.id,
   );
   if (existingPolicy) {
+    const matureTick = existingPolicy.issuedTick + termTicks;
+    const remainingTicks = Math.max(0, matureTick - world.meta.tick);
+    const maturityHint =
+      remainingTicks > 0
+        ? `Wait ${remainingTicks} more tick(s) (until tick ${matureTick}) for the active policy to mature before underwriting this counterparty again.`
+        : 'Move to advance the obligation clock so the matured policy settles before underwriting this counterparty again.';
     return reject(
       action,
       `already underwriting ${counterparty.name}`,
-      'Wait for the active policy to mature before underwriting this counterparty again.',
-      { counterparty: counterparty.id, policyId: existingPolicy.id },
+      maturityHint,
+      { counterparty: counterparty.id, policyId: existingPolicy.id, matureTick, remainingTicks },
     );
   }
 
@@ -921,7 +934,7 @@ export function createContractCore(config: ContractCoreConfig): EngineModule {
       ctx.actions.registerVerb('appraise', (action, world) => appraiseHandler(action, world, config.catalog));
       ctx.actions.registerVerb('haggle', (action, world) => haggleHandler(action, world));
       ctx.actions.registerVerb('consign', (action, world) => consignHandler(action, world, config.catalog, termTicks));
-      ctx.actions.registerVerb('underwrite', (action, world) => underwriteHandler(action, world));
+      ctx.actions.registerVerb('underwrite', (action, world) => underwriteHandler(action, world, termTicks));
       ctx.actions.registerVerb('audit', (action, world) => auditHandler(action, world, config.catalog));
 
       // The obligation clock rides zone entry — the moment a factor moves is

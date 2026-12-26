@@ -37,6 +37,21 @@ function isObj(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+function describeReceived(v: unknown): string {
+  if (v === undefined) return 'undefined';
+  if (v === null) return 'null';
+  if (typeof v === 'string') return v.length === 0 ? 'empty string ""' : `"${sanitizeDiagnosticText(v)}"`;
+  if (typeof v === 'number') {
+    if (Number.isNaN(v)) return 'NaN';
+    if (v === Infinity) return 'Infinity';
+    if (v === -Infinity) return '-Infinity';
+    return String(v);
+  }
+  if (typeof v === 'boolean') return String(v);
+  if (Array.isArray(v)) return 'array';
+  return typeof v;
+}
+
 /**
  * Search for a mutually-compatible subset of `k` flaws via backtracking with
  * the standard "not enough candidates left" prune. Catalogs are hand-authored
@@ -111,24 +126,33 @@ export function validateBuildCatalog(
   const traits = catalog.traits;
 
   if (typeof requiredFlaws !== 'number' || !Number.isInteger(requiredFlaws) || requiredFlaws < 0) {
-    errors.push({ path: `${path}.requiredFlaws`, message: 'required non-negative integer' });
+    errors.push({
+      path: `${path}.requiredFlaws`,
+      message: `required non-negative integer (got ${describeReceived(requiredFlaws)})`,
+    });
   }
   if (typeof maxTraits !== 'number' || !Number.isInteger(maxTraits) || maxTraits < 0) {
-    errors.push({ path: `${path}.maxTraits`, message: 'required non-negative integer' });
+    errors.push({
+      path: `${path}.maxTraits`,
+      message: `required non-negative integer (got ${describeReceived(maxTraits)})`,
+    });
   }
   if (!Array.isArray(traits)) {
-    errors.push({ path: `${path}.traits`, message: 'required array of TraitDefinition' });
+    errors.push({
+      path: `${path}.traits`,
+      message: `required array of TraitDefinition (got ${describeReceived(traits)})`,
+    });
   } else {
     const seenIds = new Set<string>();
     for (let i = 0; i < traits.length; i++) {
       const t: unknown = traits[i];
       const tp = `${path}.traits[${i}]`;
       if (!isObj(t)) {
-        errors.push({ path: tp, message: 'must be an object' });
+        errors.push({ path: tp, message: `must be an object (got ${describeReceived(t)})` });
         continue;
       }
       if (typeof t.id !== 'string' || t.id.length === 0) {
-        errors.push({ path: `${tp}.id`, message: 'required non-empty string' });
+        errors.push({ path: `${tp}.id`, message: `required non-empty string (got ${describeReceived(t.id)})` });
       } else {
         if (seenIds.has(t.id)) {
           errors.push({ path: `${tp}.id`, message: `duplicate trait id "${sanitizeDiagnosticText(t.id)}"` });
@@ -136,15 +160,21 @@ export function validateBuildCatalog(
         seenIds.add(t.id);
       }
       if (typeof t.category !== 'string') {
-        errors.push({ path: `${tp}.category`, message: 'required string' });
+        errors.push({ path: `${tp}.category`, message: `required string (got ${describeReceived(t.category)})` });
       }
       if (t.incompatibleWith !== undefined) {
         if (!Array.isArray(t.incompatibleWith)) {
-          errors.push({ path: `${tp}.incompatibleWith`, message: 'must be an array if provided' });
+          errors.push({
+            path: `${tp}.incompatibleWith`,
+            message: `must be an array if provided (got ${describeReceived(t.incompatibleWith)})`,
+          });
         } else {
           for (let j = 0; j < t.incompatibleWith.length; j++) {
             if (typeof t.incompatibleWith[j] !== 'string') {
-              errors.push({ path: `${tp}.incompatibleWith[${j}]`, message: 'must be a string' });
+              errors.push({
+                path: `${tp}.incompatibleWith[${j}]`,
+                message: `must be a string (got ${describeReceived(t.incompatibleWith[j])})`,
+              });
             }
           }
         }

@@ -1,24 +1,27 @@
 # ai-rpg-engine: how it works
 
-Mapped at 2026-12-26 from commit fb94173 by Atlas 1.29.0.
+Mapped at 2026-12-26 from commit 934ca67 by Atlas 1.29.0.
 
 ## What this is
 
-40 parts, mostly TypeScript (855 files), JavaScript (14), GDScript (3), CSS (2) and Astro (1). Work enters through 7 doors; CI and Release each reach 35 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.
+40 parts, mostly TypeScript (857 files), JavaScript (14), GDScript (3), CSS (2) and Astro (1). Work enters through 7 doors; CI and Release each reach 35 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.
 
-## What changed since 2026-12-26 (177cf5c)
+## What changed since 2026-12-26 (fb94173)
 
-- CI runs 5 more files than before.
-- Release runs 5 more files than before.
-- packages/cli/ is now also read by packages/cli/src/wave11-cli-hardening.test.ts.
-- In packages/cli/src/bin.ts, `main` gained a step, `applyGlyphPunctuation`, before `closeReadline`.
-- In packages/cli/src/bin.ts, `main` lost a step, `glyphsFor`.
-- 6 files added and 117 changed content, across 21 parts.
+- CI runs 2 more files than before.
+- Release runs 2 more files than before.
+- packages/cli/ is now also read by packages/cli/src/wave14-cli-humanization.test.ts.
+- scripts/verify-isolated-consumer.mjs is now read by scripts/gates.test.ts.
+- In packages/cli/src/bin.ts, `main` gained a step, `resolveRenderWidth`, before `frameRule`.
+- In packages/cli/src/bin.ts, `main` gained a step, `sanitizeDiagnosticText`, after `promptMenu`.
+- In packages/cli/src/bin.ts, `main` lost a step, `frameRule`.
+- And 3 more changes to the order of work.
+- 2 files added and 149 changed content, across 24 parts.
 
 ## What comes in
 
-1. **CI.** On a pull request; on a push touching 17 paths; or by hand. Runs packages/cli/src/bin.ts, scripts/check-packaging.mjs, scripts/verify-isolated-consumer.mjs and 428 more; builds docs/mixed-game-viability-proof.ts; checks templates/, docs/, eslint.config.js and 6 more; packs package-lock.json, package.json, packages/ and 1 more into an image.
-2. **Release.** When a release is published; or by hand. Runs packages/cli/src/bin.ts, scripts/check-packaging.mjs, scripts/topo-publish-order.mjs and 428 more; builds docs/mixed-game-viability-proof.ts; checks templates/, docs/, eslint.config.js and 6 more; packs package-lock.json, package.json, packages/ and 1 more into an image.
+1. **CI.** On a pull request; on a push touching 17 paths; or by hand. Runs packages/cli/src/bin.ts, scripts/check-packaging.mjs, scripts/verify-isolated-consumer.mjs and 430 more; builds docs/mixed-game-viability-proof.ts; checks templates/, docs/, eslint.config.js and 6 more; packs package-lock.json, package.json, packages/ and 1 more into an image.
+2. **Release.** When a release is published; or by hand. Runs packages/cli/src/bin.ts, scripts/check-packaging.mjs, scripts/topo-publish-order.mjs and 430 more; builds docs/mixed-game-viability-proof.ts; checks templates/, docs/, eslint.config.js and 6 more; packs package-lock.json, package.json, packages/ and 1 more into an image.
 3. **Deploy site to GitHub Pages.** On a pull request touching 2 paths; on a push to main touching 2 paths; or by hand. Runs site/astro.config.mjs and site/src/.
 4. **Docs Integrity.** On a pull request touching 5 paths; on a push touching 5 paths; or by hand. Runs docs/check-docs-integrity.mjs.
 5. **OpenSSF Scorecard.** On a `branch_protection_rule` event; on a schedule (`29 13 * * 2`), Tuesday at 13:29 UTC; or by hand. Runs no file this map can see.
@@ -29,11 +32,11 @@ Mapped at 2026-12-26 from commit fb94173 by Atlas 1.29.0.
 
 1. The workflow runs 6 files in cli, 4 files in scripts, 4 files in asset-registry, packages/audio-director/src/director.test.ts in audio-director, 4 files in campaign-memory, and 140 files in 29 more parts; it builds docs/mixed-game-viability-proof.ts in docs; it checks docs/ in docs, eslint.config.js and vitest.config.ts in the repository root, scripts/ in scripts, and templates/ in starter; it packs package-lock.json, package.json and tsconfig.json in the repository root and packages/ (31 parts) into an image.
    1. Inside packages/cli/src/bin.ts, `main` does, in order: `some`, `find`, `loadExternalPack`, `glyphsFor` (terminal-ui), `applyGlyphPunctuation`, `closeReadline` and `glyphsFor`.
-   2. Or, when `args.includes('--version') || args.includes('-v') || comman…`, `main` does `closeReadline` instead.
+   2. Or, when `hasStandaloneFlag(args, ['--version', '-v']) || command ===…`, `main` does `closeReadline` instead.
    3. Or, when `wantsHelp && !COMMANDS_WITH_OWN_HELP.has(command)`, `main` does `glyphsFor` (terminal-ui) and `closeReadline` instead.
    4. Or, when `raw === undefined || raw === '' || raw.startsWith('-')`, `main` does `map` instead.
    5. `main` returns early 6 more ways.
-   6. **`restoreSessionFromSave`** runs, in order: `readBoundedRegularFileSync`, `deserialize` (core) and `migrateModuleStates`.
+   6. **`loadExternalPack`** runs, in order: `readBoundedRegularFileSync`, `sanitizeDiagnosticText` (content-schema) and `glyphsFor` (terminal-ui).
 2. It writes to docs/c0-alignment/intake-table.json, docs/c0-alignment/reverse-table.json, docs/c0-alignment/version-skew.json and docs/contract-v1/rng-audit.json.
 3. It uploads coverage to Codecov.
 
@@ -43,7 +46,7 @@ Mapped at 2026-12-26 from commit fb94173 by Atlas 1.29.0.
 
 ## The other doors
 
-**Release** runs packages/cli/src/bin.ts, scripts/check-packaging.mjs, scripts/topo-publish-order.mjs and 428 more, builds docs/mixed-game-viability-proof.ts, checks templates/, docs/, eslint.config.js and 6 more, packs package-lock.json, package.json, packages/ and 1 more into an image, writes to docs/c0-alignment/intake-table.json, docs/c0-alignment/reverse-table.json, docs/c0-alignment/version-skew.json and docs/contract-v1/rng-audit.json, and publishes workspace packages to npm and a container image (on a run by hand, only with dry_run false).
+**Release** runs packages/cli/src/bin.ts, scripts/check-packaging.mjs, scripts/topo-publish-order.mjs and 430 more, builds docs/mixed-game-viability-proof.ts, checks templates/, docs/, eslint.config.js and 6 more, packs package-lock.json, package.json, packages/ and 1 more into an image, writes to docs/c0-alignment/intake-table.json, docs/c0-alignment/reverse-table.json, docs/c0-alignment/version-skew.json and docs/contract-v1/rng-audit.json, and publishes workspace packages to npm and a container image (on a run by hand, only with dry_run false).
 
 **Deploy site to GitHub Pages** runs site/astro.config.mjs and site/src/, and deploys the site on main.
 
@@ -128,12 +131,12 @@ Read those in order to follow one pull request end to end.
 - 6 imports could not be resolved: `fixtures/verify_state_digest_vectors.gd` imports `res://framing.gd`; `fixtures/verify_state_digest_vectors.gd` imports `res://sidecar_client.gd`; `packages/cli/src/external-pack.ts` imports a path built at run time; and 3 more.
 - 7 writes and 45 reads use paths built at run time and are not named here.
 - 1 write goes to places this repository does not track, so it is not listed as generated.
-- 10 writes and 134 reads go to a path their caller passes, not to this repository.
-- 15 writes and 13 reads go to the directory the command is run in or a path their caller passes, not to this repository.
+- 10 writes and 135 reads go to a path their caller passes, not to this repository.
+- 10 writes and 13 reads go to the directory the command is run in or a path their caller passes, not to this repository.
 - 13 writes and 9 reads go to the directory the command is run in, not to this repository.
 - 7 writes and 3 reads go to a temporary directory, not to this repository.
 - 7 commands are built at run time and not followed, 4 of them in tests.
-- CI runs or checks 472 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 472.
-- Release runs or checks 472 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 472.
+- CI runs or checks 474 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 474.
+- Release runs or checks 474 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 474.
 
 Regenerate with `npx --yes @dogfood-lab/atlas map`.

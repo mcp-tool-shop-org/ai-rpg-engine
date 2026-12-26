@@ -667,10 +667,14 @@ function getFactionJobFallout(
 
 // --- Formatting ---
 
-export function formatOpportunityFalloutForDirector(fallout: OpportunityFallout): string {
+export function formatOpportunityFalloutForDirector(
+  fallout: OpportunityFallout,
+  opts?: { ascii?: boolean },
+): string {
+  const arrow = opts?.ascii ? '->' : '→';
   const { resolution, effects, summary } = fallout;
   const parts = [
-    `  [${resolution.opportunityId}] ${resolution.opportunityKind} → ${resolution.resolutionType}`,
+    `  [${resolution.opportunityId}] ${resolution.opportunityKind} ${arrow} ${resolution.resolutionType}`,
     `    ${summary}`,
   ];
 

@@ -534,3 +534,94 @@ describe('core-spine — WorldStore.deserialize validates bulk state shape (F-71
     expect(loaded.serialize()).toBe(saved);
   });
 });
+
+describe('Wave 14 — F-b3865c63 deserialize root/nested errors & modifyResource infinity clamp', () => {
+  it('F-b3865c63: WorldStore.deserialize distinguishes non-object/array roots from missing state and state.meta', () => {
+    for (const [input, expectedGot] of [
+      ['null', 'got null'],
+      ['[]', 'got an array'],
+      ['123', 'got number'],
+      ['"str"', 'got string'],
+    ] as const) {
+      try {
+        WorldStore.deserialize(input);
+        throw new Error(`should have thrown for ${input}`);
+      } catch (e) {
+        expect(e).toBeInstanceOf(SaveLoadError);
+        expect((e as SaveLoadError).code).toBe('SAVE_MALFORMED');
+        expect((e as SaveLoadError).message).toContain(expectedGot);
+        expect((e as SaveLoadError).message).toContain('root');
+      }
+    }
+
+    try {
+      WorldStore.deserialize('{"rngState":1}');
+      throw new Error('should have thrown');
+    } catch (e) {
+      expect(e).toBeInstanceOf(SaveLoadError);
+      expect((e as SaveLoadError).message).toContain('world state');
+      expect((e as SaveLoadError).message).toContain('undefined (missing)');
+    }
+
+    try {
+      WorldStore.deserialize('{"state":{},"rngState":1}');
+      throw new Error('should have thrown');
+    } catch (e) {
+      expect(e).toBeInstanceOf(SaveLoadError);
+      expect((e as SaveLoadError).message).toContain('state.meta');
+      expect((e as SaveLoadError).message).toContain('undefined (missing)');
+    }
+  });
+
+  it('F-b3865c63: Engine.deserialize distinguishes non-object/array roots from missing world, world.state, and world.state.meta', () => {
+    for (const [input, expectedGot] of [
+      ['null', 'got null'],
+      ['[]', 'got an array'],
+      ['42', 'got number'],
+    ] as const) {
+      try {
+        Engine.deserialize(input);
+        throw new Error(`should have thrown for ${input}`);
+      } catch (e) {
+        expect(e).toBeInstanceOf(SaveLoadError);
+        expect((e as SaveLoadError).code).toBe('SAVE_MALFORMED');
+        expect((e as SaveLoadError).message).toContain(expectedGot);
+        expect((e as SaveLoadError).message).toContain('root');
+      }
+    }
+
+    try {
+      Engine.deserialize('{"world":{}}');
+      throw new Error('should have thrown');
+    } catch (e) {
+      expect(e).toBeInstanceOf(SaveLoadError);
+      expect((e as SaveLoadError).message).toContain('world.state');
+    }
+
+    try {
+      Engine.deserialize('{"world":{"state":{}}}');
+      throw new Error('should have thrown');
+    } catch (e) {
+      expect(e).toBeInstanceOf(SaveLoadError);
+      expect((e as SaveLoadError).message).toContain('world.state.meta');
+    }
+  });
+
+  it('WorldStore.modifyResource clamps unbounded overflow sums to finite bounds', () => {
+    const store = new WorldStore({ manifest: testManifest, seed: 1 });
+    store.addEntity({
+      id: 'hero',
+      blueprintId: 'bp',
+      type: 'player',
+      name: 'Hero',
+      tags: [],
+      stats: {},
+      resources: { gold: Number.MAX_VALUE },
+      statuses: [],
+    });
+    const result = store.modifyResource('hero', 'gold', Number.MAX_VALUE);
+    expect(Number.isFinite(result)).toBe(true);
+    expect(result).toBe(Number.MAX_VALUE);
+    expect(Number.isFinite(store.getResource('hero', 'gold'))).toBe(true);
+  });
+});

@@ -15,7 +15,7 @@ import {
   parseTextInput,
   visibleDialogueChoices,
   TurnPresenter,
-  SCREEN_WIDTH,
+  resolveRenderWidth,
   frameRule,
   clipToWidth,
   glyphsFor,
@@ -287,11 +287,13 @@ const CLI_VALUE_FLAGS = new Set([
 ]);
 
 /**
- * Detect a standalone `--ascii` / `--plain` flag while skipping value slots of
- * value-taking flags (e.g. `--pack --ascii`, `--start --ascii`) so malformed
- * values never mutate global `process.env.ASCII_ONLY` (F-8f204a3f).
+ * Detect any standalone flag in `flags` while skipping value slots of
+ * value-taking flags (e.g. `--pack --ascii`, `--pack --help`, `--pack -v`,
+ * `--start --ascii`) so malformed values never mutate global state or trigger
+ * top-level help/version short-circuits (F-8f204a3f, F-3a370d92).
  */
-export function hasStandaloneAsciiFlag(args: readonly string[]): boolean {
+export function hasStandaloneFlag(args: readonly string[], flags: readonly string[]): boolean {
+  const targetSet = new Set(flags);
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (CLI_VALUE_FLAGS.has(arg)) {
@@ -305,11 +307,20 @@ export function hasStandaloneAsciiFlag(args: readonly string[]): boolean {
       }
       continue;
     }
-    if (arg === '--ascii' || arg === '--plain') {
+    if (targetSet.has(arg)) {
       return true;
     }
   }
   return false;
+}
+
+/**
+ * Detect a standalone `--ascii` / `--plain` flag while skipping value slots of
+ * value-taking flags (e.g. `--pack --ascii`, `--start --ascii`) so malformed
+ * values never mutate global `process.env.ASCII_ONLY` (F-8f204a3f).
+ */
+export function hasStandaloneAsciiFlag(args: readonly string[]): boolean {
+  return hasStandaloneFlag(args, ['--ascii', '--plain']);
 }
 
 export function applyAsciiFlag(args: readonly string[]): void {
@@ -323,19 +334,27 @@ async function main() {
   applyAsciiFlag(args);
   const command = args[0] ?? 'run';
 
-  if (args.includes('--version') || args.includes('-v') || command === 'version') {
+  if (hasStandaloneFlag(args, ['--version', '-v']) || command === 'version') {
     console.log(`ai-rpg-engine v${version}`);
     closeReadline();
     return;
   }
 
   // CLI-011: `<command> --help` routes into that command's own help rather than
-  // the top-level help. Commands that own a distinct help screen (create-starter)
-  // handle the flag themselves; we only short-circuit to the top-level help when
-  // the help flag is the leading token, the explicit `help` command is used, or
-  // the command has no help of its own.
-  const wantsHelp = args.includes('--help') || args.includes('-h') || command === 'help';
-  const COMMANDS_WITH_OWN_HELP = new Set(['create-starter', 'validate', 'scaffold', 'profile', 'audit-content', 'sidecar']);
+  // the top-level help. Commands that own a distinct help screen (create-starter,
+  // packs, etc.) handle the flag themselves; we only short-circuit to the top-level
+  // help when the help flag is the leading token, the explicit `help` command is
+  // used, or the command has no help of its own (F-3a370d92).
+  const wantsHelp = hasStandaloneFlag(args, ['--help', '-h']) || command === 'help';
+  const COMMANDS_WITH_OWN_HELP = new Set([
+    'create-starter',
+    'validate',
+    'scaffold',
+    'profile',
+    'audit-content',
+    'sidecar',
+    'packs',
+  ]);
   if (wantsHelp && !COMMANDS_WITH_OWN_HELP.has(command)) {
     printHelp();
     closeReadline();
@@ -484,13 +503,14 @@ async function main() {
   }
 }
 
-const TITLE_WIDTH = SCREEN_WIDTH - 2;
-
-/** Flush-left SCREEN_WIDTH rule around a 2-space-indented title (+ optional subtitle). */
+/** Flush-left resolved-width rule around a 2-space-indented title (+ optional subtitle). */
 export function formatFrameBanner(title: string, subtitle?: string): string {
-  const lines = ['', frameRule(), `  ${clipToWidth(title, TITLE_WIDTH)}`];
-  if (subtitle) lines.push(`  ${clipToWidth(subtitle, TITLE_WIDTH)}`);
-  lines.push(frameRule(), '');
+  const width = resolveRenderWidth();
+  const titleWidth = Math.max(1, width - 2);
+  const rule = frameRule({ width });
+  const lines = ['', rule, `  ${clipToWidth(title, titleWidth)}`];
+  if (subtitle) lines.push(`  ${clipToWidth(subtitle, titleWidth)}`);
+  lines.push(rule, '');
   return lines.join('\n');
 }
 
@@ -1244,8 +1264,9 @@ function pruneCheckpoints(saveDir: string, log: (msg: string) => void): void {
     try {
       fs.unlinkSync(path.join(saveDir, entry.file));
     } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
-      log(`  [CHECKPOINT_PRUNE_FAILED] Could not remove ${entry.file}: ${reason}`);
+      const reason = sanitizeDiagnosticText(err instanceof Error ? err.message : String(err), 240);
+      const displayFile = sanitizeDiagnosticText(entry.file, 120);
+      log(`  [CHECKPOINT_PRUNE_FAILED] Could not remove ${displayFile}: ${reason}`);
     }
   }
 }
@@ -1270,8 +1291,9 @@ export function writeCheckpoint(
     const ordinal = nextCheckpointOrdinal(saveDir);
     writeFileAtomicSync(path.join(saveDir, checkpointFileName(ordinal)), serialized);
   } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
-    log(`  [CHECKPOINT_WRITE_FAILED] Could not write a checkpoint in ${path.resolve(saveDir)}: ${reason}`);
+    const reason = sanitizeDiagnosticText(err instanceof Error ? err.message : String(err), 240);
+    const displayDir = sanitizeDiagnosticText(path.resolve(saveDir), 512);
+    log(`  [CHECKPOINT_WRITE_FAILED] Could not write a checkpoint in ${displayDir}: ${reason}`);
     return false;
   }
   pruneCheckpoints(saveDir, log);
@@ -1299,15 +1321,20 @@ export function resolveCheckpointSelector(selector: string, saveDir: string = SA
 /** Named-slot token: alphanumerics plus `.` `_` `-`, no path separators. */
 const SLOT_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
+/** Rotating checkpoint slot pattern reserved for automatic checkpoints (F-d6d19970). */
+const RESERVED_CHECKPOINT_SLOT_RE = /^checkpoint-\d+$/i;
+
 /**
- * Validate a `save <name>` / `load <name>` token. Rejects path traversal and
- * reserved chatter. `save` / `save.json` map to the default latest-pointer.
+ * Validate a `save <name>` / `load <name>` token. Rejects path traversal,
+ * reserved rotating checkpoint names (`checkpoint-<digits>`), and invalid
+ * characters. `save` / `save.json` map to the default latest-pointer.
  * Returns the file's basename without `.json`, or null when invalid.
  */
 export function sanitizeSlotName(raw: string): string | null {
   const name = raw.trim().replace(/\.json$/i, '');
   if (!SLOT_NAME_RE.test(name)) return null;
   if (name === '.' || name === '..') return null;
+  if (RESERVED_CHECKPOINT_SLOT_RE.test(name)) return null;
   return name;
 }
 
@@ -1446,9 +1473,10 @@ export function loadSessionFromFile(
   filePath: string,
   log: (msg: string) => void = console.log,
 ): Session | null {
+  const displayPath = sanitizeDiagnosticText(path.resolve(filePath), 512);
   const read = readSaveJsonFile(filePath);
   if (!read.ok) {
-    log(`  [LOAD_FAILED] Could not read ${path.resolve(filePath)}: ${read.message}`);
+    log(`  [LOAD_FAILED] Could not read ${displayPath}: ${sanitizeDiagnosticText(read.message, 240)}`);
     log('  Hint: pick a save from "load" or "checkpoints". Your session is still live.');
     return null;
   }
@@ -1457,19 +1485,19 @@ export function loadSessionFromFile(
     ?.meta?.gameId;
   if (typeof savedGameId === 'string' && savedGameId !== pack.meta.id) {
     log(
-      `  [LOAD_PACK_MISMATCH] Save gameId "${savedGameId}" does not match this session's pack "${pack.meta.id}".`,
+      `  [LOAD_PACK_MISMATCH] Save gameId "${sanitizeDiagnosticText(savedGameId, 120)}" does not match this session's pack "${sanitizeDiagnosticText(pack.meta.id, 120)}".`,
     );
     log('  Hint: quit and restore with: ai-rpg-engine replay --pack <path|id> <save>.');
     return null;
   }
   try {
     const session = restoreSessionFromSave(pack, data);
-    log(`  Loaded ${path.resolve(filePath)}. ${session.engine.world.eventLog.length} events in log.`);
+    log(`  Loaded ${displayPath}. ${session.engine.world.eventLog.length} events in log.`);
     return session;
   } catch (e) {
     if (e instanceof SaveLoadError) {
-      log(`  Cannot load save [${e.code}]: ${e.message}`);
-      log(`  Hint: ${e.hint}`);
+      log(`  Cannot load save [${sanitizeDiagnosticText(e.code, 64)}]: ${sanitizeDiagnosticText(e.message, 240)}`);
+      log(`  Hint: ${sanitizeDiagnosticText(e.hint, 240)}`);
       return null;
     }
     throw e;
@@ -1583,13 +1611,21 @@ export function saveGameGuarded(
   if (slotName !== undefined) {
     const slot = sanitizeSlotName(slotName);
     if (!slot) {
-      log(`  [SAVE_SLOT_INVALID] "${slotName}" is not a valid slot name.`);
-      log('  Hint: use letters, digits, ".", "_" or "-" (no path separators). Example: save chapel-night.');
+      const normalized = slotName.trim().replace(/\.json$/i, '');
+      const safeSlot = sanitizeDiagnosticText(slotName, 120);
+      if (RESERVED_CHECKPOINT_SLOT_RE.test(normalized)) {
+        log(`  [SAVE_SLOT_INVALID] "${safeSlot}" is reserved for automatic checkpoints.`);
+        log('  Hint: "checkpoint-*" names are reserved for automatic checkpoints; choose another slot name (e.g. save chapel-night).');
+      } else {
+        log(`  [SAVE_SLOT_INVALID] "${safeSlot}" is not a valid slot name.`);
+        log('  Hint: use letters, digits, ".", "_" or "-" (no path separators). Example: save chapel-night.');
+      }
       return false;
     }
     dest = slotFilePath(slot);
   }
   const resolvedPath = path.resolve(dest);
+  const displayPath = sanitizeDiagnosticText(resolvedPath, 512);
   let serialized: string;
   try {
     if (!fs.existsSync(SAVE_DIR)) {
@@ -1598,8 +1634,8 @@ export function saveGameGuarded(
     serialized = engine.serialize();
     writeFileAtomicSync(dest, serialized);
   } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
-    log(`  [SAVE_WRITE_FAILED] Could not write ${resolvedPath}: ${reason}`);
+    const reason = sanitizeDiagnosticText(err instanceof Error ? err.message : String(err), 240);
+    log(`  [SAVE_WRITE_FAILED] Could not write ${displayPath}: ${reason}`);
     log(`  Hint: run from a directory you can write to. Your session is still live ${glyphsFor().emDash} you can keep playing or try "save" again.`);
     return false;
   }
@@ -1607,7 +1643,7 @@ export function saveGameGuarded(
   if (slotName === undefined || sanitizeSlotName(slotName) === 'save') {
     writeCheckpoint(serialized, SAVE_DIR, log);
   }
-  log(`  Game saved to ${resolvedPath}`);
+  log(`  Game saved to ${displayPath}`);
   return true;
 }
 
@@ -1733,7 +1769,7 @@ export function handlePlayerInput(
   }
   if (firstWord === 'save') {
     if (restTokens.length > 1) {
-      const rawRest = restTokens.join(' ');
+      const rawRest = sanitizeDiagnosticText(restTokens.join(' '), 120);
       log(`  [SAVE_SLOT_INVALID] "${rawRest}" is not a valid slot name (spaces are not allowed).`);
       log('  Hint: use a single token with letters, digits, ".", "_" or "-" (e.g. save chapel-night), or bare "save" for the default slot.');
       return { kind: 'save', ok: false };
@@ -1757,7 +1793,7 @@ export function handlePlayerInput(
       return { kind: 'load-menu' };
     }
     if (restTokens.length > 1) {
-      const rawRest = restTokens.join(' ');
+      const rawRest = sanitizeDiagnosticText(restTokens.join(' '), 120);
       log(`  [LOAD_SLOT_INVALID] "${rawRest}" is not a valid slot name (spaces are not allowed).`);
       log('  Hint: use a single token (e.g. load chapel-night or load 1), or bare "load" for the menu.');
       return { kind: 'unknown' };
@@ -1769,7 +1805,7 @@ export function handlePlayerInput(
     }
     const target = resolveLoadTarget(restTokens[0]);
     if (!target) {
-      log(`  No save matches "${restTokens[0]}".`);
+      log(`  No save matches "${sanitizeDiagnosticText(restTokens[0], 120)}".`);
       log('  Hint: type load (no arguments) for the menu, or checkpoints to list rotating saves.');
       return { kind: 'unknown' };
     }
@@ -1947,7 +1983,7 @@ export function handlePlayerInput(
     return { kind: 'action', via: 'text' };
   }
 
-  log(`  Unknown command: ${trimmed}. Type "help" for options.`);
+  log(`  Unknown command: ${sanitizeDiagnosticText(trimmed, 120)}. Type "help" for options.`);
   return { kind: 'unknown' };
 }
 
@@ -1963,7 +1999,7 @@ export type ParsedReplayArgs =
   | { ok: false; message: string; hint: string; code: 'INVALID_FLAG' | 'INVALID_PACK'; token: string };
 
 const REPLAY_FLAG_HINT =
-  'replay accepts --pack <path|id>, a positional save path, --checkpoint <n|file>, --list-checkpoints, --replay, and --ascii.';
+  'replay accepts --pack <path|id>, a positional save path, --checkpoint <n|file>, --list-checkpoints, --replay, --ascii, and --plain.';
 
 /**
  * Parse replay argv. Unknown tokens are REFUSED (F-fef49820), not ignored.
@@ -2003,12 +2039,12 @@ export function parseReplayArgs(args: string[]): ParsedReplayArgs {
       }
       seenCheckpoint = true;
       const raw = arg === '--checkpoint' ? args[++i] : arg.slice('--checkpoint='.length);
-      if (raw === undefined || raw === '' || raw.startsWith('-')) {
+      if (raw === undefined || raw.trim() === '' || raw.startsWith('-')) {
         return {
           ok: false,
           code: 'INVALID_FLAG',
           token: '--checkpoint',
-          message: `--checkpoint requires a 1-based index or filename, got ${raw === undefined || raw === '' ? '(missing)' : `"${raw}"`}.`,
+          message: `--checkpoint requires a 1-based index or filename, got ${raw === undefined || raw.trim() === '' ? '(missing)' : `"${raw}"`}.`,
           hint: 'Run "ai-rpg-engine replay --list-checkpoints" to see what is available.',
         };
       }
@@ -2027,12 +2063,12 @@ export function parseReplayArgs(args: string[]): ParsedReplayArgs {
       }
       seenPack = true;
       const raw = arg === '--pack' ? args[++i] : arg.slice('--pack='.length);
-      if (raw === undefined || raw === '' || raw.startsWith('-')) {
+      if (raw === undefined || raw.trim() === '' || raw.startsWith('-')) {
         return {
           ok: false,
           code: 'INVALID_PACK',
           token: '--pack',
-          message: `--pack requires a bundled starter id or a module path, got ${raw === undefined || raw === '' ? '(missing)' : `"${raw}"`}.`,
+          message: `--pack requires a bundled starter id or a module path, got ${raw === undefined || raw.trim() === '' ? '(missing)' : `"${raw}"`}.`,
           hint: 'Example: replay --pack chapel-threshold, or replay --pack ./my-starter path/to/save.json.',
         };
       }
@@ -2121,7 +2157,7 @@ export async function replayGame(args: string[] = []): Promise<Session | number>
   const parsed = parseReplayArgs(args);
   if (!parsed.ok) {
     const mark = glyphsFor().errorMark;
-    console.error(`  ${mark} [${parsed.code}] ${parsed.message}`);
+    console.error(`  ${mark} [${parsed.code}] ${sanitizeDiagnosticText(parsed.message, 240)}`);
     console.error(`  Hint: ${parsed.hint}`);
     return 1;
   }
@@ -2140,7 +2176,7 @@ export async function replayGame(args: string[] = []): Promise<Session | number>
   if (parsed.checkpoint !== null) {
     const resolved = resolveCheckpointSelector(parsed.checkpoint, SAVE_DIR);
     if (!resolved) {
-      console.error(`  No checkpoint matches "${parsed.checkpoint}".`);
+      console.error(`  No checkpoint matches "${sanitizeDiagnosticText(parsed.checkpoint, 120)}".`);
       console.error('  Hint: run "ai-rpg-engine replay --list-checkpoints" to see what is available.');
       return 1;
     }
@@ -2157,7 +2193,9 @@ export async function replayGame(args: string[] = []): Promise<Session | number>
     if (read.kind === 'invalid-json') {
       console.error('  Save file is corrupted or not valid JSON.');
     } else {
-      console.error(`  Could not read save file ${path.resolve(saveFile)}: ${read.message}.`);
+      console.error(
+        `  Could not read save file ${sanitizeDiagnosticText(path.resolve(saveFile), 512)}: ${sanitizeDiagnosticText(read.message, 240)}.`,
+      );
     }
     return 1;
   }
@@ -2208,7 +2246,7 @@ export async function replayGame(args: string[] = []): Promise<Session | number>
     }
     if (typeof savedGameId === 'string' && savedGameId !== pack.meta.id) {
       console.error(
-        `  [REPLAY_PACK_MISMATCH] Save gameId "${savedGameId}" does not match --pack "${pack.meta.id}".`,
+        `  [REPLAY_PACK_MISMATCH] Save gameId "${sanitizeDiagnosticText(savedGameId, 120)}" does not match --pack "${sanitizeDiagnosticText(pack.meta.id, 120)}".`,
       );
       console.error(
         '  Hint: pass the pack that created this save, or omit --pack to auto-select a bundled starter.',
@@ -2218,7 +2256,7 @@ export async function replayGame(args: string[] = []): Promise<Session | number>
   }
   if (!pack) {
     console.error(
-      `  Cannot load save: no installed pack matches gameId "${typeof savedGameId === 'string' ? savedGameId : '(missing)'}".`,
+      `  Cannot load save: no installed pack matches gameId "${typeof savedGameId === 'string' ? sanitizeDiagnosticText(savedGameId, 120) : '(missing)'}".`,
     );
     console.error('  Hint: restore this save with: ai-rpg-engine replay --pack <path> [save.json]');
     return 1;

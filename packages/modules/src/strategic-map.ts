@@ -220,12 +220,17 @@ export function buildStrategicMap(
 
 const DIVIDER = '─'.repeat(60);
 
-export function formatStrategicMapForDirector(map: StrategicMap): string {
+export function formatStrategicMapForDirector(
+  map: StrategicMap,
+  opts?: { ascii?: boolean },
+): string {
+  const divider = opts?.ascii ? '-'.repeat(60) : DIVIDER;
+  const dash = opts?.ascii ? '--' : '—';
   const lines: string[] = [];
   lines.push('');
-  lines.push(DIVIDER);
+  lines.push(divider);
   lines.push('  STRATEGIC MAP');
-  lines.push(DIVIDER);
+  lines.push(divider);
 
   // Districts
   if (map.districts.length > 0) {
@@ -233,7 +238,7 @@ export function formatStrategicMapForDirector(map: StrategicMap): string {
     lines.push('  DISTRICTS');
     for (const d of map.districts) {
       const tags = d.hotspotTags.length > 0 ? ` [${d.hotspotTags.join(', ')}]` : '';
-      lines.push(`    ${d.name} (${d.districtId}) — "${d.moodDescriptor}"`);
+      lines.push(`    ${d.name} (${d.districtId}) ${dash} "${d.moodDescriptor}"`);
       lines.push(`      Threat: ${d.threatLevel} | Stability: ${d.stability} | Surveillance: ${d.surveillance}${tags}`);
       if (d.controllingFaction) {
         lines.push(`      Controlled by: ${d.controllingFaction}`);
@@ -304,7 +309,7 @@ export function formatStrategicMapForDirector(map: StrategicMap): string {
   }
 
   lines.push('');
-  lines.push(DIVIDER);
+  lines.push(divider);
   lines.push('');
   return lines.join('\n');
 }

@@ -552,7 +552,7 @@ describe('discoverInstalledPacks', () => {
       expect(entry.metadataWarnings!.some((w) => w.includes('meta.genres[1]') && w.includes('scifi'))).toBe(true);
       expect(entry.metadataWarnings!.some((w) => w.includes('meta.tones[1]') && w.includes('spooky'))).toBe(true);
       expect(entry.metadataWarnings!.some((w) => w.includes('meta.tags[1]'))).toBe(true);
-      expect(warnings).toEqual(entry.metadataWarnings);
+      expect(warnings).toEqual(entry.metadataWarnings!.map((w) => `[warn-pack] ${w}`));
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -695,9 +695,127 @@ describe('discoverInstalledPacks', () => {
         onWarning: (w) => warnings.push(w),
       });
       expect(entry.contentLoadError).toContain('broken-builder-fn');
-      expect(warnings).toContain(entry.contentLoadError);
+      expect(warnings).toContain(`[fallback-warn-pack] ${entry.contentLoadError}`);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('F-562686ce: imports validated absolute filesystem .mjs paths via pathToFileURL across platforms (incl. Windows drive paths)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'w14-abs-mjs-'));
+    const modPath = join(dir, 'abs-pack.mjs');
+    writeFileSync(
+      modPath,
+      `
+      export const packMeta = {
+        id: 'abs-path-pack',
+        name: 'Abs Path Pack',
+        tagline: '',
+        genres: ['fantasy'],
+        difficulty: 'beginner',
+        tones: ['dark'],
+        tags: [],
+        engineVersion: '>=4.0.0 <5.0.0',
+        version: '1.0.0',
+        description: '',
+        narratorTone: '',
+      };
+      export const pack = { zones: [{ id: 'z', name: 'Z' }] };
+      `,
+    );
+    try {
+      const [entry] = await discoverInstalledPacks({
+        from: { moduleUrls: [modPath] },
+        allowedRoots: [dir],
+      });
+      expect(entry.meta.id).toBe('abs-path-pack');
+      expect(getPack('abs-path-pack')).toBe(entry);
+
+      // Failed import includes pathToFileURL recovery hint
+      const missingPath = join(dir, 'does-not-exist.mjs');
+      await expect(
+        discoverInstalledPacks({
+          from: { moduleUrls: [missingPath] },
+          allowedRoots: [dir],
+        }),
+      ).rejects.toThrow(/pathToFileURL/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('F-a771394d: surfaces distinct liftPackModule failure reasons (non-object, bad packMeta, missing createGame/pack, missing ruleset/manifest)', async () => {
+    const baseMeta = {
+      id: 'playable-missing',
+      name: 'Playable Missing',
+      tagline: '',
+      genres: ['fantasy'],
+      difficulty: 'beginner' as const,
+      tones: ['dark'],
+      tags: [],
+      engineVersion: '>=4.0.0 <5.0.0',
+      version: '1.0.0',
+      description: '',
+      narratorTone: '',
+    };
+    expect(() => registerFromModule(null, 'null-mod')).toThrow(/not an object/);
+    expect(() => registerFromModule({ packMeta: { id: 'x' } }, 'bad-meta')).toThrow(/invalid packMeta/);
+    expect(() => registerFromModule({ packMeta: baseMeta }, 'no-content')).toThrow(/missing createGame\(\) factory/);
+    expect(() =>
+      registerFromModule({ packMeta: baseMeta, createGame: () => ({}) }, 'missing-both'),
+    ).toThrow(/ruleset.*manifest/);
+
+    const dir = mkdtempSync(join(tmpdir(), 'w14-lift-reason-'));
+    const modPath = join(dir, 'missing-manifest.mjs');
+    writeFileSync(
+      modPath,
+      `
+      export const packMeta = ${JSON.stringify(baseMeta)};
+      export const ruleset = { id: 'r', name: 'R', version: '1.0.0', stats: [], resources: [], verbs: [], formulas: [], defaultModules: [], progressionModels: [] };
+      export function createGame() { return {}; }
+      `,
+    );
+    try {
+      await expect(
+        discoverInstalledPacks({ from: { moduleUrls: [modPath] }, allowedRoots: [dir] }),
+      ).rejects.toThrow(/GameManifest \(manifest\)/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('F-5edc2339 & F-df33c2b2: sanitizes toContentPack() errors in entry.contentLoadError, registerFromModule, and prefixed onWarning', async () => {
+    const baseMeta = {
+      id: 'ansi-boom-pack',
+      name: 'Ansi Boom Pack',
+      tagline: '',
+      genres: ['fantasy'],
+      difficulty: 'beginner' as const,
+      tones: ['dark'],
+      tags: [],
+      engineVersion: '>=4.0.0 <5.0.0',
+      version: '1.0.0',
+      description: '',
+      narratorTone: '',
+    };
+    const throwingMod = {
+      packMeta: baseMeta,
+      toContentPack: () => {
+        throw new Error('boom\x1b[31m\ninjected');
+      },
+    };
+    const fallbackEntry = packEntryFromModule({ ...throwingMod, pack: { zones: [{ id: 'z', name: 'Z' }] } });
+    expect(fallbackEntry?.contentLoadError).toContain('boom\\x1b[31m\\ninjected');
+    expect(fallbackEntry?.contentLoadError).not.toContain('\x1b');
+    expect(fallbackEntry?.contentLoadError).not.toContain('\n');
+
+    let caught: Error | undefined;
+    try {
+      registerFromModule(throwingMod, 'bad\x1b[32m-src');
+    } catch (err) {
+      caught = err as Error;
+    }
+    expect(caught?.message).not.toContain('\x1b');
+    expect(caught?.message).toContain('boom\\x1b[31m\\ninjected');
   });
 });

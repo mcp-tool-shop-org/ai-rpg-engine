@@ -117,7 +117,10 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 function isRecordOfStrings(value: unknown): value is Record<string, string> {
-  return isPlainObject(value) && Object.values(value).every((v) => typeof v === 'string');
+  if (!isPlainObject(value)) return false;
+  return Object.entries(value).every(
+    ([k, v]) => !FORBIDDEN_STATE_KEYS.has(k) && typeof v === 'string',
+  );
 }
 
 function isFiniteNumber(value: unknown): value is number {
@@ -125,7 +128,10 @@ function isFiniteNumber(value: unknown): value is number {
 }
 
 function isRecordOfNumbers(value: unknown): value is Record<string, number> {
-  return isPlainObject(value) && Object.values(value).every(isFiniteNumber);
+  if (!isPlainObject(value)) return false;
+  return Object.entries(value).every(
+    ([k, v]) => !FORBIDDEN_STATE_KEYS.has(k) && isFiniteNumber(v),
+  );
 }
 
 function assertSettlementRecord(value: unknown, path: string): asserts value is SettlementRecord {
@@ -170,6 +176,9 @@ function assertSettlementRecord(value: unknown, path: string): asserts value is 
       throw new Error(`deserializeState: "${path}.receipts" must be an object`);
     }
     for (const [key, receipt] of Object.entries(value.receipts)) {
+      if (FORBIDDEN_STATE_KEYS.has(key)) {
+        throw new Error(`deserializeState: refusing forbidden key ${JSON.stringify(key)} in "${path}.receipts"`);
+      }
       if (!isPlainObject(receipt)) {
         throw new Error(`deserializeState: "${path}.receipts.${key}" must be an object`);
       }
@@ -251,6 +260,9 @@ function assertNFTokenRefRecord(value: unknown, path: string): asserts value is 
     throw new Error(`deserializeState: "${path}" must be an object`);
   }
   for (const key of Object.keys(value)) {
+    if (FORBIDDEN_STATE_KEYS.has(key)) {
+      throw new Error(`deserializeState: refusing forbidden key ${JSON.stringify(key)} in "${path}"`);
+    }
     assertNFTokenRef(value[key], `${path}.${key}`);
   }
 }
@@ -448,13 +460,25 @@ export function getTokenCode(state: LedgerAdapterState, resourceKey: string): st
  * longer holds.
  */
 export function computeDeltas(state: LedgerAdapterState, snapshot: TradeableSnapshot): Record<string, number> {
-  const current: Record<string, number> = { coin: snapshot.coin, ...snapshot.items };
-  const keys = new Set<string>([...Object.keys(current), ...Object.keys(state.lastSettled)]);
+  const current: Record<string, number> = { coin: snapshot.coin };
+  for (const key of Object.keys(snapshot.items)) {
+    if (FORBIDDEN_STATE_KEYS.has(key)) {
+      throw new Error(`computeDeltas: refusing forbidden resource key ${JSON.stringify(key)}`);
+    }
+    current[key] = snapshot.items[key];
+  }
+  const keys = new Set<string>(Object.keys(current));
+  for (const key of Object.keys(state.lastSettled)) {
+    if (FORBIDDEN_STATE_KEYS.has(key)) {
+      throw new Error(`computeDeltas: refusing forbidden baseline key ${JSON.stringify(key)}`);
+    }
+    keys.add(key);
+  }
 
   const deltas: Record<string, number> = {};
   for (const key of keys) {
-    const curr = current[key] ?? 0;
-    const prev = state.lastSettled[key] ?? 0;
+    const curr = Object.prototype.hasOwnProperty.call(current, key) ? current[key] : 0;
+    const prev = Object.prototype.hasOwnProperty.call(state.lastSettled, key) ? state.lastSettled[key] : 0;
     const diff = curr - prev;
     if (diff !== 0) {
       deltas[key] = diff;
@@ -472,6 +496,12 @@ export function computeDeltas(state: LedgerAdapterState, snapshot: TradeableSnap
  */
 export function advanceBaseline(state: LedgerAdapterState, deltas: Record<string, number>): void {
   for (const key of Object.keys(deltas)) {
-    state.lastSettled[key] = (state.lastSettled[key] ?? 0) + deltas[key];
+    if (FORBIDDEN_STATE_KEYS.has(key)) {
+      throw new Error(`advanceBaseline: refusing forbidden resource key ${JSON.stringify(key)}`);
+    }
+    const prev = Object.prototype.hasOwnProperty.call(state.lastSettled, key)
+      ? state.lastSettled[key]
+      : 0;
+    state.lastSettled[key] = prev + deltas[key];
   }
 }

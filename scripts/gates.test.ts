@@ -1124,6 +1124,148 @@ describe('PG-5: extended exports (types/node/require), browser purity, and start
       rmSync(dir, { recursive: true, force: true });
     }
   }, 120_000);
+
+  it('prints category-specific failure headers and hints for browser node:* and starter dep failures (F-b5d4b5c8)', () => {
+    const browserDir = mkdtempSync(join(tmpdir(), 'gate-hint-browser-'));
+    const depDir = mkdtempSync(join(tmpdir(), 'gate-hint-dep-'));
+    try {
+      writeFileSync(join(browserDir, 'LICENSE'), 'MIT\n');
+      writeFileSync(join(browserDir, 'README.md'), '# browser\n');
+      writeFileSync(join(browserDir, 'browser.js'), "import fs from 'node:fs';\nexport const x = fs;\n");
+      writeFileSync(
+        join(browserDir, 'package.json'),
+        JSON.stringify({
+          name: 'gate-hint-browser-pkg',
+          version: '0.0.0',
+          type: 'module',
+          exports: { '.': { browser: './browser.js', import: './browser.js' } },
+          files: ['browser.js', 'LICENSE', 'README.md'],
+          license: 'MIT',
+        }, null, 2),
+      );
+      const browserRes = runNode([checkPackaging, `--dir=${browserDir}`]);
+      expect(browserRes.status).not.toBe(0);
+      expect(browserRes.output).toContain('failed the packaging gate:');
+      expect(browserRes.output).toContain('Hint (browser `node:*` imports):');
+      expect(browserRes.output).not.toContain('would publish without required files');
+      expect(browserRes.output).not.toContain('Copy the root LICENSE');
+
+      mkdirSync(join(depDir, 'src'), { recursive: true });
+      writeFileSync(join(depDir, 'LICENSE'), 'MIT\n');
+      writeFileSync(join(depDir, 'README.md'), '# starter\n');
+      writeFileSync(join(depDir, 'index.js'), 'export {};\n');
+      writeFileSync(join(depDir, 'src', 'index.ts'), "import '@ai-rpg-engine/missing-dep';\n");
+      writeFileSync(
+        join(depDir, 'package.json'),
+        JSON.stringify({
+          name: '@ai-rpg-engine/starter-hint-dep',
+          version: '0.0.0',
+          type: 'module',
+          main: './index.js',
+          files: ['index.js', 'LICENSE', 'README.md'],
+          dependencies: {},
+          license: 'MIT',
+        }, null, 2),
+      );
+      const depRes = runNode([checkPackaging, `--dir=${depDir}`]);
+      expect(depRes.status).not.toBe(0);
+      expect(depRes.output).toContain('failed the packaging gate:');
+      expect(depRes.output).toContain('Hint (undeclared starter dependencies):');
+      expect(depRes.output).not.toContain('would publish without required files');
+      expect(depRes.output).not.toContain('Copy the root LICENSE');
+    } finally {
+      rmSync(browserDir, { recursive: true, force: true });
+      rmSync(depDir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it('traverses shorthand string exports on workspace packages when scanning browser node:* imports (F-91af5d35)', () => {
+    const wsRoot = mkdtempSync(join(tmpdir(), 'gate-string-exports-ws-'));
+    try {
+      const depPkgDir = join(wsRoot, 'packages', 'shorthand-dep');
+      const consumerPkgDir = join(wsRoot, 'packages', 'browser-consumer');
+      mkdirSync(join(depPkgDir, 'dist'), { recursive: true });
+      mkdirSync(consumerPkgDir, { recursive: true });
+      writeFileSync(
+        join(wsRoot, 'package.json'),
+        JSON.stringify({ name: 'ws-root', private: true, workspaces: ['packages/*'] }, null, 2),
+      );
+      writeFileSync(
+        join(depPkgDir, 'package.json'),
+        JSON.stringify({
+          name: '@ai-rpg-engine/shorthand-dep',
+          version: '0.0.0',
+          type: 'module',
+          exports: './dist/index.js',
+          files: ['dist/index.js', 'LICENSE', 'README.md'],
+          license: 'MIT',
+        }, null, 2),
+      );
+      writeFileSync(join(depPkgDir, 'dist', 'index.js'), "import path from 'node:path';\nexport const p = path.join('a', 'b');\n");
+      writeFileSync(join(depPkgDir, 'LICENSE'), 'MIT\n');
+      writeFileSync(join(depPkgDir, 'README.md'), '# dep\n');
+
+      writeFileSync(
+        join(consumerPkgDir, 'package.json'),
+        JSON.stringify({
+          name: '@ai-rpg-engine/browser-consumer',
+          version: '0.0.0',
+          type: 'module',
+          exports: { '.': { browser: './browser.js', import: './browser.js' } },
+          files: ['browser.js', 'LICENSE', 'README.md'],
+          license: 'MIT',
+        }, null, 2),
+      );
+      writeFileSync(join(consumerPkgDir, 'browser.js'), "import { p } from '@ai-rpg-engine/shorthand-dep';\nexport const out = p;\n");
+      writeFileSync(join(consumerPkgDir, 'LICENSE'), 'MIT\n');
+      writeFileSync(join(consumerPkgDir, 'README.md'), '# consumer\n');
+
+      const { status, output } = runNode([checkPackaging, `--root=${wsRoot}`, `--dir=${consumerPkgDir}`]);
+      expect(status).not.toBe(0);
+      expect(output).toContain('node:path');
+      expect(output).toContain('Hint (browser `node:*` imports):');
+    } finally {
+      rmSync(wsRoot, { recursive: true, force: true });
+    }
+  }, 120_000);
+});
+
+describe('isolated-consumer cleanup and offline toolchain diagnostics (F-ba6d3ac3, F-5b96fc67)', () => {
+  const verifyIsolated = join(repoRoot, 'scripts', 'verify-isolated-consumer.mjs');
+
+  it('never calls process.exit inside host script logic while preserving process.exit(1) inside generated proof.ts', () => {
+    const src = readFileSync(verifyIsolated, 'utf8');
+    const proofStart = src.indexOf("writeFileSync(join(appDir, 'src', 'proof.ts'), `");
+    const proofEnd = src.indexOf("console.log('PASSED ('", proofStart);
+    expect(proofStart).toBeGreaterThan(-1);
+    expect(proofEnd).toBeGreaterThan(proofStart);
+    const proofTemplate = src.slice(proofStart, proofEnd);
+    const hostCode = src.slice(0, proofStart) + src.slice(proofEnd);
+    expect(proofTemplate).toContain('process.exit(1)');
+    expect(hostCode).not.toMatch(/\bprocess\.exit\s*\(/);
+  });
+
+  it('cleans up temp dir on failure and names missing offline toolchain paths with npm ci hint', () => {
+    const emptyRoot = mkdtempSync(join(tmpdir(), 'isolated-offline-root-'));
+    try {
+      mkdirSync(join(emptyRoot, 'packages', 'core'), { recursive: true });
+      writeFileSync(join(emptyRoot, 'package.json'), JSON.stringify({ name: 'empty-root', private: true, workspaces: [] }));
+      writeFileSync(join(emptyRoot, 'packages', 'core', 'package.json'), JSON.stringify({ name: '@ai-rpg-engine/core', version: '1.0.0' }));
+
+      const { status, output } = runNode([verifyIsolated, `--root=${emptyRoot}`, '--offline']);
+      expect(status).toBe(1);
+      expect(output).toContain(join(emptyRoot, 'node_modules', 'typescript'));
+      expect(output).toContain(join(emptyRoot, 'node_modules', '@types', 'node'));
+      expect(output).toContain('npm ci');
+
+      const tempMatch = output.match(/^Temp:\s*(.+)$/m);
+      expect(tempMatch, `expected Temp: line in output:\n${output}`).toBeTruthy();
+      const leakedDir = tempMatch![1].trim();
+      expect(existsSync(leakedDir), `temp dir ${leakedDir} was leaked after failure`).toBe(false);
+    } finally {
+      rmSync(emptyRoot, { recursive: true, force: true });
+    }
+  }, 60_000);
 });
 
 describe('release.yml publish order helper and fail-closed wiring (F-0c1bb291, F-631b3157)', () => {

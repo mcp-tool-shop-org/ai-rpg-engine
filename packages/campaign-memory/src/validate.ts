@@ -8,9 +8,16 @@ import { VALID_CATEGORIES, VALID_CONSOLIDATIONS } from './types.js';
 
 export type ValidationError = { field: string; message: string };
 
+/** Human-readable JS value type label that distinguishes null and arrays from plain objects. */
+export function describeType(value: unknown): string {
+  if (value === null) return 'null';
+  if (Array.isArray(value)) return 'an array';
+  return typeof value;
+}
+
 /** Human-readable label for a numeric value that failed a finite check. */
 export function describeNumeric(value: unknown): string {
-  if (typeof value !== 'number') return value === null ? 'null' : typeof value;
+  if (typeof value !== 'number') return describeType(value);
   if (Number.isNaN(value)) return 'NaN';
   if (value === Infinity) return 'Infinity';
   if (value === -Infinity) return '-Infinity';

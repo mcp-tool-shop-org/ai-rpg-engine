@@ -141,4 +141,41 @@ describe('F-c53b68ee — GDScript kit is awaitable and watches transport livenes
     expect(src).toContain('return "session is closed: %s" % last_close_reason');
     expect(src).toContain('var message := _session_closed_message()');
   });
+
+  it('guards GDScript request/response, connect lifecycle, close codes, timeouts, and patch/seq types (F-12f74353, F-2e50b933, F-8f816734, F-a340b4f8, F-a45957f0, F-a80350b6, F-ba112e4c)', () => {
+    const framingSrc = readFileSync(join(kitDir, 'framing.gd'), 'utf8');
+
+    // F-12f74353: method-tailored oversize message in framing.gd
+    expect(framingSrc).toContain('if method == "snapshot":');
+    expect(framingSrc).toContain('elif method == "replay":');
+    expect(framingSrc).toContain('Reduce the message payload size');
+
+    // F-2e50b933: single rpc_error emission when _send() fails
+    expect(src).toContain('if _pending.has(id):');
+
+    // F-8f816734: drop unsolicited/stale non-error responses while preserving error emission
+    expect(src).toContain('if pending_rec == null:');
+
+    // F-a340b4f8: connection lifecycle signal, connect_timeout_ms, and connect-failure distinction
+    expect(src).toMatch(/signal connected\(\)/);
+    expect(src).toMatch(/var connect_timeout_ms: int = 0/);
+    expect(src).toContain('connected.emit()');
+    expect(src).toContain('_fail_transport("connection failed")');
+    expect(src).toContain('connect timed out after %dms');
+    expect(src).toContain('StreamPeerTCP.STATUS_CONNECTING');
+
+    // F-a45957f0: preserve sim/closing code
+    expect(src).toMatch(/signal closing_with_code\(code: String, reason: String\)/);
+    expect(src).toMatch(/var last_close_code: String = ""/);
+    expect(src).toContain('closing_with_code.emit(code, reason)');
+
+    // F-a80350b6: rich timeout message, method in _fail_pending, readable error fallbacks
+    expect(src).toContain('request "%s" timed out after %dms');
+    expect(src).toContain('{ "id": item[0], "method": item[1] }');
+    expect(src).toContain('JSON-RPC error %d');
+
+    // F-ba112e4c: safe TYPE_ARRAY path check and safe integer checks for snapshotSeq/tick
+    expect(src).toContain('if typeof(raw_path) != TYPE_ARRAY:');
+    expect(src).toContain('static func _safe_int(');
+  });
 });

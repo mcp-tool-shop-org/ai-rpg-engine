@@ -661,6 +661,7 @@ export type EncounterAnalysis = {
   warnings: string[];
   participantPower: Array<{
     entityId: string;
+    entityName?: string;
     role: CombatRole | undefined;
     combatPower: number;
   }>;
@@ -688,7 +689,7 @@ export function analyzeEncounter(
     const attack = entity.stats[statMapping.attack] ?? 0;
     const combatPower = hp + attack * 3;
 
-    participantPower.push({ entityId: p.entityId, role, combatPower });
+    participantPower.push({ entityId: p.entityId, entityName: entity.name, role, combatPower });
   }
 
   const dangerRating = calculateDangerRating(participantEntities, playerEntity, statMapping);
@@ -697,7 +698,11 @@ export function analyzeEncounter(
 }
 
 /** Format encounter analysis for the AI director prompt */
-export function formatEncounterForDirector(analysis: EncounterAnalysis): string {
+export function formatEncounterForDirector(
+  analysis: EncounterAnalysis,
+  opts?: { ascii?: boolean },
+): string {
+  const dash = opts?.ascii ? '--' : '—';
   const lines: string[] = [];
   const enc = analysis.encounter;
   lines.push(`Encounter: ${enc.name} (${enc.id})`);
@@ -712,8 +717,11 @@ export function formatEncounterForDirector(analysis: EncounterAnalysis): string 
 
   lines.push(`  Participants (${analysis.participantPower.length}):`);
   for (const p of analysis.participantPower) {
+    const label = p.entityName && p.entityName !== p.entityId
+      ? `${p.entityName} (${p.entityId})`
+      : p.entityId;
     const roleStr = p.role ? ` [${p.role}]` : '';
-    lines.push(`    ${p.entityId}${roleStr} — power ${p.combatPower}`);
+    lines.push(`    ${label}${roleStr} ${dash} power ${p.combatPower}`);
   }
 
   if (analysis.warnings.length > 0) {

@@ -68,7 +68,10 @@ function moveHandler(action: ActionIntent, world: WorldState, enforceHazards = f
 
   // Check adjacency from the ACTOR's own zone, not the player's.
   if (!currentZone.neighbors.includes(targetZoneId)) {
-    return [rejectAction(action, `cannot reach ${targetZoneId} from ${currentZone.id}`)];
+    const exits = currentZone.neighbors.length > 0
+      ? `valid exits: ${currentZone.neighbors.join(', ')}`
+      : 'no exits available';
+    return [rejectAction(action, `cannot reach ${targetZoneId} from ${currentZone.id} (${exits})`)];
   }
 
   const targetZone = world.zones[targetZoneId];

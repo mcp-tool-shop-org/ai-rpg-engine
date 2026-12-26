@@ -69,31 +69,96 @@ export function validateStoreQuota(quota: StoreQuota): void {
   }
 }
 
+export type OverQuotaReason =
+  | 'single_item_too_large'
+  | 'zero_capacity'
+  | 'pinned_saturation'
+  | 'reject';
+
+export type OverQuotaErrorInfo = {
+  sizeBytes: number;
+  count: number;
+  quota: StoreQuota;
+  incomingBytes?: number;
+  protectedCount?: number;
+  protectedBytes?: number;
+  reason?: OverQuotaReason;
+};
+
+function formatOverQuotaDetail(info: OverQuotaErrorInfo): string {
+  const effectiveReason: OverQuotaReason | undefined =
+    info.reason ??
+    (info.quota.maxCount !== undefined && info.quota.maxCount < 1
+      ? 'zero_capacity'
+      : info.quota.maxBytes !== undefined &&
+          info.incomingBytes !== undefined &&
+          info.incomingBytes > info.quota.maxBytes
+        ? 'single_item_too_large'
+        : info.quota.policy === 'reject'
+          ? 'reject'
+          : undefined);
+
+  if (effectiveReason === 'zero_capacity') {
+    return `quota.maxCount (${info.quota.maxCount}) is below 1 so no asset can be stored — raise quota.maxCount to at least 1.`;
+  }
+  if (effectiveReason === 'single_item_too_large') {
+    const incoming = info.incomingBytes ?? info.sizeBytes;
+    return (
+      `incoming asset (${incoming} bytes) exceeds quota.maxBytes (${info.quota.maxBytes}) ` +
+      'even in an empty store — raise quota.maxBytes or store a smaller asset.'
+    );
+  }
+  if (effectiveReason === 'pinned_saturation') {
+    const pCount = info.protectedCount ?? 0;
+    const pBytes = info.protectedBytes ?? 0;
+    return (
+      `policy=${info.quota.policy} cannot free enough room because pinned/protected assets ` +
+      `occupy count=${pCount}, bytes=${pBytes} — unpin assets, delete assets, or raise the quota.`
+    );
+  }
+  if (effectiveReason === 'reject') {
+    return 'policy=reject — delete assets or raise the quota.';
+  }
+  const protectedNote =
+    info.protectedCount !== undefined || info.protectedBytes !== undefined
+      ? ` (protected count=${info.protectedCount ?? 0}, bytes=${info.protectedBytes ?? 0})`
+      : '';
+  return `policy=${info.quota.policy} could not free enough room for this put${protectedNote} — unpin assets, delete assets, or raise the quota.`;
+}
+
 /**
  * Typed failure when a put would exceed StoreQuota under policy `'reject'`,
- * or when `'evict-oldest'` still cannot free enough room for the incoming blob.
+ * or when an evicting policy cannot fit the incoming blob.
  */
 export class OverQuotaError extends Error {
   readonly code = 'over_quota' as const;
   readonly sizeBytes: number;
   readonly count: number;
   readonly quota: StoreQuota;
+  readonly incomingBytes?: number;
+  readonly protectedCount?: number;
+  readonly protectedBytes?: number;
+  readonly reason?: OverQuotaReason;
 
-  constructor(info: { sizeBytes: number; count: number; quota: StoreQuota }) {
+  constructor(info: OverQuotaErrorInfo) {
     const limits: string[] = [];
     if (info.quota.maxBytes !== undefined) limits.push(`maxBytes=${info.quota.maxBytes}`);
     if (info.quota.maxCount !== undefined) limits.push(`maxCount=${info.quota.maxCount}`);
+    const incomingPart =
+      info.incomingBytes !== undefined ? `, incomingBytes=${info.incomingBytes}` : '';
     super(
       `[asset-registry] store over quota (${limits.join(', ') || 'no limits'}): ` +
-        `count=${info.count}, sizeBytes=${info.sizeBytes}. ` +
-        (info.quota.policy === 'reject'
-          ? 'policy=reject — delete assets or raise the quota.'
-          : `policy=${info.quota.policy} could not free enough room for this put.`),
+        `count=${info.count}, sizeBytes=${info.sizeBytes}${incomingPart}. ` +
+        formatOverQuotaDetail(info),
     );
     this.name = 'OverQuotaError';
     this.sizeBytes = info.sizeBytes;
     this.count = info.count;
     this.quota = info.quota;
+    this.incomingBytes = info.incomingBytes;
+    this.protectedCount = info.protectedCount;
+    this.protectedBytes = info.protectedBytes;
+    this.reason = info.reason;
   }
 }
 
@@ -132,14 +197,23 @@ export function assertQuotaFeasible(
   const totalCount = all.length;
   const totalBytes = all.reduce((s, m) => s + m.sizeBytes, 0);
 
-  if (
-    (quota.maxCount !== undefined && quota.maxCount < 1) ||
-    (quota.maxBytes !== undefined && incomingBytes > quota.maxBytes)
-  ) {
+  if (quota.maxCount !== undefined && quota.maxCount < 1) {
     throw new OverQuotaError({
       sizeBytes: totalBytes + incomingBytes,
       count: totalCount + 1,
       quota,
+      incomingBytes,
+      reason: 'zero_capacity',
+    });
+  }
+
+  if (quota.maxBytes !== undefined && incomingBytes > quota.maxBytes) {
+    throw new OverQuotaError({
+      sizeBytes: totalBytes + incomingBytes,
+      count: totalCount + 1,
+      quota,
+      incomingBytes,
+      reason: 'single_item_too_large',
     });
   }
 
@@ -149,6 +223,8 @@ export function assertQuotaFeasible(
         sizeBytes: totalBytes + incomingBytes,
         count: totalCount + 1,
         quota,
+        incomingBytes,
+        reason: 'reject',
       });
     }
     return;
@@ -168,6 +244,10 @@ export function assertQuotaFeasible(
       sizeBytes: totalBytes + incomingBytes,
       count: totalCount + 1,
       quota,
+      incomingBytes,
+      protectedCount,
+      protectedBytes,
+      reason: 'pinned_saturation',
     });
   }
 }

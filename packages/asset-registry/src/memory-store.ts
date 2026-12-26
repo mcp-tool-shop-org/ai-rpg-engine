@@ -210,10 +210,22 @@ export class MemoryAssetStore implements AssetStore {
     let bytes = 0;
     for (const m of this.meta.values()) bytes += m.sizeBytes;
     if (wouldExceedQuota(count, bytes, quota, 1, incomingBytes)) {
+      let protectedCount = 0;
+      let protectedBytes = 0;
+      for (const m of this.meta.values()) {
+        if (m.pinned === true || m.keep === true || m.tags.includes('pinned') || m.tags.includes('keep')) {
+          protectedCount++;
+          protectedBytes += m.sizeBytes;
+        }
+      }
       throw new OverQuotaError({
         sizeBytes: bytes + incomingBytes,
         count: count + 1,
         quota,
+        incomingBytes,
+        ...(isEvictingPolicy(quota.policy)
+          ? { protectedCount, protectedBytes, reason: 'pinned_saturation' as const }
+          : { reason: 'reject' as const }),
       });
     }
   }

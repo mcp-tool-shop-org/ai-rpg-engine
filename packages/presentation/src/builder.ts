@@ -301,12 +301,12 @@ function dialogueAsides(event: NarrationSourceEvent): string[] {
   if (!presentable(event)) return [];
   const payload = event.payload;
   const text = payload?.text;
-  if (typeof text !== 'string' || text.length === 0) return [];
+  if (typeof text !== 'string' || text.trim().length === 0) return [];
 
   const asides: string[] = [];
   const push = (key: string): void => {
     const value = payload?.[key];
-    if (typeof value === 'string' && value.length > 0) asides.push(value);
+    if (typeof value === 'string' && value.trim().length > 0) asides.push(value);
   };
   push('textureHint');
   push('dialogueBias');
@@ -322,41 +322,55 @@ function dialogueAsides(event: NarrationSourceEvent): string[] {
 }
 
 /**
- * The most recent dialogue node in the turn, as a SpeakerCue (or undefined).
- *
- * F-25e3c162: gated on presentable(), matching every sibling derivation over
- * this same event set (deriveTone, deriveUrgency, deriveStingCue, and this
- * file's dialogueAsides) — a bookkeeping-only dialogue.node.entered (no
- * presentation block) must not populate plan.speaker any more than it can
- * populate plan.asides.
+ * Select the active dialogue node for this turn — the last presentation-bearing
+ * `dialogue.node.entered` event carrying non-whitespace spoken text. Shared by
+ * {@link deriveSpeaker} and {@link buildNarrationPlan}'s `asides` derivation
+ * (F-cee40c31) so `plan.speaker` and `plan.asides` always describe the exact
+ * same dialogue node.
  */
-function deriveSpeaker(events: readonly NarrationSourceEvent[]): SpeakerCue | undefined {
+function selectActiveDialogueEvent(
+  events: readonly NarrationSourceEvent[],
+): NarrationSourceEvent | undefined {
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i];
     if (event.type !== DIALOGUE_NODE_EVENT) continue;
     if (!presentable(event)) continue;
     const text = event.payload?.text;
-    const speaker = event.payload?.speaker;
-    if (typeof text !== 'string' || text.length === 0) continue;
-    // dialogue-core carries the speaker DISPLAY NAME (no entity id) — use it
-    // for entityId, and derive a stable per-speaker voice id from it. A TTS
-    // embedder maps voice ids to actual voices; the terminal ignores them.
-    const name = typeof speaker === 'string' && speaker.length > 0 ? speaker : 'narrator';
-    // dialogueHint is a manner/delivery fragment ("evasive, deflecting,
-    // changing subject") — exactly what SpeakerCue.emotion wants, and it is
-    // already a freeform string, so this is a zero-schema-change read: use
-    // it verbatim when present, 'neutral' otherwise (unchanged default).
-    const dialogueHint = event.payload?.dialogueHint;
-    const emotion = typeof dialogueHint === 'string' && dialogueHint.length > 0 ? dialogueHint : 'neutral';
-    return {
-      entityId: name,
-      voiceId: `voice.${name.toLowerCase().replace(/\s+/g, '-')}`,
-      emotion,
-      speed: 1,
-      text,
-    };
+    if (typeof text !== 'string' || text.trim().length === 0) continue;
+    return event;
   }
   return undefined;
+}
+
+/**
+ * Derive a SpeakerCue from an already-selected active dialogue node.
+ */
+function speakerFromDialogueEvent(event: NarrationSourceEvent): SpeakerCue {
+  const text = event.payload?.text as string;
+  const rawSpeaker = event.payload?.speaker;
+  // dialogue-core carries the speaker DISPLAY NAME (no entity id) — use it
+  // for entityId, and derive a stable per-speaker voice id from it. A TTS
+  // embedder maps voice ids to actual voices; the terminal ignores them.
+  const trimmedSpeaker = typeof rawSpeaker === 'string' ? rawSpeaker.trim() : '';
+  const name = trimmedSpeaker.length > 0 ? trimmedSpeaker : 'narrator';
+  const voiceSlug = name
+    .toLowerCase()
+    .replace(/[\s-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  // dialogueHint is a manner/delivery fragment ("evasive, deflecting,
+  // changing subject") — exactly what SpeakerCue.emotion wants, and it is
+  // already a freeform string, so this is a zero-schema-change read: use
+  // it verbatim when present, 'neutral' otherwise (unchanged default).
+  const rawHint = event.payload?.dialogueHint;
+  const trimmedHint = typeof rawHint === 'string' ? rawHint.trim() : '';
+  const emotion = trimmedHint.length > 0 ? trimmedHint : 'neutral';
+  return {
+    entityId: name,
+    voiceId: `voice.${voiceSlug.length > 0 ? voiceSlug : 'narrator'}`,
+    emotion,
+    speed: 1,
+    text,
+  };
 }
 
 /**
@@ -506,17 +520,16 @@ export function buildNarrationPlan(input: BuildNarrationPlanInput): NarrationPla
     interruptibility: urgency === 'critical' ? 'soft-lock' : 'free',
   };
 
-  const speaker = deriveSpeaker(events);
+  const activeDialogue = selectActiveDialogueEvent(events);
+  const speaker = activeDialogue ? speakerFromDialogueEvent(activeDialogue) : undefined;
   if (speaker) plan.speaker = speaker;
   if (input.voiceProfile) plan.voiceProfile = input.voiceProfile;
   if (musicCue) plan.musicCue = musicCue;
 
-  // TTS pipeline expansion (wave-2 R4 ruling): dialogue content + hints,
-  // additive and byte-compat — a turn with no dialogue events leaves
-  // `asides` unset, identical to the plan shape before this field existed.
-  const asides = events
-    .filter((event) => event.type === DIALOGUE_NODE_EVENT)
-    .flatMap(dialogueAsides);
+  // TTS pipeline expansion (wave-2 R4 ruling, F-cee40c31): dialogue hints from
+  // the same active final dialogue node selected for plan.speaker, additive and
+  // byte-compat — a turn with no dialogue events leaves `asides` unset.
+  const asides = activeDialogue ? dialogueAsides(activeDialogue) : [];
   if (asides.length > 0) plan.asides = asides;
 
   return plan;

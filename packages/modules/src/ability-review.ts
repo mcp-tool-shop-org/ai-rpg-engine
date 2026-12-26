@@ -60,6 +60,7 @@ export type AbilityTrace = {
 
 export type AbilityReviewConfig = {
   maxTraces?: number;
+  ascii?: boolean;
 };
 
 /**
@@ -92,6 +93,7 @@ function getReviewState(world: WorldState, attach = false): AbilityReviewModuleS
 
 export function createAbilityReview(config?: AbilityReviewConfig): EngineModule {
   const maxTraces = config?.maxTraces ?? 50;
+  const dash = config?.ascii ? '--' : '—';
   // `pending` is ephemeral, work-in-progress state for the CURRENT synchronous
   // action-dispatch cycle only (built up across the event handlers reacting to
   // one ability resolution, then always flushed into the persisted traces and
@@ -103,9 +105,9 @@ export function createAbilityReview(config?: AbilityReviewConfig): EngineModule 
   function summarize(t: Partial<AbilityTrace>): string {
     switch (t.outcome) {
       case 'success':
-        return `${t.actorName} used ${t.abilityName}${t.targetNames?.length ? ` on ${t.targetNames.join(', ')}` : ''} — ${t.effects?.length ?? 0} effects applied`;
+        return `${t.actorName} used ${t.abilityName}${t.targetNames?.length ? ` on ${t.targetNames.join(', ')}` : ''} ${dash} ${t.effects?.length ?? 0} effects applied`;
       case 'partial':
-        return `${t.actorName} used ${t.abilityName}${t.targetNames?.length ? ` on ${t.targetNames.join(', ')}` : ''} — partial (check failed)`;
+        return `${t.actorName} used ${t.abilityName}${t.targetNames?.length ? ` on ${t.targetNames.join(', ')}` : ''} ${dash} partial (check failed)`;
       case 'aborted':
         return `${t.actorName} tried ${t.abilityName} but check failed (aborted)`;
       case 'rejected':
@@ -425,6 +427,7 @@ export function formatAbilityTrace(trace: AbilityTrace, opts?: { ascii?: boolean
     }
   }
 
-  lines.push(`Summary: ${trace.summary}`);
+  const summary = opts?.ascii ? trace.summary.replace(/\u2014/g, '--') : trace.summary;
+  lines.push(`Summary: ${summary}`);
   return lines.join('\n');
 }

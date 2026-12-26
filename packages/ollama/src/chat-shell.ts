@@ -60,6 +60,8 @@ import {
 export type ChatShellOptions = {
   client: OllamaTextClient;
   projectRoot: string;
+  /** Active session model name (for `/models`; falls back to client.model / resolveConfig().model). */
+  configuredModel?: string;
   maxMemory?: number;
   saveTranscripts?: boolean;
   transcriptDir?: string;
@@ -175,7 +177,14 @@ export async function persistTranscriptAtExit(
 }
 
 export async function runChatShell(options: ChatShellOptions): Promise<void> {
-  const { client, projectRoot, maxMemory, saveTranscripts = false, loadoutEnabled = false } = options;
+  const {
+    client,
+    projectRoot,
+    configuredModel,
+    maxMemory,
+    saveTranscripts = false,
+    loadoutEnabled = false,
+  } = options;
   const transcriptPath = options.transcriptPath;
   const out = options.output ?? process.stdout;
 
@@ -183,8 +192,9 @@ export async function runChatShell(options: ChatShellOptions): Promise<void> {
   const existingSession = await tryLoadSession(projectRoot);
   if (existingSession) {
     engine.hydrateInFlight(existingSession);
+    engine.memory.sessionName = existingSession.name;
   }
-  const transcript = createTranscript(null);
+  const transcript = createTranscript(existingSession?.name ?? null);
 
   const rl = createInterface({
     input: options.input ?? process.stdin,
@@ -233,7 +243,15 @@ export async function runChatShell(options: ChatShellOptions): Promise<void> {
     // unsaved transcript.
     if (trimmed.startsWith('/')) {
       try {
-        const handled = await handleSlashCommand(trimmed, engine, transcript, projectRoot, saveTranscripts, transcriptPath);
+        const handled = await handleSlashCommand(
+          trimmed,
+          engine,
+          transcript,
+          projectRoot,
+          saveTranscripts,
+          transcriptPath,
+          configuredModel,
+        );
         if (handled === 'quit') {
           // Transcript persistence happens in the 'close' handler — the single
           // exit-save path shared with Ctrl+D / Ctrl+C (F-77c30d19).
@@ -406,6 +424,7 @@ export async function handleSlashCommand(
   projectRoot: string,
   saveTranscripts: boolean,
   transcriptPath?: string,
+  configuredModel?: string,
 ): Promise<'quit' | 'handled'> {
   const parts = input.slice(1).split(/\s+/);
   const cmd = resolveAlias(parts[0].toLowerCase());
@@ -484,9 +503,12 @@ export async function handleSlashCommand(
     }
 
     case 'models': {
-      const { resolveConfig } = await import('./config.js');
-      const configuredModel = resolveConfig().model;
       const chatClient = engine.client;
+      let activeModel = configuredModel ?? chatClient.model;
+      if (!activeModel) {
+        const { resolveConfig } = await import('./config.js');
+        activeModel = resolveConfig().model;
+      }
       const [models, version] = await Promise.all([
         chatClient.listModels
           ? chatClient.listModels()
@@ -496,9 +518,10 @@ export async function handleSlashCommand(
           : Promise.resolve({ ok: false as const, error: 'version is not available on this client' }),
       ]);
       console.log(formatModelsReport({
-        configuredModel,
+        configuredModel: activeModel,
         models: models.ok ? models.models : undefined,
         version: version.ok ? version.version : undefined,
+        versionError: !version.ok && models.ok ? version.error : undefined,
         error: models.ok ? undefined : models.error,
       }));
       return 'handled';
@@ -1145,8 +1168,20 @@ export async function handleSlashCommand(
           return 'handled';
         }
         try {
+          const prevStagedWarning = formatExitStagedWarning(engine);
           const switched = await switchSession(projectRoot, name);
+          engine.hydrateInFlight(switched);
+          engine.pendingWrite = null;
+          engine.memory.sessionName = switched.name;
+          transcript.sessionName = switched.name;
           console.log(`Switched to session "${switched.name}".`);
+          if (prevStagedWarning) {
+            console.log('Note: previous session had unconfirmed staged writes (saved to its session slot before switching).');
+          }
+          const resumeBanner = formatResumeInFlightBanner(engine);
+          if (resumeBanner) {
+            console.log(resumeBanner);
+          }
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
           console.log(message);

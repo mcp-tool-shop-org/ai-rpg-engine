@@ -311,7 +311,7 @@ describe('SoundRegistry', () => {
       expect(result.loaded).toBe(1);
       // Not the raw array length (3) — what the pre-fix code returned.
       expect(result.loaded).not.toBe(malformedPack.entries.length);
-      expect(result.warnings.filter((w) => w.field === 'entries[]')).toHaveLength(2);
+      expect(result.warnings.map((w) => w.field)).toEqual(['entries[1]', 'entries[2]']);
     });
   });
 
@@ -421,7 +421,7 @@ describe('SoundRegistry', () => {
       };
       const res = registry.load(badPack as unknown as Parameters<SoundRegistry['load']>[0]);
       expect(res.loaded).toBe(0);
-      expect(res.warnings.filter((w) => w.field === 'entries[].id')).toHaveLength(2);
+      expect(res.warnings.map((w) => w.field)).toEqual(['entries[0].id', 'entries[1].id']);
       expect(() => registry.pickMusicStem({}, 0)).not.toThrow();
       expect(() => registry.pickMusicSting({}, 0)).not.toThrow();
     });

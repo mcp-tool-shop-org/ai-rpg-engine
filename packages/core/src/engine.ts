@@ -15,6 +15,7 @@ import type {
 import {
   WorldStore,
   SaveLoadError,
+  describeJsonValue,
   migrateModuleStates,
   compactEventLogState,
   type EventQuery,
@@ -689,10 +690,46 @@ export class Engine {
         hint: 'The save may be truncated or corrupted. Restore from a backup.',
       });
     }
-    if (!data || !data.world || !data.world.state || !data.world.state.meta) {
+    if (typeof data !== 'object' || data === null || Array.isArray(data)) {
       throw new SaveLoadError({
         code: 'SAVE_MALFORMED',
-        message: 'Engine save is missing required world state.',
+        message: `Engine save root must be a plain object, got ${describeJsonValue(data)}.`,
+        hint: 'Expected an object with { world: { state, rngState }, actionLog }.',
+      });
+    }
+    if (
+      !Object.hasOwn(data, 'world') ||
+      typeof data.world !== 'object' ||
+      data.world === null ||
+      Array.isArray(data.world)
+    ) {
+      throw new SaveLoadError({
+        code: 'SAVE_MALFORMED',
+        message: `Engine save is missing required world container (world must be a plain object, got ${describeJsonValue(data.world)}).`,
+        hint: 'Expected an object with { world: { state, rngState }, actionLog }.',
+      });
+    }
+    if (
+      !Object.hasOwn(data.world, 'state') ||
+      typeof data.world.state !== 'object' ||
+      data.world.state === null ||
+      Array.isArray(data.world.state)
+    ) {
+      throw new SaveLoadError({
+        code: 'SAVE_MALFORMED',
+        message: `Engine save is missing required world state (world.state must be a plain object, got ${describeJsonValue(data.world.state)}).`,
+        hint: 'Expected an object with { world: { state, rngState }, actionLog }.',
+      });
+    }
+    if (
+      !Object.hasOwn(data.world.state, 'meta') ||
+      typeof data.world.state.meta !== 'object' ||
+      data.world.state.meta === null ||
+      Array.isArray(data.world.state.meta)
+    ) {
+      throw new SaveLoadError({
+        code: 'SAVE_MALFORMED',
+        message: `Engine save is missing required world state.meta (world.state.meta must be a plain object, got ${describeJsonValue(data.world.state.meta)}).`,
         hint: 'Expected an object with { world: { state, rngState }, actionLog }.',
       });
     }

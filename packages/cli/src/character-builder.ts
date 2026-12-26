@@ -12,18 +12,19 @@ import {
   resolveTitle,
 } from '@ai-rpg-engine/character-creation';
 import { validateBuildCatalog } from '@ai-rpg-engine/content-schema';
-import { clipToWidth, frameRule, glyphsFor, SCREEN_WIDTH, wrapToWidth } from '@ai-rpg-engine/terminal-ui';
+import { clipToWidth, frameRule, glyphsFor, resolveRenderWidth, wrapToWidth } from '@ai-rpg-engine/terminal-ui';
 import { promptText, promptMenu, promptMultiSelect, promptOptionalMenu, promptConfirm } from './prompts.js';
 
-const TITLE_WIDTH = SCREEN_WIDTH - 2;
-
 function printFrame(title: string, extraLines: string[] = []): void {
-  console.log(`\n${frameRule()}`);
-  console.log(`  ${clipToWidth(title, TITLE_WIDTH)}`);
+  const width = resolveRenderWidth();
+  const titleWidth = Math.max(1, width - 2);
+  const rule = frameRule({ width });
+  console.log(`\n${rule}`);
+  console.log(`  ${clipToWidth(title, titleWidth)}`);
   for (const line of extraLines) {
-    for (const wrapped of wrapToWidth(`  ${line}`)) console.log(wrapped);
+    for (const wrapped of wrapToWidth(`  ${line}`, width)) console.log(wrapped);
   }
-  console.log(frameRule());
+  console.log(rule);
 }
 
 function formatStatPriorities(stats: Record<string, number>): string {

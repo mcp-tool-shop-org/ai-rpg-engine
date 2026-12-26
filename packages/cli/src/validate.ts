@@ -162,7 +162,7 @@ export function runValidate(args: string[], deps: ValidateDeps = defaultDeps): n
   // 'not verified' and a structurally valid pack still prints ✓ Content valid.
   const manifest = readFlag(args, '--manifest');
   const manifestPath = manifest.raw;
-  if (manifest.present && (manifestPath === undefined || manifestPath === '' || manifestPath.startsWith('-'))) {
+  if (manifest.present && (manifestPath === undefined || manifestPath.trim() === '' || manifestPath.startsWith('-'))) {
     if (json) {
       log(JSON.stringify({
         ok: false,

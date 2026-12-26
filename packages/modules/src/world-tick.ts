@@ -446,6 +446,8 @@ export type WorldTickOptions = {
   genre?: string;
   /** Sink for the one bounded line a failed tick logs. Default console.error. */
   log?: (msg: string) => void;
+  /** Use plain ASCII punctuation (e.g. '...' instead of '…') in logged error summaries. */
+  ascii?: boolean;
 };
 
 /** What one world tick did — returned for tests and optional debug output. */
@@ -2451,7 +2453,9 @@ export function runWorldTick(engine: Engine, opts: WorldTickOptions = {}): World
     const raw = err instanceof Error ? err.message : String(err);
     let line = raw.replace(/\s+/g, ' ').trim();
     if (!line) line = 'unknown error';
-    if (line.length > 200) line = line.slice(0, 199) + '…';
+    if (line.length > 200) {
+      line = opts.ascii ? line.slice(0, 197) + '...' : line.slice(0, 199) + '…';
+    }
     log(`  (the world's pressures slip out of focus this round: ${line})`);
     // Partial-round application is real (heat/pressures may already have
     // moved). Report the live ledger, not fabricated zeros (F-39229b3b).

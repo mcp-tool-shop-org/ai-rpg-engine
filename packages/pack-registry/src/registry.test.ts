@@ -248,4 +248,27 @@ describe('PackRegistry', () => {
     (missingRuleset as { ruleset?: unknown }).ruleset = null;
     expect(() => registerPack(missingRuleset)).toThrow(/entry\.ruleset must be an object/);
   });
+
+  it('F-92dbad60 & F-57d83b1a: rejects whitespace-only id/name, adds duplicate-ID fix hint, and sanitizes control chars', () => {
+    expect(() => registerPack(makePack({ id: '   ' }))).toThrow(/meta\.id must be a non-empty string/);
+    expect(() => registerPack(makePack({ id: 'valid-id', name: '   \t ' }))).toThrow(
+      /meta\.name must be a non-empty string/,
+    );
+
+    const dirtyId = 'dup\x1b[31m\npack';
+    registerPack(makePack({ id: dirtyId }));
+    let caught: Error | undefined;
+    try {
+      registerPack(makePack({ id: dirtyId }));
+    } catch (err) {
+      caught = err as Error;
+    }
+    expect(caught).toBeInstanceOf(Error);
+    expect(caught!.message).toContain('already registered');
+    expect(caught!.message).toContain('unregisterPack');
+    expect(caught!.message).toContain('clearRegistry');
+    expect(caught!.message).toContain('dup\\x1b[31m\\npack');
+    expect(caught!.message).not.toContain('\x1b');
+    expect(caught!.message).not.toContain('\n');
+  });
 });

@@ -41,7 +41,7 @@ import {
   txExplorerUrl,
 } from '../contracts.js';
 import { redactSeedsInText } from '../security/index.js';
-import { assignTokenCode } from '../state/index.js';
+import { assignTokenCode, getTokenCode } from '../state/index.js';
 import { settleEquipmentNFTs } from './nft.js';
 import type { NFTSettlementResult } from './nft.js';
 
@@ -295,7 +295,7 @@ export function createLedgerAdapter(
   }
 
   function currencyCodeFor(state: LedgerAdapterState, key: string): string {
-    const existing = state.tokenMap[key];
+    const existing = getTokenCode(state, key);
     if (existing) return existing;
     // assignTokenCode (state-impl) produces a VALID 3-char, collision-safe XRPL
     // currency code and records it in state.tokenMap — the SINGLE code source

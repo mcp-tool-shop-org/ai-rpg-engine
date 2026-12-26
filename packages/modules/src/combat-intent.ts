@@ -1111,10 +1111,14 @@ export function createCombatIntent(config?: CombatIntentConfig): EngineModule {
 // Text formatter
 // ---------------------------------------------------------------------------
 
-export function formatCombatDecision(decision: CombatDecision): string {
+export function formatCombatDecision(
+  decision: CombatDecision,
+  opts?: { ascii?: boolean },
+): string {
+  const arrow = opts?.ascii ? '->' : '→';
   const lines: string[] = [];
   lines.push(`--- AI Decision [tick ${decision.tick}] ---`);
-  lines.push(`${decision.entityName} → ${decision.chosen.intent}`);
+  lines.push(`${decision.entityName} ${arrow} ${decision.chosen.intent}`);
   if (decision.packBias) {
     lines.push(`Pack bias: ${decision.packBias}`);
   }
@@ -1144,6 +1148,6 @@ export function formatCombatDecision(decision: CombatDecision): string {
     lines.push(`Alternatives: ${altParts.join(' | ')}`);
   }
 
-  lines.push(`Summary: ${decision.chosen.reason} → ${decision.chosen.intent} score highest`);
+  lines.push(`Summary: ${decision.chosen.reason} ${arrow} ${decision.chosen.intent} score highest`);
   return lines.join('\n');
 }

@@ -19,6 +19,8 @@ export { matchesFilter, validateAssetInput } from './filter.js';
 export { MemoryAssetStore } from './memory-store.js';
 export {
   OverQuotaError,
+  type OverQuotaReason,
+  type OverQuotaErrorInfo,
   VALID_QUOTA_POLICIES,
   validateStoreQuota,
   isProtectedAsset,

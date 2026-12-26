@@ -158,7 +158,9 @@ describe('Wave 2 load-gate hardening — F-50cbc1e4, F-5e49ed45, F-d5714a12', ()
     const hashCheck = hashRes.checks.find((c) => c.check === 'content-hash');
     expect(hashCheck?.expected).not.toContain('\x1b');
     expect(hashCheck?.expected).not.toContain('\n');
-    expect(hashCheck?.expected).toContain('sha256:deadbeef\\x1b[31m\\nspoof');
+    expect(hashCheck?.actual).not.toContain('\x1b');
+    expect(hashCheck?.actual).not.toContain('\n');
+    expect(hashCheck?.actual).toContain('sha256:deadbeef\\x1b[31m\\nspoof');
     expect(hashRes.report).not.toContain('\x1b');
     expect(hashRes.report).toContain('sha256:deadbeef\\x1b[31m\\nspoof');
 
@@ -178,5 +180,54 @@ describe('Wave 2 load-gate hardening — F-50cbc1e4, F-5e49ed45, F-d5714a12', ()
     }
     expect(bareRes.advisories.some((a) => a.message.includes('4.1.1-\\x1b[31malpha\\nline'))).toBe(true);
     expect(bareRes.report).not.toContain('\x1b');
+  });
+
+  it('F-24fe86e4: guards non-plain-object ctx and ctx.manifest (e.g. null) without throwing TypeError', () => {
+    const nullManifestRes = runLoadGate(
+      {} as ContentPack,
+      { engineVersion: '4.1.1', manifest: null as unknown as Record<string, unknown> },
+    );
+    expect(nullManifestRes.ok).toBe(false);
+    for (const id of ['engine-version', 'module-ids', 'content-hash'] as const) {
+      const check = nullManifestRes.checks.find((c) => c.check === id);
+      expect(check?.ok).toBe(false);
+      expect(check?.message).toContain('ctx.manifest must be a plain object');
+    }
+
+    const nullCtxRes = runLoadGate(
+      {} as ContentPack,
+      null as unknown as Parameters<typeof runLoadGate>[1],
+    );
+    expect(nullCtxRes.ok).toBe(false);
+    expect(nullCtxRes.checks.find((c) => c.check === 'engine-version')?.ok).toBe(false);
+  });
+
+  it('F-d093d84b: suggests closest allowlisted top-level key for typos in checkKeyAllowlist()', () => {
+    const res = runLoadGate(
+      { entites: [], zons: [] } as unknown as ContentPack,
+      { engineVersion: '4.1.1' },
+    );
+    expect(res.ok).toBe(false);
+    const check = res.checks.find((c) => c.check === 'key-allowlist');
+    expect(check?.actual).toContain('entites (did you mean "entities"?)');
+    expect(check?.actual).toContain('zons (did you mean "zones"?)');
+  });
+
+  it('F-9f6a1223: flags malformed contentHash formats distinctly from stale content-hash mismatches', () => {
+    for (const badHash of ['md5:1234', 'SHA256:' + 'a'.repeat(64), 'sha256:deadbeef']) {
+      const res = runLoadGate(
+        { zones: [{ id: 'z', name: 'Z' }] },
+        {
+          engineVersion: '4.1.1',
+          manifest: { engineVersion: '>=4.0.0 <5.0.0', contentHash: badHash },
+        },
+      );
+      expect(res.ok).toBe(false);
+      const check = res.checks.find((c) => c.check === 'content-hash');
+      expect(check?.message).toContain('invalid format');
+      expect(check?.message).toContain('sha256:');
+      expect(check?.message).toContain('sha256-v2:');
+      expect(check?.message).not.toContain('Content hash mismatch');
+    }
   });
 });

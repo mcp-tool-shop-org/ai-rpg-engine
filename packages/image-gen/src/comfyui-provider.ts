@@ -120,8 +120,13 @@ function validateBaseUrl(raw: string): { baseUrl: string; safeBaseUrl: string } 
       'Invalid ComfyUI baseUrl: embedded URL credentials are not allowed (credentials redacted)',
     );
   }
-  const baseUrl = raw.replace(/\/$/, '');
-  const safePath = parsed.pathname.replace(/\/$/, '');
+  if (parsed.search !== '' || parsed.hash !== '' || raw.includes('?') || raw.includes('#')) {
+    throw new Error(
+      'Invalid ComfyUI baseUrl: query strings and fragments are not allowed (redacted). Remove any "?..." or "#..." suffix from baseUrl.',
+    );
+  }
+  const baseUrl = raw.replace(/\/+$/, '');
+  const safePath = parsed.pathname.replace(/\/+$/, '');
   const safeBaseUrl = `${parsed.origin}${safePath}`;
   return { baseUrl, safeBaseUrl };
 }
@@ -1062,6 +1067,8 @@ export class ComfyUIProvider implements ImageProvider {
 
     let outputImages: { filename: string; subfolder: string; type: string }[] = [];
     let pollAttempt = 0;
+    let pollErrorCount = 0;
+    let lastPollStatus: number | undefined;
 
     while (Date.now() < deadline) {
       const waitMs = Math.min(pollInterval, deadline - Date.now());
@@ -1073,10 +1080,19 @@ export class ComfyUIProvider implements ImageProvider {
 
       pollAttempt++;
       const historyUrl = `${this.baseUrl}/history/${encodeURIComponent(promptId)}`;
-      const historyRes = await fetch(historyUrl, {
-        redirect: 'manual',
-        signal: AbortSignal.timeout(remaining),
-      });
+      let historyRes: Response;
+      try {
+        historyRes = await fetch(historyUrl, {
+          redirect: 'manual',
+          signal: AbortSignal.timeout(remaining),
+        });
+      } catch (err) {
+        const name = err instanceof Error ? err.name : '';
+        if (name === 'TimeoutError' || name === 'AbortError') {
+          break;
+        }
+        throw err;
+      }
       if (isRedirectStatus(historyRes.status)) {
         await historyRes.body?.cancel().catch(() => {});
         return fail(
@@ -1087,6 +1103,8 @@ export class ComfyUIProvider implements ImageProvider {
       }
       if (!historyRes.ok) {
         await historyRes.body?.cancel().catch(() => {});
+        pollErrorCount++;
+        lastPollStatus = historyRes.status;
         onPollError({ status: historyRes.status, attempt: pollAttempt, url: sanitizeUrlForLog(historyUrl) });
         continue;
       }
@@ -1141,6 +1159,13 @@ export class ComfyUIProvider implements ImageProvider {
     }
 
     if (outputImages.length === 0) {
+      if (pollErrorCount > 0 && lastPollStatus !== undefined) {
+        return fail(
+          'timeout',
+          `ComfyUI generation timed out after ${timeout}ms (history poll saw ${pollErrorCount} HTTP error(s), last HTTP ${lastPollStatus})`,
+          `History polling returned HTTP ${lastPollStatus} — check ComfyUI logs, daemon health, and baseUrl at ${this.safeBaseUrl}.`,
+        );
+      }
       return fail(
         'timeout',
         `ComfyUI generation timed out after ${timeout}ms`,

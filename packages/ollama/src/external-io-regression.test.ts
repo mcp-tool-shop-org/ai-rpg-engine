@@ -2,11 +2,12 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import http, { createServer } from 'node:http';
 import https from 'node:https';
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import { applyConfirmed, withinRoot, withinRootReal, withinRootRealSync } from './apply-preview.js';
-import { resolveConfig } from './config.js';
+import { resolveConfig, validateOllamaBaseUrl } from './config.js';
 import { createClient, combineAbortSignals, formatModelsReport, MAX_NDJSON_LINE_CHARS } from './client.js';
 import { isAllowedUrl, pinnedHttpFetch, readBodyWithByteCap, webfetch } from './chat-webfetch.js';
 import { runCli, emit } from './cli.js';
@@ -16,9 +17,10 @@ import { assembleContentPack } from './commands/emit-pack.js';
 import { loadProjectPack } from './replay-producer.js';
 import { parseYamlish } from './validators.js';
 import { scaffoldAndCritique } from './macros.js';
-import { createTranscript, saveTranscript, loadTranscript } from './chat-transcript.js';
-import { handleSlashCommand } from './chat-shell.js';
+import { createTranscript, saveTranscript, loadTranscript, defaultTranscriptPath } from './chat-transcript.js';
+import { handleSlashCommand, runChatShell } from './chat-shell.js';
 import { createChatEngine } from './chat-engine.js';
+import { createBuildState } from './chat-build-planner.js';
 import type { OllamaTextClient } from './client.js';
 
 const temps: string[] = [];
@@ -423,27 +425,28 @@ describe('external-io wave-6 regressions (ollama)', () => {
       rmSync(`${target}.bak`, { force: true });
     }
 
+    // F-4eacee32: applyConfirmed stages via writeFileNoFollow's unique temp path, so
+    // a pre-existing sibling `${target}.tmp` symlink is neither followed nor unlinked.
     if (trySymlink(victimTmp, `${target}.tmp`, 'file')) {
       const tmpRes = await applyConfirmed({ content: 'id: new\n', targetPath: target, projectRoot: root });
-      expect(tmpRes.ok).toBe(false);
+      expect(tmpRes.ok).toBe(true);
       expect(readFileSync(victimTmp, 'utf-8')).toBe('ORIGINAL-TMP');
-      expect(readFileSync(target, 'utf-8')).toBe('id: old\n');
+      expect(existsSync(`${target}.tmp`)).toBe(true);
       rmSync(`${target}.tmp`, { force: true });
+      writeFileSync(target, 'id: old\n', 'utf-8');
     }
 
-    // Dangling symlink pointing outside root on CREATE path
-    const danglingTmp = join(outside, 'dangling-tmp.txt');
-    const freshTarget = join(root, 'fresh.yaml');
-    if (trySymlink(danglingTmp, `${freshTarget}.tmp`, 'file')) {
-      const createRes = await applyConfirmed({ content: 'id: fresh\n', targetPath: freshTarget, projectRoot: root });
-      expect(createRes.ok).toBe(false);
-      expect(existsSync(danglingTmp)).toBe(false);
-      expect(existsSync(freshTarget)).toBe(false);
-      rmSync(`${freshTarget}.tmp`, { force: true });
+    // Symlinked target itself is always refused
+    const symTarget = join(root, 'sym-target.yaml');
+    if (trySymlink(victimTmp, symTarget, 'file')) {
+      const symRes = await applyConfirmed({ content: 'id: evil\n', targetPath: symTarget, projectRoot: root });
+      expect(symRes.ok).toBe(false);
+      expect(readFileSync(victimTmp, 'utf-8')).toBe('ORIGINAL-TMP');
+      rmSync(symTarget, { force: true });
     }
   });
 
-  it('F-c4495d17: saveSession refuses symlinked .tmp/.bak/.new paths and endSession refuses symlinked active session', async () => {
+  it('F-c4495d17: saveSession ignores pre-existing .tmp symlinks and refuses symlinked active session on save/end', async () => {
     const root = makeTemp();
     const outside = makeTemp();
     const victim = join(outside, 'victim-session.txt');
@@ -451,13 +454,16 @@ describe('external-io wave-6 regressions (ollama)', () => {
 
     const activeTmp = join(root, '.ai-session.json.tmp');
     if (trySymlink(victim, activeTmp, 'file')) {
-      await expect(saveSession(root, createSession('blocked'))).rejects.toThrow(/escapes project root|symlink/i);
+      await saveSession(root, createSession('safe-unique-tmp'));
       expect(readFileSync(victim, 'utf-8')).toBe('UNTOUCHED');
+      expect(existsSync(activeTmp)).toBe(true);
       rmSync(activeTmp, { force: true });
+      rmSync(join(root, '.ai-session.json'), { force: true });
     }
 
     const activeLink = join(root, '.ai-session.json');
     if (trySymlink(victim, activeLink, 'file')) {
+      await expect(saveSession(root, createSession('blocked'))).rejects.toThrow(/escapes project root|symlink/i);
       await expect(endSession(root)).rejects.toThrow(/symlink|non-regular/i);
       expect(readFileSync(victim, 'utf-8')).toBe('UNTOUCHED');
       rmSync(activeLink, { force: true });
@@ -974,6 +980,266 @@ describe('external-io wave-11 regressions (ollama)', () => {
       }
     } finally {
       globalThis.fetch = realFetch;
+    }
+  });
+});
+
+describe('external-io wave-14 regressions (ollama)', () => {
+  it('F-4eacee32 & F-5376a42f: applyConfirmed and saveSession do not touch or delete pre-existing .tmp entries', async () => {
+    const root = makeTemp();
+    const target = join(root, 'room.yaml');
+    writeFileSync(target, 'id: old\n', 'utf-8');
+    // Pre-existing directory at `${target}.tmp` would previously cause applyConfirmed to fail or attempt unlink
+    mkdirSync(`${target}.tmp`);
+
+    const applied = await applyConfirmed({ content: 'id: updated\n', targetPath: target, projectRoot: root });
+    expect(applied.ok).toBe(true);
+    expect(readFileSync(target, 'utf-8')).toBe('id: updated\n');
+    expect(existsSync(`${target}.tmp`)).toBe(true);
+
+    // Pre-existing directory at `.ai-session.json.tmp` does not block saveSession and no session .bak is left
+    mkdirSync(join(root, '.ai-session.json.tmp'));
+    await saveSession(root, createSession('harbor'));
+    await saveSession(root, createSession('harbor'));
+    expect(existsSync(join(root, '.ai-session.json.tmp'))).toBe(true);
+    expect(
+      readdirSync(root).filter((f) => f.startsWith('.ai-session.json.') && (f.endsWith('.bak') || f.endsWith('.swapbak'))),
+    ).toEqual([]);
+  });
+
+  it('F-b40ddba7: webfetch maps Node http.request AbortError (plain Error + ABORT_ERR) to timeout diagnostic', async () => {
+    const realFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = vi.fn(async () => {
+        const err = new Error('The operation was aborted') as Error & { code?: string };
+        err.name = 'AbortError';
+        err.code = 'ABORT_ERR';
+        throw err;
+      }) as unknown as typeof fetch;
+
+      const res = await webfetch('https://93.184.216.34/slow', { timeoutMs: 250 });
+      expect(res.ok).toBe(false);
+      expect(res.error).toBe('Request timed out after 250ms');
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it('F-d2d10bd1: validateOllamaBaseUrl rejects query strings/fragments without echoing secrets and strips trailing slashes', () => {
+    expect(validateOllamaBaseUrl('http://localhost:11434/')).toBe('http://localhost:11434');
+    expect(validateOllamaBaseUrl('http://localhost:11434///')).toBe('http://localhost:11434');
+    expect(validateOllamaBaseUrl('http://localhost:11434/ollama/')).toBe('http://localhost:11434/ollama');
+    expect(resolveConfig({ baseUrl: 'http://127.0.0.1:11434/' }).baseUrl).toBe('http://127.0.0.1:11434');
+
+    for (const bad of [
+      'http://localhost:11434?token=secretval',
+      'http://localhost:11434/#secretfrag',
+      'http://localhost:11434?',
+      'http://localhost:11434#',
+    ]) {
+      try {
+        validateOllamaBaseUrl(bad);
+        expect.unreachable(`expected ${bad} to throw`);
+      } catch (err) {
+        const msg = (err as Error).message;
+        expect(msg).toMatch(/query strings and fragments/i);
+        expect(msg).not.toContain('secretval');
+        expect(msg).not.toContain('secretfrag');
+      }
+    }
+  });
+
+  it('F-787bd760: chat /models reports active client model and surfaces versionError warning', async () => {
+    const root = makeTemp();
+    const customClient: OllamaTextClient = {
+      model: 'mistral-nemo:12b',
+      generate: async () => ({ ok: true, text: 'ok' }),
+      listModels: async () => ({ ok: true, models: [{ name: 'mistral-nemo:12b' }] }),
+      version: async () => ({ ok: false, error: 'HTTP 502: bad gateway' }),
+    };
+    const engine = createChatEngine({ client: customClient, projectRoot: root });
+    const logs: string[] = [];
+    const logSpy = vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => {
+      logs.push(a.map(String).join(' '));
+    });
+    try {
+      await handleSlashCommand('/models', engine, createTranscript(null), root, false);
+    } finally {
+      logSpy.mockRestore();
+    }
+    const out = logs.join('\n');
+    expect(out).toContain('Configured model: mistral-nemo:12b');
+    expect(out).toContain('Warning: could not read Ollama version (HTTP 502: bad gateway)');
+    expect(out).not.toContain('is not installed');
+  });
+
+  it('F-943ba4dd: /session switch hydrates in-flight state, syncs sessionName, and clears stale staged writes', async () => {
+    const root = makeTemp();
+    const alpha = createSession('alpha');
+    const alphaBuild = createBuildState({
+      goal: 'alpha citadel',
+      steps: [{
+        id: 1,
+        description: 'room',
+        command: 'create-room',
+        intent: 'scaffold',
+        params: { kind: 'room', theme: 'citadel' },
+        dependencies: [],
+        artifactOutputs: ['rooms'],
+        usePriorContent: false,
+        status: 'pending',
+      }],
+      estimatedSteps: 1,
+      warnings: [],
+    });
+    alphaBuild.stagedWrites['rooms/alpha.yaml'] = {
+      content: 'id: alpha_room\n',
+      suggestedPath: 'rooms/alpha.yaml',
+      label: 'room',
+      sourceStepId: 1,
+    };
+    alpha.activeBuild = alphaBuild;
+    alpha.pendingWriteBatchOwner = 'build';
+    await saveSession(root, alpha);
+
+    const beta = createSession('beta');
+    await saveSession(root, beta);
+
+    const mockClient: OllamaTextClient = {
+      generate: async () => ({ ok: true, text: 'ok' }),
+    };
+    const engine = createChatEngine({ client: mockClient, projectRoot: root });
+    engine.memory.sessionName = 'beta';
+    engine.pendingWrite = { content: 'stale', suggestedPath: 'stale.yaml', label: 'stale' };
+    const transcript = createTranscript('beta');
+
+    const logs: string[] = [];
+    const logSpy = vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => {
+      logs.push(a.map(String).join(' '));
+    });
+    try {
+      await handleSlashCommand('/session switch alpha', engine, transcript, root, false);
+    } finally {
+      logSpy.mockRestore();
+    }
+
+    expect(engine.memory.sessionName).toBe('alpha');
+    expect(transcript.sessionName).toBe('alpha');
+    expect(engine.pendingWrite).toBeNull();
+    expect(engine.activeBuild?.plan.goal).toBe('alpha citadel');
+    expect(engine.pendingWriteBatch).toHaveLength(1);
+    expect(logs.join('\n')).toContain('Resumed in-flight build "alpha citadel"');
+  });
+
+  it('F-a82a4a27: runChatShell initializes transcript with active session name', async () => {
+    const root = makeTemp();
+    await saveSession(root, createSession('ironport'));
+
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const input = new PassThrough();
+    const output = new PassThrough();
+    output.resume();
+    try {
+      void runChatShell({
+        client: { generate: async () => ({ ok: true, text: 'noted' }) },
+        projectRoot: root,
+        saveTranscripts: true,
+        input,
+        output,
+      });
+
+      input.write('hello ironport\n');
+      await vi.waitFor(() => expect(logSpy.mock.calls.flat().join('\n')).toContain('Assistant:'));
+      input.end();
+
+      const expectedPath = defaultTranscriptPath(root, 'ironport');
+      await vi.waitFor(() => expect(existsSync(expectedPath)).toBe(true));
+      const header = JSON.parse(readFileSync(expectedPath, 'utf-8').split('\n')[0]) as { sessionName: string };
+      expect(header.sessionName).toBe('ironport');
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  it('F-7b12b4f8: exhausted 5xx retries include attempt count and server-health hint on generate() and listModels()', async () => {
+    const realFetch = globalThis.fetch;
+    const enc = new TextEncoder();
+    try {
+      globalThis.fetch = vi.fn(async () => {
+        const bytes = enc.encode('backend overloaded');
+        return {
+          ok: false,
+          status: 503,
+          headers: new Headers({ 'content-length': String(bytes.byteLength) }),
+          body: new ReadableStream({ start(c) { c.enqueue(bytes); c.close(); } }),
+        } as unknown as Response;
+      }) as unknown as typeof fetch;
+
+      const client = createClient(
+        resolveConfig({ baseUrl: 'http://127.0.0.1:11434', maxAttempts: 3, retryDelayMs: 0 }),
+        { onRetry: () => {} },
+      );
+
+      const gen = await client.generate({ system: 's', prompt: 'p' });
+      expect(gen.ok).toBe(false);
+      if (!gen.ok) {
+        expect(gen.error).toContain('HTTP 503');
+        expect(gen.error).toContain('after 3 attempts');
+        expect(gen.error).toContain('max retries exceeded');
+        expect(gen.error).toContain('http://127.0.0.1:11434');
+        expect(gen.error).toMatch(/logs and health/i);
+      }
+
+      const models = await client.listModels!();
+      expect(models.ok).toBe(false);
+      if (!models.ok) {
+        expect(models.error).toContain('HTTP 503');
+        expect(models.error).toContain('after 3 attempts');
+        expect(models.error).toContain('http://127.0.0.1:11434');
+      }
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it('F-c578c20c: parseFlags rejects unknown flags and missing flag values with INVALID_FLAG', async () => {
+    const realCwd = process.cwd();
+    const root = makeTemp();
+    process.chdir(root);
+    const errs: string[] = [];
+    const errSpy = vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => {
+      errs.push(a.map(String).join(' '));
+    });
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      // Unknown flag typo
+      process.exitCode = 0;
+      await runCli(['apply-preview', '--write', 'out.yaml', '--confrm']);
+      expect(process.exitCode).toBe(1);
+      expect(errs.join('\n')).toContain('Error [INVALID_FLAG]');
+      expect(errs.join('\n')).toContain('--confrm');
+      expect(errs.join('\n')).toContain('ai --help');
+
+      // Missing value at end of argv
+      errs.length = 0;
+      process.exitCode = 0;
+      await runCli(['models', '--model']);
+      expect(process.exitCode).toBe(1);
+      expect(errs.join('\n')).toContain('Error [INVALID_FLAG]');
+      expect(errs.join('\n')).toContain('--model');
+
+      // Missing value followed by another flag
+      errs.length = 0;
+      process.exitCode = 0;
+      await runCli(['create-room', '--theme', '--confirm']);
+      expect(process.exitCode).toBe(1);
+      expect(errs.join('\n')).toContain('Error [INVALID_FLAG]');
+      expect(errs.join('\n')).toContain('--theme');
+    } finally {
+      process.exitCode = 0;
+      process.chdir(realCwd);
+      errSpy.mockRestore();
+      logSpy.mockRestore();
     }
   });
 });

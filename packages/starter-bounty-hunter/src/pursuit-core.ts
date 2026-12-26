@@ -159,7 +159,7 @@ export function getPursuitState(world: WorldState): PursuitModuleState {
   return {
     marks: Array.isArray(typed.marks) ? typed.marks : [],
     posted: Array.isArray(typed.posted) ? typed.posted : [],
-    words: typed.words && typeof typed.words === 'object' ? typed.words : {},
+    words: typed.words && typeof typed.words === 'object' && !Array.isArray(typed.words) ? typed.words : {},
     ...(typed.lastState ? { lastState: typed.lastState } : {}),
   };
 }
@@ -293,10 +293,19 @@ function collarHandler(action: ActionIntent, world: WorldState, wantedSet?: Read
 
   // ALIVE, and barely standing. A mark at full strength is not collared, they
   // are fought — which is the loud, expensive path this verb exists to avoid.
-  const hp = resource(target, 'hp');
-  if (hp <= 0) {
+  const rawHp = target.resources?.hp;
+  if (typeof rawHp === 'number' && rawHp <= 0) {
     return reject(action, `${target.name} is dead`, 'The office pays for people, not bodies.', { targetId });
   }
+  if (typeof rawHp !== 'number' || !Number.isFinite(rawHp)) {
+    return reject(
+      action,
+      `${target.name} has no hp recorded`,
+      'Collar requires an explicit hp resource to verify the mark is worn down.',
+      { targetId },
+    );
+  }
+  const hp = rawHp;
   const rawMaxHp = target.resources?.['maxHp'];
   if (typeof rawMaxHp !== 'number' || !Number.isFinite(rawMaxHp) || rawMaxHp <= 0) {
     return reject(
@@ -307,12 +316,13 @@ function collarHandler(action: ActionIntent, world: WorldState, wantedSet?: Read
     );
   }
   const maxHp = rawMaxHp;
-  if (hp > Math.ceil(maxHp / 2)) {
+  const threshold = Math.ceil(maxHp / 2);
+  if (hp > threshold) {
     return reject(
       action,
       `${target.name} is still on their feet (${hp}/${maxHp})`,
-      'Wear them down first. A collar is what you do to someone who has stopped running.',
-      { targetId, hp, maxHp },
+      `Wear them down to <= ${threshold} HP first. A collar is what you do to someone who has stopped running.`,
+      { targetId, hp, maxHp, threshold },
     );
   }
 
@@ -417,7 +427,7 @@ function informantHandler(action: ActionIntent, world: WorldState, wantedSet?: R
       { targetId },
     );
   }
-  if (resource(mark, 'hp') <= 0) {
+  if (typeof mark.resources?.hp === 'number' && mark.resources.hp <= 0) {
     return reject(
       action,
       `${mark.name} is already dead`,
@@ -504,7 +514,8 @@ function postBountyHandler(action: ActionIntent, world: WorldState, wantedSet?: 
 
   const state = getPursuitState(world);
   if (state.posted.includes(targetId)) {
-    return reject(action, `there is already a price on ${targetId}`, 'One price per name.', { targetId });
+    const displayName = mark?.name ?? targetId;
+    return reject(action, `there is already a price on ${displayName}`, 'One price per name.', { targetId });
   }
 
   adjust(actor, 'warrant', -POST_BOUNTY_WARRANT_COST);
@@ -528,13 +539,18 @@ function fenceHandler(action: ActionIntent, world: WorldState): ResolvedEvent[] 
   const actor = world.entities[action.actorId];
   if (!actor) return reject(action, 'actor not found', 'Only a live entity can fence.');
 
+  const inventory = actor.inventory ?? [];
   const itemId = action.toolId ?? action.targetIds?.[0];
   if (!itemId) {
-    return reject(action, 'nothing named', 'fence <item> — what are you moving?');
+    return reject(action, 'nothing named', 'fence <item> — what are you moving?', { candidates: inventory });
   }
-  const inventory = actor.inventory ?? [];
   if (!inventory.includes(itemId)) {
-    return reject(action, `you are not carrying ${itemId}`, 'You can only fence what is in your hands.', { itemId });
+    return reject(
+      action,
+      `you are not carrying ${itemId}`,
+      'You can only fence what is in your hands.',
+      { itemId, candidates: inventory },
+    );
   }
 
   // A fence needs a fence. Someone unbonded and still standing has to be here.

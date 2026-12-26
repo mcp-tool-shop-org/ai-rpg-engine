@@ -78,13 +78,14 @@ describe('deserializeProfile', () => {
   it('rejects invalid JSON', () => {
     const result = deserializeProfile('not json');
     expect(result.profile).toBeNull();
-    expect(result.errors).toContain('Invalid JSON');
+    expect(result.errors.some((e) => e.includes('Invalid JSON'))).toBe(true);
+    expect(result.errors[0]).toMatch(/backup|serializeProfile/i);
   });
 
   it('rejects non-object', () => {
     const result = deserializeProfile('"hello"');
     expect(result.profile).toBeNull();
-    expect(result.errors).toContain('Expected an object');
+    expect(result.errors.some((e) => e.includes('Expected an object') && e.includes('got string'))).toBe(true);
   });
 
   it('rejects missing required fields', () => {
@@ -529,5 +530,21 @@ describe('deserializeProfile — deep subfield & element validation (F-1c5a381c)
     const rOk = deserializeProfile(validCustom);
     expect(rOk.errors).toEqual([]);
     expect(rOk.profile?.custom).toEqual({ title: 'Vanguard', rank: 3, ironman: true });
+  });
+
+  it('F-e3caec1c: reports expected vs actual value kinds and avoids duplicate errors on canonical EQUIPMENT_SLOTS', () => {
+    const obj = JSON.parse(serializeProfile(makeProfile()));
+    obj.loadout.equipped.weapon = 42;
+    obj.stats = ['not-an-object'];
+    const result = deserializeProfile(JSON.stringify(obj));
+    expect(result.profile).toBeNull();
+
+    const weaponErrors = result.errors.filter((e) => e.includes('loadout.equipped.weapon'));
+    expect(weaponErrors).toHaveLength(1);
+    expect(weaponErrors[0]).toContain('got number');
+
+    const statsErrors = result.errors.filter((e) => e.includes('stats'));
+    expect(statsErrors).toHaveLength(1);
+    expect(statsErrors[0]).toContain('got an array');
   });
 });

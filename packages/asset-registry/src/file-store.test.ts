@@ -763,4 +763,92 @@ describe('FileAssetStore Wave 4 quota & actual size consistency', () => {
     expect(afterRepairSidecar.sizeBytes).toBe(5);
     expect(await store.get(orig.hash, { verify: true })).toEqual(payload);
   });
+
+  it('F-92d035bc: OverQuotaError carries accurate reason, incomingBytes, protected counts, and tailored remediation', async () => {
+    // 1. zero_capacity (maxCount < 1)
+    const zeroStore = new FileAssetStore(tmpDir, { maxCount: 0, policy: 'evict-oldest' });
+    let errZero: OverQuotaError | undefined;
+    try {
+      await zeroStore.put(new Uint8Array([1, 2]), testInput);
+    } catch (err) {
+      errZero = err as OverQuotaError;
+    }
+    expect(errZero).toBeInstanceOf(OverQuotaError);
+    expect(errZero!.reason).toBe('zero_capacity');
+    expect(errZero!.incomingBytes).toBe(2);
+    expect(errZero!.message).toContain('maxCount');
+    expect(errZero!.message).toContain('at least 1');
+
+    // 2. single_item_too_large (incomingBytes > maxBytes)
+    const smallStore = new FileAssetStore(tmpDir, { maxBytes: 4, policy: 'evict-lru' });
+    let errLarge: OverQuotaError | undefined;
+    try {
+      await smallStore.put(new Uint8Array(10), testInput);
+    } catch (err) {
+      errLarge = err as OverQuotaError;
+    }
+    expect(errLarge).toBeInstanceOf(OverQuotaError);
+    expect(errLarge!.reason).toBe('single_item_too_large');
+    expect(errLarge!.incomingBytes).toBe(10);
+    expect(errLarge!.message).toContain('exceeds quota.maxBytes');
+
+    // 3. pinned_saturation
+    const pinnedDir = await fs.mkdtemp(path.join(os.tmpdir(), 'asset-pinned-quota-'));
+    try {
+      const pinnedStore = new FileAssetStore(pinnedDir, { maxBytes: 6, policy: 'evict-oldest' });
+      const pinned = await pinnedStore.put(new Uint8Array([1, 2, 3, 4]), testInput);
+      await pinnedStore.pin(pinned.hash);
+      let errPinned: OverQuotaError | undefined;
+      try {
+        await pinnedStore.put(new Uint8Array([5, 6, 7]), testInput);
+      } catch (err) {
+        errPinned = err as OverQuotaError;
+      }
+      expect(errPinned).toBeInstanceOf(OverQuotaError);
+      expect(errPinned!.reason).toBe('pinned_saturation');
+      expect(errPinned!.protectedCount).toBe(1);
+      expect(errPinned!.protectedBytes).toBe(4);
+      expect(errPinned!.message).toContain('unpin');
+    } finally {
+      await fs.rm(pinnedDir, { recursive: true, force: true });
+    }
+  });
+
+  it('F-2b377ad9, F-f26e95c8, F-123d0787: emits blob_hash_mismatch, missing_blob for ghost sidecars, and field-specific invalid_sidecar_shape', async () => {
+    const diagnostics: FileAssetStoreDiagnostic[] = [];
+    const diagStore = new FileAssetStore(tmpDir, undefined, {
+      onDiagnostic: (d) => diagnostics.push(d),
+    });
+
+    const a = await diagStore.put(new Uint8Array([1, 2, 3, 4]), testInput);
+    const b = await diagStore.put(new Uint8Array([5, 6, 7, 8]), testInput);
+    const c = await diagStore.put(new Uint8Array([9, 10, 11, 12]), testInput);
+
+    // 1. Tamper blob a -> get(a.hash, { verify: true }) emits blob_hash_mismatch
+    const binA = path.join(tmpDir, a.hash.slice(0, 2), `${a.hash}.bin`);
+    await fs.writeFile(binA, new Uint8Array([99, 99, 99, 99]));
+    expect(await diagStore.get(a.hash, { verify: true })).toBeNull();
+    expect(diagnostics.some((d) => d.code === 'blob_hash_mismatch' && d.path === binA)).toBe(true);
+
+    // 2. Delete blob b only -> list() emits missing_blob for ghost sidecar
+    diagnostics.length = 0;
+    const binB = path.join(tmpDir, b.hash.slice(0, 2), `${b.hash}.bin`);
+    await fs.unlink(binB);
+    const listed = await diagStore.list();
+    expect(listed.map((m) => m.hash)).not.toContain(b.hash);
+    const ghostDiag = diagnostics.find((d) => d.code === 'missing_blob' && d.path === binB);
+    expect(ghostDiag).toBeDefined();
+    expect(ghostDiag!.message).toContain('ghost sidecar');
+
+    // 3. Corrupt sidecar c field (negative sizeBytes) -> invalid_sidecar_shape names exact field + hint
+    diagnostics.length = 0;
+    const jsonC = path.join(tmpDir, c.hash.slice(0, 2), `${c.hash}.json`);
+    await fs.writeFile(jsonC, JSON.stringify({ ...c, sizeBytes: -5 }));
+    expect(await diagStore.getMeta(c.hash)).toBeNull();
+    const shapeDiag = diagnostics.find((d) => d.code === 'invalid_sidecar_shape');
+    expect(shapeDiag).toBeDefined();
+    expect(shapeDiag!.message).toContain('sizeBytes');
+    expect(shapeDiag!.message).toContain('finite non-negative number');
+    expect(shapeDiag!.message).toContain('remove the corrupt sidecar');
+  });
 });

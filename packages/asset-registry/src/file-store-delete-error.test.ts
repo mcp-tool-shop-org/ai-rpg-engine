@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import type * as FsPromises from 'node:fs/promises';
 
 let unlinkErrorForPath: ((target: string) => NodeJS.ErrnoException | null) | null = null;
+let readFileErrorForPath: ((target: string) => NodeJS.ErrnoException | null) | null = null;
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof FsPromises>();
@@ -14,6 +15,12 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       const err = unlinkErrorForPath?.(target);
       if (err) throw err;
       return actual.unlink(p);
+    }),
+    readFile: vi.fn(async (...args: Parameters<typeof actual.readFile>) => {
+      const target = String(args[0]);
+      const err = readFileErrorForPath?.(target);
+      if (err) throw err;
+      return actual.readFile(...args);
     }),
   };
 });
@@ -33,11 +40,13 @@ describe('FileAssetStore.delete() non-ENOENT unlink handling (F-4bbe8866)', () =
 
   beforeEach(async () => {
     unlinkErrorForPath = null;
+    readFileErrorForPath = null;
     tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'asset-del-err-'));
   });
 
   afterEach(async () => {
     unlinkErrorForPath = null;
+    readFileErrorForPath = null;
     await fs.rm(tmpDir, { recursive: true, force: true });
   });
 
@@ -101,5 +110,58 @@ describe('FileAssetStore.delete() non-ENOENT unlink handling (F-4bbe8866)', () =
     expect(await store.delete(meta.hash)).toBe(true);
     expect(diagnostics.some((d) => d.code === 'delete_failed')).toBe(false);
     await expect(fs.access(jsonPath)).rejects.toThrow();
+  });
+
+  it('F-0f47df13: reports partial-delete context and returns true when .bin unlink succeeds but .json unlink fails', async () => {
+    const diagnostics: FileAssetStoreDiagnostic[] = [];
+    const store = new FileAssetStore(tmpDir, undefined, {
+      onDiagnostic: (d) => diagnostics.push(d),
+    });
+
+    const data = new Uint8Array([7, 8, 9, 10]);
+    const meta = await store.put(data, testInput);
+    const shardDir = path.join(tmpDir, meta.hash.slice(0, 2));
+    const binPath = path.join(shardDir, `${meta.hash}.bin`);
+    const jsonPath = path.join(shardDir, `${meta.hash}.json`);
+
+    unlinkErrorForPath = (target) => {
+      if (target.endsWith('.json')) {
+        const err = new Error('permission denied') as NodeJS.ErrnoException;
+        err.code = 'EACCES';
+        return err;
+      }
+      return null;
+    };
+
+    // Blob was permanently removed, so delete returns true AND emits explicit partial-delete diagnostic
+    expect(await store.delete(meta.hash)).toBe(true);
+    await expect(fs.access(binPath)).rejects.toThrow();
+    await expect(fs.access(jsonPath)).resolves.toBeUndefined();
+    const diag = diagnostics.find((d) => d.code === 'delete_failed' && d.path.endsWith('.json'));
+    expect(diag).toBeDefined();
+    expect(diag!.message).toContain('partial delete');
+    expect(diag!.message).toContain('orphaned sidecar');
+  });
+
+  it('F-2b377ad9: emits io_error diagnostic on non-ENOENT blob read error instead of silently returning null', async () => {
+    const diagnostics: FileAssetStoreDiagnostic[] = [];
+    const store = new FileAssetStore(tmpDir, undefined, {
+      onDiagnostic: (d) => diagnostics.push(d),
+    });
+
+    const meta = await store.put(new Uint8Array([1, 2, 3, 4]), testInput);
+    readFileErrorForPath = (target) => {
+      if (target.endsWith('.bin')) {
+        const err = new Error('input/output error') as NodeJS.ErrnoException;
+        err.code = 'EIO';
+        return err;
+      }
+      return null;
+    };
+
+    expect(await store.get(meta.hash)).toBeNull();
+    const ioDiag = diagnostics.find((d) => d.code === 'io_error' && d.path.endsWith('.bin'));
+    expect(ioDiag).toBeDefined();
+    expect(ioDiag!.message).toContain('EIO');
   });
 });

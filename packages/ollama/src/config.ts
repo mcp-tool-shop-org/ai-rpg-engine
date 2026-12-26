@@ -63,13 +63,18 @@ export function validateOllamaBaseUrl(raw: string): string {
       'Invalid Ollama baseUrl: embedded URL credentials are not allowed (credentials redacted)',
     );
   }
+  if (parsed.search !== '' || parsed.hash !== '' || raw.includes('?') || raw.includes('#')) {
+    throw new Error(
+      'Invalid Ollama baseUrl: query strings and fragments are not allowed (redacted). Remove any "?..." or "#..." suffix from AI_RPG_ENGINE_OLLAMA_URL / --url.',
+    );
+  }
   const host = parsed.hostname.toLowerCase().replace(/\.+$/, '');
   if (host === 'ollama.com' || host.endsWith('.ollama.com')) {
     throw new Error(
       `Refusing Ollama Cloud endpoint "${host}" (zero Ollama Cloud spend policy). Point AI_RPG_ENGINE_OLLAMA_URL / --url at a local Ollama daemon.`,
     );
   }
-  return raw;
+  return raw.replace(/\/+$/, '');
 }
 
 export function validateOllamaModel(model: string): string {

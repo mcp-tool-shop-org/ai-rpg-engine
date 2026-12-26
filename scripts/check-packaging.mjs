@@ -31,7 +31,8 @@ import { join, dirname, resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const rootArg = process.argv.find((a) => a.startsWith('--root='));
+const root = rootArg ? rootArg.slice('--root='.length) : join(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Files every published tarball must contain. */
 const REQUIRED_FILES = ['LICENSE', 'README.md'];
@@ -297,7 +298,11 @@ function resolveWorkspaceJsModule(specifier) {
   if (!ws) return null;
   const subpathKey = parts.length > 2 ? `./${parts.slice(2).join('/')}` : '.';
   let relTarget = null;
-  if (ws.pkg.exports && typeof ws.pkg.exports === 'object') {
+  if (typeof ws.pkg.exports === 'string') {
+    if (subpathKey === '.') {
+      relTarget = ws.pkg.exports;
+    }
+  } else if (ws.pkg.exports && typeof ws.pkg.exports === 'object') {
     if (subpathKey in ws.pkg.exports) {
       relTarget = pickBrowserExportTarget(ws.pkg.exports[subpathKey]);
     } else if (subpathKey === '.' && !Object.keys(ws.pkg.exports).some((k) => k.startsWith('.'))) {
@@ -432,6 +437,7 @@ function inTarball(fileSet, path) {
 let checked = 0;
 let skipped = 0;
 const failures = [];
+const failedCategories = new Set();
 
 for (const dir of packageDirs()) {
   const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
@@ -465,42 +471,77 @@ for (const dir of packageDirs()) {
     const why = timedOut
       ? `npm pack --dry-run timed out after ${PACK_TIMEOUT_MS}ms`
       : `npm pack --dry-run failed: ${String(err.message ?? err).split('\n')[0]}`;
+    failedCategories.add('pack-error');
     failures.push({
       name: pkg.name ?? dir,
-      missing: [why],
+      issues: [why],
     });
     console.log(`FAIL  ${pkg.name ?? dir} — ${why}`);
     continue;
   }
 
   checked++;
-  const missing = REQUIRED_FILES.filter((f) => !inTarball(fileSet, f));
+  const missingFiles = REQUIRED_FILES.filter((f) => !inTarball(fileSet, f));
   for (const { path, via } of advertisedEntryPoints(pkg)) {
-    if (!inTarball(fileSet, path)) missing.push(`${path} (${via})`);
+    if (!inTarball(fileSet, path)) missingFiles.push(`${path} (${via})`);
   }
   const browserViolations = findBrowserNodeImports(dir, pkg);
   const depViolations = findUndeclaredStarterImports(dir, pkg);
-  missing.push(...browserViolations, ...depViolations);
-  if (missing.length > 0) {
-    failures.push({ name: pkg.name, missing });
-    console.log(`FAIL  ${pkg.name} — ${missing.join(', ')}`);
+  if (missingFiles.length > 0) failedCategories.add('missing-files');
+  if (browserViolations.length > 0) failedCategories.add('browser-node-imports');
+  if (depViolations.length > 0) failedCategories.add('undeclared-deps');
+
+  const issues = [...missingFiles, ...browserViolations, ...depViolations];
+  if (issues.length > 0) {
+    failures.push({ name: pkg.name, issues });
+    console.log(`FAIL  ${pkg.name} — ${issues.join(', ')}`);
   } else {
     console.log(`ok    ${pkg.name}`);
   }
 }
 
 if (failures.length > 0) {
-  console.error(`\n${failures.length} package(s) would publish without required files:`);
+  console.error(`\n${failures.length} package(s) failed the packaging gate:`);
   for (const f of failures) {
-    console.error(`  - ${f.name}: ${f.missing.join(', ')}`);
+    console.error(`  - ${f.name}: ${f.issues.join(', ')}`);
   }
-  console.error(
-    '\nHint: npm silently drops `files` entries that do not exist on disk — a\n' +
-    'package.json listing "LICENSE" or "dist" is not proof the tarball contains\n' +
-    'them. Copy the root LICENSE (and add a README.md) into each package\n' +
-    'directory above, and make sure advertised main/types/bin/exports paths\n' +
-    'exist on disk (usually by running the package build) before packing.',
-  );
+  const hints = [];
+  if (failedCategories.has('missing-files')) {
+    hints.push(
+      'Hint (missing files / build output): npm silently drops `files` entries that do not exist on disk — a\n' +
+      'package.json listing "LICENSE" or "dist" is not proof the tarball contains\n' +
+      'them. Copy the root LICENSE (and add a README.md) into each affected package\n' +
+      'directory above, and make sure advertised main/types/bin/exports paths\n' +
+      'exist on disk (usually by running the package build) before packing.',
+    );
+  }
+  if (failedCategories.has('browser-node-imports')) {
+    hints.push(
+      'Hint (browser `node:*` imports): modules reachable from a `browser` export\n' +
+      'condition must not import `node:*` builtins (statically, dynamically, or via\n' +
+      'relative/workspace imports). Move Node-only code behind a `node`/`default`\n' +
+      'export or replace it with a browser-safe implementation.',
+    );
+  }
+  if (failedCategories.has('undeclared-deps')) {
+    hints.push(
+      'Hint (undeclared starter dependencies): every `@ai-rpg-engine/*` package\n' +
+      'imported under `src/` must be declared in `package.json` (`dependencies`,\n' +
+      '`peerDependencies`, or `optionalDependencies` for runtime imports; or\n' +
+      '`devDependencies` for type-only and test imports) so published installs do\n' +
+      'not rely on monorepo hoisting.',
+    );
+  }
+  if (failedCategories.has('pack-error')) {
+    hints.push(
+      'Hint (`npm pack` failure/timeout): verify each affected package has valid\n' +
+      'JSON in `package.json`, no hung lifecycle scripts, and that `npm pack\n' +
+      '--dry-run --json` succeeds cleanly inside its directory.',
+    );
+  }
+  for (const hint of hints) {
+    console.error(`\n${hint}`);
+  }
   process.exit(1);
 }
 console.log(`\nALL ${checked} publishable package(s) carry ${REQUIRED_FILES.join(' + ')} and advertised entry points (${skipped} private skipped).`);

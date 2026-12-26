@@ -316,6 +316,12 @@ export function getLeverageState(
   return state;
 }
 
+function clampLeverageValue(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(MIN_LEVERAGE, Math.min(MAX_LEVERAGE, value))
+    : 0;
+}
+
 /** Set a single leverage currency on CharacterProfile.custom (clamped 0-100). */
 export function adjustLeverage(
   custom: Record<string, string | number | boolean>,
@@ -323,8 +329,9 @@ export function adjustLeverage(
   delta: number,
 ): Record<string, string | number | boolean> {
   const key = `leverage.${currency}`;
-  const current = typeof custom[key] === 'number' ? (custom[key] as number) : 0;
-  const next = Math.max(MIN_LEVERAGE, Math.min(MAX_LEVERAGE, current + delta));
+  const current = clampLeverageValue(custom[key]);
+  const safeDelta = typeof delta === 'number' && Number.isFinite(delta) ? delta : 0;
+  const next = Math.max(MIN_LEVERAGE, Math.min(MAX_LEVERAGE, current + safeDelta));
   return { ...custom, [key]: next };
 }
 
@@ -1220,22 +1227,29 @@ const CURRENCY_LABELS: Record<LeverageCurrency, string> = {
 };
 
 /** Format leverage state for director /leverage view. */
-export function formatLeverageForDirector(state: LeverageState): string {
+export function formatLeverageForDirector(
+  state: LeverageState,
+  opts?: { ascii?: boolean },
+): string {
+  const divider = opts?.ascii ? '-'.repeat(60) : DIVIDER;
+  const fillChar = opts?.ascii ? '#' : '█';
+  const emptyChar = opts?.ascii ? '.' : '░';
   const lines: string[] = [];
   lines.push('');
-  lines.push(DIVIDER);
+  lines.push(divider);
   lines.push('  PLAYER LEVERAGE');
-  lines.push(DIVIDER);
+  lines.push(divider);
   lines.push('');
 
   for (const currency of ALL_CURRENCIES) {
-    const value = state[currency];
-    const bar = '█'.repeat(Math.floor(value / 5)) + '░'.repeat(20 - Math.floor(value / 5));
-    lines.push(`  ${CURRENCY_LABELS[currency].padEnd(12)} ${bar} ${value}`);
+    const safe = clampLeverageValue(state[currency]);
+    const filled = Math.max(0, Math.min(20, Math.floor(safe / 5)));
+    const bar = fillChar.repeat(filled) + emptyChar.repeat(20 - filled);
+    lines.push(`  ${CURRENCY_LABELS[currency].padEnd(12)} ${bar} ${safe}`);
   }
 
   lines.push('');
-  lines.push(DIVIDER);
+  lines.push(divider);
   lines.push('');
   return lines.join('\n');
 }

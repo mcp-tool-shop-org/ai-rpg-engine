@@ -2628,6 +2628,142 @@ describe('Server hardening (F-7a70eeec, F-d4fab52a, F-9e7393cc)', () => {
     expect(postLoadTurn.felt?.audio.filter((cmd) => cmd.domain === 'music' && cmd.action === 'stop')).toEqual([]);
     box.server.detach();
   });
+
+  it('tailors SNAPSHOT_TOO_LARGE messages and retry hints by originating method (F-12f74353)', () => {
+    const engine = createTestEngine({
+      modules: [brandModule()],
+      playerId: 'hero',
+      startZone: 'room',
+      entities: [
+        {
+          id: 'hero',
+          blueprintId: 'hero',
+          type: 'player',
+          name: 'Hero',
+          tags: ['player'],
+          stats: {},
+          resources: { hp: 10 },
+          statuses: [],
+          zoneId: 'room',
+        },
+      ],
+      zones: [{ id: 'room', roomId: 'room', name: 'Room', tags: [], neighbors: [] }],
+    });
+    const sent: RpcMessage[] = [];
+    const oversizedIds = new Set<unknown>([2, 3, 4]);
+    const server = new SidecarServer({ engine, engineVersion: '4.1.1-test' }, (msg) => {
+      if (oversizedIds.has(msg.id) && msg.error === undefined) {
+        throw new MessageTooLargeError(MAX_MESSAGE_BYTES + 128);
+      }
+      sent.push(msg);
+    });
+    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation((() => true) as typeof process.stderr.write);
+    try {
+      server.handle({ jsonrpc: '2.0', id: 1, method: METHODS.INITIALIZE, params: {} });
+      server.handle({ jsonrpc: '2.0', id: 2, method: METHODS.SNAPSHOT, params: {} });
+      server.handle({ jsonrpc: '2.0', id: 3, method: METHODS.REPLAY, params: {} });
+      server.handle({ jsonrpc: '2.0', id: 4, method: METHODS.SAVE, params: {} });
+
+      const snapErr = sent.find((m) => m.id === 2)?.error as {
+        code: number;
+        message: string;
+        data?: { byteLength: number; method?: string; retry?: Record<string, unknown> };
+      };
+      expect(snapErr.code).toBe(ERROR_CODES.SNAPSHOT_TOO_LARGE);
+      expect(snapErr.message).toMatch(/omitEventLog/);
+      expect(snapErr.data?.retry).toEqual({ omitEventLog: true });
+
+      const replayErr = sent.find((m) => m.id === 3)?.error as {
+        code: number;
+        message: string;
+        data?: { byteLength: number; method?: string; retry?: Record<string, unknown> };
+      };
+      expect(replayErr.code).toBe(ERROR_CODES.SNAPSHOT_TOO_LARGE);
+      expect(replayErr.message).not.toMatch(/omitEventLog/);
+      expect(replayErr.message).toMatch(/fromTick\/toTick|limit/i);
+      expect(replayErr.data?.method).toBe(METHODS.REPLAY);
+      expect(replayErr.data?.retry?.omitEventLog).toBeUndefined();
+
+      const saveErr = sent.find((m) => m.id === 4)?.error as {
+        code: number;
+        message: string;
+        data?: { byteLength: number; method?: string; retry?: Record<string, unknown> };
+      };
+      expect(saveErr.code).toBe(ERROR_CODES.SNAPSHOT_TOO_LARGE);
+      expect(saveErr.message).not.toMatch(/omitEventLog/);
+      expect(saveErr.message).toMatch(/"save"/);
+      expect(saveErr.data?.method).toBe(METHODS.SAVE);
+      expect(saveErr.data?.retry).toBeUndefined();
+    } finally {
+      stderrSpy.mockRestore();
+      server.detach();
+    }
+  });
+
+  it('includes structured code and reason on sim/closing during orderly SHUTDOWN (F-3ddfc995)', () => {
+    const { sent, call } = boot();
+    call(METHODS.SHUTDOWN);
+    const closing = sent.find((m) => m.method === NOTIFICATIONS.CLOSING);
+    expect(closing).toBeDefined();
+    expect(closing?.params).toEqual({
+      code: 'SHUTDOWN',
+      reason: 'server shutting down',
+    });
+  });
+
+  it('includes submitted fromTick and toTick values when REPLAY window is inverted (F-47f9cc6b)', () => {
+    const { call } = boot();
+    const err = errorOf(call(METHODS.REPLAY, { fromTick: 10, toTick: 3 }));
+    expect(err.code).toBe(ERROR_CODES.INVALID_PARAMS);
+    expect(err.message).toBe('"fromTick" (10) must be <= "toTick" (3).');
+  });
+
+  it('deletes inherited Object.prototype-colliding own keys during failed mutation rollback (F-7e5574c4)', () => {
+    const engine = createTestEngine({
+      modules: [brandModule()],
+      playerId: 'hero',
+      startZone: 'room',
+      entities: [
+        {
+          id: 'hero',
+          blueprintId: 'hero',
+          type: 'player',
+          name: 'Hero',
+          tags: ['player'],
+          stats: {},
+          resources: { hp: 10 },
+          statuses: [],
+          zoneId: 'room',
+        },
+      ],
+      zones: [{ id: 'room', roomId: 'room', name: 'Room', tags: [], neighbors: [] }],
+    });
+    const sent: RpcMessage[] = [];
+    const server = new SidecarServer(
+      {
+        engine,
+        engineVersion: '4.1.1-test',
+        advanceRound: (eng) => {
+          Object.defineProperty(eng.store.state, 'toString', {
+            value: 'corrupted-own-key',
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          });
+          throw new Error('advance exploded');
+        },
+      },
+      (m) => sent.push(m),
+    );
+    server.handle({ jsonrpc: '2.0', id: 1, method: METHODS.INITIALIZE, params: {} });
+    server.handle({ jsonrpc: '2.0', id: 2, method: METHODS.ADVANCE, params: { rounds: 1 } });
+
+    const err = errorOf(sent.find((m) => m.id === 2));
+    expect(err.code).toBe(ERROR_CODES.INTERNAL_ERROR);
+    expect(Object.hasOwn(engine.store.state as unknown as Record<string, unknown>, 'toString')).toBe(false);
+    expect(typeof (engine.store.state as unknown as { toString: unknown }).toString).toBe('function');
+    server.detach();
+  });
 });
 
 

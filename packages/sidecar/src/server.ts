@@ -61,7 +61,7 @@ import {
   toWireEvent,
   validateDigestState,
 } from './serializer.js';
-import { MessageTooLargeError, type RpcMessage } from './framing.js';
+import { MAX_MESSAGE_BYTES, MessageTooLargeError, type RpcMessage } from './framing.js';
 import { FeltPresenter } from './felt.js';
 
 export type SidecarServerOptions = {
@@ -441,7 +441,7 @@ export class SidecarServer {
         ) {
           result.packIntake = this.packIntake;
         }
-        if (hasId) this.reply(id, result);
+        if (hasId) this.reply(id, result, name);
         return;
       }
 
@@ -481,7 +481,7 @@ export class SidecarServer {
         if (digest.canonicalHash !== undefined) {
           result.canonicalHash = digest.canonicalHash;
         }
-        if (hasId) this.reply(id, result);
+        if (hasId) this.reply(id, result, name);
         return;
       }
 
@@ -503,7 +503,7 @@ export class SidecarServer {
             ? this.engine.submitActionAs(parsed.actorId, parsed.verb, parsed.options)
             : this.engine.submitAction(parsed.verb, parsed.options),
         );
-        if (hasId) this.reply(id, result satisfies SubmitActionResult);
+        if (hasId) this.reply(id, result satisfies SubmitActionResult, name);
         this.pushTick(result);
         this.onWorldCommitted?.();
         return;
@@ -525,7 +525,7 @@ export class SidecarServer {
           for (let i = 0; i < rounds; i++) this.advanceRound(this.engine);
           return [];
         });
-        if (hasId) this.reply(id, result);
+        if (hasId) this.reply(id, result, name);
         this.pushTick(result);
         this.onWorldCommitted?.();
         return;
@@ -542,7 +542,7 @@ export class SidecarServer {
             canonical: this.clientCapabilities.canonicalHashes === true,
           });
         }
-        if (hasId) this.reply(id, this.preview(parsed.verb, params));
+        if (hasId) this.reply(id, this.preview(parsed.verb, params), name);
         return;
       }
 
@@ -574,7 +574,13 @@ export class SidecarServer {
         const fromTick = typeof params.fromTick === 'number' ? params.fromTick : 0;
         const toTick = typeof params.toTick === 'number' ? params.toTick : this.engine.store.tick;
         if (fromTick > toTick) {
-          if (hasId) this.fail(id, ERROR_CODES.INVALID_PARAMS, '"fromTick" and "toTick" must be integers, from <= to.');
+          if (hasId) {
+            this.fail(
+              id,
+              ERROR_CODES.INVALID_PARAMS,
+              `"fromTick" (${fromTick}) must be <= "toTick" (${toTick}).`,
+            );
+          }
           return;
         }
         if (typeof params.limit === 'number' && params.limit < 0) {
@@ -590,7 +596,7 @@ export class SidecarServer {
           ...(typeof params.limit === 'number' ? { limit: params.limit } : {}),
         });
         const result: ReplayResult = { fromTick, toTick, events: this.presentWire(queried) };
-        if (hasId) this.reply(id, result);
+        if (hasId) this.reply(id, result, name);
         return;
       }
 
@@ -621,7 +627,7 @@ export class SidecarServer {
           return row;
         });
         const result: ListActionsResult = { actorId, actions };
-        if (hasId) this.reply(id, result);
+        if (hasId) this.reply(id, result, name);
         return;
       }
 
@@ -631,7 +637,7 @@ export class SidecarServer {
           serialized: this.engine.serialize(),
           tick: this.engine.store.tick,
         };
-        if (hasId) this.reply(id, result);
+        if (hasId) this.reply(id, result, name);
         return;
       }
 
@@ -700,7 +706,7 @@ export class SidecarServer {
         if (selfDigest.canonicalHash !== undefined) {
           result.canonicalHash = selfDigest.canonicalHash;
         }
-        if (hasId) this.reply(id, result);
+        if (hasId) this.reply(id, result, name);
         return;
       }
 
@@ -711,7 +717,7 @@ export class SidecarServer {
         // Engine.shutdown() only teardowns modules; it does not refuse
         // submitAction; the gate is the refusal (F-aca8c299).
         this.closeSharedSim();
-        if (hasId) this.reply(id, { ok: true });
+        if (hasId) this.reply(id, { ok: true }, name);
         this.fanoutClosing();
         // Unregister every session so a reconnect loop cannot retain lastState
         // clones via the gate (F-f64330ad). Fan-out first, while the set is live.
@@ -979,7 +985,7 @@ export class SidecarServer {
       return this.commit(direct);
     } catch (err) {
       for (const key of Object.keys(state)) {
-        if (!(key in preWorld)) delete state[key];
+        if (!Object.hasOwn(preWorld, key)) delete state[key];
       }
       Object.assign(state, preWorld);
       if (hasRng) rng.setState(preRng);
@@ -1305,7 +1311,11 @@ export class SidecarServer {
   /** `sim/closing` on every session's send, not only the requester. */
   private fanoutClosing(): void {
     for (const peer of this.gate.servers) {
-      peer.outbound({ jsonrpc: '2.0', method: NOTIFICATIONS.CLOSING, params: {} });
+      peer.outbound({
+        jsonrpc: '2.0',
+        method: NOTIFICATIONS.CLOSING,
+        params: { code: 'SHUTDOWN', reason: 'server shutting down' },
+      });
     }
   }
 
@@ -1357,8 +1367,8 @@ export class SidecarServer {
     }
   }
 
-  private reply(id: unknown, result: unknown): void {
-    this.outbound({ jsonrpc: '2.0', id: id as string | number, result }, id);
+  private reply(id: unknown, result: unknown, method?: MethodName): void {
+    this.outbound({ jsonrpc: '2.0', id: id as string | number, result }, id, method);
   }
 
   private fail(id: unknown, code: number, message: string, data?: unknown): void {
@@ -1367,29 +1377,70 @@ export class SidecarServer {
     this.outbound({ jsonrpc: '2.0', id: id as string | number, error });
   }
 
+  private formatTooLargeError(
+    err: MessageTooLargeError,
+    method?: MethodName,
+  ): { message: string; data: Record<string, unknown> } {
+    if (method === METHODS.SNAPSHOT) {
+      return {
+        message: err.message,
+        data: {
+          byteLength: err.byteLength,
+          method,
+          retry: { omitEventLog: true },
+        },
+      };
+    }
+    if (method === METHODS.REPLAY) {
+      return {
+        message:
+          `encoded "replay" response is ${err.byteLength} bytes; ceiling is ${MAX_MESSAGE_BYTES}. ` +
+          'Refusing to write a frame the peer cannot parse. ' +
+          'Retry replay with a narrower fromTick/toTick range or a smaller limit.',
+        data: {
+          byteLength: err.byteLength,
+          method,
+          retry: { hint: 'narrow fromTick/toTick or specify a smaller limit' },
+        },
+      };
+    }
+    const label = method ? `"${method}" ` : '';
+    return {
+      message:
+        `encoded ${label}response is ${err.byteLength} bytes; ceiling is ${MAX_MESSAGE_BYTES}. ` +
+        'Refusing to write a frame the peer cannot parse. ' +
+        'Reduce the response payload size and retry.',
+      data: {
+        byteLength: err.byteLength,
+        ...(method ? { method } : {}),
+      },
+    };
+  }
+
   /**
    * Write one outbound frame. If encodeMessage (in the transport) refuses a
    * body above MAX_MESSAGE_BYTES, fail the originating RPC with
    * SNAPSHOT_TOO_LARGE instead of emitting a frame the peer cannot parse.
    */
-  private outbound(msg: RpcMessage, requestId?: unknown): void {
+  private outbound(msg: RpcMessage, requestId?: unknown, method?: MethodName): void {
     try {
       this.send(msg);
     } catch (err) {
       if (err instanceof MessageTooLargeError) {
-        process.stderr.write(`[sidecar] ${err.message}\n`);
-        if (requestId !== undefined && requestId !== null && msg.error === undefined) {
+        const formatted =
+          requestId !== undefined && requestId !== null && msg.error === undefined
+            ? this.formatTooLargeError(err, method)
+            : undefined;
+        process.stderr.write(`[sidecar] ${formatted?.message ?? err.message}\n`);
+        if (formatted) {
           try {
             this.send({
               jsonrpc: '2.0',
               id: requestId as string | number,
               error: {
                 code: ERROR_CODES.SNAPSHOT_TOO_LARGE,
-                message: err.message,
-                data: {
-                  byteLength: err.byteLength,
-                  retry: { omitEventLog: true },
-                },
+                message: formatted.message,
+                data: formatted.data,
               },
             });
           } catch (fallbackErr) {

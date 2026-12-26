@@ -440,4 +440,37 @@ describe('buildCharacter — baseline coverage (F-0850a894: previously zero test
     expect(result.statAllocations).toEqual({ str: 1, dex: 1 });
     expect(validateBuild(result, catalog, ruleset).ok).toBe(true);
   });
+
+  it('F-f2f35644: summary frame rule, title clipping, and wrapped lines match narrow interactive TTY width', async () => {
+    const origIsTTY = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
+    const origColumns = Object.getOwnPropertyDescriptor(process.stdout, 'columns');
+    const origAscii = process.env.ASCII_ONLY;
+    process.env.ASCII_ONLY = '1';
+    Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true });
+    Object.defineProperty(process.stdout, 'columns', { value: 36, configurable: true });
+    try {
+      const catalog = makeCatalog();
+      mockPromptText.mockResolvedValueOnce('A Very Long Hero Name That Exceeds Narrow Terminal Width');
+      mockPromptMultiSelect.mockResolvedValueOnce([2]); // lucky
+      mockPromptConfirm.mockResolvedValueOnce(true);
+
+      await buildCharacter(catalog, ruleset);
+
+      const lines = loggedLines().flatMap((l) => l.split('\n'));
+      const ruleIdx = lines.findIndex((l) => l === '-'.repeat(36));
+      expect(ruleIdx).toBeGreaterThanOrEqual(0);
+      const closeIdx = lines.findIndex((l, i) => i > ruleIdx && l === '-'.repeat(36));
+      expect(closeIdx).toBeGreaterThan(ruleIdx);
+      for (const frameLine of lines.slice(ruleIdx, closeIdx + 1)) {
+        expect(frameLine.length).toBeLessThanOrEqual(36);
+      }
+    } finally {
+      if (origIsTTY) Object.defineProperty(process.stdout, 'isTTY', origIsTTY);
+      else delete (process.stdout as { isTTY?: boolean }).isTTY;
+      if (origColumns) Object.defineProperty(process.stdout, 'columns', origColumns);
+      else delete (process.stdout as { columns?: number }).columns;
+      if (origAscii === undefined) delete process.env.ASCII_ONLY;
+      else process.env.ASCII_ONLY = origAscii;
+    }
+  });
 });

@@ -1,6 +1,6 @@
-# Chapter 24 — Deterministic Replay
+# Chapter 33 — Deterministic Replay
 
-> Part VII — Debugging and Tools
+> Part VIII — Debugging and Tools
 
 Action log replay.
 
@@ -10,11 +10,20 @@ Every player action is recorded in an action log alongside the random seed used 
 
 ## Running a Replay
 
+Both modes read `.ai-rpg-engine/save.json` relative to the current working directory and match the saved `gameId` against the installed starter packs:
+
 ```bash
+# Re-simulate every recorded action through a fresh engine from the saved seed
+ai-rpg-engine replay --replay
+
+# Restore the saved world state directly (no re-simulation)
 ai-rpg-engine replay
 ```
 
-The engine re-executes every recorded action and verifies that the resulting events match the original session.
+From a monorepo checkout, invoke `node packages/cli/dist/bin.js replay --replay`; without a global install, use `npx @ai-rpg-engine/cli replay --replay`.
+
+- **Default (`replay`)** restores the serialized world state (entities, event log, globals, and RNG state) into a wired engine without re-simulating the action log.
+- **`--replay`** creates a fresh game from the saved seed and re-executes every recorded action in the action log to reproduce the session deterministically.
 
 ## Debugging Workflows
 

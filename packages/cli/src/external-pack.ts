@@ -20,7 +20,7 @@ import { pathToFileURL } from 'node:url';
 import type { Engine, RulesetDefinition } from '@ai-rpg-engine/core';
 import type { PackMetadata } from '@ai-rpg-engine/pack-registry';
 import type { BuildCatalog } from '@ai-rpg-engine/character-creation';
-import type { ProgressionTreeDefinition } from '@ai-rpg-engine/content-schema';
+import { sanitizeDiagnosticText, type ProgressionTreeDefinition } from '@ai-rpg-engine/content-schema';
 import { applyGlyphPunctuation, glyphsFor } from '@ai-rpg-engine/terminal-ui';
 import { MANIFEST_MAX_BYTES, readBoundedRegularFileSync } from './bounded-read.js';
 
@@ -140,8 +140,13 @@ export function resolveExternalEntry(rawPath: string): string {
       if (typeof pkg.main === 'string' && pkg.main.trim().length > 0) {
         pkgMain = pkg.main;
       }
-    } catch {
-      tried.push(`${pkgJsonPath} (unreadable JSON)`);
+    } catch (err) {
+      if (err instanceof SyntaxError) {
+        tried.push(`${pkgJsonPath} (unreadable JSON)`);
+      } else {
+        const reason = sanitizeDiagnosticText(err instanceof Error ? err.message : String(err), 200);
+        tried.push(`${pkgJsonPath} (${reason})`);
+      }
     }
     if (pkgMain !== undefined) {
       const mainPath = path.resolve(realAbs, pkgMain);

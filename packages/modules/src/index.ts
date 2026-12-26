@@ -11,7 +11,7 @@ export type { ItemEffect } from './inventory-core.js';
 export { createDialogueCore } from './dialogue-core.js';
 export type { DialogueState, DialogueRegistry } from './dialogue-core.js';
 export { createNarrativeAuthority, recordPresentation, revealTruth, getHiddenTruths, getRevealedTruths } from './narrative-authority.js';
-export type { NarratorPersonality, NarrativeAuthorityState, Contradiction } from './narrative-authority.js';
+export type { NarratorPersonality, NarrativeAuthorityState, NarrativeAuthorityLimits, Contradiction } from './narrative-authority.js';
 export {
   createCognitionCore,
   getCognition,

@@ -1067,4 +1067,76 @@ describe('Wave 11 regressions — F-33ae9122, F-27c8f567, F-bbd56e56', () => {
     expect(validateRelationshipAxes([])).toEqual([{ field: 'root', message: 'must be an object' }]);
     expect(validateMemoryFragment([])).toEqual([{ field: 'root', message: 'must be an object' }]);
   });
+
+  it('F-e17dba9b: mutating the entry passed to onCorruption does not mutate persisted quarantine state', () => {
+    const engine = new Engine({
+      manifest: {
+        id: 'quarantine-clone-test',
+        title: 'Quarantine Clone',
+        version: '0.1.0',
+        engineVersion: '0.1.0',
+        ruleset: 'minimal',
+        modules: ['campaign-memory'],
+        contentPacks: [],
+      },
+      seed: 1,
+      modules: [
+        createCampaignMemoryCore({
+          onCorruption: (entry) => {
+            entry.error = 'tampered-by-hook';
+            if (entry.quarantined && typeof entry.quarantined === 'object') {
+              (entry.quarantined as Record<string, unknown>).version = -1;
+            }
+          },
+        }),
+      ],
+    });
+    engine.store.addZone({ id: 'market', roomId: 'market', name: 'Market', tags: [], neighbors: [] });
+    engine.store.addEntity({
+      id: 'player',
+      blueprintId: 'player',
+      type: 'player',
+      name: 'Aldric',
+      tags: ['player'],
+      stats: {},
+      resources: { hp: 20, maxHp: 20 },
+      statuses: [],
+      zoneId: 'market',
+    });
+    engine.store.addEntity(npc('guard', 'Guard'));
+    engine.store.state.playerId = 'player';
+    engine.store.state.locationId = 'market';
+
+    engine.world.modules[CAMPAIGN_MEMORY_STATE_KEY] = {
+      journal: { version: 999, records: [] },
+      banks: {},
+    };
+    engine.store.recordEvent({
+      id: '',
+      tick: 3,
+      type: 'social.gift',
+      actorId: 'player',
+      payload: { targetId: 'guard', zoneId: 'market' },
+    });
+
+    const quarantined = getQuarantinedMemory(engine.world);
+    expect(quarantined).toHaveLength(1);
+    expect(quarantined[0]!.error).not.toBe('tampered-by-hook');
+    expect((quarantined[0]!.quarantined as { version: number }).version).toBe(999);
+  });
+
+  it('F-5399ae7b: formatNpcAttitudes supports ASCII arrow mode and humanizes missing entity IDs', () => {
+    const engine = makeEngine();
+    engine.store.recordEvent({
+      id: '',
+      tick: 4,
+      type: 'social.gift',
+      actorId: 'player',
+      payload: { targetId: 'guard', zoneId: 'market' },
+    });
+    delete engine.world.entities['guard'];
+    const asciiLines = formatNpcAttitudes(engine.world, { ascii: true });
+    expect(asciiLines.some((l) => l.includes('Guard -> Aldric'))).toBe(true);
+    expect(asciiLines.some((l) => l.includes('→'))).toBe(false);
+  });
 });

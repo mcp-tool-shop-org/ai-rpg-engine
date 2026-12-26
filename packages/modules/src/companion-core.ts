@@ -287,8 +287,10 @@ export function formatPartyForDirector(
   }>,
   departureRisks: Record<string, { risk: string; reason?: string }>,
   world?: WorldState,
+  opts?: { ascii?: boolean },
 ): string {
-  const DIVIDER = '─'.repeat(60);
+  const DIVIDER = (opts?.ascii ? '-' : '─').repeat(60);
+  const dash = opts?.ascii ? '--' : '—';
   const lines: string[] = [];
   const active = getActiveCompanions(party);
 
@@ -310,7 +312,7 @@ export function formatPartyForDirector(
       const hp = formatCompanionHp(world, comp.npcId);
       const hpStr = hp ? ` | HP: ${hp}` : '';
 
-      lines.push(`  ${name} (${comp.npcId}) — ${role}${hpStr} | Morale: ${comp.morale} | Breakpoint: ${breakpoint}${activeStr}`);
+      lines.push(`  ${name} (${comp.npcId}) ${dash} ${role}${hpStr} | Morale: ${comp.morale} | Breakpoint: ${breakpoint}${activeStr}`);
 
       if (comp.abilityTags.length > 0) {
         lines.push(`    Abilities: ${comp.abilityTags.join(', ')}`);
@@ -323,7 +325,7 @@ export function formatPartyForDirector(
 
       const risk = departureRisks[comp.npcId];
       if (risk) {
-        lines.push(`    Departure risk: ${risk.risk}${risk.reason ? ` — ${risk.reason}` : ''}`);
+        lines.push(`    Departure risk: ${risk.risk}${risk.reason ? ` ${dash} ${risk.reason}` : ''}`);
       }
 
       if (comp.personalGoal) {

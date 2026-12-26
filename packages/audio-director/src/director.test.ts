@@ -1121,5 +1121,26 @@ describe('AudioDirector', () => {
       expect(sfx?.resourceId).toBe('toString');
       expect(sfx?.params.hash).toBeUndefined();
     });
+
+    it('emits a single structured warning (field: "now") and keeps fail-closed SFX suppression on non-finite now (F-d78782c5)', () => {
+      const warnings: { field: string; message: string }[] = [];
+      const director = new AudioDirector({ onWarn: (w) => warnings.push(w) });
+      const plan = makePlan({
+        sfx: [
+          { effectId: 'hit_a', timing: 'immediate', intensity: 0.7 },
+          { effectId: 'hit_b', timing: 'with-text', intensity: 0.8 },
+        ],
+      });
+
+      for (const badNow of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+        const cmds = director.schedule(plan, badNow);
+        expect(cmds.filter((c) => c.domain === 'sfx' && c.action === 'play')).toHaveLength(0);
+        const last = director.getLastWarnings();
+        expect(last).toHaveLength(1);
+        expect(last[0].field).toBe('now');
+        expect(last[0].message).toMatch(/non-finite/i);
+      }
+      expect(warnings.filter((w) => w.field === 'now')).toHaveLength(3);
+    });
   });
 });

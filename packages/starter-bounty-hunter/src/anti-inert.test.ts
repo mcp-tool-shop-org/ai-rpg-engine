@@ -103,11 +103,26 @@ describe('anti-inert: collar', () => {
     expect(collar2!.tick).toBe(8);
   });
 
-  it('refuses a mark still on their feet — with a reason, not silence', () => {
+  it('refuses a mark still on their feet — with a reason and concrete HP threshold hint (F-b1b0619d)', () => {
     const engine = boot();
     standWith(engine, 'rookery-runner');
+    const runner = engine.world.entities['rookery-runner'];
+    const expectedThreshold = Math.ceil(runner.resources.maxHp / 2);
     const events = submit(engine, 'collar', {}, ['rookery-runner']);
     expect(rejection(events)).toContain('still on their feet');
+    const rejected = events.find((x) => x.type === 'action.rejected');
+    expect(String(rejected?.payload.hint)).toContain(`<= ${expectedThreshold} HP`);
+    expect(rejected?.payload.threshold).toBe(expectedThreshold);
+    expect(getPursuitState(engine.world).marks).toEqual([]);
+  });
+
+  it('refuses a custom mark lacking an hp resource as missing hp rather than dead (F-b1b0619d)', () => {
+    const engine = boot();
+    standWith(engine, 'rookery-runner');
+    delete engine.world.entities['rookery-runner'].resources.hp;
+    const reason = rejection(submit(engine, 'collar', {}, ['rookery-runner']));
+    expect(reason).toContain('no hp recorded');
+    expect(reason).not.toContain('is dead');
     expect(getPursuitState(engine.world).marks).toEqual([]);
   });
 
@@ -215,6 +230,21 @@ describe('anti-inert: informant', () => {
     expect(getPursuitState(engine.world).words['nightman']).toBeUndefined();
   });
 
+  it('allows buying a word on a custom mark without an hp resource instead of rejecting as dead (F-f2cd63ff)', () => {
+    const engine = boot();
+    delete engine.world.entities['nightman'].resources.hp;
+    expect(rejection(submit(engine, 'informant', {}, ['nightman']))).toBeUndefined();
+    expect(getPursuitState(engine.world).words['nightman']).toBe('flash-house');
+  });
+
+  it('treats malformed persisted array words as an empty map in getPursuitState (F-e7e81e16)', () => {
+    const engine = boot();
+    engine.world.modules['pursuit-core'] = { marks: [], posted: [], words: [] as unknown as Record<string, string> };
+    const state = getPursuitState(engine.world);
+    expect(Array.isArray(state.words)).toBe(false);
+    expect(state.words).toEqual({});
+  });
+
   it('refuses an unspawned wanted mark absent from world.entities without charging coin or caching stale text (F-2e3a6b9e)', () => {
     const engine = boot();
     delete engine.world.entities['nightman'];
@@ -260,6 +290,17 @@ describe('anti-inert: fence', () => {
     expect(rejection(submit(engine, 'fence', { toolId: 'stolen-plate' }))).toContain('nobody here buys quietly');
   });
 
+  it('attaches inventory candidates when fencing a missing or uncarried item (F-b1b0619d)', () => {
+    const engine = boot();
+    standWith(engine, 'mother-slack');
+    const me = engine.world.entities[PLAYER];
+    me.inventory = ['stolen-plate'];
+    const events = submit(engine, 'fence', { toolId: 'missing-item' });
+    const rejected = events.find((x) => x.type === 'action.rejected');
+    expect(String(rejected?.payload.reason)).toContain('not carrying missing-item');
+    expect(rejected?.payload.candidates).toEqual(['stolen-plate']);
+  });
+
   it('excludes a defeated fence without consuming goods or awarding coin/infamy (F-a96bb81b)', () => {
     const engine = boot();
     standWith(engine, 'mother-slack');
@@ -285,10 +326,13 @@ describe('anti-inert: post-bounty', () => {
     expect(getPursuitState(engine.world).posted).toContain('nightman');
   });
 
-  it('refuses a second price on the same name', () => {
+  it('refuses a second price on the same name using the mark display name (F-b1b0619d)', () => {
     const engine = boot();
+    const markName = engine.world.entities['nightman'].name;
     submit(engine, 'post-bounty', {}, ['nightman']);
-    expect(rejection(submit(engine, 'post-bounty', {}, ['nightman']))).toContain('already a price');
+    const reason = rejection(submit(engine, 'post-bounty', {}, ['nightman']));
+    expect(reason).toContain('already a price');
+    expect(reason).toContain(markName);
   });
 
   it('refuses nonexistent target without spending warrant (F-0baa6e48)', () => {

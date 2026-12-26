@@ -223,7 +223,11 @@ function derivePackIdentity(
 // ---------------------------------------------------------------------------
 
 /** Format ability pack summary as Markdown table */
-export function formatAbilityPackMarkdown(summary: AbilityPackSummary): string {
+export function formatAbilityPackMarkdown(
+  summary: AbilityPackSummary,
+  opts?: { ascii?: boolean },
+): string {
+  const dash = opts?.ascii ? '-' : '—';
   const lines: string[] = [];
 
   lines.push(`# ${summary.genre} Ability Pack`);
@@ -241,7 +245,7 @@ export function formatAbilityPackMarkdown(summary: AbilityPackSummary): string {
   const hasOffense = summary.abilitiesByCategory.offensive.length > 0;
   const hasDefense = summary.abilitiesByCategory.defensive.length > 0;
   const hasControl = summary.abilitiesByCategory.control.length > 0;
-  lines.push(`**Tactical Triangle:** ${hasOffense ? 'Offense' : '—'} / ${hasDefense ? 'Defense' : '—'} / ${hasControl ? 'Control' : '—'} ${hasOffense && hasDefense && hasControl ? '(complete)' : '(incomplete)'}`);
+  lines.push(`**Tactical Triangle:** ${hasOffense ? 'Offense' : dash} / ${hasDefense ? 'Defense' : dash} / ${hasControl ? 'Control' : dash} ${hasOffense && hasDefense && hasControl ? '(complete)' : '(incomplete)'}`);
   lines.push('');
 
   // Abilities table
@@ -250,7 +254,7 @@ export function formatAbilityPackMarkdown(summary: AbilityPackSummary): string {
   lines.push('| Ability | Cooldown | Target |');
   lines.push('|---------|----------|--------|');
   for (const ab of summary.abilitiesByCooldown) {
-    lines.push(`| ${ab.name} | ${ab.cooldown} | ${ab.targetType ?? '—'} |`);
+    lines.push(`| ${ab.name} | ${ab.cooldown} | ${ab.targetType ?? dash} |`);
   }
   lines.push('');
 
@@ -357,7 +361,10 @@ export function formatAbilityPackJSON(summary: AbilityPackSummary): object {
 /** Audit multiple ability packs for balance outliers */
 export function auditAbilityBalance(
   packs: Array<{ genre: string; abilities: AbilityDefinition[] }>,
+  opts?: { ascii?: boolean },
 ): BalanceAudit {
+  const gte = opts?.ascii ? '>=' : '≥';
+  const dash = opts?.ascii ? '--' : '—';
   const flags: BalanceFlag[] = [];
   const flagsByGenre: Record<string, number> = {};
 
@@ -544,7 +551,7 @@ export function auditAbilityBalance(
         abilityName: '',
         severity: 'info',
         category: 'signature-missing',
-        message: `${genre} pack has ${abilities.length} abilities but none with cooldown ≥4 and ≥2 effect types`,
+        message: `${genre} pack has ${abilities.length} abilities but none with cooldown ${gte}4 and ${gte}2 effect types`,
       });
       flagsByGenre[genre] = (flagsByGenre[genre] ?? 0) + 1;
     }
@@ -559,7 +566,7 @@ export function auditAbilityBalance(
         abilityName: '',
         severity: 'advisory',
         category: 'thin-pack',
-        message: `${genre} pack has only ${abilities.length} abilities — lacks tactical variety`,
+        message: `${genre} pack has only ${abilities.length} abilities ${dash} lacks tactical variety`,
       });
       flagsByGenre[genre] = (flagsByGenre[genre] ?? 0) + 1;
     }
@@ -629,7 +636,7 @@ export type PackComparisonMatrix = {
 /** Compare all ability packs and produce a cross-pack analysis matrix */
 export function compareAbilityPacks(
   packs: Array<{ genre: string; abilities: AbilityDefinition[]; statuses: StatusDefinition[] }>,
-  opts?: { entities?: Array<{ genre: string; entities: Array<{ id: string; resistances?: Record<string, string> }> }> },
+  opts?: { entities?: Array<{ genre: string; entities: Array<{ id: string; resistances?: Record<string, string> }> }>; ascii?: boolean },
 ): PackComparisonMatrix {
   const profiles: PackIdentityProfile[] = [];
   const statusTagUsage: Record<string, number> = {};
@@ -738,10 +745,11 @@ export function compareAbilityPacks(
   };
 
   // Recommendations
+  const recDash = opts?.ascii ? '--' : '—';
   const recommendations: string[] = [];
   for (const tag of uncleansableTags) {
     if (tag !== 'debuff' && tag !== 'buff') {
-      recommendations.push(`No pack can cleanse '${tag}' statuses — consider adding a cleanse option`);
+      recommendations.push(`No pack can cleanse '${tag}' statuses ${recDash} consider adding a cleanse option`);
     }
   }
   for (const profile of profiles) {
@@ -749,7 +757,7 @@ export function compareAbilityPacks(
       recommendations.push(`${profile.genre} lacks a complete tactical triangle`);
     }
     if (profile.distinctivenessScore < 40) {
-      recommendations.push(`${profile.genre} has low distinctiveness (${profile.distinctivenessScore}) — consider strengthening identity`);
+      recommendations.push(`${profile.genre} has low distinctiveness (${profile.distinctivenessScore}) ${recDash} consider strengthening identity`);
     }
   }
 
@@ -757,14 +765,18 @@ export function compareAbilityPacks(
 }
 
 /** Format comparison matrix as Markdown */
-export function formatPackComparisonMarkdown(matrix: PackComparisonMatrix): string {
+export function formatPackComparisonMarkdown(
+  matrix: PackComparisonMatrix,
+  opts?: { ascii?: boolean },
+): string {
+  const dash = opts?.ascii ? '-' : '—';
   const lines: string[] = [];
   lines.push('# Ability Pack Comparison');
   lines.push('');
   lines.push('| Pack | Abilities | Dominant | Signature | Resource | Status Family | Cleanse | Resistances | Triangle | Score |');
   lines.push('|------|-----------|----------|-----------|----------|---------------|---------|-------------|----------|-------|');
   for (const p of matrix.packs) {
-    lines.push(`| ${p.genre} | ${p.abilityCount} | ${p.dominantCategory} | ${p.signatureAbility ?? '—'} | ${p.resourceIdentity} | ${p.statusFamily.join(', ') || '—'} | ${p.cleanseTags.join(', ') || '—'} | ${p.resistanceCount} | ${p.hasTacticalTriangle ? 'Yes' : 'No'} | ${p.distinctivenessScore} |`);
+    lines.push(`| ${p.genre} | ${p.abilityCount} | ${p.dominantCategory} | ${p.signatureAbility ?? dash} | ${p.resourceIdentity} | ${p.statusFamily.join(', ') || dash} | ${p.cleanseTags.join(', ') || dash} | ${p.resistanceCount} | ${p.hasTacticalTriangle ? 'Yes' : 'No'} | ${p.distinctivenessScore} |`);
   }
   lines.push('');
 
@@ -780,7 +792,8 @@ export function formatPackComparisonMarkdown(matrix: PackComparisonMatrix): stri
     lines.push('## Recommendations');
     lines.push('');
     for (const rec of matrix.recommendations) {
-      lines.push(`- ${rec}`);
+      const normalized = opts?.ascii ? rec.replace(/\u2014/g, '--').replace(/\u2265/g, '>=') : rec;
+      lines.push(`- ${normalized}`);
     }
     lines.push('');
   }

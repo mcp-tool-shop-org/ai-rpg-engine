@@ -504,7 +504,7 @@ describe('SidecarClient resilience (F-304e8b20, F-7610d24e, F-a88a6267, F-3fdd4c
       { error: null, expectedMsg: 'null', expectedCode: ERROR_CODES.INTERNAL_ERROR },
       { error: 'boom', expectedMsg: 'boom', expectedCode: ERROR_CODES.INTERNAL_ERROR },
       { error: 42, expectedMsg: '42', expectedCode: ERROR_CODES.INTERNAL_ERROR },
-      { error: { code: 'bad', message: 123 }, expectedMsg: '[object Object]', expectedCode: ERROR_CODES.INTERNAL_ERROR },
+      { error: { code: 'bad', message: 123 }, expectedMsg: 'JSON-RPC error -32603', expectedCode: ERROR_CODES.INTERNAL_ERROR },
       { error: { code: -32602, message: 'explicit' }, expectedMsg: 'explicit', expectedCode: -32602 },
     ];
 
@@ -703,6 +703,95 @@ describe('SidecarClient resilience (F-304e8b20, F-7610d24e, F-a88a6267, F-3fdd4c
     ).not.toThrow();
     expect(tickClient.stalenessReports.some((r) => r.kind === 'canonical_error' && r.code === 'NON_ASCII_KEY')).toBe(true);
     expect(tickWarnings.some((w) => w.includes('NON_ASCII_KEY'))).toBe(true);
+  });
+
+  it('preserves error.data on rejected RPC errors and uses readable fallback when message is missing/non-string (F-6a7c5608)', async () => {
+    const sent: RpcMessage[] = [];
+    const client = new SidecarClient((msg) => sent.push(msg), undefined, { requestTimeoutMs: 0 });
+
+    const p1 = client.request(METHODS.SUBMIT_ACTION, { verb: 'look' });
+    client.handle({
+      jsonrpc: '2.0',
+      id: sent.at(-1)!.id,
+      error: {
+        code: ERROR_CODES.STATE_DIGEST_INVALID,
+        message: 'resync needed',
+        data: { code: 'RESYNC_REQUIRED', path: '$.entities' },
+      },
+    });
+    await expect(p1).rejects.toMatchObject({
+      code: ERROR_CODES.STATE_DIGEST_INVALID,
+      message: 'resync needed',
+      data: { code: 'RESYNC_REQUIRED', path: '$.entities' },
+    });
+
+    const p2 = client.request(METHODS.SNAPSHOT);
+    client.handle({
+      jsonrpc: '2.0',
+      id: sent.at(-1)!.id,
+      error: {
+        code: ERROR_CODES.SNAPSHOT_TOO_LARGE,
+        data: { byteLength: 17_000_000, retry: { omitEventLog: true } },
+      },
+    });
+    await expect(p2).rejects.toMatchObject({
+      code: ERROR_CODES.SNAPSHOT_TOO_LARGE,
+      message: `JSON-RPC error ${ERROR_CODES.SNAPSHOT_TOO_LARGE}`,
+      data: { byteLength: 17_000_000, retry: { omitEventLog: true } },
+    });
+  });
+
+  it('preserves sim/closing params.code as closeCode and passes it to onClose (F-a45957f0)', async () => {
+    const closeCalls: Array<{ reason: string | undefined; err: Error | undefined; code: string | undefined }> = [];
+    const client = new SidecarClient(
+      (msg) => {
+        if (msg.method === METHODS.INITIALIZE) client.handle(initOk(msg));
+      },
+      {
+        onClose: (reason, err, code) => closeCalls.push({ reason, err, code }),
+      },
+    );
+    await client.initialize();
+    client.handle({
+      jsonrpc: '2.0',
+      method: NOTIFICATIONS.CLOSING,
+      params: { code: 'HANDSHAKE_TIMEOUT', reason: 'handshake timed out' },
+    });
+
+    expect(client.closeCode).toBe('HANDSHAKE_TIMEOUT');
+    expect(client.closeReason).toBe('handshake timed out');
+    expect(closeCalls).toEqual([{ reason: 'handshake timed out', err: undefined, code: 'HANDSHAKE_TIMEOUT' }]);
+  });
+
+  it('exposes hasBaseline, isSnapshotInFlight, appliedSnapshotSeq and validates snapshot() result shape (F-be4d9a66)', async () => {
+    const sent: RpcMessage[] = [];
+    const client = new SidecarClient((msg) => {
+      sent.push(msg);
+      if (msg.method === METHODS.INITIALIZE) client.handle(initOk(msg));
+    });
+    await client.initialize();
+    expect(client.hasBaseline).toBe(false);
+    expect(client.isSnapshotInFlight).toBe(false);
+    expect(client.appliedSnapshotSeq).toBe(0);
+
+    const pBad = client.snapshot();
+    expect(client.isSnapshotInFlight).toBe(true);
+    client.handle({ jsonrpc: '2.0', id: sent.at(-1)!.id, result: null });
+    await expect(pBad).rejects.toThrow(/invalid snapshot response.*null/i);
+    expect(client.isSnapshotInFlight).toBe(false);
+    expect(client.hasBaseline).toBe(false);
+
+    const pOk = client.snapshot();
+    expect(client.isSnapshotInFlight).toBe(true);
+    client.handle({
+      jsonrpc: '2.0',
+      id: sent.at(-1)!.id,
+      result: { tick: 2, hash: stateHash(world), snapshotSeq: 4, delta: snapshotDelta(world) },
+    });
+    await pOk;
+    expect(client.isSnapshotInFlight).toBe(false);
+    expect(client.hasBaseline).toBe(true);
+    expect(client.appliedSnapshotSeq).toBe(4);
   });
 });
 

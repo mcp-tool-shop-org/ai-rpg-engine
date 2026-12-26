@@ -174,7 +174,7 @@ describe('finale', () => {
       ];
       const outline = buildFinaleOutline('victory', null, makeJournal(), [], neutralFactions, [], 25);
       expect(outline.factionFates.find((f) => f.factionId === 'fence-sitters')?.outcome).toBe('neutral');
-      expect(outline.epilogueSeeds.some((s) => s.includes('fence-sitters'))).toBe(true);
+      expect(outline.epilogueSeeds.some((s) => s.includes('Fence Sitters'))).toBe(true);
     });
 
     it('includes an epilogue seed for a companion who ended as an enemy', () => {
@@ -378,6 +378,63 @@ describe('finale', () => {
       expect(saraFate?.outcome).toBe('dead');
       expect(banditFate?.outcome).not.toBe('dead');
       expect(outline.companionFates.find((f) => f.npcId === 'sara')?.outcome).toBe('dead');
+    });
+
+    it('F-5399ae7b: humanizes faction ids in epilogueSeeds, pluralizes counts, and supports ASCII mode', () => {
+      const singleJournal = new CampaignJournal();
+      singleJournal.record({
+        tick: 1,
+        category: 'discovery',
+        actorId: 'player',
+        description: 'Found the gate',
+        significance: 0.5,
+        witnesses: [],
+        data: {},
+      });
+      const allOutcomeFactions: FinaleFactionInput[] = [
+        { factionId: 'iron_watch', playerReputation: 60, alertLevel: 0, cohesion: 70 },
+        { factionId: 'ash-syndicate', playerReputation: -60, alertLevel: 80, cohesion: 50 },
+        { factionId: 'glass_court', playerReputation: 0, alertLevel: 0, cohesion: 10 },
+        { factionId: 'silver_ring', playerReputation: 0, alertLevel: 0, cohesion: 30 },
+        { factionId: 'sun-knights', playerReputation: 60, alertLevel: 0, cohesion: 40 },
+        { factionId: 'fence-sitters', playerReputation: 0, alertLevel: 0, cohesion: 60 },
+      ];
+      const outline = buildFinaleOutline(
+        'victory', null, singleJournal, [], allOutcomeFactions, [], 1,
+      );
+
+      for (const expectedName of [
+        'Iron Watch',
+        'Ash Syndicate',
+        'Glass Court',
+        'Silver Ring',
+        'Sun Knights',
+        'Fence Sitters',
+      ]) {
+        expect(outline.epilogueSeeds.some((s) => s.includes(expectedName))).toBe(true);
+      }
+      expect(outline.epilogueSeeds.some((s) => /iron_watch|ash-syndicate|glass_court/.test(s))).toBe(false);
+
+      const director = formatFinaleForDirector(outline);
+      expect(director).toContain('Duration: 1 turn, 1 event');
+      expect(director).not.toContain('1 turns');
+      expect(director).not.toContain('1 events');
+
+      const terminal = formatFinaleForTerminal(outline);
+      expect(terminal).toContain('Campaign Duration: 1 turn');
+      expect(terminal).not.toContain('1 turns');
+
+      const asciiTerminal = formatFinaleForTerminal(outline, { ascii: true });
+      expect(asciiTerminal).toContain('='.repeat(60));
+      expect(asciiTerminal).toContain('-'.repeat(60));
+      expect(asciiTerminal).not.toMatch(/[═─]/);
+
+      const asciiDirector = formatFinaleForDirector(
+        { ...outline, legacy: [{ label: 'Warrior', significance: 0.8, category: 'deed' }] },
+        { ascii: true },
+      );
+      expect(asciiDirector).toContain('Warrior - deed');
+      expect(asciiDirector).not.toContain('—');
     });
   });
 });

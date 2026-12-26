@@ -431,4 +431,19 @@ describe('Wave 11 regressions — prototype-safe subject keys & array root valid
     expect(restored.getRelationship('toString').trust).toBeCloseTo(0.25);
     expect(restored.getRelationship('constructor').trust).toBeCloseTo(0.25);
   });
+
+  test('F-81c78d0b: reports non-finite state.version and array shapes accurately', () => {
+    expect(() =>
+      NpcMemoryBank.deserialize({ version: Number.NaN, entityId: 'g', subjects: {} }),
+    ).toThrowError(/state\.version must be a finite number \(got NaN\)/);
+    expect(() =>
+      NpcMemoryBank.deserialize({ version: Number.POSITIVE_INFINITY, entityId: 'g', subjects: {} }),
+    ).toThrowError(/state\.version must be a finite number \(got Infinity\)/);
+    expect(() =>
+      NpcMemoryBank.deserialize([] as unknown as NpcMemoryState),
+    ).toThrowError(/got an array/);
+    expect(() =>
+      NpcMemoryBank.deserialize({ entityId: 'g', subjects: { player: [] as unknown } } as unknown as NpcMemoryState),
+    ).toThrowError(/got an array/);
+  });
 });

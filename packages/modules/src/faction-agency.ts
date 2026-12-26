@@ -704,14 +704,19 @@ const DIVIDER = '─'.repeat(60);
 export function formatFactionProfilesForDirector(
   profiles: FactionProfile[],
   lastActions: FactionActionResult[],
+  opts?: { ascii?: boolean },
 ): string {
   if (profiles.length === 0) return '  No factions found.';
 
+  const divider = opts?.ascii ? '-'.repeat(60) : DIVIDER;
+  const dash = opts?.ascii ? '--' : '—';
+  const arrow = opts?.ascii ? '->' : '→';
+
   const lines: string[] = [];
   lines.push('');
-  lines.push(DIVIDER);
-  lines.push(`  FACTION AGENCY — ${profiles.length} faction${profiles.length > 1 ? 's' : ''}`);
-  lines.push(DIVIDER);
+  lines.push(divider);
+  lines.push(`  FACTION AGENCY ${dash} ${profiles.length} faction${profiles.length > 1 ? 's' : ''}`);
+  lines.push(divider);
 
   for (const profile of profiles) {
     lines.push('');
@@ -728,11 +733,11 @@ export function formatFactionProfilesForDirector(
       lines.push('    Goals:');
       for (const goal of profile.goals) {
         const pct = (goal.priority * 100).toFixed(0);
-        const target = goal.targetDistrictId ? ` → ${goal.targetDistrictId}` : '';
+        const target = goal.targetDistrictId ? ` ${arrow} ${goal.targetDistrictId}` : '';
         lines.push(`      [${pct}%] ${goal.label} (${goal.verb}${target})`);
       }
     } else {
-      lines.push('    Goals: (none — faction is idle)');
+      lines.push(`    Goals: (none ${dash} faction is idle)`);
     }
 
     // Show last action if any
@@ -743,7 +748,7 @@ export function formatFactionProfilesForDirector(
   }
 
   lines.push('');
-  lines.push(DIVIDER);
+  lines.push(divider);
   lines.push('');
 
   return lines.join('\n');

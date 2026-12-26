@@ -112,7 +112,10 @@ function attackHandler(
 
   // Check same zone
   if (attacker.zoneId !== target.zoneId) {
-    return [rejectAction(action, 'target not in same zone')];
+    return [rejectAction(
+      action,
+      `target not in same zone (attacker in ${attacker.zoneId ?? 'unknown'}, target in ${target.zoneId ?? 'unknown'})`,
+    )];
   }
 
   // Check target is alive
@@ -134,7 +137,7 @@ function attackHandler(
     const staminaCost = 1;
     const currentStamina = attacker.resources.stamina;
     if (currentStamina < staminaCost) {
-      return [rejectAction(action, 'not enough stamina')];
+      return [rejectAction(action, `not enough stamina (need ${staminaCost}, have ${currentStamina})`)];
     }
     attacker.resources.stamina = currentStamina - staminaCost;
     events.push(makeEvent(action, 'resource.changed', {
@@ -519,7 +522,7 @@ function guardHandler(
   // only enforced when this entity actually authors a `stamina` resource.
   // Checked (and rejects) BEFORE any mutation below, same position as before.
   if (actor.resources.stamina !== undefined && actor.resources.stamina < 1) {
-    return [rejectAction(action, 'not enough stamina')];
+    return [rejectAction(action, `not enough stamina (need 1, have ${actor.resources.stamina})`)];
   }
 
   // Clear existing guarded (no double-guard)
@@ -638,7 +641,7 @@ function disengageHandler(
   // only enforced when this entity actually authors a `stamina` resource.
   // Checked (and rejects) BEFORE any mutation below, same position as before.
   if (actor.resources.stamina !== undefined && actor.resources.stamina < 1) {
-    return [rejectAction(action, 'not enough stamina')];
+    return [rejectAction(action, `not enough stamina (need 1, have ${actor.resources.stamina})`)];
   }
 
   // Clear guarded (taking an action clears guard)

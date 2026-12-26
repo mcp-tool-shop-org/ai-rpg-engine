@@ -634,13 +634,18 @@ function getCyberpunkFallout(
 const DIVIDER = '─'.repeat(60);
 
 /** Format a single fallout record for the director /world view. */
-export function formatFalloutForDirector(fallout: PressureFallout): string {
+export function formatFalloutForDirector(
+  fallout: PressureFallout,
+  opts?: { ascii?: boolean },
+): string {
+  const arrow = opts?.ascii ? '->' : '→';
+  const summary = opts?.ascii ? fallout.summary.replace(/\u2014/g, '--') : fallout.summary;
   const r = fallout.resolution;
   const parts: string[] = [
-    `  [${r.pressureKind}] → ${r.resolutionType}`,
+    `  [${r.pressureKind}] ${arrow} ${r.resolutionType}`,
     `    Resolved by: ${r.resolvedBy} at tick ${r.resolvedAtTick}`,
     `    Visibility: ${r.resolutionVisibility}`,
-    `    Summary: ${fallout.summary}`,
+    `    Summary: ${summary}`,
   ];
 
   if (fallout.effects.length > 0) {

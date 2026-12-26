@@ -279,7 +279,11 @@ export async function ingestFilePack(
     if (!entry || typeof entry !== 'object') continue;
     if (entry.source !== 'file') continue;
 
-    const hashes = Object.assign(Object.create(null), entry.hashes ?? {}) as Record<string, string>;
+    const existingHashes =
+      entry.hashes && typeof entry.hashes === 'object' && !Array.isArray(entry.hashes)
+        ? entry.hashes
+        : undefined;
+    const hashes = Object.assign(Object.create(null), existingHashes) as Record<string, string>;
     const variants = Array.isArray(entry.variants) ? entry.variants : [];
     if (variants.length === 0) {
       warnings.push({

@@ -171,6 +171,9 @@ const TAG_SUPPLY_MODIFIERS: Record<string, Partial<Record<SupplyCategory, number
 // --- Initialization ---
 
 function clamp(v: number, min = 0, max = 100): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) {
+    return Math.max(min, Math.min(max, BASELINE));
+  }
   return Math.max(min, Math.min(max, v));
 }
 
@@ -280,11 +283,11 @@ export function getMostSurplusSupply(economy: DistrictEconomy): SupplyCategory |
 
 /** Check if black market conditions are met (contraband > 30 or any non-contraband scarcity < 20). */
 export function isBlackMarketCondition(economy: DistrictEconomy): boolean {
-  const contrabandLevel = economy.supplies?.contraband?.level ?? BASELINE;
+  const contrabandLevel = readSupplyLevel(economy, 'contraband');
   if (contrabandLevel > 30) return true;
   for (const cat of ALL_CATEGORIES) {
     if (cat === 'contraband') continue;
-    const level = economy.supplies?.[cat]?.level ?? BASELINE;
+    const level = readSupplyLevel(economy, cat);
     if (level < 20) return true;
   }
   return false;
@@ -365,15 +368,18 @@ export function tickDistrictEconomy(
   stability: number,
   currentTick: number,
 ): DistrictEconomy {
+  const safeCommerce = typeof commerce === 'number' && Number.isFinite(commerce) ? commerce : BASELINE;
+  const safeStability = typeof stability === 'number' && Number.isFinite(stability) ? stability : BASELINE;
   const newSupplies = {} as Record<SupplyCategory, SupplyLevel>;
-  const stabilityDeficit = Math.max(0, STABILITY_DRIFT_THRESHOLD - stability);
+  const stabilityDeficit = Math.max(0, STABILITY_DRIFT_THRESHOLD - safeStability);
   const negDriftBonus = stabilityDeficit * STABILITY_DRIFT_BONUS * 0.1;
   // High commerce buffers surplus (slows decay of high supply)
-  const commerceBuffer = (commerce - BASELINE) * 0.02;
+  const commerceBuffer = (safeCommerce - BASELINE) * 0.02;
 
   for (const cat of ALL_CATEGORIES) {
-    const target = economy.baseline?.[cat] ?? BASELINE;
-    const prev = economy.supplies?.[cat] ?? { category: cat, level: target, trend: 'stable' as const };
+    const rawTarget = economy?.baseline?.[cat];
+    const target = typeof rawTarget === 'number' && Number.isFinite(rawTarget) ? clamp(rawTarget) : BASELINE;
+    const prev = readSupplyEntry(economy, cat);
     let level = prev.level;
     // Seek THIS district's normal when it has one (createDistrictEconomy
     // records the genre+tag profile it seeded), else the universal 50 — which
@@ -399,7 +405,10 @@ export function tickDistrictEconomy(
   }
 
   // Trade volume tracks commerce
-  const tradeVolume = clamp(commerce * 0.8 + economy.tradeVolume * 0.2);
+  const prevTradeVolume = typeof economy?.tradeVolume === 'number' && Number.isFinite(economy.tradeVolume)
+    ? economy.tradeVolume
+    : BASELINE;
+  const tradeVolume = clamp(safeCommerce * 0.8 + prevTradeVolume * 0.2);
 
   const newEconomy: DistrictEconomy = {
     supplies: newSupplies,
@@ -428,11 +437,10 @@ export function applyEconomyShift(
   if (!ALL_CATEGORIES.includes(shift.category)) {
     return economy;
   }
-  const prev = economy.supplies?.[shift.category] ?? {
-    category: shift.category,
-    level: economy.baseline?.[shift.category] ?? BASELINE,
-    trend: 'stable' as const,
-  };
+  if (typeof shift.delta !== 'number' || !Number.isFinite(shift.delta)) {
+    return economy;
+  }
+  const prev = readSupplyEntry(economy, shift.category);
   const newLevel = clamp(prev.level + shift.delta);
   const trend = deriveSupplyTrend(newLevel, prev.level);
 
@@ -461,12 +469,16 @@ export function formatEconomyForDirector(
   districtName: string,
   economy: DistrictEconomy,
   descriptor: EconomyDescriptor,
+  opts?: { ascii?: boolean },
 ): string {
-  const divider = '─'.repeat(60);
+  const divider = (opts?.ascii ? '-' : '─').repeat(60);
+  const tradeVol = typeof economy.tradeVolume === 'number' && Number.isFinite(economy.tradeVolume)
+    ? Math.round(economy.tradeVolume)
+    : BASELINE;
   const lines: string[] = [
     divider,
     `  ECONOMY: ${districtName} (${districtId})`,
-    `  Tone: ${descriptor.overallTone} | Trade volume: ${Math.round(economy.tradeVolume)} | Black market: ${economy.blackMarketActive ? 'YES' : 'no'}`,
+    `  Tone: ${descriptor.overallTone} | Trade volume: ${tradeVol} | Black market: ${economy.blackMarketActive ? 'YES' : 'no'}`,
     divider,
   ];
 
@@ -498,8 +510,9 @@ export function formatEconomyForNarrator(descriptor: EconomyDescriptor): string 
 /** Director overview of all district economies */
 export function formatAllDistrictEconomiesForDirector(
   economies: { districtId: string; districtName: string; economy: DistrictEconomy }[],
+  opts?: { ascii?: boolean },
 ): string {
-  const divider = '─'.repeat(60);
+  const divider = (opts?.ascii ? '-' : '─').repeat(60);
   const lines: string[] = [divider, '  MARKET OVERVIEW', divider];
 
   for (const { districtId, districtName, economy } of economies) {

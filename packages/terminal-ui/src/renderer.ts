@@ -436,7 +436,7 @@ function hpVitalsLine(player: EntityState, pal: Palette, width: number = SCREEN_
     if (stripAnsi(line).length <= width) return line;
     barWidth -= 1;
   }
-  return clipToWidth(`${BODY_INDENT}HP ${hp}/${maxHp}${lowMark}`, width);
+  return clipToWidth(stripAnsi(`${BODY_INDENT}HP ${hp}/${maxHp}${lowMark}`), width);
 }
 
 /**

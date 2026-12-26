@@ -441,4 +441,16 @@ describe('CampaignJournal schema versioning + substructure guards (CM-01)', () =
     };
     expect(pkg.dependencies?.['@ai-rpg-engine/core']).toBe('^4.0.0');
   });
+
+  test('F-81c78d0b: reports non-finite versions and array values distinctly instead of typeof', () => {
+    expect(() =>
+      CampaignJournal.deserialize({ version: Number.NaN, records: [] }),
+    ).toThrowError(/must be a finite number \(got NaN\)/);
+    expect(() =>
+      CampaignJournal.deserialize({ version: Number.POSITIVE_INFINITY, records: [] }),
+    ).toThrowError(/must be a finite number \(got Infinity\)/);
+    expect(() =>
+      CampaignJournal.deserialize([[] as unknown as CampaignRecord]),
+    ).toThrowError(/record\[0\] must be an object \(got an array\)/);
+  });
 });

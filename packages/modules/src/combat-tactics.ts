@@ -237,7 +237,7 @@ function braceHandler(
     const staminaCost = 1;
     const currentStamina = actor.resources.stamina;
     if (currentStamina < staminaCost) {
-      return [rejectAction(action, 'not enough stamina')];
+      return [rejectAction(action, `not enough stamina (need ${staminaCost}, have ${currentStamina})`)];
     }
     actor.resources.stamina = currentStamina - staminaCost;
     events.push(makeEvent(action, 'resource.changed', {
@@ -327,7 +327,7 @@ function repositionHandler(
     const staminaCost = 1;
     const currentStamina = actor.resources.stamina;
     if (currentStamina < staminaCost) {
-      return [rejectAction(action, 'not enough stamina')];
+      return [rejectAction(action, `not enough stamina (need ${staminaCost}, have ${currentStamina})`)];
     }
     actor.resources.stamina = currentStamina - staminaCost;
     events.push(makeEvent(action, 'resource.changed', {

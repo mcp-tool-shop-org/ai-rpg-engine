@@ -118,11 +118,13 @@ describe('appraise', () => {
     expect(spread(sharp)).toBeLessThan(spread(dull));
   });
 
-  it('rejects an unknown item rather than inventing a price', () => {
+  it('rejects an unknown item rather than inventing a price and includes carried candidates (F-1ffa1053)', () => {
     const engine = harness();
     engine.submitAction('appraise', { parameters: { itemId: 'no-such-thing' } });
     expect(eventsOfType(engine, 'merchant.item.appraised')).toHaveLength(0);
-    expect(eventsOfType(engine, 'action.rejected')).toHaveLength(1);
+    const [rejected] = eventsOfType(engine, 'action.rejected');
+    expect(rejected).toBeDefined();
+    expect(rejected.payload.candidates).toEqual(['bale-of-flax', 'ledger-book', 'guild-seal']);
   });
 });
 
@@ -145,6 +147,21 @@ describe('haggle', () => {
     expect(eventsOfType(engine, 'merchant.price.haggled')).toHaveLength(0);
     const [rejected] = eventsOfType(engine, 'action.rejected');
     expect(String(rejected.payload.reason)).toContain('liquidity');
+    expect(String(rejected.payload.reason)).toContain('(0/5)');
+  });
+
+  it('reports exact liquidity shortfall and recovery paths when liquidity is between 1 and 4 (F-18445c12)', () => {
+    const engine = harness(factor({ resources: { hp: 14, maxHp: 14, stamina: 10, coin: 40, liquidity: 3, lien: 0 } }));
+    engine.submitAction('haggle', { targetIds: ['broker-inaya'] });
+
+    expect(eventsOfType(engine, 'merchant.price.haggled')).toHaveLength(0);
+    const [rejected] = eventsOfType(engine, 'action.rejected');
+    expect(String(rejected.payload.reason)).toContain('not enough liquidity');
+    expect(String(rejected.payload.reason)).toContain('(3/5)');
+    expect(String(rejected.payload.hint)).toMatch(/underwrite/i);
+    expect(String(rejected.payload.hint)).toMatch(/consignment/i);
+    expect(rejected.payload.available).toBe(3);
+    expect(rejected.payload.required).toBe(5);
   });
 
   it('rejects self-targeting and out-of-zone counterparties (F-7c85fdc9)', () => {
@@ -220,11 +237,20 @@ describe('consign — the obligation lifecycle', () => {
     expect(eventsOfType(engine, 'action.rejected')).toHaveLength(1);
   });
 
-  it('refuses goods not in hand', () => {
+  it('refuses goods not in hand and reports <item-id> <broker-id> with carried candidates (F-1ffa1053)', () => {
     const engine = harness();
+    engine.submitAction('consign', {});
     engine.submitAction('consign', { parameters: { itemId: 'saffron-brick' }, targetIds: ['broker-inaya'] });
+    engine.world.entities.factor.inventory = ['bale-of-flax', 'ledger-book', 'guild-seal', 'ghost-item'];
+    engine.submitAction('consign', { parameters: { itemId: 'ghost-item' }, targetIds: ['broker-inaya'] });
+
     expect(getOpenObligations(engine.world)).toHaveLength(0);
-    expect(eventsOfType(engine, 'action.rejected')).toHaveLength(1);
+    const rejections = eventsOfType(engine, 'action.rejected');
+    expect(rejections).toHaveLength(3);
+    for (const r of rejections) {
+      expect(String(r.payload.hint)).toContain('consign <item-id> <broker-id>');
+      expect(r.payload.candidates).toEqual(['bale-of-flax', 'ledger-book', 'guild-seal']);
+    }
   });
 
   it('rejects self-targeting and out-of-zone consign counterparties (F-7c85fdc9)', () => {
@@ -511,7 +537,24 @@ describe('underwrite', () => {
     expect(String(eventsOfType(engine, 'action.rejected')[0].payload.reason)).toContain('revoked');
   });
 
-  it('rejects duplicate unclaimed policies against the same counterparty until matured (F-d4696d2b)', () => {
+  it('checks seal-revoked and lien threshold before target validation and includes lien/threshold details (F-948a38f3)', () => {
+    const revokedEngine = harness();
+    revokedEngine.world.globals['seal-revoked'] = true;
+    revokedEngine.submitAction('underwrite', {});
+    const [revokedRej] = eventsOfType(revokedEngine, 'action.rejected');
+    expect(String(revokedRej.payload.reason)).toContain('revoked');
+
+    const lienEngine = harness(factor({
+      resources: { hp: 14, maxHp: 14, stamina: 10, coin: 40, liquidity: 45, lien: SEIZURE_THRESHOLD + 5 },
+    }));
+    lienEngine.submitAction('underwrite', {});
+    const [lienRej] = eventsOfType(lienEngine, 'action.rejected');
+    expect(String(lienRej.payload.reason)).toContain(`${SEIZURE_THRESHOLD + 5}/${SEIZURE_THRESHOLD}`);
+    expect(lienRej.payload.lien).toBe(SEIZURE_THRESHOLD + 5);
+    expect(lienRej.payload.threshold).toBe(SEIZURE_THRESHOLD);
+  });
+
+  it('rejects duplicate unclaimed policies against the same counterparty with remaining ticks until maturity (F-d4696d2b, F-948a38f3)', () => {
     const engine = harness();
     engine.submitAction('underwrite', { targetIds: ['broker-inaya'] });
     const liquidityAfterFirst = engine.world.entities.factor.resources.liquidity;
@@ -520,7 +563,10 @@ describe('underwrite', () => {
     expect(eventsOfType(engine, 'merchant.risk.underwritten')).toHaveLength(1);
     expect(engine.world.entities.factor.resources.liquidity).toBe(liquidityAfterFirst);
     expect(getContractState(engine.world).underwritten).toHaveLength(1);
-    expect(String(eventsOfType(engine, 'action.rejected')[0].payload.reason)).toContain('already underwriting');
+    const dupRej = eventsOfType(engine, 'action.rejected')[0];
+    expect(String(dupRej.payload.reason)).toContain('already underwriting');
+    expect(String(dupRej.payload.hint)).toMatch(/\d+\s+more tick\(s\)/);
+    expect(Number(dupRej.payload.remainingTicks)).toBeGreaterThan(0);
 
     // Once the active policy matures, underwriting the same counterparty is allowed again.
     engine.world.meta.tick += 20;

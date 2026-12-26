@@ -92,10 +92,11 @@ export type SidecarClientOptions = {
   onWarning?: (warning: string) => void;
   /**
    * Called once when the session closes via `sim/closing` or transport
-   * disconnect (F-aba2a72d). `reason` carries the server's `params.reason`
-   * when provided, or the transport error message.
+   * disconnect (F-aba2a72d, F-a45957f0). `reason` carries the server's
+   * `params.reason` when provided or the transport error message, and `code`
+   * carries the structured `params.code` from `sim/closing` when provided.
    */
-  onClose?: (reason: string | undefined, err?: Error) => void;
+  onClose?: (reason: string | undefined, err?: Error, code?: string) => void;
   /**
    * Reject a request that gets no reply within this many milliseconds.
    * Default 30_000 so a quiet socket cannot stall the renderer forever.
@@ -127,13 +128,14 @@ export class SidecarClient {
   private serverInfo?: InitializeResult;
   private closed = false;
   private closeReasonValue: string | undefined;
+  private closeCodeValue: string | undefined;
   private hashesEnabled = true;
   private notificationsEnabled = true;
   private canonicalHashesEnabled = false;
   /** Applied SNAPSHOT generation. Ticks with a lower seq are dropped. */
-  private appliedSnapshotSeq = 0;
+  private appliedSnapshotSeqValue = 0;
   /** False until a SNAPSHOT result has rebuilt the mirror from empty. */
-  private hasBaseline = false;
+  private hasBaselineValue = false;
   private snapshotInFlight = 0;
   private readonly queuedTicks: TickNotification[] = [];
   private readonly send: (msg: RpcMessage) => void;
@@ -142,7 +144,7 @@ export class SidecarClient {
   private readonly onStale?: (report: StalenessReport) => void;
   private readonly onResyncRequired?: (notice: ResyncRequiredNotification) => void;
   private readonly onWarning?: (warning: string) => void;
-  private readonly onClose?: (reason: string | undefined, err?: Error) => void;
+  private readonly onClose?: (reason: string | undefined, err?: Error, code?: string) => void;
   private readonly requestTimeoutMs: number;
   private readonly maxHistory: number;
 
@@ -190,10 +192,16 @@ export class SidecarClient {
       const rawErr = message.error;
       if (rawErr !== null && typeof rawErr === 'object' && !Array.isArray(rawErr)) {
         const err = rawErr as Record<string, unknown>;
-        const e = new Error(typeof err.message === 'string' ? err.message : String(rawErr)) as Error & {
-          code?: number;
-        };
-        e.code = typeof err.code === 'number' ? err.code : ERROR_CODES.INTERNAL_ERROR;
+        const code = typeof err.code === 'number' ? err.code : ERROR_CODES.INTERNAL_ERROR;
+        const msg =
+          typeof err.message === 'string' && err.message.length > 0
+            ? err.message
+            : `JSON-RPC error ${code}`;
+        const e = new Error(msg) as Error & { code?: number; data?: unknown };
+        e.code = code;
+        if (err.data !== undefined) {
+          e.data = err.data;
+        }
         resolver.reject(e);
       } else {
         const e = new Error(String(rawErr)) as Error & { code?: number };
@@ -211,12 +219,17 @@ export class SidecarClient {
       this.closed = true;
       const reason =
         typeof params.reason === 'string' && params.reason.length > 0 ? params.reason : undefined;
+      const code =
+        typeof params.code === 'string' && params.code.length > 0 ? params.code : undefined;
       if (reason !== undefined && this.closeReasonValue === undefined) {
         this.closeReasonValue = reason;
       }
+      if (code !== undefined && this.closeCodeValue === undefined) {
+        this.closeCodeValue = code;
+      }
       this.failPending(sessionClosedError(this.closeReasonValue));
       if (!wasClosed) {
-        this.onClose?.(this.closeReasonValue);
+        this.onClose?.(this.closeReasonValue, undefined, this.closeCodeValue);
       }
       return;
     }
@@ -245,8 +258,8 @@ export class SidecarClient {
   private applyTick(tick: TickNotification): void {
     // Never patch an empty mirror with an incremental delta. A late joiner
     // that has not snapshotted stays {} until SNAPSHOT rebuilds from empty.
-    if (!this.hasBaseline) return;
-    if (tick.snapshotSeq !== undefined && tick.snapshotSeq < this.appliedSnapshotSeq) return;
+    if (!this.hasBaselineValue) return;
+    if (tick.snapshotSeq !== undefined && tick.snapshotSeq < this.appliedSnapshotSeqValue) return;
     try {
       const delta = Array.isArray(tick.delta) ? tick.delta : [];
       this.state = applyPatches(this.state, delta);
@@ -272,7 +285,7 @@ export class SidecarClient {
     }
     this.failPending(err ?? sessionClosedError(this.closeReasonValue));
     if (!wasClosed) {
-      this.onClose?.(this.closeReasonValue, err);
+      this.onClose?.(this.closeReasonValue, err, this.closeCodeValue);
     }
   }
 
@@ -367,12 +380,19 @@ export class SidecarClient {
     this.snapshotInFlight += 1;
     try {
       const result = await this.request<SnapshotResult>(METHODS.SNAPSHOT, params as Record<string, unknown>);
-      const seq = result.snapshotSeq ?? this.appliedSnapshotSeq + 1;
-      if (!this.hasBaseline || seq >= this.appliedSnapshotSeq) {
+      if (result === null || typeof result !== 'object' || Array.isArray(result)) {
+        const kind = result === null ? 'null' : Array.isArray(result) ? 'array' : typeof result;
+        throw new Error(`invalid snapshot response: expected a plain JSON object, received ${kind}`);
+      }
+      const seq =
+        typeof result.snapshotSeq === 'number' && Number.isSafeInteger(result.snapshotSeq)
+          ? result.snapshotSeq
+          : this.appliedSnapshotSeqValue + 1;
+      if (!this.hasBaselineValue || seq >= this.appliedSnapshotSeqValue) {
         const delta = Array.isArray(result.delta) ? result.delta : [];
         this.state = applyPatches({}, delta);
-        this.hasBaseline = true;
-        this.appliedSnapshotSeq = seq;
+        this.hasBaselineValue = true;
+        this.appliedSnapshotSeqValue = seq;
         this.noteHash(result.tick, result.hash, result.canonicalHash);
       }
       return result;
@@ -389,10 +409,10 @@ export class SidecarClient {
     if (this.notificationsEnabled) return;
     if (method !== METHODS.SUBMIT_ACTION && method !== METHODS.ADVANCE) return;
     // F-3fdd4c82: enforce the same baseline & snapshotSeq fences as applyTick().
-    if (!this.hasBaseline) return;
+    if (!this.hasBaselineValue) return;
     const result = value as SubmitActionResult;
     if (!result || typeof result !== 'object' || !Array.isArray(result.delta)) return;
-    if (result.snapshotSeq !== undefined && result.snapshotSeq < this.appliedSnapshotSeq) return;
+    if (result.snapshotSeq !== undefined && result.snapshotSeq < this.appliedSnapshotSeqValue) return;
     this.state = applyPatches(this.state, result.delta);
     this.noteHash(result.tick, result.hash, result.canonicalHash);
   }
@@ -530,6 +550,26 @@ export class SidecarClient {
   /** Reason supplied by the server's `sim/closing` frame or transport error, if any. */
   get closeReason(): string | undefined {
     return this.closeReasonValue;
+  }
+
+  /** Structured code supplied by the server's `sim/closing` frame, if any. */
+  get closeCode(): string | undefined {
+    return this.closeCodeValue;
+  }
+
+  /** True once at least one `snapshot()` baseline has been applied to the mirror. */
+  get hasBaseline(): boolean {
+    return this.hasBaselineValue;
+  }
+
+  /** True while one or more `snapshot()` requests are currently in flight. */
+  get isSnapshotInFlight(): boolean {
+    return this.snapshotInFlight > 0;
+  }
+
+  /** Snapshot generation currently applied to the mirror (0 before first snapshot). */
+  get appliedSnapshotSeq(): number {
+    return this.appliedSnapshotSeqValue;
   }
 
   listActions(actorId?: string): Promise<ListActionsResult> {

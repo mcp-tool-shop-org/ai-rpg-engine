@@ -197,4 +197,21 @@ describe('loadContentFromFile', () => {
       expect(r.errors.some((e) => e.path === 'options')).toBe(true);
     }
   });
+
+  it('F-71e9625a: oversized-file error hints options.maxBytes and sanitizes control/ANSI characters in filePath and reasons', () => {
+    const file = writePack('big-hint.json', JSON.stringify({ zones: [{ id: 'z', name: 'Z' }] }));
+    const tooBig = loadContentFromFile(file, { maxBytes: 10 });
+    expect(tooBig.ok).toBe(false);
+    expect(tooBig.errors[0].message).toContain('exceeds maximum allowed file size');
+    expect(tooBig.errors[0].message).toContain('options.maxBytes');
+
+    const badPath = path.join(tmpDir, 'missing\x1b[31m\npack.json');
+    const missing = loadContentFromFile(badPath);
+    expect(missing.ok).toBe(false);
+    expect(missing.errors[0].message).not.toContain('\x1b');
+    expect(missing.errors[0].message).not.toContain('\n');
+    expect(missing.errors[0].message).toContain('missing\\x1b[31m\\npack.json');
+    expect(missing.summary).not.toContain('\x1b');
+    expect(missing.summary).not.toContain('\n');
+  });
 });

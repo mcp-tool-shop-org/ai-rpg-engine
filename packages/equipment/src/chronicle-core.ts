@@ -681,6 +681,11 @@ function collectRecognitions(
                 } catch {
                     // A faulty error hook must not abort chronicle commits (F-2b448882).
                 }
+            } else {
+                const detail = err instanceof Error ? err.message : String(err);
+                console.warn(
+                    `item-chronicle-core: recognition.evaluate failed for holder '${holder.id}' / npc '${npc.id}' at tick ${tick}: ${detail}`,
+                );
             }
             continue;
         }

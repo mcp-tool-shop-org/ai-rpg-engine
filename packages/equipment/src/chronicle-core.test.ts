@@ -15,7 +15,7 @@
 // That is the replay gate at the bottom of this file, and it is the reason
 // this module is opt-in and registers no namespace default.
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { Engine } from '@ai-rpg-engine/core';
 import type { EntityState, GameManifest, ResolvedEvent, ZoneState } from '@ai-rpg-engine/core';
 import {
@@ -1003,5 +1003,37 @@ describe('F-2b448882 & F-963704aa — recognition error isolation and prototype-
         expect(getRelicSummary(engine.world, 'toString')).toBeUndefined();
         expect(getRelicSummary(engine.world, 'constructor')).toBeUndefined();
         expect(getRelicSummary(engine.world, '__proto__')).toBeUndefined();
+    });
+
+    it('F-dcc59c6b: warns via console.warn when recognition.evaluate throws and onRecognitionError is omitted', () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const flakyRecognition: ItemRecognitionOps = {
+                evaluate: (_items, factionId) => {
+                    if (factionId === 'bad-faction') {
+                        throw new Error('eval-crash');
+                    }
+                    return [{ itemId: 'gladius', itemName: 'Gladius', narratorHint: 'famous blade' }];
+                },
+            };
+            const engine = makeEngine({ chronicle: true, recognition: flakyRecognition });
+            addFoe(engine, 'npc-bad', 'Broken Witness', { faction: 'bad-faction' });
+            addFoe(engine, 'npc-ok', 'Good Witness', { faction: 'good-faction' });
+
+            engine.submitAction('equip', { parameters: { itemId: 'gladius' } });
+
+            expect(warn).toHaveBeenCalledTimes(1);
+            const msg = String(warn.mock.calls[0]);
+            expect(msg).toContain('item-chronicle-core');
+            expect(msg).toContain('player');
+            expect(msg).toContain('npc-bad');
+            expect(msg).toContain('tick 0');
+            expect(msg).toContain('eval-crash');
+
+            const history = getItemHistory(getItemChronicle(engine.world), 'gladius');
+            expect(history.map((e) => e.event)).toEqual(['acquired', 'recognized']);
+        } finally {
+            warn.mockRestore();
+        }
     });
 });

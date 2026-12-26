@@ -2403,3 +2403,33 @@ describe('F-a9a497b3: progression.effect.unknown renders as a yellow REJECT_EVEN
     expect(stripAnsi(colored)).toBe(plain);
   });
 });
+
+describe('F-be9fa7e5: hpVitalsLine never slices through ANSI SGR escapes on ultra-narrow widths', () => {
+  it('clips plain text without emitting raw or unclosed ESC sequences at width 14 and width 10', () => {
+    const world = makeWorld();
+    world.entities['hero'].resources = { hp: 1, maxHp: 20 };
+
+    const cases: Array<{ width: number; expected: string }> = [
+      { width: 14, expected: '  HP 1/20 (...' },
+      { width: 10, expected: '  HP 1/...' },
+    ];
+
+    for (const { width, expected } of cases) {
+      const colored = renderScene(world, { color: true, ascii: true, width });
+      const plain = renderScene(world, { color: false, ascii: true, width });
+
+      const coloredLines = colored.split('\n');
+      const plainLines = plain.split('\n');
+      const statusIdx = plainLines.findIndex((l) => l.includes('Status'));
+      expect(statusIdx).toBeGreaterThanOrEqual(0);
+      const coloredHpLine = coloredLines[statusIdx + 1];
+      const plainHpLine = plainLines[statusIdx + 1];
+
+      expect(coloredHpLine).toBe(expected);
+      expect(coloredHpLine).toBe(plainHpLine);
+      expect(coloredHpLine).not.toContain('\x1b');
+      expect(coloredHpLine.length).toBeLessThanOrEqual(width);
+      expect(stripAnsi(colored)).toBe(plain);
+    }
+  });
+});

@@ -183,10 +183,10 @@ export function formatRecentRuns(
   const lines: string[] = ['  Recent runs:'];
   for (const r of records) {
     const mark = r.outcome === 'victory' ? g.victory : g.defeat;
-    const name = packNames.get(r.packId) ?? r.packId;
+    const name = sanitizeDiagnosticText(packNames.get(r.packId) ?? r.packId, 120);
     const rounds = `${r.rounds} round${r.rounds === 1 ? '' : 's'}`;
     const kills = `${r.kills} kill${r.kills === 1 ? '' : 's'}`;
-    const day = r.ts.slice(0, 10);
+    const day = sanitizeDiagnosticText(r.ts.slice(0, 10), 32);
     lines.push(`    ${mark} ${g.emDash} ${name} ${g.midDot} ${rounds}, ${kills} ${g.midDot} ${day}`);
   }
   return lines.join('\n');

@@ -155,15 +155,24 @@ export function latestCompactedEventId(log: readonly ResolvedEvent[]): string | 
   return undefined;
 }
 
+type ResolvedLiveWatermark = {
+  watermark: string;
+  inLogByRef: boolean;
+};
+
 function resolveLiveWatermark(
   _droppedCount: number,
   eventId?: string,
   context?: CompactionCursorContext,
-): string | undefined {
-  if (typeof eventId === 'string' && eventId.length > 0) return eventId;
+): ResolvedLiveWatermark | undefined {
+  if (typeof eventId === 'string' && eventId.length > 0) {
+    return { watermark: eventId, inLogByRef: true };
+  }
   const ev = context?.event;
   if (!ev) return undefined;
-  if (typeof ev.id === 'string' && ev.id.length > 0) return ev.id;
+  if (typeof ev.id === 'string' && ev.id.length > 0) {
+    return { watermark: ev.id, inLogByRef: true };
+  }
 
   const log = context?.log;
   let index = context?.index;
@@ -184,13 +193,14 @@ function resolveLiveWatermark(
     index = 0;
   }
   const base = compactionEventId(ev, index, log);
-  if (inLogByRef) return base;
+  if (inLogByRef) return { watermark: base, inLogByRef: true };
   // Event is not yet in `log` by object reference (e.g. emitted before append or
   // detached). Attach a monotonic per-log live token so repeated id-less
   // compactions with identical `(tick, droppedCount)` never collide with an
   // older entry in `log` or with each other, while `syncCursorWithCompactions`
-  // strips `:live:<n>` when matching the appended log entry (F-77dd56be).
-  return `${base}:live:${getLiveCompactionToken(ev, log)}`;
+  // and post-append `applyCompactionToCursor` strip `:live:<n>` when matching
+  // the appended log entry (F-77dd56be, F-ca5cf1f5).
+  return { watermark: `${base}:live:${getLiveCompactionToken(ev, log)}`, inLogByRef: false };
 }
 
 /**
@@ -211,8 +221,14 @@ export function applyCompactionToCursor(
   if (droppedCount <= 0) {
     return { cursor, lastCompactedEventId, applied: false };
   }
-  const watermark = resolveLiveWatermark(droppedCount, eventId, context);
-  if (watermark && lastCompactedEventId === watermark) {
+  const resolved = resolveLiveWatermark(droppedCount, eventId, context);
+  const watermark = resolved?.watermark;
+  if (
+    watermark &&
+    lastCompactedEventId !== undefined &&
+    (lastCompactedEventId === watermark ||
+      (resolved.inLogByRef && canonicalSyntheticWatermark(lastCompactedEventId) === watermark))
+  ) {
     return { cursor, lastCompactedEventId, applied: false };
   }
   return {

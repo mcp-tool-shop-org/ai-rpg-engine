@@ -156,7 +156,7 @@ function findForbiddenOwnKey(obj: object): string | undefined {
 }
 
 /** One-word description of a JSON value for error messages. */
-function describeJsonValue(v: unknown): string {
+export function describeJsonValue(v: unknown): string {
   if (v === null) return 'null';
   if (v === undefined) return 'undefined (missing)';
   if (Array.isArray(v)) return 'an array';
@@ -664,7 +664,11 @@ export class WorldStore {
     const def = this.resourceBounds.get(resourceId);
     const min = def?.min ?? 0;
     const max = def?.max ?? Number.POSITIVE_INFINITY;
-    const newValue = Math.min(max, Math.max(min, current + delta));
+    // Clamp bounds to finite extremes so unbounded `current + delta` cannot
+    // overflow IEEE-754 doubles to +/-Infinity (which would corrupt JSON saves).
+    const clampedMin = Number.isFinite(min) ? min : -Number.MAX_VALUE;
+    const clampedMax = Number.isFinite(max) ? max : Number.MAX_VALUE;
+    const newValue = Math.min(clampedMax, Math.max(clampedMin, current + delta));
     entity.resources[resourceId] = newValue;
     return newValue;
   }
@@ -900,10 +904,34 @@ export class WorldStore {
         hint: 'The save may be truncated or corrupted. Restore from a backup.',
       });
     }
-    if (!data || typeof data !== 'object' || !data.state || !data.state.meta) {
+    if (typeof data !== 'object' || data === null || Array.isArray(data)) {
       throw new SaveLoadError({
         code: 'SAVE_MALFORMED',
-        message: 'Save file is missing required world state.',
+        message: `Save file root must be a plain object, got ${describeJsonValue(data)}.`,
+        hint: 'Expected an object with { state: { meta, ... }, rngState }.',
+      });
+    }
+    if (
+      !Object.hasOwn(data, 'state') ||
+      typeof data.state !== 'object' ||
+      data.state === null ||
+      Array.isArray(data.state)
+    ) {
+      throw new SaveLoadError({
+        code: 'SAVE_MALFORMED',
+        message: `Save file is missing required world state (state must be a plain object, got ${describeJsonValue(data.state)}).`,
+        hint: 'Expected an object with { state: { meta, ... }, rngState }.',
+      });
+    }
+    if (
+      !Object.hasOwn(data.state, 'meta') ||
+      typeof data.state.meta !== 'object' ||
+      data.state.meta === null ||
+      Array.isArray(data.state.meta)
+    ) {
+      throw new SaveLoadError({
+        code: 'SAVE_MALFORMED',
+        message: `Save file is missing required world state.meta (state.meta must be a plain object, got ${describeJsonValue(data.state.meta)}).`,
         hint: 'Expected an object with { state: { meta, ... }, rngState }.',
       });
     }

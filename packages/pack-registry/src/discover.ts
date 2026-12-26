@@ -2,7 +2,7 @@
 
 import { readFileSync, realpathSync } from 'node:fs';
 import { basename, isAbsolute, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { ContentPack, GateContext } from '@ai-rpg-engine/content-schema';
 import { runLoadGate, sanitizeDiagnosticText } from '@ai-rpg-engine/content-schema';
 import { getPack, unregisterPack } from './registry.js';
@@ -48,9 +48,20 @@ let cachedDefaultEngineVersion: string | undefined;
 
 function readPackageVersion(): string {
   const pkgUrl = new URL('../package.json', import.meta.url);
-  const parsed = JSON.parse(readFileSync(pkgUrl, 'utf8')) as { version?: unknown };
+  let parsed: { version?: unknown };
+  try {
+    parsed = JSON.parse(readFileSync(pkgUrl, 'utf8')) as { version?: unknown };
+  } catch (err) {
+    throw new Error(
+      `discoverInstalledPacks: could not determine default engine version from package.json (${safeReason(err)}) — ` +
+        'pass options.gate.engineVersion explicitly (e.g. { gate: { engineVersion: "4.1.1" } }) in bundled or edge runtimes',
+    );
+  }
   if (typeof parsed.version !== 'string' || parsed.version.length === 0) {
-    throw new Error('discoverInstalledPacks: could not determine default engine version from package.json');
+    throw new Error(
+      'discoverInstalledPacks: could not determine default engine version from package.json — ' +
+        'pass options.gate.engineVersion explicitly (e.g. { gate: { engineVersion: "4.1.1" } })',
+    );
   }
   return parsed.version;
 }
@@ -515,6 +526,7 @@ export async function discoverInstalledPacks(
   const specs = collectSpecs(options);
   const staged: PackEntry[] = [];
   for (const { kind, spec } of specs) {
+    let importSpec = spec;
     if (kind === 'nodeResolution') {
       validateNodeResolutionSpec(spec, options.allowedPackages);
     } else {
@@ -524,25 +536,35 @@ export async function discoverInstalledPacks(
         staged.push(jsonEntry);
         continue;
       }
+      // Convert validated local filesystem paths (including Windows drive-letter paths)
+      // to file:// URLs so Node ESM dynamic import() succeeds cross-platform (F-562686ce),
+      // while preserving validated file: URLs verbatim.
+      if (!/^file:/i.test(spec)) {
+        importSpec = pathToFileURL(filePath).href;
+      }
     }
 
     let mod: unknown;
     try {
-      mod = await import(spec);
+      mod = await import(importSpec);
     } catch (err) {
       throw new Error(
         `discoverInstalledPacks: failed to import "${safeSpec(spec)}": ${safeReason(err)} — ` +
-          'check the package is installed and exports packMeta + createGame (or pack / toContentPack)',
+          'check the package is installed (for local files, pass a pathToFileURL(filePath).href file: URL or an absolute path) ' +
+          'and exports packMeta + createGame (or pack / toContentPack)',
       );
     }
-    const { entry, toContentPackError } = liftPackModule(mod);
+    const { entry, toContentPackError, reason } = liftPackModule(mod);
     if (!entry) {
-      const extra = toContentPackError
-        ? ` (toContentPack() threw: ${sanitizeDiagnosticText(toContentPackError, MAX_SPEC_DIAG_LEN)})`
-        : '';
+      const detailParts: string[] = [];
+      if (reason) detailParts.push(reason);
+      if (toContentPackError) {
+        detailParts.push(`toContentPack() threw: ${sanitizeDiagnosticText(toContentPackError, MAX_SPEC_DIAG_LEN)}`);
+      }
+      const extra = detailParts.length > 0 ? ` (${detailParts.join('; ')})` : '';
       throw new Error(
         `discoverInstalledPacks: "${safeSpec(spec)}" does not advertise packMeta + createGame ` +
-          `(or pack / toContentPack)${extra} — export packMeta and either a playable factory or a ContentPack`,
+          `(or pack / toContentPack)${extra} — export packMeta and either a playable factory (with manifest + ruleset) or a ContentPack`,
       );
     }
     enforceDiscoveryGate(spec, entry.content, entry.manifest, options);
@@ -569,13 +591,14 @@ export async function discoverInstalledPacks(
 
   if (typeof options.onWarning === 'function') {
     for (const entry of found) {
+      const prefix = `[${safeSpec(entry.meta.id)}] `;
       if (entry.metadataWarnings) {
         for (const w of entry.metadataWarnings) {
-          options.onWarning(w);
+          options.onWarning(`${prefix}${w}`);
         }
       }
       if (entry.contentLoadError) {
-        options.onWarning(entry.contentLoadError);
+        options.onWarning(`${prefix}${sanitizeDiagnosticText(entry.contentLoadError, MAX_SPEC_DIAG_LEN)}`);
       }
     }
   }

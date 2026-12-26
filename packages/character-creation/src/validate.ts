@@ -101,12 +101,20 @@ export function validateBuild(
 
   // Start with archetype base
   for (const [stat, val] of Object.entries(archetype.statPriorities)) {
+    if (!isSafeRecordKey(stat)) continue;
+    if (typeof val !== 'number' || !Number.isFinite(val)) continue;
     finalStats[stat] = val;
   }
 
   // Apply background modifiers
   for (const [stat, mod] of Object.entries(background.statModifiers)) {
-    finalStats[stat] = (finalStats[stat] ?? 0) + mod;
+    if (!isSafeRecordKey(stat)) continue;
+    if (typeof mod !== 'number' || !Number.isFinite(mod)) continue;
+    const current =
+      Object.hasOwn(finalStats, stat) && Number.isFinite(finalStats[stat])
+        ? finalStats[stat]
+        : 0;
+    finalStats[stat] = current + mod;
   }
 
   // Apply trait stat effects
@@ -178,6 +186,8 @@ export function validateBuild(
   // Apply archetype overrides
   if (archetype.resourceOverrides) {
     for (const [res, val] of Object.entries(archetype.resourceOverrides)) {
+      if (!isSafeRecordKey(res)) continue;
+      if (typeof val !== 'number' || !Number.isFinite(val)) continue;
       finalResources[res] = val;
     }
   }
@@ -240,7 +250,13 @@ export function validateBuild(
   const resolvedRelations: Record<string, number> = {};
   if (background.factionModifiers) {
     for (const [faction, amount] of Object.entries(background.factionModifiers)) {
-      resolvedRelations[faction] = (resolvedRelations[faction] ?? 0) + amount;
+      if (!isSafeRecordKey(faction)) continue;
+      if (typeof amount !== 'number' || !Number.isFinite(amount)) continue;
+      const current =
+        Object.hasOwn(resolvedRelations, faction) && Number.isFinite(resolvedRelations[faction])
+          ? resolvedRelations[faction]
+          : 0;
+      resolvedRelations[faction] = current + amount;
     }
   }
   for (const trait of validTraits) {

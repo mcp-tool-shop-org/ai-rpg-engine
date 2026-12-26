@@ -1,8 +1,14 @@
 // Pack quality rubric — validates a pack against the full catalog
 
+import { sanitizeDiagnosticText } from '@ai-rpg-engine/content-schema/browser';
 import type { PackEntry, RubricCheck, RubricResult } from './types.js';
 
 const BASE_VERBS = new Set(['move', 'inspect', 'attack', 'use', 'speak', 'choose']);
+
+function otherPackLabel(pack: PackEntry): string {
+  const id = pack?.meta?.id;
+  return typeof id === 'string' && id.trim().length > 0 ? sanitizeDiagnosticText(id) : '(unnamed pack)';
+}
 
 function recordIds(raw: unknown): { ids: string[]; missing: boolean } {
   if (!Array.isArray(raw)) return { ids: [], missing: true };
@@ -83,7 +89,15 @@ function checkDistinctVerbs(pack: PackEntry, others: PackEntry[]): RubricCheck {
     detail = `${nonBaseVerbs.length} non-base verb(s): ${nonBaseVerbs.join(', ')}. ` +
       `${trulyUnique.length} unique across catalog: ${trulyUnique.join(', ')}`;
   } else if (nonBaseVerbs.length >= 1) {
-    detail = `${nonBaseVerbs.length} non-base verb(s) (${nonBaseVerbs.join(', ')}) but all are shared with other packs`;
+    const sharedWith = [
+      ...new Set(
+        others
+          .filter((o, idx) => nonBaseVerbs.some((v) => otherVerbSets[idx].has(v)))
+          .map(otherPackLabel),
+      ),
+    ];
+    const suffix = sharedWith.length > 0 ? ` (${sharedWith.join(', ')})` : '';
+    detail = `${nonBaseVerbs.length} non-base verb(s) (${nonBaseVerbs.join(', ')}) but all are shared with other packs${suffix}`;
   } else {
     detail = 'No verbs beyond base set';
   }
@@ -174,17 +188,20 @@ function checkDistinctPresentationRule(pack: PackEntry, others: PackEntry[]): Ru
     };
   }
   const packTones = new Set(own.values);
-  const isDuplicate = others.some((o) => {
+  const colliding = others.filter((o) => {
     const oTones = new Set(stringArray(o?.meta?.tones).values);
     return packTones.size === oTones.size && [...packTones].every((t) => oTones.has(t));
   });
+  const isDuplicate = colliding.length > 0;
+  const toneList = [...packTones].join(', ');
+  const collidingIds = [...new Set(colliding.map(otherPackLabel))];
 
   return {
     dimension: 'distinct-presentation-rule',
     passed: !isDuplicate,
     detail: isDuplicate
-      ? 'Tone set is identical to another pack'
-      : `Tones: ${[...packTones].join(', ')}`,
+      ? `Tone set [${toneList}] is identical to another pack (${collidingIds.join(', ')})`
+      : `Tones: ${toneList}`,
   };
 }
 
@@ -228,7 +245,15 @@ function checkDistinctFailureMode(pack: PackEntry, others: PackEntry[]): RubricC
   if (trulyUnique.length >= 1) {
     detail = `Unique pressure resource(s) across catalog: ${trulyUnique.join(', ')}`;
   } else if (failureIds.length >= 1) {
-    detail = `Pressure resource(s) (${failureIds.join(', ')}) all shared with other packs`;
+    const sharedWith = [
+      ...new Set(
+        others
+          .filter((o, idx) => failureIds.some((id) => otherFailureSets[idx].has(id)))
+          .map(otherPackLabel),
+      ),
+    ];
+    const suffix = sharedWith.length > 0 ? ` (${sharedWith.join(', ')})` : '';
+    detail = `Pressure resource(s) (${failureIds.join(', ')}) all shared with other packs${suffix}`;
   } else {
     detail = 'No distinct failure pressure beyond HP/stamina';
   }
@@ -264,15 +289,17 @@ function checkDistinctNarrativeFantasy(pack: PackEntry, others: PackEntry[]): Ru
   const uniqueGenres = [...new Set(own.values)].sort();
   const genreKey = canonicalGenreKey(uniqueGenres);
   const displayGenres = uniqueGenres.join('+');
-  const isDuplicate = others.some(
+  const colliding = others.filter(
     (o) => canonicalGenreKey(stringArray(o?.meta?.genres).values) === genreKey,
   );
+  const isDuplicate = colliding.length > 0;
+  const collidingIds = [...new Set(colliding.map(otherPackLabel))];
 
   return {
     dimension: 'distinct-narrative-fantasy',
     passed: !isDuplicate,
     detail: isDuplicate
-      ? `Genre combination "${displayGenres}" duplicates another pack`
+      ? `Genre combination "${displayGenres}" duplicates another pack (${collidingIds.join(', ')})`
       : `Genre combination: ${displayGenres}`,
   };
 }

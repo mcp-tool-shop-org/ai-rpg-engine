@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import type { CharacterBuild } from '@ai-rpg-engine/character-creation';
 import { createProfile, touch, incrementTurns, setCustom, getProfileSummary } from './profile.js';
 import { addInjury, healInjury } from './injuries.js';
-import { serializeProfile } from './serialize.js';
+import { serializeProfile, deserializeProfile } from './serialize.js';
 import { PROFILE_VERSION } from './types.js';
 
 const testBuild: CharacterBuild = {
@@ -160,6 +160,29 @@ describe('setCustom', () => {
     const updated = setCustom(profile, 'campaign', 'chapel-threshold');
     expect(updated.custom.campaign).toBe('chapel-threshold');
   });
+
+  it('F-3a7e6dfd: skips forbidden prototype keys and non-finite numeric values so serialize round-trips cleanly', () => {
+    let profile = createProfile(testBuild, testStats, testResources, testTags, 'fantasy');
+    profile = setCustom(profile, '__proto__', 'polluted');
+    profile = setCustom(profile, 'constructor', 'polluted');
+    profile = setCustom(profile, 'prototype', 'polluted');
+    profile = setCustom(profile, 'badNaN', Number.NaN);
+    profile = setCustom(profile, 'badInf', Number.POSITIVE_INFINITY);
+    profile = setCustom(profile, 'badNegInf', Number.NEGATIVE_INFINITY);
+    profile = setCustom(profile, 'ok', 42);
+
+    expect(Object.hasOwn(profile.custom, '__proto__')).toBe(false);
+    expect(Object.hasOwn(profile.custom, 'constructor')).toBe(false);
+    expect(Object.hasOwn(profile.custom, 'prototype')).toBe(false);
+    expect(Object.hasOwn(profile.custom, 'badNaN')).toBe(false);
+    expect(Object.hasOwn(profile.custom, 'badInf')).toBe(false);
+    expect(Object.hasOwn(profile.custom, 'badNegInf')).toBe(false);
+    expect(profile.custom.ok).toBe(42);
+
+    const roundTrip = deserializeProfile(serializeProfile(profile));
+    expect(roundTrip.errors).toEqual([]);
+    expect(roundTrip.profile?.custom).toEqual({ ok: 42 });
+  });
 });
 
 describe('getProfileSummary', () => {
@@ -203,6 +226,31 @@ describe('getProfileSummary', () => {
     const injuryId = profile.injuries[0]!.id;
     const healed = healInjury(profile, injuryId, 'turn-12').profile;
     expect(getProfileSummary(healed).activeInjuries).toEqual([]);
+  });
+
+  it('F-9538e533: includes resourcePenalties, humanizes penalty keys, and prefixes positive modifiers with +', () => {
+    let profile = createProfile(testBuild, testStats, testResources, testTags, 'fantasy');
+    profile = addInjury(profile, {
+      name: 'Concussion',
+      description: 'Ringing ears.',
+      statPenalties: {},
+      resourcePenalties: { maxHp: -5 },
+      grantedTags: ['dazed'],
+      sustainedAt: 'turn-10',
+    });
+    profile = addInjury(profile, {
+      name: 'Feverish Surge',
+      description: 'Unstable strength.',
+      statPenalties: { 'stat:iron_will': 2, move_speed: -1, bad: Number.NaN },
+      resourcePenalties: { max_stamina: -3, ignored: 0 },
+      grantedTags: [],
+      sustainedAt: 'turn-11',
+    });
+    const summary = getProfileSummary(profile);
+    expect(summary.activeInjuries).toEqual([
+      'Concussion (max hp -5)',
+      'Feverish Surge (iron will +2, move speed -1, max stamina -3)',
+    ]);
   });
 });
 

@@ -10,7 +10,7 @@ import type {
   RelationshipAxes,
 } from './types.js';
 import { CAMPAIGN_MEMORY_VERSION, createDefaultRelationship } from './types.js';
-import { describeNumeric, validateMemoryFragment, validateRelationshipAxes } from './validate.js';
+import { describeNumeric, describeType, validateMemoryFragment, validateRelationshipAxes } from './validate.js';
 
 const DEFAULT_CONFIG: Required<CampaignMemoryConfig> = {
   fadeThreshold: 0.3,
@@ -249,14 +249,14 @@ export class NpcMemoryBank {
   static deserialize(state: NpcMemoryState, config?: CampaignMemoryConfig): NpcMemoryBank {
     if (typeof state !== 'object' || state === null || Array.isArray(state)) {
       throw new Error(
-        `NpcMemoryBank.deserialize: expected a state object (got ${state === null ? 'null' : Array.isArray(state) ? 'array' : typeof state}) — pass the value returned by serialize()`,
+        `NpcMemoryBank.deserialize: expected a state object (got ${describeType(state)}) — pass the value returned by serialize()`,
       );
     }
     const version = (state as { version?: unknown }).version;
     if (version !== undefined) {
       if (typeof version !== 'number' || !Number.isFinite(version)) {
         throw new Error(
-          `NpcMemoryBank.deserialize: state.version must be a number (got ${typeof version}) — legacy saves omit it entirely`,
+          `NpcMemoryBank.deserialize: state.version must be a finite number (got ${describeNumeric(version)}) — legacy saves omit it entirely`,
         );
       }
       if (version > CAMPAIGN_MEMORY_VERSION) {
@@ -273,9 +273,7 @@ export class NpcMemoryBank {
     const subjects = (state as { subjects?: unknown }).subjects;
     if (typeof subjects !== 'object' || subjects === null || Array.isArray(subjects)) {
       throw new Error(
-        `NpcMemoryBank.deserialize: state.subjects must be an object mapping subjectId → entry (got ${
-          subjects === undefined ? 'undefined' : subjects === null ? 'null' : Array.isArray(subjects) ? 'array' : typeof subjects
-        })`,
+        `NpcMemoryBank.deserialize: state.subjects must be an object mapping subjectId → entry (got ${describeType(subjects)})`,
       );
     }
     for (const [subjectId, entry] of Object.entries(subjects as Record<string, unknown>)) {
@@ -337,7 +335,7 @@ function validateSubjectEntry(subjectId: string, entry: unknown): void {
   const at = `subjects["${subjectId}"]`;
   if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
     throw new Error(
-      `NpcMemoryBank.deserialize: ${at} must be an entry object (got ${entry === null ? 'null' : Array.isArray(entry) ? 'array' : typeof entry})`,
+      `NpcMemoryBank.deserialize: ${at} must be an entry object (got ${describeType(entry)})`,
     );
   }
   const e = entry as Record<string, unknown>;
@@ -352,7 +350,7 @@ function validateSubjectEntry(subjectId: string, entry: unknown): void {
 
   if (!Array.isArray(e.memories)) {
     throw new Error(
-      `NpcMemoryBank.deserialize: ${at}.memories must be an array of memory fragments (got ${e.memories === null ? 'null' : typeof e.memories})`,
+      `NpcMemoryBank.deserialize: ${at}.memories must be an array of memory fragments (got ${describeType(e.memories)})`,
     );
   }
   for (let i = 0; i < e.memories.length; i++) {

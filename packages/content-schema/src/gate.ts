@@ -269,6 +269,30 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
+function describeGateValue(v: unknown): string {
+  if (v === null) return 'null';
+  if (Array.isArray(v)) return 'array';
+  return typeof v;
+}
+
+const CONTENT_HASH_RE = /^sha256(-v2)?:[a-f0-9]{64}$/;
+
+/** Closest allowlisted top-level ContentPack key by Levenshtein distance (F-d093d84b). */
+function suggestPackKey(unknown: string): string | undefined {
+  const lower = unknown.toLowerCase();
+  let best: string | undefined;
+  let bestScore = Infinity;
+  for (const candidate of ALLOWED_PACK_KEYS) {
+    const d = editDistance(lower, candidate.toLowerCase());
+    if (d < bestScore) {
+      bestScore = d;
+      best = candidate;
+    }
+  }
+  const threshold = Math.max(2, Math.ceil(unknown.length / 3));
+  return bestScore <= threshold ? best : undefined;
+}
+
 /**
  * Deterministic JSON: object keys sorted at every depth, array order preserved.
  *
@@ -391,25 +415,50 @@ function checkKeyAllowlist(pack: ContentPack): GateCheckResult {
     };
   }
   const raw = pack as unknown as Record<string, unknown>;
-  const unknown = Object.keys(raw)
-    .filter((k) => !(ALLOWED_PACK_KEYS as readonly string[]).includes(k))
-    .map((k) => sanitizeDiagnosticText(k));
-  if (unknown.length === 0) return { check: 'key-allowlist', ok: true };
+  const rawUnknown = Object.keys(raw).filter(
+    (k) => !(ALLOWED_PACK_KEYS as readonly string[]).includes(k),
+  );
+  if (rawUnknown.length === 0) return { check: 'key-allowlist', ok: true };
+  const formattedUnknown = rawUnknown.map((k) => {
+    const safeKey = sanitizeDiagnosticText(k);
+    const suggestion = suggestPackKey(k);
+    return suggestion ? `${safeKey} (did you mean "${suggestion}"?)` : safeKey;
+  });
   return {
     check: 'key-allowlist',
     ok: false,
     expected: `only these top-level keys: ${ALLOWED_PACK_KEYS.join(', ')}`,
-    actual: `unknown key${unknown.length > 1 ? 's' : ''}: ${unknown.join(', ')}`,
-    message: `Content pack carries ${unknown.length} key${unknown.length > 1 ? 's' : ''} the engine does not declare.`,
+    actual: `unknown key${rawUnknown.length > 1 ? 's' : ''}: ${formattedUnknown.join(', ')}`,
+    message: `Content pack carries ${rawUnknown.length} key${rawUnknown.length > 1 ? 's' : ''} the engine does not declare.`,
     hint:
-      'Remove the key, or add it to the engine\'s ContentPack type AND to ALLOWED_PACK_KEYS. ' +
+      'Remove the key, fix the typo, or add it to the engine\'s ContentPack type AND to ALLOWED_PACK_KEYS. ' +
       'Silently preserving unknown keys is what made a typo indistinguishable from real content (C0 REPORT §3.1).',
   };
 }
 
 function checkEngineVersion(ctx: GateContext): GateCheckResult {
+  if (!isPlainObject(ctx)) {
+    return {
+      check: 'engine-version',
+      ok: false,
+      expected: 'a plain GateContext object',
+      actual: describeGateValue(ctx),
+      message: 'GateContext must be a plain object.',
+      hint: 'Pass { engineVersion: "4.1.1", manifest?, registeredModuleIds? }.',
+    };
+  }
   if (ctx.manifest === undefined) {
     return { check: 'engine-version', ok: true, skipped: 'no manifest supplied to check against' };
+  }
+  if (!isPlainObject(ctx.manifest)) {
+    return {
+      check: 'engine-version',
+      ok: false,
+      expected: 'a plain manifest object (or undefined)',
+      actual: describeGateValue(ctx.manifest),
+      message: 'ctx.manifest must be a plain object when provided.',
+      hint: 'Pass a manifest object such as { engineVersion: ">=4.0.0 <5.0.0", modules: [] }, or omit manifest.',
+    };
   }
   const claimed = ctx.manifest.engineVersion;
   if (claimed === undefined) {
@@ -460,8 +509,28 @@ function checkEngineVersion(ctx: GateContext): GateCheckResult {
 }
 
 function checkModuleIds(ctx: GateContext): GateCheckResult {
+  if (!isPlainObject(ctx)) {
+    return {
+      check: 'module-ids',
+      ok: false,
+      expected: 'a plain GateContext object',
+      actual: describeGateValue(ctx),
+      message: 'GateContext must be a plain object.',
+      hint: 'Pass { engineVersion: "4.1.1", manifest?, registeredModuleIds? }.',
+    };
+  }
   if (ctx.manifest === undefined) {
     return { check: 'module-ids', ok: true, skipped: 'no manifest supplied to check against' };
+  }
+  if (!isPlainObject(ctx.manifest)) {
+    return {
+      check: 'module-ids',
+      ok: false,
+      expected: 'a plain manifest object (or undefined)',
+      actual: describeGateValue(ctx.manifest),
+      message: 'ctx.manifest must be a plain object when provided.',
+      hint: 'Pass a manifest object such as { engineVersion: ">=4.0.0 <5.0.0", modules: [] }, or omit manifest.',
+    };
   }
   if (ctx.registeredModuleIds === undefined) {
     // The check resolves against a BOOTED engine's ModuleManager. Without one
@@ -517,8 +586,28 @@ function checkModuleIds(ctx: GateContext): GateCheckResult {
 }
 
 function checkContentHash(pack: ContentPack, ctx: GateContext): GateCheckResult {
+  if (!isPlainObject(ctx)) {
+    return {
+      check: 'content-hash',
+      ok: false,
+      expected: 'a plain GateContext object',
+      actual: describeGateValue(ctx),
+      message: 'GateContext must be a plain object.',
+      hint: 'Pass { engineVersion: "4.1.1", manifest?, registeredModuleIds? }.',
+    };
+  }
   if (ctx.manifest === undefined) {
     return { check: 'content-hash', ok: true, skipped: 'no manifest supplied to check against' };
+  }
+  if (!isPlainObject(ctx.manifest)) {
+    return {
+      check: 'content-hash',
+      ok: false,
+      expected: 'a plain manifest object (or undefined)',
+      actual: describeGateValue(ctx.manifest),
+      message: 'ctx.manifest must be a plain object when provided.',
+      hint: 'Pass a manifest object such as { engineVersion: ">=4.0.0 <5.0.0", contentHash: "sha256:..." }, or omit manifest.',
+    };
   }
   const claimed = ctx.manifest.contentHash;
   if (claimed === undefined) {
@@ -530,13 +619,23 @@ function checkContentHash(pack: ContentPack, ctx: GateContext): GateCheckResult 
     return {
       check: 'content-hash',
       ok: false,
-      expected: 'a "sha256:..." string',
+      expected: 'a "sha256:..." or "sha256-v2:..." string',
       actual: typeof claimed,
       message: 'manifest.contentHash must be a string.',
       hint: 'Let the exporter compute it; do not hand-write this field.',
     };
   }
   const safeClaimed = sanitizeDiagnosticText(claimed, 128);
+  if (!CONTENT_HASH_RE.test(claimed)) {
+    return {
+      check: 'content-hash',
+      ok: false,
+      expected: 'a "sha256:<64-char lowercase hex>" or "sha256-v2:<64-char lowercase hex>" string',
+      actual: `malformed contentHash: "${safeClaimed}"`,
+      message: 'manifest.contentHash has an invalid format — expected prefix "sha256:" or "sha256-v2:" followed by 64 lowercase hex characters.',
+      hint: 'Let computeContentHash() / computeContentHashV2() (or the exporter) compute this field; accepted prefixes are "sha256:" and "sha256-v2:".',
+    };
+  }
   if (!isPlainObject(pack)) {
     return {
       check: 'content-hash',
@@ -605,7 +704,7 @@ export function runLoadGate(pack: ContentPack, ctx: GateContext): GateResult {
 
   // A bare version is accepted as an exact-match range and CALLED OUT. C0's skew
   // hid behind exactly this: `engineVersion: '2.0.0'` that nothing read.
-  const claimedVersion = ctx.manifest?.engineVersion;
+  const claimedVersion = isPlainObject(ctx) && isPlainObject(ctx.manifest) ? ctx.manifest.engineVersion : undefined;
   if (typeof claimedVersion === 'string' && isBareVersion(claimedVersion)) {
     advisories.push({
       path: 'gate.engine-version',

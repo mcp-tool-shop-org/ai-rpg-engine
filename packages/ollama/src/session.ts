@@ -2,9 +2,9 @@
 // Active copy lives in .ai-session.json; named slots live under .ai-sessions/<slug>.json.
 // Commands read session state to enrich prompts but never require it.
 
-import { readFile, unlink, lstat, mkdir, readdir, rename } from 'node:fs/promises';
+import { readFile, unlink, lstat, mkdir, readdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { withinRootReal, assertSafeWritePath, writeFileNoFollow } from './apply-preview.js';
+import { withinRootReal, writeFileNoFollow } from './apply-preview.js';
 import type { CritiqueIssue } from './parsers.js';
 import type { BuildState } from './chat-build-planner.js';
 import type { TuningState } from './chat-balance-analyzer.js';
@@ -601,55 +601,14 @@ export async function tryLoadSession(projectRoot: string): Promise<DesignSession
 }
 
 /**
- * Write `contents` via sibling `.tmp` then rename so a crash mid-write cannot
- * replace a restorable session with truncated JSON (F-3f17cbc3).
- *
- * On EPERM/EEXIST/EACCES (Windows dest locked or exists), do **not** copyFile
- * over dest — that can truncate the crash copy. Stage dest.new, then
- * dest → dest.bak, then dest.new → dest so dest bytes stay intact until
- * replacement is complete (F-3eee19a1).
+ * Write `contents` atomically via `writeFileNoFollow()` (unique PID+random
+ * temp file with `O_EXCL|O_NOFOLLOW`, atomic rename, and restore-safe unique
+ * `.swapbak` replacement + cleanup on EEXIST/EPERM/EACCES), avoiding redundant
+ * fixed `.tmp` double-staging and stale `.bak` files (F-3f17cbc3, F-3eee19a1,
+ * F-5376a42f).
  */
 async function atomicWriteFile(file: string, contents: string, root: string): Promise<void> {
-  await assertSafeWritePath(file, root, 'session');
-  const tmpPath = `${file}.tmp`;
-  await writeFileNoFollow(tmpPath, contents, root, 'session temp');
-  try {
-    await rename(tmpPath, file);
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException | null)?.code;
-    if (code === 'EEXIST' || code === 'EPERM' || code === 'EACCES') {
-      await replaceExistingAtomic(file, tmpPath, contents, root);
-      return;
-    }
-    throw err;
-  }
-}
-
-/** Sibling-write replacement: dest is not touched until dest.new is complete. */
-async function replaceExistingAtomic(file: string, tmpPath: string, contents: string, root: string): Promise<void> {
-  const newPath = `${file}.new`;
-  const bakPath = `${file}.bak`;
-  await assertSafeWritePath(newPath, root, 'session staging');
-  await assertSafeWritePath(bakPath, root, 'session backup');
-  try {
-    await rename(tmpPath, newPath);
-  } catch {
-    await writeFileNoFollow(newPath, contents, root, 'session staging');
-    try { await unlink(tmpPath); } catch { /* leftover tmp is not dest */ }
-  }
-  try {
-    await unlink(bakPath);
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException | null)?.code;
-    if (code !== 'ENOENT') throw err;
-  }
-  await rename(file, bakPath);
-  try {
-    await rename(newPath, file);
-  } catch (replaceErr) {
-    try { await rename(bakPath, file); } catch { /* dest unrestorable */ }
-    throw replaceErr;
-  }
+  await writeFileNoFollow(file, contents, root, 'session');
 }
 
 export async function saveSession(projectRoot: string, session: DesignSession): Promise<void> {

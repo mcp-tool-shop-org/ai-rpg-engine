@@ -71,7 +71,7 @@ function reqNum(c: Checker, obj: Record<string, unknown>, field: string): void {
 function optStr(c: Checker, obj: Record<string, unknown>, field: string): void {
   const v = obj[field];
   if (v !== undefined && typeof v !== 'string') {
-    c.errors.push({ path: `${c.path}.${field}`, message: `must be a string if provided` });
+    c.errors.push({ path: `${c.path}.${field}`, message: `must be a string if provided (got ${describeReceived(v)})` });
   }
 }
 
@@ -87,12 +87,12 @@ function optStrArr(c: Checker, obj: Record<string, unknown>, field: string): voi
   const v = obj[field];
   if (v === undefined) return;
   if (!Array.isArray(v)) {
-    c.errors.push({ path: `${c.path}.${field}`, message: `must be an array if provided` });
+    c.errors.push({ path: `${c.path}.${field}`, message: `must be an array if provided (got ${describeReceived(v)})` });
     return;
   }
   for (let i = 0; i < v.length; i++) {
     if (typeof v[i] !== 'string') {
-      c.errors.push({ path: `${c.path}.${field}[${i}]`, message: `must be a string` });
+      c.errors.push({ path: `${c.path}.${field}[${i}]`, message: `must be a string (got ${describeReceived(v[i])})` });
     }
   }
 }
@@ -114,13 +114,13 @@ function optScalarRecord(c: Checker, obj: Record<string, unknown>, field: string
   const v = obj[field];
   if (v === undefined) return;
   if (typeof v !== 'object' || v === null || Array.isArray(v)) {
-    c.errors.push({ path: `${c.path}.${field}`, message: `must be an object if provided` });
+    c.errors.push({ path: `${c.path}.${field}`, message: `must be an object if provided (got ${describeReceived(v)})` });
     return;
   }
   for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
     const t = typeof val;
     if (t !== 'string' && t !== 'number' && t !== 'boolean') {
-      c.errors.push({ path: `${c.path}.${field}.${k}`, message: `must be a string, number, or boolean` });
+      c.errors.push({ path: `${c.path}.${field}.${k}`, message: `must be a string, number, or boolean (got ${describeReceived(val)})` });
     } else if (t === 'number' && !Number.isFinite(val as number)) {
       c.errors.push({
         path: `${c.path}.${field}.${k}`,
@@ -134,14 +134,14 @@ function optResistanceRecord(c: Checker, obj: Record<string, unknown>, field: st
   const v = obj[field];
   if (v === undefined) return;
   if (typeof v !== 'object' || v === null || Array.isArray(v)) {
-    c.errors.push({ path: `${c.path}.${field}`, message: `must be an object if provided` });
+    c.errors.push({ path: `${c.path}.${field}`, message: `must be an object if provided (got ${describeReceived(v)})` });
     return;
   }
   // Unknown level names are dropped at intake (entityBlueprintToState), not
   // refused here — a typo'd resistance must not skip the whole entity.
   for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
     if (typeof val !== 'string') {
-      c.errors.push({ path: `${c.path}.${field}.${k}`, message: `must be a string if provided` });
+      c.errors.push({ path: `${c.path}.${field}.${k}`, message: `must be a string if provided (got ${describeReceived(val)})` });
     }
   }
 }
@@ -150,7 +150,7 @@ function optRecord(c: Checker, obj: Record<string, unknown>, field: string, valT
   const v = obj[field];
   if (v === undefined) return;
   if (typeof v !== 'object' || v === null || Array.isArray(v)) {
-    c.errors.push({ path: `${c.path}.${field}`, message: `must be an object if provided` });
+    c.errors.push({ path: `${c.path}.${field}`, message: `must be an object if provided (got ${describeReceived(v)})` });
     return;
   }
   for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
@@ -162,7 +162,7 @@ function optRecord(c: Checker, obj: Record<string, unknown>, field: string, valT
         });
       }
     } else if (typeof val !== valType) {
-      c.errors.push({ path: `${c.path}.${field}.${k}`, message: `must be a ${valType}` });
+      c.errors.push({ path: `${c.path}.${field}.${k}`, message: `must be a ${valType} (got ${describeReceived(val)})` });
     }
   }
 }
@@ -194,7 +194,7 @@ function vScalarParams(c: Checker, params: Record<string, unknown>, paramsPath: 
     if (t !== 'string' && t !== 'number' && t !== 'boolean') {
       c.errors.push({
         path: `${paramsPath}.${k}`,
-        message: 'must be a string, finite number, or boolean',
+        message: `must be a string, finite number, or boolean (got ${describeReceived(val)})`,
       });
     } else if (t === 'number' && !Number.isFinite(val as number)) {
       c.errors.push({
@@ -349,7 +349,7 @@ function vExitDefinition(path: string, v: unknown): ValidationError[] {
 }
 
 function vArr(path: string, arr: unknown, itemValidator: (p: string, v: unknown) => ValidationError[]): ValidationError[] {
-  if (!Array.isArray(arr)) return [{ path, message: 'must be an array' }];
+  if (!Array.isArray(arr)) return [{ path, message: `must be an array (got ${describeReceived(arr)})` }];
   const errors: ValidationError[] = [];
   for (let i = 0; i < arr.length; i++) {
     errors.push(...itemValidator(`${path}[${i}]`, arr[i]));
@@ -448,11 +448,35 @@ export function validateStatusDefinitionPack(
   const advisories: ValidationError[] = [];
 
   if (!Array.isArray(defs)) {
-    return { ok: false, errors: [{ path, message: 'must be an array' }], advisories: [] };
+    return { ok: false, errors: [{ path, message: `must be an array (got ${describeReceived(defs)})` }], advisories: [] };
   }
 
+  let tagSet: Set<string> | null = null;
+  if (knownTags !== undefined) {
+    if (!Array.isArray(knownTags)) {
+      return {
+        ok: false,
+        errors: [
+          {
+            path: `${path}.knownTags`,
+            message: `knownTags must be an array of strings if provided (got ${describeReceived(knownTags)})`,
+          },
+        ],
+        advisories: [],
+      };
+    }
+    tagSet = new Set(knownTags.filter((t): t is string => typeof t === 'string'));
+  }
+
+  const sortedDeclared = tagSet ? [...tagSet].sort() : [];
+  const declaredPreview =
+    sortedDeclared.length === 0
+      ? '(none declared)'
+      : sortedDeclared.length <= 20
+        ? sortedDeclared.map((t) => sanitizeDiagnosticText(t)).join(', ')
+        : `${sortedDeclared.slice(0, 20).map((t) => sanitizeDiagnosticText(t)).join(', ')}, +${sortedDeclared.length - 20} more`;
+
   const seenIds = new Set<string>();
-  const tagSet = knownTags ? new Set(knownTags) : null;
 
   for (let i = 0; i < defs.length; i++) {
     const def = defs[i];
@@ -484,7 +508,7 @@ export function validateStatusDefinitionPack(
         if (typeof tag === 'string' && !tagSet.has(tag)) {
           errors.push({
             path: `${defPath}.tags[${j}]`,
-            message: `tag "${sanitizeDiagnosticText(tag)}" is not in the declared statusTags vocabulary`,
+            message: `tag "${sanitizeDiagnosticText(tag)}" is not in the declared statusTags vocabulary (allowed: ${declaredPreview})`,
           });
         }
       }
@@ -507,6 +531,30 @@ export function validateStatusPackAgainstRuleset(
   ruleset: { contentConventions?: { statusTags?: string[] } },
   path = 'StatusDefinitionPack',
 ): ValidationResult & { advisories: ValidationError[] } {
+  if (!isObj(ruleset)) {
+    return {
+      ok: false,
+      errors: [
+        {
+          path: `${path}.ruleset`,
+          message: `ruleset must be an object (got ${describeReceived(ruleset)})`,
+        },
+      ],
+      advisories: [],
+    };
+  }
+  if (ruleset.contentConventions !== undefined && !isObj(ruleset.contentConventions)) {
+    return {
+      ok: false,
+      errors: [
+        {
+          path: `${path}.ruleset.contentConventions`,
+          message: `ruleset.contentConventions must be an object if provided (got ${describeReceived(ruleset.contentConventions)})`,
+        },
+      ],
+      advisories: [],
+    };
+  }
   return validateStatusDefinitionPack(defs, ruleset.contentConventions?.statusTags, path);
 }
 

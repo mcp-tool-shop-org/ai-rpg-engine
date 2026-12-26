@@ -304,4 +304,34 @@ describe('ingestFilePack (F-2f138ec3)', () => {
     expect(Object.getPrototypeOf(hashes)).toBeNull();
     expect(hashes['ok.wav']).toMatch(/^[a-f0-9]{64}$/);
   });
+
+  it('ignores non-plain-object entry.hashes (string/array) when validate is false (F-a290a16d)', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'sp-ingest-badhashes-'));
+    await writeFile(join(dir, 'a.wav'), wavBytes);
+    await writeFile(join(dir, 'b.wav'), wavBytes);
+
+    const manifest = {
+      name: 'bad-hashes',
+      version: '1.0.0',
+      description: 'non-plain hashes test',
+      author: 'test',
+      entries: [
+        { ...fileEntry('str_hashes', ['a.wav']), hashes: 'abc' },
+        { ...fileEntry('arr_hashes', ['b.wav']), hashes: ['x', 'y'] },
+      ],
+    } as unknown as SoundPackManifest;
+
+    const store = new MemoryAssetStore();
+    const result = await ingestFilePack(dir, store, { manifest, validate: false });
+    expect(result.errors).toEqual([]);
+    expect(result.ingested).toBe(2);
+
+    const strHashes = result.manifest.entries[0].hashes!;
+    expect(Object.keys(strHashes)).toEqual(['a.wav']);
+    expect(Object.getPrototypeOf(strHashes)).toBeNull();
+
+    const arrHashes = result.manifest.entries[1].hashes!;
+    expect(Object.keys(arrHashes)).toEqual(['b.wav']);
+    expect(Object.getPrototypeOf(arrHashes)).toBeNull();
+  });
 });

@@ -5,6 +5,9 @@ import type { ContentPack } from './refs.js';
 import { validateGameContent } from './refs.js';
 import { formatErrors, type ValidationError } from './validate.js';
 import { loadContent, type LoadFromFileResult } from './loader.js';
+import { sanitizeDiagnosticText } from './diagnostic.js';
+
+const MAX_FILE_DIAG_LEN = 256;
 
 /** Default maximum content pack JSON file size (16 MiB; F-4dd861cb). */
 export const DEFAULT_MAX_CONTENT_FILE_BYTES = 16 * 1024 * 1024;
@@ -65,6 +68,8 @@ export function loadContentFromFile(
     };
   }
 
+  const safePath = sanitizeDiagnosticText(filePath, MAX_FILE_DIAG_LEN);
+
   // Boundary 1: inspect metadata & read the file. Wrap fs calls so ENOENT/EACCES/EISDIR
   // and oversized / non-regular files surface as structured errors rather than raw throws.
   let raw: string;
@@ -77,11 +82,11 @@ export function loadContentFromFile(
           errors: [
             {
               path: 'file',
-              message: `refusing to read symbolic link "${filePath}" — pass a regular file path or set allowSymlinks: true`,
+              message: `refusing to read symbolic link "${safePath}" — pass a regular file path or set allowSymlinks: true`,
             },
           ],
           pack: {},
-          summary: `Content invalid (1 error): "${filePath}" is a symbolic link.`,
+          summary: `Content invalid (1 error): "${safePath}" is a symbolic link.`,
           advisories: [],
         };
       }
@@ -93,11 +98,11 @@ export function loadContentFromFile(
         errors: [
           {
             path: 'file',
-            message: `"${filePath}" is not a regular file — only regular JSON files can be loaded`,
+            message: `"${safePath}" is not a regular file — only regular JSON files can be loaded`,
           },
         ],
         pack: {},
-        summary: `Content invalid (1 error): "${filePath}" is not a regular file.`,
+        summary: `Content invalid (1 error): "${safePath}" is not a regular file.`,
         advisories: [],
       };
     }
@@ -107,27 +112,29 @@ export function loadContentFromFile(
         errors: [
           {
             path: 'file',
-            message: `"${filePath}" exceeds maximum allowed file size (${stat.size} bytes > ${maxBytes} bytes)`,
+            message:
+              `"${safePath}" exceeds maximum allowed file size (${stat.size} bytes > ${maxBytes} bytes) — ` +
+              'pass a larger options.maxBytes limit if this content pack is intentionally larger',
           },
         ],
         pack: {},
-        summary: `Content invalid (1 error): "${filePath}" exceeds maximum file size.`,
+        summary: `Content invalid (1 error): "${safePath}" exceeds maximum file size (raise options.maxBytes to allow larger files).`,
         advisories: [],
       };
     }
     raw = fs.readFileSync(filePath, 'utf-8');
   } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
+    const reason = sanitizeDiagnosticText(err instanceof Error ? err.message : String(err), MAX_FILE_DIAG_LEN);
     return {
       ok: false,
       errors: [
         {
           path: 'file',
-          message: `could not read content file "${filePath}": ${reason} — check the path exists and is readable`,
+          message: `could not read content file "${safePath}": ${reason} — check the path exists and is readable`,
         },
       ],
       pack: {},
-      summary: `Content invalid (1 error): could not read "${filePath}".`,
+      summary: `Content invalid (1 error): could not read "${safePath}".`,
       advisories: [],
     };
   }
@@ -138,17 +145,17 @@ export function loadContentFromFile(
   try {
     parsed = JSON.parse(raw);
   } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
+    const reason = sanitizeDiagnosticText(err instanceof Error ? err.message : String(err), MAX_FILE_DIAG_LEN);
     return {
       ok: false,
       errors: [
         {
           path: 'file',
-          message: `invalid JSON in "${filePath}": ${reason} — fix the JSON syntax (a trailing comma or unclosed bracket is the usual cause)`,
+          message: `invalid JSON in "${safePath}": ${reason} — fix the JSON syntax (a trailing comma or unclosed bracket is the usual cause)`,
         },
       ],
       pack: {},
-      summary: `Content invalid (1 error): "${filePath}" is not valid JSON.`,
+      summary: `Content invalid (1 error): "${safePath}" is not valid JSON.`,
       advisories: [],
     };
   }
@@ -180,7 +187,10 @@ export function loadContentFromFile(
   const ok = errors.length === 0;
   const summary = ok
     ? structural.summary
-    : `Content invalid (${errors.length} errors):\n${formatErrors({ ok: false, errors })}`;
+    : `Content invalid (${errors.length} errors):\n${formatErrors({ ok: false, errors })}` +
+      (!structural.ok
+        ? '\nNote: cross-reference validation (validateRefs / validateGameContent) was skipped due to structural errors above — fix them and re-run to check references.'
+        : '');
 
   return {
     ok,

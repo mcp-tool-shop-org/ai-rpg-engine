@@ -1026,5 +1026,40 @@ describe('Security & transport hardening (F-a54b2d42, F-7817da65, F-0114f42c, F-
       await new Promise<void>((resolve) => rawServer.close(() => resolve()));
     }
   }, 12000);
+
+  it('connectSocketClient rejects immediately with SESSION_CLOSED on ended socket and sets peer closed reason on abrupt drop (F-82f5d3e7)', async () => {
+    // 1. Writing after socket.end() before 'close' event fires rejects immediately with SESSION_CLOSED
+    const h = serve();
+    const port = await ready(h);
+    const conn = await connectSocketClient(port, '127.0.0.1', { requestTimeoutMs: 5000 });
+    sockets.push(conn.socket);
+    await conn.client.initialize();
+
+    conn.socket.end();
+    await expect(conn.client.snapshot()).rejects.toMatchObject({
+      code: ERROR_CODES.SESSION_CLOSED,
+      message: expect.stringMatching(/not writable|closed/i),
+    });
+
+    // 2. Abrupt peer drop without sim/closing populates closeReason with 'peer closed'
+    const rawServer = net.createServer((sock) => {
+      setTimeout(() => sock.destroy(), 30);
+    });
+    await new Promise<void>((resolve) => rawServer.listen(0, '127.0.0.1', resolve));
+    const rawPort = (rawServer.address() as net.AddressInfo).port;
+    const closeReasons: Array<string | undefined> = [];
+    let conn2: Awaited<ReturnType<typeof connectSocketClient>> | undefined;
+    try {
+      conn2 = await connectSocketClient(rawPort, '127.0.0.1', {
+        onClose: (reason) => closeReasons.push(reason),
+      });
+      await waitUntil(() => conn2!.client.isClosed, 'client closed on abrupt drop');
+      expect(conn2.client.closeReason).toBe('peer closed');
+      expect(closeReasons[0]).toBe('peer closed');
+    } finally {
+      conn2?.close();
+      await new Promise<void>((resolve) => rawServer.close(() => resolve()));
+    }
+  }, 12000);
 });
 

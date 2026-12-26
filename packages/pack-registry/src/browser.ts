@@ -33,6 +33,7 @@ export {
 
 export {
   registerPack,
+  unregisterPack,
   getPack,
   getAllPacks,
   filterPacks,

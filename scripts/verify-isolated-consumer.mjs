@@ -37,7 +37,8 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const rootArg = process.argv.find((a) => a.startsWith('--root='));
+const ROOT = rootArg ? rootArg.slice('--root='.length) : join(dirname(fileURLToPath(import.meta.url)), '..');
 const OFFLINE_TOOLCHAIN =
   process.argv.includes('--offline') || process.env.ISOLATED_CONSUMER_OFFLINE === '1';
 
@@ -79,47 +80,62 @@ function publishableWorkspaces() {
   return result;
 }
 
-// The proof's manifest declares the engine version it targets. Read it from
-// the packages being packed so the proof can never drift stale again.
-const ENGINE_VERSION = JSON.parse(
-  readFileSync(join(ROOT, 'packages', 'core', 'package.json'), 'utf-8'),
-).version;
-
 function run(cmd, opts = {}) {
   try {
     return execSync(cmd, { encoding: 'utf-8', stdio: 'pipe', timeout: 180_000, ...opts });
   } catch (e) {
-    console.error(`Command failed: ${cmd}`);
-    console.error(e.stderr || e.stdout || e.message);
-    process.exit(1);
+    const detail = String(e.stderr || e.stdout || e.message || '').trim();
+    throw new Error(`Command failed: ${cmd}${detail ? `\n${detail}` : ''}`);
   }
 }
 
-console.log('=== Isolated Consumer Verification ===\n');
-
-// 1. Create temp directories
-const tmpBase = mkdtempSync(join(tmpdir(), 'ai-rpg-isolated-'));
-const tarballDir = join(tmpBase, 'tarballs');
-const appDir = join(tmpBase, 'app');
-mkdirSync(tarballDir);
-mkdirSync(appDir);
-
-console.log(`Temp: ${tmpBase}`);
-
-try {
-  // 2. Pack tarballs — every non-private workspace, including CLI / sidecar / starters
-  const toPack = publishableWorkspaces();
-  if (toPack.length === 0) {
-    console.error('No publishable workspaces found');
-    process.exit(1);
+function resolveOfflineToolchain() {
+  const localTs = join(ROOT, 'node_modules', 'typescript');
+  const localNodeTypes = join(ROOT, 'node_modules', '@types', 'node');
+  const missing = [localTs, localNodeTypes].filter((p) => !existsSync(p));
+  if (missing.length > 0) {
+    throw new Error(
+      'Offline toolchain requested, but required local package(s) are missing:\n' +
+      missing.map((p) => `  - ${p}`).join('\n') +
+      `\nHint: run \`npm ci\` at the repo root (${ROOT}), or omit --offline when network access is available.`,
+    );
   }
-  const packedNames = new Set(toPack.map((p) => p.name));
-  for (const required of ['@ai-rpg-engine/cli', '@ai-rpg-engine/sidecar', '@ai-rpg-engine/starter-fantasy']) {
-    if (!packedNames.has(required)) {
-      console.error(`Required package ${required} is not a publishable workspace`);
-      process.exit(1);
+  return { localTs, localNodeTypes };
+}
+
+function main() {
+  console.log('=== Isolated Consumer Verification ===\n');
+
+  // 1. Create temp directories
+  const tmpBase = mkdtempSync(join(tmpdir(), 'ai-rpg-isolated-'));
+  const tarballDir = join(tmpBase, 'tarballs');
+  const appDir = join(tmpBase, 'app');
+  mkdirSync(tarballDir);
+  mkdirSync(appDir);
+
+  console.log(`Temp: ${tmpBase}`);
+
+  try {
+    // Fail fast on missing offline toolchain before spending time packing tarballs.
+    const offlineToolchain = OFFLINE_TOOLCHAIN ? resolveOfflineToolchain() : null;
+
+    // The proof's manifest declares the engine version it targets. Read it from
+    // the packages being packed so the proof can never drift stale again.
+    const ENGINE_VERSION = JSON.parse(
+      readFileSync(join(ROOT, 'packages', 'core', 'package.json'), 'utf-8'),
+    ).version;
+
+    // 2. Pack tarballs — every non-private workspace, including CLI / sidecar / starters
+    const toPack = publishableWorkspaces();
+    if (toPack.length === 0) {
+      throw new Error('No publishable workspaces found');
     }
-  }
+    const packedNames = new Set(toPack.map((p) => p.name));
+    for (const required of ['@ai-rpg-engine/cli', '@ai-rpg-engine/sidecar', '@ai-rpg-engine/starter-fantasy']) {
+      if (!packedNames.has(required)) {
+        throw new Error(`Required package ${required} is not a publishable workspace`);
+      }
+    }
   console.log(`\n[1/6] Packing ${toPack.length} tarballs...`);
   for (const p of toPack) {
     run(`npm pack --workspace "${p.rel}" --pack-destination "${tarballDir}"`, { cwd: ROOT, timeout: 60_000 });
@@ -165,16 +181,10 @@ try {
   console.log('[3/6] Installing from tarballs...');
   const tarballs = readdirSync(tarballDir).filter(f => f.endsWith('.tgz')).map(f => join(tarballDir, f));
   run(`npm install ${OFFLINE_TOOLCHAIN ? '--offline ' : ''}${tarballs.map(t => `"${t}"`).join(' ')}`, { cwd: appDir, timeout: 300_000 });
-  if (OFFLINE_TOOLCHAIN) {
-    const localTs = join(ROOT, 'node_modules', 'typescript');
-    const localNodeTypes = join(ROOT, 'node_modules', '@types', 'node');
-    if (!existsSync(localTs) || !existsSync(localNodeTypes)) {
-      console.error('Offline toolchain requested, but local typescript or @types/node is missing under node_modules/');
-      process.exit(1);
-    }
-    cpSync(localTs, join(appDir, 'node_modules', 'typescript'), { recursive: true });
+  if (offlineToolchain) {
+    cpSync(offlineToolchain.localTs, join(appDir, 'node_modules', 'typescript'), { recursive: true });
     mkdirSync(join(appDir, 'node_modules', '@types'), { recursive: true });
-    cpSync(localNodeTypes, join(appDir, 'node_modules', '@types', 'node'), { recursive: true });
+    cpSync(offlineToolchain.localNodeTypes, join(appDir, 'node_modules', '@types', 'node'), { recursive: true });
   } else {
     run('npm install -D --prefer-offline typescript@~5.7 @types/node', { cwd: appDir });
   }
@@ -451,8 +461,7 @@ console.log('PASSED (' + starters.length + ' starters, ' + (jsSubpaths.length + 
   run(`node "${tscBin}"`, { cwd: appDir });
   const output = run('node dist/proof.js', { cwd: appDir });
   if (!output.includes('PASSED')) {
-    console.error('Proof did not output PASSED');
-    process.exit(1);
+    throw new Error('Proof did not output PASSED');
   }
   console.log('      Runtime proof passed');
 
@@ -462,14 +471,11 @@ console.log('PASSED (' + starters.length + ' starters, ' + (jsSubpaths.length + 
   console.log('[6/6] Starting packed CLI binary...');
   const cliBin = join(appDir, 'node_modules', '@ai-rpg-engine', 'cli', 'dist', 'bin.js');
   if (!existsSync(cliBin)) {
-    console.error(`Packed CLI binary missing: ${cliBin}`);
-    process.exit(1);
+    throw new Error(`Packed CLI binary missing: ${cliBin}`);
   }
   const helpOut = run(`node "${cliBin}" --help`, { cwd: appDir, timeout: 30_000 });
   if (!/ai-rpg-engine/.test(helpOut) || !/Usage:/.test(helpOut)) {
-    console.error('Packed CLI --help did not print usage');
-    console.error(helpOut);
-    process.exit(1);
+    throw new Error(`Packed CLI --help did not print usage\n${helpOut}`);
   }
   console.log('      CLI --help started from packed bin');
 
@@ -477,7 +483,15 @@ console.log('PASSED (' + starters.length + ' starters, ' + (jsSubpaths.length + 
   console.log('   Artifact packages are consumer-ready.');
   console.log('   Per-entity rule profiles (CR-1) resolve correctly from the packed tarballs.');
   console.log('   Packed CLI binary starts (`--help`).\n');
-} finally {
-  // Cleanup
-  rmSync(tmpBase, { recursive: true, force: true });
+  } finally {
+    // Cleanup — always runs on both success and failure (no process.exit inside try).
+    rmSync(tmpBase, { recursive: true, force: true });
+  }
+}
+
+try {
+  main();
+} catch (err) {
+  console.error(err instanceof Error ? err.message : String(err));
+  process.exitCode = 1;
 }

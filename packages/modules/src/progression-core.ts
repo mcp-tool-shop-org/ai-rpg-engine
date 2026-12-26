@@ -366,34 +366,44 @@ export function getAvailableNodes(
 
 // --- Default Effect Handlers ---
 
+function isPlainParams(params: unknown): params is Record<string, unknown> {
+  return params !== null && typeof params === 'object' && !Array.isArray(params);
+}
+
 function defaultStatBoost(effect: EffectDefinition, entity: EntityState): void {
-  const statId = effect.params.stat as string;
-  const amount = effect.params.amount as number;
-  if (statId && amount) {
-    entity.stats[statId] = (entity.stats[statId] ?? 0) + amount;
+  if (!isPlainParams(effect.params)) return;
+  const statId = effect.params.stat;
+  const amount = effect.params.amount;
+  if (typeof statId === 'string' && statId.length > 0 && typeof amount === 'number' && Number.isFinite(amount)) {
+    const current = entity.stats[statId];
+    entity.stats[statId] = (typeof current === 'number' && Number.isFinite(current) ? current : 0) + amount;
   }
 }
 
 function defaultResourceBoost(effect: EffectDefinition, entity: EntityState): void {
-  const resourceId = effect.params.resource as string;
-  const amount = effect.params.amount as number;
-  if (resourceId && amount) {
-    entity.resources[resourceId] = (entity.resources[resourceId] ?? 0) + amount;
+  if (!isPlainParams(effect.params)) return;
+  const resourceId = effect.params.resource;
+  const amount = effect.params.amount;
+  if (typeof resourceId === 'string' && resourceId.length > 0 && typeof amount === 'number' && Number.isFinite(amount)) {
+    const current = entity.resources[resourceId];
+    entity.resources[resourceId] = (typeof current === 'number' && Number.isFinite(current) ? current : 0) + amount;
   }
 }
 
 function defaultGrantTag(effect: EffectDefinition, entity: EntityState): void {
-  const tag = effect.params.tag as string;
-  if (tag && !entity.tags.includes(tag)) {
+  if (!isPlainParams(effect.params)) return;
+  const tag = effect.params.tag;
+  if (typeof tag === 'string' && tag.length > 0 && !entity.tags.includes(tag)) {
     entity.tags.push(tag);
   }
 }
 
 function defaultSetGlobal(effect: EffectDefinition, _entity: EntityState, world: WorldState): void {
-  const key = effect.params.key as string;
+  if (!isPlainParams(effect.params)) return;
+  const key = effect.params.key;
   const value = effect.params.value;
-  if (key && value !== undefined) {
-    world.globals[key] = value;
+  if (typeof key === 'string' && key.length > 0 && value !== undefined) {
+    world.globals[key] = value as ScalarValue;
   }
 }
 

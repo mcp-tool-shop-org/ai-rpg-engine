@@ -480,16 +480,21 @@ export function selectNpcAbilityAction(
 // Text formatter
 // ---------------------------------------------------------------------------
 
-export function formatAbilityDecision(decision: AbilityDecision): string {
+export function formatAbilityDecision(
+  decision: AbilityDecision,
+  opts?: { ascii?: boolean },
+): string {
+  const dash = opts?.ascii ? '--' : '—';
+  const arrow = opts?.ascii ? '->' : '→';
   const lines: string[] = [];
   lines.push(`--- AI Ability Decision [tick ${decision.tick}] ---`);
 
   if (!decision.chosen) {
-    lines.push(`${decision.entityName} — no abilities available`);
+    lines.push(`${decision.entityName} ${dash} no abilities available`);
     return lines.join('\n');
   }
 
-  lines.push(`${decision.entityName} → ${decision.chosen.abilityName}`);
+  lines.push(`${decision.entityName} ${arrow} ${decision.chosen.abilityName}`);
   if (decision.chosen.targetId) {
     lines.push(`Target: ${decision.chosen.targetId}`);
   }
@@ -519,6 +524,6 @@ export function formatAbilityDecision(decision: AbilityDecision): string {
     lines.push(`Alternatives: ${altParts.join(' | ')}`);
   }
 
-  lines.push(`Summary: ${decision.chosen.reason} → ${decision.chosen.abilityName} score highest`);
+  lines.push(`Summary: ${decision.chosen.reason} ${arrow} ${decision.chosen.abilityName} score highest`);
   return lines.join('\n');
 }

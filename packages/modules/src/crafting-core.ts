@@ -294,8 +294,9 @@ export function getSalvageRumorClaim(
 /** Director-facing detailed material view */
 export function formatMaterialsForDirector(
   inventory: MaterialInventory,
+  opts?: { ascii?: boolean },
 ): string {
-  const divider = '─'.repeat(40);
+  const divider = (opts?.ascii ? '-' : '─').repeat(40);
   const lines: string[] = [divider, '  MATERIALS', divider];
 
   for (const cat of ALL_CATEGORIES) {

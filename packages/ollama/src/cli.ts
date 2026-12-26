@@ -106,6 +106,24 @@ type CliFlags = {
   item?: string;
 };
 
+function requireFlagValue(flag: string, next: string | undefined): string {
+  if (next === undefined || next.length === 0) {
+    throw new CliError(
+      'INVALID_FLAG',
+      `Flag "${flag}" requires a value`,
+      'Run "ai --help" to see flag usage.',
+    );
+  }
+  if (next.startsWith('--')) {
+    throw new CliError(
+      'INVALID_FLAG',
+      `Flag "${flag}" requires a value (got flag "${next}")`,
+      'Run "ai --help" to see flag usage.',
+    );
+  }
+  return next;
+}
+
 function parseFlags(args: string[]): { command: string; flags: CliFlags } {
   const command = args[0] ?? '';
   const flags: CliFlags = {};
@@ -115,23 +133,23 @@ function parseFlags(args: string[]): { command: string; flags: CliFlags } {
     const next = args[i + 1];
 
     switch (arg) {
-      case '--model': flags.model = next; i++; break;
-      case '--url': flags.url = next; i++; break;
-      case '--format': flags.format = next; i++; break;
-      case '--theme': flags.theme = next; i++; break;
-      case '--ruleset': flags.ruleset = next; i++; break;
-      case '--district': flags.district = next; i++; break;
-      case '--factions': flags.factions = next?.split(','); i++; break;
-      case '--districts': flags.districts = next?.split(','); i++; break;
-      case '--zones': flags.zones = next?.split(','); i++; break;
-      case '--difficulty': flags.difficulty = next; i++; break;
-      case '--goal': flags.goal = next; i++; break;
-      case '--content-type': flags.contentType = next; i++; break;
-      case '--focus': flags.focus = next; i++; break;
-      case '--label-before': flags.labelBefore = next; i++; break;
-      case '--label-after': flags.labelAfter = next; i++; break;
-      case '--constraints': flags.constraints = next?.split(','); i++; break;
-      case '--themes': flags.themes = next?.split(','); i++; break;
+      case '--model': flags.model = requireFlagValue(arg, next); i++; break;
+      case '--url': flags.url = requireFlagValue(arg, next); i++; break;
+      case '--format': flags.format = requireFlagValue(arg, next); i++; break;
+      case '--theme': flags.theme = requireFlagValue(arg, next); i++; break;
+      case '--ruleset': flags.ruleset = requireFlagValue(arg, next); i++; break;
+      case '--district': flags.district = requireFlagValue(arg, next); i++; break;
+      case '--factions': flags.factions = requireFlagValue(arg, next).split(','); i++; break;
+      case '--districts': flags.districts = requireFlagValue(arg, next).split(','); i++; break;
+      case '--zones': flags.zones = requireFlagValue(arg, next).split(','); i++; break;
+      case '--difficulty': flags.difficulty = requireFlagValue(arg, next); i++; break;
+      case '--goal': flags.goal = requireFlagValue(arg, next); i++; break;
+      case '--content-type': flags.contentType = requireFlagValue(arg, next); i++; break;
+      case '--focus': flags.focus = requireFlagValue(arg, next); i++; break;
+      case '--label-before': flags.labelBefore = requireFlagValue(arg, next); i++; break;
+      case '--label-after': flags.labelAfter = requireFlagValue(arg, next); i++; break;
+      case '--constraints': flags.constraints = requireFlagValue(arg, next).split(','); i++; break;
+      case '--themes': flags.themes = requireFlagValue(arg, next).split(','); i++; break;
       case '--write': {
         // Bare `--write` (end of argv, or followed by another flag) is the
         // boolean enable used by `ai chat --write`. A path is still consumed
@@ -144,11 +162,11 @@ function parseFlags(args: string[]): { command: string; flags: CliFlags } {
         }
         break;
       }
-      case '--session': flags.session = next; i++; break;
-      case '--question': flags.question = next; i++; break;
-      case '--target-type': flags.targetType = next; i++; break;
-      case '--target-id': flags.targetId = next; i++; break;
-      case '--tick-range': flags.tickRange = next; i++; break;
+      case '--session': flags.session = requireFlagValue(arg, next); i++; break;
+      case '--question': flags.question = requireFlagValue(arg, next); i++; break;
+      case '--target-type': flags.targetType = requireFlagValue(arg, next); i++; break;
+      case '--target-id': flags.targetId = requireFlagValue(arg, next); i++; break;
+      case '--tick-range': flags.tickRange = requireFlagValue(arg, next); i++; break;
       case '--repair': flags.repair = true; break;
       case '--confirm': flags.confirm = true; break;
       case '--undo': flags.undo = true; break;
@@ -161,11 +179,12 @@ function parseFlags(args: string[]): { command: string; flags: CliFlags } {
         // in plan-only mode with ZERO auto-executed steps and no signal
         // that the flag was rejected rather than intentionally 0. Reject
         // it here instead, matching the CLI's structured error contract.
-        const parsed = parseInt(next ?? '1', 10);
+        const val = requireFlagValue(arg, next);
+        const parsed = parseInt(val, 10);
         if (Number.isNaN(parsed)) {
           throw new CliError(
             'INVALID_FLAG',
-            `--auto-execute expects a number, got "${next}"`,
+            `--auto-execute expects a number, got "${val}"`,
             'Use a whole number between 0 and 3, e.g. --auto-execute 2.',
           );
         }
@@ -173,15 +192,25 @@ function parseFlags(args: string[]): { command: string; flags: CliFlags } {
         i++;
         break;
       }
-      case '--kind': flags.kind = next; i++; break;
+      case '--kind': flags.kind = requireFlagValue(arg, next); i++; break;
       case '--stdin': flags.stdin = true; break;
-      case '--place-in': flags.placeIn = next; i++; break;
-      case '--entity-id': flags.entityId = next; i++; break;
-      case '--zone': flags.zone = next; i++; break;
-      case '--enemies': flags.enemies = next?.split(','); i++; break;
-      case '--id': flags.id = next; i++; break;
-      case '--name': flags.name = next; i++; break;
-      case '--item': flags.item = next; i++; break;
+      case '--place-in': flags.placeIn = requireFlagValue(arg, next); i++; break;
+      case '--entity-id': flags.entityId = requireFlagValue(arg, next); i++; break;
+      case '--zone': flags.zone = requireFlagValue(arg, next); i++; break;
+      case '--enemies': flags.enemies = requireFlagValue(arg, next).split(','); i++; break;
+      case '--id': flags.id = requireFlagValue(arg, next); i++; break;
+      case '--name': flags.name = requireFlagValue(arg, next); i++; break;
+      case '--item': flags.item = requireFlagValue(arg, next); i++; break;
+      default: {
+        if (arg.startsWith('--') || /^-[a-zA-Z]/.test(arg)) {
+          throw new CliError(
+            'INVALID_FLAG',
+            `Unknown flag "${arg}"`,
+            'Run "ai --help" to list valid flags and commands.',
+          );
+        }
+        break;
+      }
     }
   }
 
@@ -1789,6 +1818,7 @@ async function runCliInner(args: string[]): Promise<void> {
       await runChatShell({
         client,
         projectRoot,
+        configuredModel: config.model,
         maxMemory: 50,
         saveTranscripts: flags.write !== undefined,
         transcriptPath: flags.write || undefined,

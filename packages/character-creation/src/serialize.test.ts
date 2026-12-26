@@ -202,4 +202,28 @@ describe('validateSerializedBuild', () => {
       delete proto.archetypeId;
     }
   });
+
+  it('F-97b7c968: missing required fields do not emit redundant type errors and invalid traitIds report index + type', () => {
+    const missing = validateSerializedBuild('{}');
+    expect(missing.ok).toBe(false);
+    expect(missing.errors).toEqual([
+      'Missing required field: name',
+      'Missing required field: archetypeId',
+      'Missing required field: backgroundId',
+      'Missing required field: traitIds',
+    ]);
+
+    const badTraits = validateSerializedBuild(JSON.stringify({
+      name: 'X',
+      archetypeId: 'a',
+      backgroundId: 'b',
+      traitIds: ['ok', 42, null, ['nested']],
+    }));
+    expect(badTraits.ok).toBe(false);
+    expect(badTraits.errors).toEqual([
+      'traitIds[1] must be a string (got number)',
+      'traitIds[2] must be a string (got null)',
+      'traitIds[3] must be a string (got an array)',
+    ]);
+  });
 });

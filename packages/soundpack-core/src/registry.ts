@@ -75,13 +75,14 @@ export class SoundRegistry {
       }
     }
 
-    for (const entry of manifest.entries) {
+    for (let i = 0; i < manifest.entries.length; i++) {
+      const entry = manifest.entries[i];
       // Defensive: with validation off, a malformed entry could still be a
       // primitive, array, or object with missing/non-string id. Skip with a
       // warning rather than throwing later on localeCompare/get.
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
         warnings.push({
-          field: 'entries[]',
+          field: `entries[${i}]`,
           message: `skipped a non-object entry in pack "${manifest.name}"; each entry must be a SoundEntry object`,
         });
         continue;
@@ -89,7 +90,7 @@ export class SoundRegistry {
 
       if (typeof entry.id !== 'string' || entry.id.length === 0) {
         warnings.push({
-          field: 'entries[].id',
+          field: `entries[${i}].id`,
           message: `skipped an entry with missing or non-string id in pack "${manifest.name}"; each entry must have a non-empty string id`,
         });
         continue;

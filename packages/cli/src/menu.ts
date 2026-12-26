@@ -105,7 +105,7 @@ import {
   isCompanionRecruitable,
   formatPartyStatusLine,
 } from '@ai-rpg-engine/modules';
-import { frameRule, wrapToWidth, clipToWidth, SCREEN_WIDTH, glyphsFor, applyGlyphPunctuation } from '@ai-rpg-engine/terminal-ui';
+import { frameRule, wrapToWidth, clipToWidth, resolveRenderWidth, glyphsFor, applyGlyphPunctuation } from '@ai-rpg-engine/terminal-ui';
 import { getAbilityCatalog } from './turns.js';
 import { describeActionError } from './guard.js';
 
@@ -1161,12 +1161,12 @@ export function buildJournalActions(): ExtraAction[] {
 }
 
 /** One active quest's journal lines: banner, stage position + hook, objectives. */
-function journalQuestLines(instance: QuestState, def: QuestDefinition | undefined): string[] {
+function journalQuestLines(instance: QuestState, def: QuestDefinition | undefined, width: number): string[] {
   const g = glyphsFor();
   const r2 = `${g.rule}${g.rule}`;
   const lines: string[] = [''];
   const name = def?.name ?? instance.questId;
-  lines.push(...wrapToWidth(`  ${r2} ${name} ${r2}`));
+  lines.push(...wrapToWidth(`  ${r2} ${name} ${r2}`, width));
 
   const stage: QuestStage | undefined = def?.stages.find((s) => s.id === instance.currentStage);
   if (!def || !stage) {
@@ -1182,7 +1182,7 @@ function journalQuestLines(instance: QuestState, def: QuestDefinition | undefine
     ? ` (${Math.min(questProgressCount(instance, stage.id), required)}/${required})`
     : '';
   const hook = stage.description ? ` ${g.emDash} ${stage.description}` : '';
-  lines.push(...wrapToWidth(`  Stage ${stageIndex}/${def.stages.length}: ${stage.name}${progress}${hook}`));
+  lines.push(...wrapToWidth(`  Stage ${stageIndex}/${def.stages.length}: ${stage.name}${progress}${hook}`, width));
   for (const objective of stage.objectives ?? []) {
     lines.push(`    ${g.bullet} ${objective}`);
   }
@@ -1206,10 +1206,11 @@ export function renderJournal(world: WorldState): string {
 
   const g = glyphsFor();
   const r2 = `${g.rule}${g.rule}`;
-  const journalRule = frameRule();
+  const width = resolveRenderWidth();
+  const journalRule = frameRule({ width });
   const lines: string[] = [];
   lines.push(journalRule);
-  lines.push(`  ${clipToWidth(`JOURNAL ${g.emDash} ACTIVE QUESTS (${active.length}) ${g.midDot} COMPLETED (${completed.length})`, SCREEN_WIDTH - 2)}`);
+  lines.push(`  ${clipToWidth(`JOURNAL ${g.emDash} ACTIVE QUESTS (${active.length}) ${g.midDot} COMPLETED (${completed.length})`, Math.max(1, width - 2))}`);
   lines.push(journalRule);
 
   if (instances.length === 0) {
@@ -1227,11 +1228,11 @@ export function renderJournal(world: WorldState): string {
     // journal's other entries (and the completed/failed lists below) still
     // render.
     try {
-      lines.push(...journalQuestLines(instance, defs.get(instance.questId)));
+      lines.push(...journalQuestLines(instance, defs.get(instance.questId), width));
     } catch (err) {
       lines.push('');
-      lines.push(...wrapToWidth(`  ${r2} ${instance.questId} ${r2}`));
-      lines.push(...wrapToWidth(`  [quest entry failed: ${describeActionError(err)}]`));
+      lines.push(...wrapToWidth(`  ${r2} ${instance.questId} ${r2}`, width));
+      lines.push(...wrapToWidth(`  [quest entry failed: ${describeActionError(err)}]`, width));
     }
   }
 
@@ -1316,11 +1317,12 @@ export function renderInspectorReport(
 ): string {
   const g = glyphsFor();
   const r2 = `${g.rule}${g.rule}`;
-  const debugRule = frameRule();
+  const width = resolveRenderWidth();
+  const debugRule = frameRule({ width });
   const inspectors = engine.getInspectors();
   const lines: string[] = [];
   lines.push(debugRule);
-  lines.push(`  ${clipToWidth(`DEBUG ${g.emDash} SIMULATION INSPECTORS (${inspectors.length})`, SCREEN_WIDTH - 2)}`);
+  lines.push(`  ${clipToWidth(`DEBUG ${g.emDash} SIMULATION INSPECTORS (${inspectors.length})`, Math.max(1, width - 2))}`);
   lines.push(debugRule);
 
   if (inspectors.length === 0) {

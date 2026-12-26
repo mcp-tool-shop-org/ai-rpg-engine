@@ -816,19 +816,23 @@ export function resolveModify(
 export function formatRecipeForDirector(
   recipe: CraftingRecipe,
   materials: MaterialInventory,
+  opts?: { ascii?: boolean },
 ): string {
+  const dash = opts?.ascii ? '--' : '—';
+  const arrow = opts?.ascii ? '->' : '→';
   const canDo = hasMaterials(materials, recipe.inputs);
   const status = canDo ? 'CAN CRAFT' : 'missing materials';
   const cost = recipe.inputs.map((i) => `${i.quantity} ${i.category}`).join(' + ');
-  return `  ${recipe.name} [${recipe.category}] — ${cost} → ${recipe.description} (${status})`;
+  return `  ${recipe.name} [${recipe.category}] ${dash} ${cost} ${arrow} ${recipe.description} (${status})`;
 }
 
 /** Format all available recipes for director view */
 export function formatAvailableRecipesForDirector(
   recipes: CraftingRecipe[],
   materials: MaterialInventory,
+  opts?: { ascii?: boolean },
 ): string {
-  const divider = '─'.repeat(60);
+  const divider = (opts?.ascii ? '-' : '─').repeat(60);
   const lines: string[] = [divider, '  RECIPES', divider];
 
   const crafts = recipes.filter((r) => r.category === 'craft');
@@ -837,15 +841,15 @@ export function formatAvailableRecipesForDirector(
 
   if (crafts.length > 0) {
     lines.push('  Craft:');
-    for (const r of crafts) lines.push('  ' + formatRecipeForDirector(r, materials));
+    for (const r of crafts) lines.push('  ' + formatRecipeForDirector(r, materials, opts));
   }
   if (repairs.length > 0) {
     lines.push('  Repair:');
-    for (const r of repairs) lines.push('  ' + formatRecipeForDirector(r, materials));
+    for (const r of repairs) lines.push('  ' + formatRecipeForDirector(r, materials, opts));
   }
   if (mods.length > 0) {
     lines.push('  Modify:');
-    for (const r of mods) lines.push('  ' + formatRecipeForDirector(r, materials));
+    for (const r of mods) lines.push('  ' + formatRecipeForDirector(r, materials, opts));
   }
 
   if (recipes.length === 0) {

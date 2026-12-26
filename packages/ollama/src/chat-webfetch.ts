@@ -749,7 +749,14 @@ export async function webfetch(url: string, options?: WebfetchOptions): Promise<
       };
     }
   } catch (err) {
-    if (err instanceof DOMException && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+    if (
+      (err instanceof DOMException || err instanceof Error) &&
+      (
+        err.name === 'TimeoutError' ||
+        err.name === 'AbortError' ||
+        (err as { code?: unknown }).code === 'ABORT_ERR'
+      )
+    ) {
       return failClosed(`Request timed out after ${timeoutMs}ms`);
     }
     const msg = err instanceof Error ? err.message : String(err);

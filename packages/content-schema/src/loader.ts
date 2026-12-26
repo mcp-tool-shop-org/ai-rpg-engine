@@ -368,7 +368,9 @@ export function loadContent(pack: ContentPack): LoadResult {
       if (isPlainObject(rec) && typeof rec.id === 'string' && rec.id.length > 0 && rec.id !== id) {
         allErrors.push({
           path: `${factionPath}.id`,
-          message: `faction record id "${sanitizeDiagnosticText(rec.id)}" does not match map key "${safeId}"`,
+          message:
+            `faction record id "${sanitizeDiagnosticText(rec.id)}" does not match map key "${safeId}" — ` +
+            `set factions["${safeId}"].id to "${safeId}" (or re-key the entry) or applyContentPack will drop it`,
         });
       }
     }
@@ -408,13 +410,15 @@ export function loadContent(pack: ContentPack): LoadResult {
   if (!rulesetValidatesStatuses) {
     allErrors.push(...collectDuplicateIds(pack.statuses ?? [], 'statuses', 'status'));
   }
+  allErrors.push(...collectDuplicateIds(pack.verbs ?? [], 'verbs', 'verb'));
   allErrors.push(...collectDuplicateIds(pack.hazardDefinitions ?? [], 'hazardDefinitions', 'hazard'));
   allErrors.push(...collectDuplicateIds(pack.items ?? [], 'items', 'item'));
 
   // Cross-reference validation. validateRefs reads .id off elements, so only run it once
   // per-element structural validation has confirmed shapes (errors above already flag bad
   // elements). It is null-safe for the fields it touches here.
-  if (allErrors.length === 0) {
+  const refsSkipped = allErrors.length > 0;
+  if (!refsSkipped) {
     const refResult = validateRefs(pack);
     allErrors.push(...refResult.errors);
     allAdvisories.push(...refResult.advisories);
@@ -425,7 +429,10 @@ export function loadContent(pack: ContentPack): LoadResult {
 
   const summary = ok
     ? `Content loaded: ${counts}`
-    : `Content invalid (${allErrors.length} errors): ${counts}\n${formatErrors({ ok: false, errors: allErrors })}`;
+    : `Content invalid (${allErrors.length} errors): ${counts}\n${formatErrors({ ok: false, errors: allErrors })}` +
+      (refsSkipped
+        ? '\nNote: cross-reference validation (validateRefs) was skipped due to structural errors above — fix them and re-run to check references.'
+        : '');
 
   return { ok, errors: allErrors, advisories: allAdvisories, pack, summary };
 }

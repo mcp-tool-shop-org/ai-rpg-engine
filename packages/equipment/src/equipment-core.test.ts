@@ -1003,4 +1003,31 @@ describe('F-5164895e: starting kits auto-wear on first loadout snapshot', () => 
     expect(getEntityLoadout(engine.world, 'player')?.equipped.tool).toBeNull();
     expect(getEntityLoadout(engine.world, 'player')?.equipped.weapon).toBe('trident-and-net');
   });
+
+  it('F-45a5678e: unequipHandler restores actor.statuses if statuses.remove throws after partial mutation', () => {
+    const partialThrowStatuses: EquipmentStatusOps = {
+      registerDefinitions: registerStatusDefinitions,
+      apply: applyStatus,
+      remove: (entity, statusId, tick) => {
+        // Partially mutate actor.statuses before throwing.
+        entity.statuses.length = 0;
+        void statusId;
+        void tick;
+        throw new Error('remove-boom');
+      },
+    };
+    const engine = makeEngine(undefined, partialThrowStatuses);
+    engine.submitAction('equip', { parameters: { itemId: 'trident-and-net' } });
+    const player = engine.world.entities['player'];
+    expect(hasStatus(player, equipStatusId('trident-and-net'))).toBe(true);
+    const statusesBefore = structuredClone(player.statuses);
+
+    engine.submitAction('unequip', { parameters: { itemId: 'trident-and-net' } });
+
+    // Action was rejected and statuses + loadout rolled back atomically.
+    expect(lastRejection(engine)).toBeDefined();
+    expect(player.statuses).toEqual(statusesBefore);
+    expect(hasStatus(player, equipStatusId('trident-and-net'))).toBe(true);
+    expect(getEntityLoadout(engine.world, 'player')?.equipped.weapon).toBe('trident-and-net');
+  });
 });

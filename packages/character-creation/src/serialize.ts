@@ -64,6 +64,16 @@ type InspectResult =
   | { ok: true; parsed: Record<string, unknown> }
   | { ok: false; errors: string[]; code: BuildLoadErrorShape['code'] };
 
+function describeValue(value: unknown): string {
+  if (value === null) return 'null';
+  if (value === undefined) return 'undefined';
+  if (Array.isArray(value)) return 'an array';
+  if (typeof value === 'number' && !Number.isFinite(value)) {
+    return `non-finite number (${String(value)})`;
+  }
+  return typeof value;
+}
+
 function inspectSerializedBuild(json: string): InspectResult {
   const errors: string[] = [];
 
@@ -80,21 +90,34 @@ function inspectSerializedBuild(json: string): InspectResult {
 
   const obj = parsed as Record<string, unknown>;
 
+  const missing = new Set<string>();
   for (const field of REQUIRED_FIELDS) {
     if (!Object.hasOwn(obj, field)) {
+      missing.add(field);
       errors.push(`Missing required field: ${field}`);
     }
   }
 
-  if (typeof obj.name !== 'string') errors.push('name must be a string');
-  if (typeof obj.archetypeId !== 'string') errors.push('archetypeId must be a string');
-  if (typeof obj.backgroundId !== 'string') errors.push('backgroundId must be a string');
+  if (!missing.has('name') && typeof obj.name !== 'string') {
+    errors.push(`name must be a string (got ${describeValue(obj.name)})`);
+  }
+  if (!missing.has('archetypeId') && typeof obj.archetypeId !== 'string') {
+    errors.push(`archetypeId must be a string (got ${describeValue(obj.archetypeId)})`);
+  }
+  if (!missing.has('backgroundId') && typeof obj.backgroundId !== 'string') {
+    errors.push(`backgroundId must be a string (got ${describeValue(obj.backgroundId)})`);
+  }
 
-  if (!Array.isArray(obj.traitIds)) {
-    errors.push('traitIds must be an array');
-  } else {
-    for (const tid of obj.traitIds) {
-      if (typeof tid !== 'string') errors.push('traitIds entries must be strings');
+  if (!missing.has('traitIds')) {
+    if (!Array.isArray(obj.traitIds)) {
+      errors.push(`traitIds must be an array (got ${describeValue(obj.traitIds)})`);
+    } else {
+      for (let i = 0; i < obj.traitIds.length; i++) {
+        const tid = obj.traitIds[i];
+        if (typeof tid !== 'string') {
+          errors.push(`traitIds[${i}] must be a string (got ${describeValue(tid)})`);
+        }
+      }
     }
   }
 

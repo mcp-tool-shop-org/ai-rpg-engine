@@ -86,6 +86,7 @@ export type EncounterDetail = {
   /** Tactical expectations per participant */
   tacticalExpectations: Array<{
     entityId: string;
+    entityName?: string;
     role: CombatRole | undefined;
     expectation: TacticalExpectation | undefined;
   }>;
@@ -380,6 +381,7 @@ export function buildEncounterDetail(
     const role = p.role ?? getEntityRole(entity);
     return {
       entityId: p.entityId,
+      ...(entity?.name ? { entityName: entity.name } : {}),
       role,
       expectation: role ? getTacticalExpectation(role) : undefined,
     };
@@ -820,11 +822,16 @@ export function auditProjectCombat(
 const DIVIDER = '\u2500'.repeat(50);
 
 /** Comprehensive encounter detail for the AI director */
-export function formatEncounterDetailForDirector(detail: EncounterDetail): string {
+export function formatEncounterDetailForDirector(
+  detail: EncounterDetail,
+  opts?: { ascii?: boolean },
+): string {
+  const divider = opts?.ascii ? '-'.repeat(50) : DIVIDER;
+  const dash = opts?.ascii ? '--' : '—';
   const lines: string[] = [];
   const enc = detail.encounter;
 
-  lines.push(DIVIDER);
+  lines.push(divider);
   lines.push(`Encounter: ${enc.name} (${enc.id})`);
   if (enc.composition) lines.push(`  Composition: ${enc.composition}`);
   lines.push(`  Danger: ${detail.analysis.dangerRating.level} (${detail.analysis.dangerRating.score}/100)`);
@@ -845,9 +852,13 @@ export function formatEncounterDetailForDirector(detail: EncounterDetail): strin
   lines.push(`  Participants (${detail.tacticalExpectations.length}):`);
   for (const te of detail.tacticalExpectations) {
     const power = detail.analysis.participantPower.find(p => p.entityId === te.entityId);
+    const displayName = te.entityName ?? power?.entityName;
+    const label = displayName && displayName !== te.entityId
+      ? `${displayName} (${te.entityId})`
+      : te.entityId;
     const roleStr = te.role ? ` [${te.role}]` : '';
-    const powerStr = power ? ` — power ${power.combatPower}` : '';
-    lines.push(`    ${te.entityId}${roleStr}${powerStr}`);
+    const powerStr = power ? ` ${dash} power ${power.combatPower}` : '';
+    lines.push(`    ${label}${roleStr}${powerStr}`);
     if (te.expectation) {
       lines.push(`      Behavior: ${te.expectation.likelyBehavior}`);
       lines.push(`      Threat: ${te.expectation.playerThreat}`);
@@ -870,7 +881,7 @@ export function formatEncounterDetailForDirector(detail: EncounterDetail): strin
       lines.push(`    ! ${w}`);
     }
   }
-  lines.push(DIVIDER);
+  lines.push(divider);
 
   return lines.join('\n');
 }
@@ -896,7 +907,11 @@ export function formatEncounterDetailForNarrator(detail: EncounterDetail): strin
 }
 
 /** Boss profile detail for the AI director */
-export function formatBossProfileForDirector(profile: BossProfile): string {
+export function formatBossProfileForDirector(
+  profile: BossProfile,
+  opts?: { ascii?: boolean },
+): string {
+  const arrow = opts?.ascii ? '->' : '→';
   const lines: string[] = [];
   lines.push(`Boss: ${profile.entityName} (${profile.entityId})`);
   lines.push(`  ${profile.difficultyNote}`);
@@ -909,7 +924,7 @@ export function formatBossProfileForDirector(profile: BossProfile): string {
     const removes = phase.tagChanges.remove.length > 0 ? ` -[${phase.tagChanges.remove.join(', ')}]` : '';
     const spawns = phase.spawns.length > 0 ? ` spawns: ${phase.spawns.join(', ')}` : '';
     const bias = phase.biasShift ? ' [bias shift]' : '';
-    lines.push(`    @${Math.round(phase.hpThreshold * 100)}% HP → ${phase.narrativeKey}${adds}${removes}${spawns}${bias}`);
+    lines.push(`    @${Math.round(phase.hpThreshold * 100)}% HP ${arrow} ${phase.narrativeKey}${adds}${removes}${spawns}${bias}`);
   }
   return lines.join('\n');
 }
@@ -926,11 +941,15 @@ export function formatTacticalExpectation(expectation: TacticalExpectation): str
 }
 
 /** Full combat content overview for the AI director */
-export function formatCombatSummaryForDirector(summary: CombatContentSummary): string {
+export function formatCombatSummaryForDirector(
+  summary: CombatContentSummary,
+  opts?: { ascii?: boolean },
+): string {
+  const divider = opts?.ascii ? '-'.repeat(50) : DIVIDER;
   const lines: string[] = [];
-  lines.push(DIVIDER);
+  lines.push(divider);
   lines.push('Combat Content Summary');
-  lines.push(DIVIDER);
+  lines.push(divider);
   lines.push(`  Encounters: ${summary.encounterCount}`);
   lines.push(`  Unique entities: ${summary.uniqueEntityCount}`);
   lines.push(`  Avg participants: ${summary.averageParticipants.toFixed(1)}`);
@@ -969,7 +988,7 @@ export function formatCombatSummaryForDirector(summary: CombatContentSummary): s
       lines.push(`    ~ ${a}`);
     }
   }
-  lines.push(DIVIDER);
+  lines.push(divider);
 
   return lines.join('\n');
 }
@@ -1025,11 +1044,15 @@ export function formatRegionCombatForDirector(overview: RegionCombatOverview): s
 }
 
 /** Audit results formatted for the AI director */
-export function formatAuditForDirector(audit: ProjectCombatAudit): string {
+export function formatAuditForDirector(
+  audit: ProjectCombatAudit,
+  opts?: { ascii?: boolean },
+): string {
+  const divider = opts?.ascii ? '-'.repeat(50) : DIVIDER;
   const lines: string[] = [];
-  lines.push(DIVIDER);
+  lines.push(divider);
   lines.push(`Combat Audit: ${audit.totalEncounters} encounters, ${audit.totalWarnings} warnings, ${audit.totalAdvisories} advisories`);
-  lines.push(DIVIDER);
+  lines.push(divider);
 
   for (const result of audit.encounterResults) {
     if (result.warnings.length === 0) continue;
@@ -1048,7 +1071,7 @@ export function formatAuditForDirector(audit: ProjectCombatAudit): string {
     }
   }
 
-  lines.push(DIVIDER);
+  lines.push(divider);
   return lines.join('\n');
 }
 

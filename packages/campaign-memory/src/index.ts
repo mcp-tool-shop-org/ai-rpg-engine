@@ -45,6 +45,7 @@ export type {
   FinaleFactionInput,
   FinaleDistrictInput,
   FinaleOutline,
+  FormatFinaleOptions,
 } from './finale.js';
 
 // Live write side (F-6594b19b / F-34f5622c / F-0df0c914 / F-4b375c5d /
@@ -66,6 +67,7 @@ export type {
   CampaignMemoryModuleState,
   CampaignMemoryCorruptionEntry,
   CampaignMemoryCorruptionHook,
+  FormatNpcAttitudesOptions,
 } from './memory-core.js';
 
 export type { ValidationError } from './validate.js';

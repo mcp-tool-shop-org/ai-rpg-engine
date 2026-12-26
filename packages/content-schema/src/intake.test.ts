@@ -2424,5 +2424,105 @@ describe('Wave 2 intake hardening — F-12cef80e, F-15abf76a, F-72ad1409, F-73ec
     expect(emptyTitle.manifest).toBeUndefined();
     expect(emptyTitle.advisories.some((a) => a.path === 'pack.manifest')).toBe(true);
   });
+
+  it('F-5228ff36: UNROUTED_DECLARED_KEYS uses plain author-facing guidance without internal C3/REPORT jargon', () => {
+    for (const [key, detail] of UNROUTED_DECLARED_KEYS) {
+      expect(detail, `${key} should omit internal C3 jargon`).not.toMatch(/\bC3\b/);
+      expect(detail, `${key} should omit REPORT §4 jargon`).not.toContain('REPORT §4');
+      expect(detail, `${key} should omit authoring hole jargon`).not.toContain('authoring hole');
+      expect(detail, `${key} should mention consumedKeys`).toContain('consumedKeys');
+    }
+    const dialoguesDetail = UNROUTED_DECLARED_KEYS.find(([k]) => k === 'dialogues')![1];
+    expect(dialoguesDetail).toContain('extractSessionContent');
+    expect(dialoguesDetail).toContain('consumedKeysFromSession');
+    expect(dialoguesDetail).toContain('createDialogueCore');
+  });
+
+  it('F-14bcde54: atomic rollback clears reverted dropped[]/warnings[] and emits an ATOMIC_ROLLBACK advisory', () => {
+    const engine = bootEngine();
+    const r = applyContentPack(engine, {
+      zones: [
+        { id: 'good-z', name: 'Good', description: [{ text: 'prose dropped on valid slice' }] },
+        { id: '', name: 'Broken Zone' },
+      ],
+      entities: [
+        { id: 'ok-npc', type: 'npc', name: 'OK', aiProfile: 'ghost-brain' },
+      ],
+    });
+    expect(r.ok).toBe(false);
+    expect(r.applied).toEqual({});
+    expect(engine.world.zones['good-z']).toBeUndefined();
+    expect(engine.world.entities['ok-npc']).toBeUndefined();
+    expect(r.dropped).toEqual([]);
+    expect(r.warnings).toEqual([]);
+    const rbAdv = r.advisories.find((a) => a.code === 'ATOMIC_ROLLBACK');
+    expect(rbAdv).toBeDefined();
+    expect(rbAdv!.message).toContain('atomic rollback reverted all world mutations');
+  });
+
+  it('F-a3877425: cyclic item objects in pack.items fail with a structured error and roll back cleanly instead of RangeError', () => {
+    const engine = bootEngine();
+    const cyclicItem: Record<string, unknown> = { id: 'ring', name: 'Ouroboros Ring' };
+    cyclicItem.provenance = { source: cyclicItem };
+    let r!: ReturnType<typeof applyContentPack>;
+    expect(() => {
+      r = applyContentPack(engine, {
+        zones: [{ id: 'z1', name: 'Z1' }],
+        items: [cyclicItem as unknown as NonNullable<ContentPack['items']>[number]],
+      });
+    }).not.toThrow();
+    expect(r.ok).toBe(false);
+    expect(r.errors.some((e) => e.code === 'CYCLIC_ITEM_VALUE' && e.message.includes('circular reference'))).toBe(true);
+    expect(engine.world.zones['z1']).toBeUndefined();
+  });
+
+  it('F-8bac5feb & F-410e8fc5: extractSessionContent() and seedWorldFactionsFromMembership() guard null/non-object inputs', () => {
+    const nullSession = extractSessionContent(null as unknown as ContentPack);
+    expect(nullSession.advisories).toEqual([
+      { path: 'pack', message: 'content pack must be a plain object' },
+    ]);
+
+    expect(() =>
+      seedWorldFactionsFromMembership(
+        null as unknown as Parameters<typeof seedWorldFactionsFromMembership>[0],
+        [],
+      ),
+    ).not.toThrow();
+    const world: Parameters<typeof seedWorldFactionsFromMembership>[0] = { factions: {} };
+    expect(() =>
+      seedWorldFactionsFromMembership(
+        world,
+        [null, undefined, 42, { factionId: 'guild', name: 'Guild' }] as unknown as Parameters<typeof seedWorldFactionsFromMembership>[1],
+      ),
+    ).not.toThrow();
+    expect(world.factions.guild?.name).toBe('Guild');
+    expect(() =>
+      seedWorldFactionsFromMembership(
+        world,
+        null as unknown as Parameters<typeof seedWorldFactionsFromMembership>[1],
+      ),
+    ).not.toThrow();
+  });
+
+  it('F-30661e5f & F-42ea7588: unplaced-entities advisory skips unconverted/missing-id entities and sanitizes entity IDs', () => {
+    const engine = bootEngine();
+    const r = applyContentPack(
+      engine,
+      {
+        entities: [
+          { type: 'npc', name: 'No ID' } as unknown as NonNullable<ContentPack['entities']>[number],
+          { id: 'bad\x1b[31m\nnpc', type: 'npc', name: 'Dirty ID' },
+        ],
+      },
+      { atomic: false },
+    );
+    const placementAdv = r.advisories.find((a) => a.path === 'pack.placements');
+    expect(placementAdv).toBeDefined();
+    expect(placementAdv!.message).not.toContain('undefined');
+    expect(placementAdv!.message).not.toContain('\x1b');
+    expect(placementAdv!.message).not.toContain('\n');
+    expect(placementAdv!.message).toContain('bad\\x1b[31m\\nnpc');
+    expect(placementAdv!.message).toContain('1 of 1 converted entity');
+  });
 });
 

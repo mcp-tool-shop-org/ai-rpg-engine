@@ -802,6 +802,7 @@ export function applyContentPack(
   const errors: ValidationError[] = [];
   const advisories: ValidationError[] = [];
   const warnings: UnresolvedAiProfileWarning[] = [];
+  const rejectedWarnings: UnresolvedAiProfileWarning[] = [];
   const dropped: DroppedField[] = [];
   const applied: Record<string, number> = {};
   const unresolvedAiProfile: UnresolvedAiProfilePolicy = options.unresolvedAiProfile ?? 'warn';
@@ -982,6 +983,7 @@ export function applyContentPack(
   const itemCatalogIds = itemIdsFromPack(pack);
   const entities = pack.entities ?? [];
   const seenEntityIds = new Set<string>();
+  const addedEntityIds: string[] = [];
   if (!Array.isArray(entities)) {
     errors.push({ path: 'pack.entities', message: 'must be an array if provided.' });
   } else {
@@ -1007,6 +1009,7 @@ export function applyContentPack(
               const issue = makeUnresolvedAiIssue(issuePath, rawId, ai.profileId);
               dropped.push({ path: issue.path, reason: 'needs-module-vocabulary', detail: issue.message });
               warnings.push(issue);
+              rejectedWarnings.push(issue);
             }
           }
           continue;
@@ -1027,6 +1030,9 @@ export function applyContentPack(
         continue;
       }
       engine.store.addEntity(state);
+      if (typeof state.id === 'string' && state.id.length > 0) {
+        addedEntityIds.push(state.id);
+      }
       if (state.ai) aiApplied++;
       count++;
     }
@@ -1123,23 +1129,25 @@ export function applyContentPack(
     if (count > 0) applied.placements = count;
   }
   // Entities with no placement are named ONCE, with the count — the honest
-  // remainder of the advisory C1 had to emit for every pack.
-  if (Array.isArray(entities) && entities.length > 0) {
+  // remainder of the advisory C1 had to emit for every pack. Only report valid
+  // string IDs that were actually added to engine.store.state.entities (F-30661e5f),
+  // sanitized against control/ANSI characters (F-42ea7588).
+  if (addedEntityIds.length > 0) {
     const placedIds = new Set(
       (Array.isArray(placements) ? placements : [])
-        .filter(isRecord)
-        .map((p) => String((p as EntityPlacementRecord).entityId)),
+        .filter((p): p is EntityPlacementRecord => isRecord(p) && typeof p.entityId === 'string' && p.entityId.length > 0)
+        .map((p) => p.entityId),
     );
-    const unplaced = entities
-      .filter(isRecord)
-      .map((e) => String((e as EntityBlueprint).id))
-      .filter((id) => !placedIds.has(id));
+    const unplaced = addedEntityIds.filter(
+      (id) => hasOwnKey(engine.store.state.entities, id) && !placedIds.has(id),
+    );
     if (unplaced.length > 0) {
+      const displayIds = unplaced.slice(0, 8).map((id) => sanitizeDiagnosticText(id)).join(', ');
       advisories.push({
         path: 'pack.placements',
         message:
-          `${unplaced.length} of ${entities.length} converted entit${unplaced.length === 1 ? 'y has' : 'ies have'} no placement ` +
-          `and stand${unplaced.length === 1 ? 's' : ''} nowhere: ${unplaced.slice(0, 8).join(', ')}` +
+          `${unplaced.length} of ${addedEntityIds.length} converted entit${unplaced.length === 1 ? 'y has' : 'ies have'} no placement ` +
+          `and stand${unplaced.length === 1 ? 's' : ''} nowhere: ${displayIds}` +
           `${unplaced.length > 8 ? `, +${unplaced.length - 8} more` : ''}. ` +
           'Add a `placements` entry per entity that should be somewhere.',
       });
@@ -1200,7 +1208,7 @@ export function applyContentPack(
   // retainResolvedItems). Count the catalog only when registration actually
   // wrote to state.modules (F-ff9b3c65).
   if (Array.isArray(pack.items) && pack.items.length > 0) {
-    const registeredItems = registerItemCatalog(engine, pack.items);
+    const registeredItems = registerItemCatalog(engine, pack.items, errors);
     if (registeredItems > 0) {
       applied.items = registeredItems;
     }
@@ -1453,9 +1461,23 @@ export function applyContentPack(
     }
   }
 
-  if (channelThrew || digestRefused || (atomic && errors.length > 0)) {
+  const didRollback = channelThrew || digestRefused || (atomic && errors.length > 0);
+  if (didRollback) {
     rollbackChannels();
     rollbackWorldState();
+    dropped.length = 0;
+    warnings.length = 0;
+    if (rejectedWarnings.length > 0) {
+      warnings.push(...rejectedWarnings);
+    }
+    advisories.push({
+      path: 'pack',
+      code: 'ATOMIC_ROLLBACK',
+      message:
+        'atomic rollback reverted all world mutations (no state was persisted); ' +
+        'dropped entries and warnings from reverted slices were cleared. ' +
+        'Fix the reported errors or pass { atomic: false } to allow partial application.',
+    });
   }
 
   // Any channel supplied for a key the pack does not carry is worth saying —
@@ -1471,54 +1493,56 @@ export function applyContentPack(
     }
   }
 
-  // --- keys examined and deliberately not carried ---
-  //
-  // ⚠ These are DECLARED in `ALLOWED_PACK_KEYS` so a real forge export loads, and they
-  // must therefore be REPORTED, or declaring them would have converted a loud refusal
-  // into a silent acceptance — the exact silent-pass the gate replaced. C4 made both
-  // mistakes in order: first the gate refused an ordinary export, then declaring the keys
-  // swallowed them without a word.
-  for (const [key, detail] of Object.entries(EVALUATED_NOT_MAPPED_KEYS)) {
-    if (raw[key] === undefined) continue;
-    dropped.push({ path: `pack.${key}`, reason: 'evaluated-not-mapped', detail });
-  }
+  if (!didRollback) {
+    // --- keys examined and deliberately not carried ---
+    //
+    // ⚠ These are DECLARED in `ALLOWED_PACK_KEYS` so a real forge export loads, and they
+    // must therefore be REPORTED, or declaring them would have converted a loud refusal
+    // into a silent acceptance — the exact silent-pass the gate replaced. C4 made both
+    // mistakes in order: first the gate refused an ordinary export, then declaring the keys
+    // swallowed them without a word.
+    for (const [key, detail] of Object.entries(EVALUATED_NOT_MAPPED_KEYS)) {
+      if (raw[key] === undefined) continue;
+      dropped.push({ path: `pack.${key}`, reason: 'evaluated-not-mapped', detail });
+    }
 
-  // --- session-scoped keys ---
-  // Real content, correctly shaped, and NOT applicable to a running world.
-  // Reported unless the caller explicitly acknowledged them via
-  // `sessionKeysHandled` or `consumedKeys` (F-73ec5bad).
-  for (const key of SESSION_SCOPED_KEYS) {
-    if (!Object.hasOwn(raw, key) || raw[key] === undefined) continue;
-    if (options.sessionKeysHandled === true || consumedKeys.has(key)) continue;
-    dropped.push({
-      path: `pack.${key}`,
-      reason: 'session-scoped',
-      detail:
-        key === 'progressionTrees'
-          ? 'progression-core closure-captures its tree Map at construction (progression-core.ts:70-72) and never ' +
-            'reads trees from world state — a post-boot write cannot reach it. Read it with extractSessionContent() ' +
-            'and pass it to createProgressionCore({ trees }).'
-          : key === 'buildCatalog'
-            ? 'the build catalog is consumed by character creation before a session runs, not by any world reader. ' +
-              'Read it with extractSessionContent() and hand it to the character builder.'
-            : key === 'ruleset'
-              ? 'the pack ruleset is bound at Engine construction (and by loadContent against abilities/statuses). ' +
-                'A post-boot write cannot swap the host ruleset. Read it with extractSessionContent() / PackEntry.ruleset.'
-              : 'chargen archetypes/backgrounds belong with the build catalog — consumed by character creation before a session runs, not by any world reader. ' +
-                'Read them with extractSessionContent() and hand them to the character builder.',
-    });
-  }
+    // --- session-scoped keys ---
+    // Real content, correctly shaped, and NOT applicable to a running world.
+    // Reported unless the caller explicitly acknowledged them via
+    // `sessionKeysHandled` or `consumedKeys` (F-73ec5bad).
+    for (const key of SESSION_SCOPED_KEYS) {
+      if (!Object.hasOwn(raw, key) || raw[key] === undefined) continue;
+      if (options.sessionKeysHandled === true || consumedKeys.has(key)) continue;
+      dropped.push({
+        path: `pack.${key}`,
+        reason: 'session-scoped',
+        detail:
+          key === 'progressionTrees'
+            ? 'progression-core closure-captures its tree Map at construction (progression-core.ts:70-72) and never ' +
+              'reads trees from world state — a post-boot write cannot reach it. Read it with extractSessionContent() ' +
+              'and pass it to createProgressionCore({ trees }).'
+            : key === 'buildCatalog'
+              ? 'the build catalog is consumed by character creation before a session runs, not by any world reader. ' +
+                'Read it with extractSessionContent() and hand it to the character builder.'
+              : key === 'ruleset'
+                ? 'the pack ruleset is bound at Engine construction (and by loadContent against abilities/statuses). ' +
+                  'A post-boot write cannot swap the host ruleset. Read it with extractSessionContent() / PackEntry.ruleset.'
+                : 'chargen archetypes/backgrounds belong with the build catalog — consumed by character creation before a session runs, not by any world reader. ' +
+                  'Read them with extractSessionContent() and hand them to the character builder.',
+      });
+    }
 
-  // --- keys this seam knowingly does not route ---
-  // Declared by ContentPack, real content, and with no runtime route today.
-  // Named unless the caller already wired them and passed `consumedKeys` (F-73ec5bad).
-  for (const [key, detail] of UNROUTED_DECLARED_KEYS) {
-    if (!Object.hasOwn(raw, key)) continue;
-    const v = raw[key];
-    if (v === undefined) continue;
-    if (Array.isArray(v) && v.length === 0) continue;
-    if (consumedKeys.has(key)) continue;
-    dropped.push({ path: `pack.${key}`, reason: 'needs-module-vocabulary', detail });
+    // --- keys this seam knowingly does not route ---
+    // Declared by ContentPack, real content, and with no runtime route today.
+    // Named unless the caller already wired them and passed `consumedKeys` (F-73ec5bad).
+    for (const [key, detail] of UNROUTED_DECLARED_KEYS) {
+      if (!Object.hasOwn(raw, key)) continue;
+      const v = raw[key];
+      if (v === undefined) continue;
+      if (Array.isArray(v) && v.length === 0) continue;
+      if (consumedKeys.has(key)) continue;
+      dropped.push({ path: `pack.${key}`, reason: 'needs-module-vocabulary', detail });
+    }
   }
 
   return {
@@ -1734,6 +1758,16 @@ function isManifestShape(v: unknown): boolean {
 }
 
 export function extractSessionContent(pack: ContentPack): SessionContent {
+  if (!isRecord(pack)) {
+    return {
+      advisories: [
+        {
+          path: 'pack',
+          message: 'content pack must be a plain object',
+        },
+      ],
+    };
+  }
   const raw = pack as unknown as Record<string, unknown>;
   const advisories: ValidationError[] = [];
   const out: SessionContent = { advisories };
@@ -1872,12 +1906,40 @@ function liftSessionArray(
  * went nowhere.
  */
 export const UNROUTED_DECLARED_KEYS: ReadonlyArray<readonly [string, string]> = [
-  ['dialogues', 'dialogue-core holds its registry in pack-supplied config; routing dialogues at intake is C3.'],
-  ['quests', 'quest-core state is module-owned and world-forge has no quest domain at all (REPORT §4) — the largest authoring hole.'],
-  ['abilities', 'ability definitions are registered through module config, not world state.'],
-  ['statuses', 'status definitions are registered through module config, not world state.'],
-  ['verbs', 'the forge can NAME verbs but cannot DEFINE one; it emits dangling references into a slot it never fills (REPORT §4).'],
-  ['itemUseEffects', 'item use effects carry a `use` function — code, not data.'],
+  [
+    'dialogues',
+    'dialogue trees are registered when constructing dialogue-core rather than via post-boot world state. ' +
+      'Read session.dialogues with extractSessionContent(pack), pass them to createDialogueCore(session.dialogues), ' +
+      'and pass consumedKeys: consumedKeysFromSession(session) to applyContentPack() to suppress this notice.',
+  ],
+  [
+    'quests',
+    'quest definitions are registered when constructing quest-core rather than via post-boot world state. ' +
+      'Read session.quests with extractSessionContent(pack), pass them to createQuestCore({ gameId, quests: session.quests }), ' +
+      'and pass consumedKeys: consumedKeysFromSession(session) to applyContentPack() to suppress this notice.',
+  ],
+  [
+    'abilities',
+    'ability definitions are registered when constructing ability-core rather than via post-boot world state. ' +
+      'Read session.abilities with extractSessionContent(pack), pass them to createAbilityCore({ abilities: session.abilities }), ' +
+      'and pass consumedKeys: consumedKeysFromSession(session) to applyContentPack() to suppress this notice.',
+  ],
+  [
+    'statuses',
+    'status definitions are registered via registerStatusDefinitions() before combat/status evaluation rather than via post-boot world state. ' +
+      'Read session.statuses with extractSessionContent(pack), pass them to registerStatusDefinitions(session.statuses), ' +
+      'and pass consumedKeys: consumedKeysFromSession(session) to applyContentPack() to suppress this notice.',
+  ],
+  [
+    'verbs',
+    'verb definitions are declared on the pack RulesetDefinition and wired by engine modules at startup rather than via post-boot world state. ' +
+      'Read session.ruleset with extractSessionContent(pack) for Engine construction, or pass consumedKeys if your host already handles pack.verbs.',
+  ],
+  [
+    'itemUseEffects',
+    'item use effects carry executable `use` callbacks (code, not JSON data) and must be wired during host/module setup rather than post-boot world state. ' +
+      'Register item use handlers in createGame(), or pass consumedKeys if your host already handles pack.itemUseEffects.',
+  ],
 ];
 
 function idOf(v: unknown): string {
@@ -2038,8 +2100,9 @@ export function seedWorldFactionsFromMembership(
   world: { factions: Record<string, PackFactionRecord> },
   rows: readonly Pick<AuthoredFactionMembership, 'factionId' | 'name' | 'reputation' | 'disposition'>[],
 ): void {
-  if (!isRecord(world.factions)) return;
+  if (!isRecord(world) || !isRecord(world.factions) || !Array.isArray(rows)) return;
   for (const row of rows) {
+    if (!isRecord(row)) continue;
     if (typeof row.factionId !== 'string' || row.factionId.length === 0) continue;
     if (DANGEROUS_KEYS.has(row.factionId)) continue;
     if (Object.hasOwn(world.factions, row.factionId)) continue;
@@ -2099,27 +2162,53 @@ function retainResolvedItems(
   }
 }
 
-function deepCloneItemValue<T>(v: T): T {
-  if (Array.isArray(v)) {
-    return v.map((el) => deepCloneItemValue(el)) as unknown as T;
+class CyclicItemValueError extends Error {
+  readonly itemPath: string;
+  constructor(itemPath: string) {
+    super(
+      `circular reference detected in item catalog at ${itemPath} — item definitions must be acyclic JSON-compatible values`,
+    );
+    this.name = 'CyclicItemValueError';
+    this.itemPath = itemPath;
   }
-  if (v !== null && typeof v === 'object') {
+}
+
+function deepCloneItemValue<T>(
+  v: T,
+  seen: WeakSet<object> = new WeakSet(),
+  itemPath = 'pack.items',
+): T {
+  if (v === null || typeof v !== 'object') return v;
+  if (seen.has(v as object)) {
+    throw new CyclicItemValueError(itemPath);
+  }
+  seen.add(v as object);
+  try {
+    if (Array.isArray(v)) {
+      return v.map((el, idx) => deepCloneItemValue(el, seen, `${itemPath}[${idx}]`)) as unknown as T;
+    }
     const out: Record<string, unknown> = {};
     for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
       if (DANGEROUS_KEYS.has(k)) continue;
-      out[k] = deepCloneItemValue(val);
+      out[k] = deepCloneItemValue(val, seen, `${itemPath}.${sanitizeDiagnosticText(k)}`);
     }
     return out as T;
+  } finally {
+    seen.delete(v as object);
   }
-  return v;
 }
 
 /**
  * Stash the item catalog on world.modules so later hosts can read it without a parallel type.
  * Deep-clones item records and merges onto existing items by id (overlay semantics; F-ff9b3c65).
- * Returns the number of valid pack items actually written (0 when state.modules is unavailable).
+ * Returns the number of valid pack items actually written (0 when state.modules is unavailable
+ * or a cyclic item record fails cloning).
  */
-function registerItemCatalog(engine: Engine, items: NonNullable<ContentPack['items']>): number {
+function registerItemCatalog(
+  engine: Engine,
+  items: NonNullable<ContentPack['items']>,
+  errors: ValidationError[],
+): number {
   const modules = engine.store.state.modules;
   if (!isRecord(modules)) return 0;
 
@@ -2129,9 +2218,19 @@ function registerItemCatalog(engine: Engine, items: NonNullable<ContentPack['ite
   const merged: Array<Record<string, unknown>> = [];
   const indexById = new Map<string, number>();
 
-  for (const prev of existingRaw) {
+  for (let i = 0; i < existingRaw.length; i++) {
+    const prev = existingRaw[i];
     if (!isRecord(prev) || typeof prev.id !== 'string') continue;
-    const cloned = deepCloneItemValue(prev);
+    let cloned: Record<string, unknown>;
+    try {
+      cloned = deepCloneItemValue(prev, new WeakSet(), `modules.content-pack-items[${i}](${sanitizeDiagnosticText(prev.id)})`);
+    } catch (err) {
+      if (err instanceof CyclicItemValueError) {
+        errors.push({ path: err.itemPath, code: 'CYCLIC_ITEM_VALUE', message: err.message });
+        return 0;
+      }
+      throw err;
+    }
     const existingIdx = indexById.get(prev.id);
     if (existingIdx !== undefined) {
       merged[existingIdx] = cloned;
@@ -2142,9 +2241,21 @@ function registerItemCatalog(engine: Engine, items: NonNullable<ContentPack['ite
   }
 
   const incomingIds = new Set<string>();
-  for (const item of items) {
+  let hadCycleError = false;
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
     if (!isRecord(item) || typeof item.id !== 'string') continue;
-    const cloned = deepCloneItemValue(item);
+    let cloned: Record<string, unknown>;
+    try {
+      cloned = deepCloneItemValue(item, new WeakSet(), `pack.items[${i}](${sanitizeDiagnosticText(item.id)})`);
+    } catch (err) {
+      if (err instanceof CyclicItemValueError) {
+        errors.push({ path: err.itemPath, code: 'CYCLIC_ITEM_VALUE', message: err.message });
+        hadCycleError = true;
+        continue;
+      }
+      throw err;
+    }
     incomingIds.add(item.id);
     const existingIdx = indexById.get(item.id);
     if (existingIdx !== undefined) {
@@ -2155,6 +2266,7 @@ function registerItemCatalog(engine: Engine, items: NonNullable<ContentPack['ite
     }
   }
 
+  if (hadCycleError) return 0;
   modules['content-pack-items'] = merged;
   return incomingIds.size;
 }

@@ -133,13 +133,20 @@ describe('external-io wave-2 regressions (image-gen)', () => {
     expect(() => new ComfyUIProvider({ baseUrl: `http://alice:supersecret@${u.host}/?token=topsecret` })).toThrow(
       /credentials/i,
     );
-    const p = new ComfyUIProvider({ baseUrl: `${redirMock.url}/?token=topsecret`, pollIntervalMs: 5, timeoutMs: 500 });
+    // F-fc433db0: query strings are rejected at construction without echoing raw query tokens
+    try {
+      new ComfyUIProvider({ baseUrl: `${redirMock.url}/?token=topsecret`, pollIntervalMs: 5, timeoutMs: 500 });
+      expect.unreachable('should reject query string on baseUrl');
+    } catch (err) {
+      const msg = (err as Error).message;
+      expect(msg).toMatch(/query/i);
+      expect(msg).not.toContain('topsecret');
+    }
+    const p = new ComfyUIProvider({ baseUrl: redirMock.url, pollIntervalMs: 5, timeoutMs: 500 });
     const r = await p.generate('test');
     expect(r.ok).toBe(false);
     if (!r.ok) {
       expect(r.error).toMatch(/redirect/i);
-      expect(r.error).not.toContain('topsecret');
-      expect(r.hint ?? '').not.toContain('topsecret');
     }
   });
 
@@ -719,5 +726,66 @@ describe('external-io wave-11 regressions (image-gen)', () => {
     });
     expect(first.hash).toBe(second.hash);
     expect(calls).toBe(1);
+  });
+});
+
+describe('external-io wave-14 regressions (image-gen)', () => {
+  it('F-fc433db0: rejects query strings and fragments in ComfyUI baseUrl without echoing secrets and strips trailing slashes', async () => {
+    for (const bad of [
+      'http://127.0.0.1:8188/?token=supersecret',
+      'http://127.0.0.1:8188/#secretfrag',
+      'http://127.0.0.1:8188?',
+      'http://127.0.0.1:8188#',
+    ]) {
+      try {
+        new ComfyUIProvider({ baseUrl: bad });
+        expect.unreachable(`expected ${bad} to throw`);
+      } catch (err) {
+        const msg = (err as Error).message;
+        expect(msg).toMatch(/query strings and fragments/i);
+        expect(msg).not.toContain('supersecret');
+        expect(msg).not.toContain('secretfrag');
+      }
+    }
+
+    const seenUrls: string[] = [];
+    const mock = await startMock((req, res) => {
+      seenUrls.push(req.url ?? '');
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end('{}');
+    });
+    const p = new ComfyUIProvider({ baseUrl: `${mock.url}///` });
+    expect(await p.isAvailable()).toBe(true);
+    expect(seenUrls[0]).toBe('/system_stats');
+  });
+
+  it('F-363221ae: history poll timeout surfaces last HTTP status and daemon-health hint when polls saw non-OK errors', async () => {
+    const mock = await startMock((req, res) => {
+      if (req.method === 'POST' && req.url === '/prompt') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ prompt_id: 'p1' }));
+        return;
+      }
+      res.writeHead(502, { 'Content-Type': 'text/plain' });
+      res.end('bad gateway');
+    });
+
+    const p = new ComfyUIProvider({
+      baseUrl: mock.url,
+      pollIntervalMs: 10,
+      timeoutMs: 120,
+      onPollError: () => {},
+    });
+    const res = await p.generate('test');
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.code).toBe('timeout');
+      expect(res.error).toContain('HTTP 502');
+      expect(res.error).toMatch(/HTTP error\(s\)/i);
+      expect(res.hint).toContain('HTTP 502');
+      expect(res.hint).toContain(mock.url);
+      expect(res.hint).toMatch(/logs|health|baseUrl/i);
+      expect(res.hint).not.toMatch(/raise timeoutMs/i);
+    }
   });
 });

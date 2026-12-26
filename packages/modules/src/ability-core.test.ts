@@ -229,7 +229,8 @@ describe('ability-core: rejections', () => {
     const events = engine.processAction(makeAction('player', 'holy-smite', ['goblin']));
 
     expect(events[0].type).toBe('ability.rejected');
-    expect(events[0].payload.reason).toContain('has-tag');
+    expect(events[0].payload.reason).toContain('missing requirement:');
+    expect(events[0].payload.reason).toContain('requires tag "divine"');
   });
 
   it('rejects when target is not in same zone', () => {

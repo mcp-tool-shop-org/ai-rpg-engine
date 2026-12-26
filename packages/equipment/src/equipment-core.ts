@@ -793,10 +793,17 @@ function unequipHandler(
   const tick = world.meta.tick;
   const events: ResolvedEvent[] = [];
 
-  // F-8a09a07b: run the fallible statuses.remove BEFORE committing the
-  // loadout — same reasoning as equipHandler. A throw here must not leave the
-  // loadout committed behind a dispatcher-degraded 'action.rejected'.
-  const removed = statuses.remove(actor, equipStatusId(itemId), tick);
+  // F-8a09a07b / F-45a5678e: run the fallible statuses.remove BEFORE committing
+  // the loadout, snapshotting actor.statuses so a throw after partial mutation
+  // restores actor.statuses atomically — mirroring equipHandler.
+  const statusesSnapshot = structuredClone(actor.statuses);
+  let removed: ReturnType<EquipmentStatusOps['remove']>;
+  try {
+    removed = statuses.remove(actor, equipStatusId(itemId), tick);
+  } catch (err) {
+    actor.statuses = statusesSnapshot;
+    throw err;
+  }
   if (removed) {
     removed.payload.description = `Unequipped: ${item?.name ?? itemId}.`;
     removed.payload.itemId = itemId;

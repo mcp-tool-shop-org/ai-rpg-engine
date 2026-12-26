@@ -67,6 +67,7 @@ export type EntityInspection = {
 export type FactionInspection = {
   id: string;
   members: string[];
+  memberNames?: Record<string, string>;
   beliefs: FactionBelief[];
   alertLevel: number;
   cohesion: number;
@@ -407,10 +408,16 @@ export function inspectFaction(world: WorldState, factionId: string): FactionIns
   const factionCog = getFactionCognition(world, factionId);
   const members = getFactionMembers(world, factionId);
   const rumors = getRumorsToFaction(world, factionId);
+  const memberNames: Record<string, string> = {};
+  for (const memberId of members) {
+    const name = world.entities[memberId]?.name;
+    if (name) memberNames[memberId] = name;
+  }
 
   return {
     id: factionId,
     members,
+    ...(Object.keys(memberNames).length > 0 ? { memberNames } : {}),
     beliefs: factionCog.beliefs,
     alertLevel: factionCog.alertLevel,
     cohesion: factionCog.cohesion,
@@ -590,9 +597,13 @@ export function formatFactionInspection(
   opts?: { ascii?: boolean },
 ): string {
   const arrow = opts?.ascii ? '->' : '\u2192';
+  const formatMember = (id: string): string => {
+    const name = inspection.memberNames?.[id];
+    return name && name !== id ? `${name} (${id})` : id;
+  };
   const lines: string[] = [];
   lines.push(`Faction: ${inspection.id}`);
-  lines.push(`  Members: ${inspection.members.join(', ')}`);
+  lines.push(`  Members: ${inspection.members.map(formatMember).join(', ')}`);
   lines.push(`  Alert Level: ${inspection.alertLevel}  Cohesion: ${inspection.cohesion.toFixed(2)}`);
 
   if (inspection.beliefs.length > 0) {

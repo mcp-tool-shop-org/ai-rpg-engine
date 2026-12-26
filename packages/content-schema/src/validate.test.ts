@@ -1172,4 +1172,50 @@ describe('Wave 2 validator hardening — F-8313eccc, F-973328f3, F-f1bf7597', ()
     assertClean(abRes.advisories);
     expect(abRes.errors.some((e) => e.message.includes('bad\\x1b[31m\\nid'))).toBe(true);
   });
+
+  it('F-51449a13: validateStatusPackAgainstRuleset and validateStatusDefinitionPack guard non-object ruleset and non-array knownTags', () => {
+    const badRuleset = validateStatusPackAgainstRuleset(
+      [],
+      null as unknown as { contentConventions?: { statusTags?: string[] } },
+    );
+    expect(badRuleset.ok).toBe(false);
+    expect(badRuleset.errors.some((e) => e.path.endsWith('.ruleset') && e.message.includes('got null'))).toBe(true);
+
+    const badKnownTags = validateStatusDefinitionPack([], 42 as unknown as string[]);
+    expect(badKnownTags.ok).toBe(false);
+    expect(badKnownTags.errors.some((e) => e.path.endsWith('.knownTags') && e.message.includes('got 42'))).toBe(true);
+  });
+
+  it('F-8c158d49: statusTags vocabulary error lists declared tags and validator helpers include (got ...)', async () => {
+    const unknownTag = validateStatusDefinitionPack(
+      [{ id: 's1', name: 'S1', tags: ['made-up'], stacking: 'replace' }],
+      ['debuff', 'buff', 'control'],
+    );
+    expect(unknownTag.ok).toBe(false);
+    const vocabErr = unknownTag.errors.find((e) => e.path.endsWith('.tags[0]'));
+    expect(vocabErr?.message).toContain('not in the declared statusTags vocabulary');
+    expect(vocabErr?.message).toContain('buff, control, debuff');
+
+    const badEntity = validateEntityBlueprint({
+      id: 'e1',
+      type: 'npc',
+      name: 'E1',
+      aiProfile: 123,
+      tags: 'not-array',
+      relations: { hero: [] },
+      equipment: { main: 99 },
+    });
+    expect(badEntity.ok).toBe(false);
+    expect(badEntity.errors.find((e) => e.path.endsWith('.aiProfile'))?.message).toContain('(got 123)');
+    expect(badEntity.errors.find((e) => e.path.endsWith('.tags'))?.message).toContain('(got "not-array")');
+    expect(badEntity.errors.find((e) => e.path.endsWith('.relations.hero'))?.message).toContain('(got array)');
+    expect(badEntity.errors.find((e) => e.path.endsWith('.equipment.main'))?.message).toContain('(got 99)');
+
+    const { validateBuildCatalog } = await import('./build-catalog.js');
+    const badCatalog = validateBuildCatalog({ requiredFlaws: 'two', maxTraits: -1, traits: 'nope' });
+    expect(badCatalog.ok).toBe(false);
+    expect(badCatalog.errors.find((e) => e.path.endsWith('.requiredFlaws'))?.message).toContain('(got "two")');
+    expect(badCatalog.errors.find((e) => e.path.endsWith('.maxTraits'))?.message).toContain('(got -1)');
+    expect(badCatalog.errors.find((e) => e.path.endsWith('.traits'))?.message).toContain('(got "nope")');
+  });
 });

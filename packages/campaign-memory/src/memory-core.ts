@@ -192,7 +192,7 @@ function reportCorruption(
   quarantined.push(entry);
   if (config.onCorruption) {
     try {
-      config.onCorruption(entry);
+      config.onCorruption(cloneForQuarantine(entry) as CampaignMemoryCorruptionEntry);
     } catch {
       // A faulty diagnostic hook must not abort event recording.
     }
@@ -586,20 +586,38 @@ function copyAttitude(bank: NpcMemoryBank, world: WorldState): void {
   entity.custom = custom;
 }
 
+function humanizeEntityId(id: string): string {
+  const base = id.includes(':') ? id.slice(id.indexOf(':') + 1) : id;
+  return base
+    .split(/[_\-\s]+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+}
+
+export type FormatNpcAttitudesOptions = {
+  /** Use ASCII arrow ('->') instead of Unicode ('→') for screen readers and restricted terminals. */
+  ascii?: boolean;
+};
+
 /** Compact PEOPLE lines: "Guard → Aldric: trust -0.15, fear 0.25". */
-export function formatNpcAttitudes(world: WorldState): string[] {
+export function formatNpcAttitudes(
+  world: WorldState,
+  options?: FormatNpcAttitudesOptions,
+): string[] {
   const state = peekState(world);
   if (!state || !isPlainObject(state.banks)) return [];
+  const arrow = options?.ascii ? '->' : '→';
   const lines: string[] = [];
   for (const entityId of Object.keys(state.banks).sort()) {
     const bank = getNpcMemory(world, entityId);
     if (!bank) continue;
-    const name = getEntity(world, entityId)?.name ?? entityId;
+    const name = getEntity(world, entityId)?.name ?? humanizeEntityId(entityId);
     for (const subjectId of bank.knownSubjects().sort()) {
       const rel = bank.getRelationship(subjectId);
-      const subject = getEntity(world, subjectId)?.name ?? subjectId;
+      const subject = getEntity(world, subjectId)?.name ?? humanizeEntityId(subjectId);
       lines.push(
-        `${name} → ${subject}: trust ${rel.trust.toFixed(2)}, fear ${rel.fear.toFixed(2)}, admiration ${rel.admiration.toFixed(2)}, familiarity ${rel.familiarity.toFixed(2)}`,
+        `${name} ${arrow} ${subject}: trust ${rel.trust.toFixed(2)}, fear ${rel.fear.toFixed(2)}, admiration ${rel.admiration.toFixed(2)}, familiarity ${rel.familiarity.toFixed(2)}`,
       );
     }
   }

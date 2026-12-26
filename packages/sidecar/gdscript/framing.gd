@@ -47,7 +47,15 @@ func encode_message(message: Dictionary) -> PackedByteArray:
 	var body := JSON.stringify(message)
 	var body_bytes := body.to_utf8_buffer()
 	if body_bytes.size() > MAX_MESSAGE_BYTES:
-		push_error("SNAPSHOT_TOO_LARGE: encoded message is %d bytes; ceiling is %d. Retry snapshot with omitEventLog: true." % [body_bytes.size(), MAX_MESSAGE_BYTES])
+		var method := str(message.get("method", ""))
+		if method == "snapshot":
+			push_error("SNAPSHOT_TOO_LARGE: encoded snapshot message is %d bytes; ceiling is %d. Retry snapshot with omitEventLog: true or collections." % [body_bytes.size(), MAX_MESSAGE_BYTES])
+		elif method == "replay":
+			push_error("SNAPSHOT_TOO_LARGE: encoded replay message is %d bytes; ceiling is %d. Retry replay with a narrower fromTick/toTick range or a smaller limit." % [body_bytes.size(), MAX_MESSAGE_BYTES])
+		elif not method.is_empty():
+			push_error("SNAPSHOT_TOO_LARGE: encoded %s message is %d bytes; ceiling is %d. Reduce the message payload size and retry." % [method, body_bytes.size(), MAX_MESSAGE_BYTES])
+		else:
+			push_error("SNAPSHOT_TOO_LARGE: encoded message is %d bytes; ceiling is %d. Reduce the message payload size and retry." % [body_bytes.size(), MAX_MESSAGE_BYTES])
 		return PackedByteArray()
 	var header := "Content-Length: %d\r\n\r\n" % body_bytes.size()
 	var out := header.to_utf8_buffer()

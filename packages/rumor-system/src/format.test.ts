@@ -154,7 +154,7 @@ describe('formatRumorBoard (F-823e0edf)', () => {
     expect(withDead).toHaveLength(2);
     const cursed = withDead.find((line) => line.key === 'cursed');
     expect(cursed?.denied).toBe(true);
-    expect(cursed?.denialLine).toBe('Player is cursed');
+    expect(cursed?.denialLine).toBe('No longer credited: Player is cursed');
     expect(cursed?.status).toBe('dead');
   });
 
@@ -199,5 +199,103 @@ describe('formatRumorBoard (F-823e0edf)', () => {
       resolveName: (id) => (id === 'merchant_1' ? 'Mr. $& $1' : id === 'guard_1' ? "$` $'" : id),
     });
     expect(view.spoken).toBe("Mr. $& $1 saw $` $' leave");
+  });
+
+  test('F-3dca88af: resolveBoardStance ignores Object.prototype keys in stances map', () => {
+    const r = rumor({ id: 'toString', key: 'k1' });
+    const r2 = rumor({ id: 'constructor', key: 'k2' });
+    const board = formatRumorBoard([r, r2], {
+      entityId: 'player',
+      stances: {},
+    });
+    for (const line of board) {
+      expect(line.stance).toBe('unknown');
+      expect(line.believed).toBe(false);
+      expect(line.doubted).toBe(false);
+    }
+  });
+
+  test('F-222b6b0c: dead non-inverted rumors carry explicit retraction wording; dead inverted rumors keep inverted text', () => {
+    const deadPlain = rumor({
+      id: 'dead_plain',
+      status: 'dead',
+      claim: 'marcus killed the guard',
+      subject: 'marcus',
+      key: 'killed_guard',
+      value: true,
+      originalValue: true,
+    });
+    const deadInverted = rumor({
+      id: 'dead_inv',
+      status: 'dead',
+      claim: 'marcus killed the guard',
+      subject: 'marcus',
+      key: 'killed_guard_inv',
+      value: false,
+      originalValue: true,
+      mutationCount: 1,
+    });
+    const board = formatRumorBoard([deadPlain, deadInverted], { includeDead: true });
+    const plainLine = board.find((l) => l.key === 'killed_guard');
+    const invLine = board.find((l) => l.key === 'killed_guard_inv');
+    expect(plainLine?.denied).toBe(true);
+    expect(plainLine?.denialLine).toBe('No longer credited: Marcus killed the guard');
+    expect(invLine?.denied).toBe(true);
+    expect(invLine?.denialLine).toBe('Marcus spared the guard');
+  });
+
+  test('F-ab564343: preserves index numbers, singularizes count=1, avoids corrupting punctuation/prepositions, and humanizes hyphen/namespace ids', () => {
+    // (1) Do not overwrite day/room index and singularize trailing plural noun when value === 1
+    const dayAndGuards = formatRumorForPlayer(
+      rumor({
+        claim: 'on day 3 marcus killed 5 guards',
+        subject: 'marcus',
+        value: 1,
+        originalValue: 5,
+        mutationCount: 1,
+      }),
+    );
+    expect(dayAndGuards.spoken).toBe('On day 3 marcus killed 1 guard');
+
+    const dayOnly = formatRumorForPlayer(
+      rumor({
+        claim: 'on day 3 player killed merchant_1',
+        value: 5,
+        originalValue: 1,
+        mutationCount: 1,
+      }),
+    );
+    expect(dayOnly.spoken).toBe('On day 3 player slaughtered five merchants');
+
+    // (2) Punctuated endings and prepositional phrases pluralize the object noun, not punctuation/preposition tail
+    const punctuated = formatRumorForPlayer(
+      rumor({
+        claim: 'player killed guard.',
+        value: 3,
+        originalValue: 1,
+        mutationCount: 1,
+      }),
+    );
+    expect(punctuated.spoken).toBe('Player slaughtered three guards.');
+
+    const prep = formatRumorForPlayer(
+      rumor({
+        claim: 'player killed guard in town',
+        value: 3,
+        originalValue: 1,
+        mutationCount: 1,
+      }),
+    );
+    expect(prep.spoken).toBe('Player slaughtered three guards in town');
+
+    // (3) Hyphenated and namespaced IDs are humanized
+    const ids = formatRumorForPlayer(
+      rumor({
+        claim: 'npc:iron-guard-1 warned npc:merchant_1',
+        subject: 'npc:iron-guard-1',
+        sourceId: 'npc:merchant_1',
+      }),
+    );
+    expect(ids.spoken).toBe('Iron guard warned merchant');
   });
 });

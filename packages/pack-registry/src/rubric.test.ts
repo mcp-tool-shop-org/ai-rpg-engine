@@ -355,4 +355,47 @@ describe('validatePackRubric', () => {
     expect(distCheck?.passed).toBe(false);
     expect(distCheck?.detail).toContain('must be an array');
   });
+
+  it('F-a584e50e: rubric collision messages name colliding pack IDs (and colliding tones)', () => {
+    const sharedResources = [
+      { id: 'hp', name: 'HP', min: 0, max: 100, default: 50 },
+      { id: 'dread', name: 'Dread', min: 0, max: 10, default: 0 },
+    ];
+    const sharedVerbs = [
+      { id: 'move', name: 'Move' },
+      { id: 'banish', name: 'Banish' },
+    ];
+    const alpha = makePack('pack-alpha', {
+      verbs: sharedVerbs,
+      resources: sharedResources,
+      genres: ['horror', 'mystery'],
+      tones: ['eerie', 'tense'],
+    });
+    const beta = makePack('pack-beta', {
+      verbs: sharedVerbs,
+      resources: sharedResources,
+      genres: ['horror', 'mystery'],
+      tones: ['eerie', 'tense'],
+    });
+    const res = validatePackRubric(beta, [alpha, beta]);
+
+    const verbCheck = res.checks.find((c) => c.dimension === 'distinct-verbs');
+    expect(verbCheck?.passed).toBe(false);
+    expect(verbCheck?.detail).toContain('pack-alpha');
+
+    const toneCheck = res.checks.find((c) => c.dimension === 'distinct-presentation-rule');
+    expect(toneCheck?.passed).toBe(false);
+    expect(toneCheck?.detail).toContain('pack-alpha');
+    expect(toneCheck?.detail).toContain('eerie');
+    expect(toneCheck?.detail).toContain('tense');
+
+    const failCheck = res.checks.find((c) => c.dimension === 'distinct-failure-mode');
+    expect(failCheck?.passed).toBe(false);
+    expect(failCheck?.detail).toContain('pack-alpha');
+
+    const genreCheck = res.checks.find((c) => c.dimension === 'distinct-narrative-fantasy');
+    expect(genreCheck?.passed).toBe(false);
+    expect(genreCheck?.detail).toContain('duplicates another pack');
+    expect(genreCheck?.detail).toContain('pack-alpha');
+  });
 });

@@ -126,6 +126,20 @@ function checkCondition(cond: ConditionSpec, entityTags: string[]): boolean {
   }
 }
 
+function formatRequirement(req: ConditionSpec): string {
+  const tag = typeof req.params?.tag === 'string' && req.params.tag.length > 0
+    ? req.params.tag
+    : undefined;
+  switch (req.type) {
+    case 'has-tag':
+      return tag ? `requires tag "${tag}"` : 'requires tag';
+    case 'not-tag':
+      return tag ? `must not have tag "${tag}"` : 'must not have tag';
+    default:
+      return `${req.type} ${JSON.stringify(req.params)}`;
+  }
+}
+
 function checkRequirements(
   ability: AbilityDefinition,
   entity: EntityState,
@@ -137,7 +151,7 @@ function checkRequirements(
     if (!checkCondition(req, entity.tags)) {
       return {
         valid: false,
-        reason: `missing requirement: ${req.type} ${JSON.stringify(req.params)}`,
+        reason: `missing requirement: ${formatRequirement(req)}`,
       };
     }
   }

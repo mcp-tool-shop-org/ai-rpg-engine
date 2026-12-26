@@ -45,7 +45,7 @@ import type { ByteWritable, RpcMessage } from './framing.js';
 import { MessageReader, encodeMessage } from './framing.js';
 import { SidecarClient, type SidecarClientOptions } from './client.js';
 import { SidecarServer, type SidecarServerOptions } from './server.js';
-import { NOTIFICATIONS, WRITE_METHODS, type MethodName } from './protocol.js';
+import { ERROR_CODES, NOTIFICATIONS, WRITE_METHODS, type MethodName } from './protocol.js';
 
 export const DEFAULT_HANDSHAKE_TIMEOUT_MS = 30_000;
 export const DEFAULT_IDLE_TIMEOUT_MS = 300_000;
@@ -469,7 +469,11 @@ export function connectSocketClient(
       socket.off('error', onConnectError);
       socket.setNoDelay(true);
       const client = new SidecarClient((msg) => {
-        if (socket.destroyed || socket.writableEnded) return;
+        if (socket.destroyed || socket.writableEnded) {
+          const err = new Error('session is closed: socket is not writable') as Error & { code: number };
+          err.code = ERROR_CODES.SESSION_CLOSED;
+          throw err;
+        }
         socket.write(encodeMessage(msg));
       }, options);
       let readerDetached = false;
@@ -499,7 +503,7 @@ export function connectSocketClient(
       socket.on('close', () => {
         readerDetached = true;
         socket.off('data', onData);
-        client.disconnect();
+        client.disconnect(new Error('peer closed'));
       });
       socket.on('error', (err) => {
         readerDetached = true;

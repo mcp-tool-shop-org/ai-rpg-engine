@@ -68,6 +68,7 @@ export type RequestOptions = {
 };
 
 export interface OllamaTextClient {
+  readonly model?: string;
   generate(input: PromptInput, options?: GenerateOptions): Promise<PromptResult>;
   generateStream?(input: GenerateStreamInput): AsyncGenerator<GenerateStreamChunk, PromptResult, void>;
   listModels?(options?: RequestOptions): Promise<ListModelsResult>;
@@ -207,6 +208,23 @@ function offlineHint(baseUrl: string): string {
   return `Could not reach the Ollama server at ${sanitizeBaseUrl(baseUrl)}. `
     + 'Is it running? Start it with "ollama serve", '
     + 'or point at a different host via AI_RPG_ENGINE_OLLAMA_URL.';
+}
+
+function serverHealthHint(baseUrl: string): string {
+  return `Check the Ollama server logs and health at ${sanitizeBaseUrl(baseUrl)}.`;
+}
+
+function formatHttpError(
+  status: number,
+  detail: string,
+  attempt: number,
+  maxAttempts: number,
+  baseUrl: string,
+): string {
+  if (status >= 500 && attempt >= maxAttempts && maxAttempts > 1) {
+    return `Ollama HTTP ${status} after ${maxAttempts} attempts (max retries exceeded): ${detail}. ${serverHealthHint(baseUrl)}`;
+  }
+  return `Ollama HTTP ${status}: ${detail}`;
 }
 
 /**
@@ -535,9 +553,8 @@ export function createClient(config: OllamaConfig, options?: OllamaClientOptions
           continue;
         }
         const read = await readGenerateBody(res);
-        const text = read.ok ? sanitizeErrorBody(read.text) : '(no body)';
-        if (!read.ok) return { ok: false, error: `Ollama HTTP ${res.status}: ${read.error}` };
-        return { ok: false, error: `Ollama HTTP ${res.status}: ${text}` };
+        const detail = read.ok ? sanitizeErrorBody(read.text) : read.error;
+        return { ok: false, error: formatHttpError(res.status, detail, attempt, maxAttempts, baseUrl) };
       }
 
       const read = await readGenerateBody(res);
@@ -621,8 +638,8 @@ export function createClient(config: OllamaConfig, options?: OllamaClientOptions
         const text = read.ok ? read.text : '(no body)';
         const notPulled = modelNotFoundError(res.status, text, model);
         if (notPulled) return { ok: false, error: notPulled };
-        if (!read.ok) return { ok: false, error: `Ollama HTTP ${res.status}: ${read.error}` };
-        return { ok: false, error: `Ollama HTTP ${res.status}: ${sanitizeErrorBody(text)}` };
+        const detail = read.ok ? sanitizeErrorBody(text) : read.error;
+        return { ok: false, error: formatHttpError(res.status, detail, attempt, maxAttempts, baseUrl) };
       }
 
       // Stream tokens. Do not retry after the first chunk — that would
@@ -682,6 +699,7 @@ export function createClient(config: OllamaConfig, options?: OllamaClientOptions
   }
 
   return {
+    model,
     generate,
     generateStream,
     listModels,

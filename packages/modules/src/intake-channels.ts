@@ -492,6 +492,24 @@ export function hazardDefinitionsChannel(opts?: { knownStatusIds?: readonly stri
             hazardOk = false;
           }
         }
+        if (h.weatherConditions !== undefined) {
+          if (!Array.isArray(h.weatherConditions) || !h.weatherConditions.every((w) => typeof w === 'string')) {
+            errors.push({
+              path: `${at}.weatherConditions`,
+              message: 'weatherConditions must be an array of strings when provided.',
+            });
+            hazardOk = false;
+          }
+        }
+        if (h.immuneTags !== undefined) {
+          if (!Array.isArray(h.immuneTags) || !h.immuneTags.every((t) => typeof t === 'string')) {
+            errors.push({
+              path: `${at}.immuneTags`,
+              message: 'immuneTags must be an array of strings when provided.',
+            });
+            hazardOk = false;
+          }
+        }
 
         let effectsOk = true;
         for (const [j, e] of (h.effects as unknown[]).entries()) {
