@@ -1,13 +1,24 @@
 ---
 import '../styles/global.css';
 import BaseLayout from '@mcptoolshop/site-theme/components/BaseLayout.astro';
-import Hero from '@mcptoolshop/site-theme/components/Hero.astro';
 import Section from '@mcptoolshop/site-theme/components/Section.astro';
-import FeatureGrid from '@mcptoolshop/site-theme/components/FeatureGrid.astro';
-import DataTable from '@mcptoolshop/site-theme/components/DataTable.astro';
-import CodeCardGrid from '@mcptoolshop/site-theme/components/CodeCardGrid.astro';
-import ApiList from '@mcptoolshop/site-theme/components/ApiList.astro';
-import { config } from '../site-config';
+import {
+  config,
+  moduleGroups,
+  optionalLedgerCallout,
+  primaryCapabilities,
+  terminalSessionPreview,
+} from '../site-config';
+
+const nav = [
+  ...config.sections.map((s) => ({ href: `#${s.id}`, label: s.title })),
+  { href: 'handbook/', label: 'Handbook' },
+];
+
+const quickStartSection = config.sections.find((s) => s.id === 'usage' && s.kind === 'code-cards');
+const modulesSection = config.sections.find((s) => s.id === 'modules');
+const workflowSection = config.sections.find((s) => s.id === 'ai-authoring' && s.kind === 'code-cards');
+const featuresSection = config.sections.find((s) => s.id === 'features');
 ---
 
 <BaseLayout
@@ -18,16 +29,220 @@ import { config } from '../site-config';
   repoUrl={config.repoUrl}
   npmUrl={config.npmUrl}
   footerText={config.footerText}
-  nav={config.sections.map(s => ({ href: `#${s.id}`, label: s.title }))}
+  nav={nav}
 >
-  <Hero {...config.hero} />
+  <section class="relative overflow-hidden rounded-3xl border border-edge bg-gradient-to-b from-surface-raised/60 to-surface px-6 py-16 md:px-12">
+    <div class="pointer-events-none absolute inset-0 opacity-40 [background:radial-gradient(900px_circle_at_20%_20%,rgba(255,255,255,0.10),transparent_60%),radial-gradient(700px_circle_at_80%_30%,rgba(255,255,255,0.06),transparent_60%)]"></div>
 
-  {config.sections.map((s) => (
-    <Section id={s.id} title={s.title} subtitle={s.subtitle}>
-      {s.kind === 'features' && <FeatureGrid features={s.features} />}
-      {s.kind === 'data-table' && <DataTable columns={s.columns} rows={s.rows} />}
-      {s.kind === 'code-cards' && <CodeCardGrid cards={s.cards} />}
-      {s.kind === 'api' && <ApiList apis={s.apis} />}
+    <div class="relative">
+      <div class="inline-flex items-center gap-2 rounded-full border border-edge bg-surface/60 px-3 py-1 text-xs text-muted">
+        <span class="h-2 w-2 rounded-full bg-accent" aria-hidden="true"></span>
+        <span>{config.hero.badge}</span>
+      </div>
+
+      <h1 class="mt-6 text-4xl font-semibold tracking-tight md:text-6xl">
+        <span class="block text-heading">{config.hero.headline}</span>
+        <span class="mt-2 block text-2xl font-medium text-muted md:text-4xl">
+          {config.hero.headlineAccent}
+        </span>
+      </h1>
+
+      <p class="mt-5 max-w-2xl text-lg text-muted">{config.hero.description}</p>
+
+      <div class="mt-8 flex flex-col gap-3 sm:flex-row">
+        <a
+          href={config.hero.primaryCta.href}
+          class="inline-flex items-center justify-center rounded-xl bg-action px-5 py-3 text-sm font-medium text-action-text hover:bg-action-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+        >
+          {config.hero.primaryCta.label}
+        </a>
+        {config.hero.secondaryCta && (
+          <a
+            href={config.hero.secondaryCta.href}
+            class="inline-flex items-center justify-center rounded-xl border border-edge px-5 py-3 text-sm text-body hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+          >
+            {config.hero.secondaryCta.label}
+          </a>
+        )}
+      </div>
+
+      {config.hero.previews && config.hero.previews.length > 0 && (
+        <div class="mt-10 grid gap-4 md:grid-cols-3">
+          {config.hero.previews.map((p) => (
+            <div class="flex flex-col justify-between rounded-2xl border border-edge bg-surface/70 p-5">
+              <div class="flex items-center justify-between gap-2">
+                <p class="text-xs font-medium text-dim">{p.label}</p>
+                <button
+                  type="button"
+                  data-copy={p.code}
+                  class="rounded-lg border border-edge px-2.5 py-1 text-xs text-muted transition hover:bg-surface-raised hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  aria-label={`Copy ${p.label} command`}
+                >
+                  Copy
+                </button>
+              </div>
+              <p class="mt-2.5 overflow-x-auto text-sm text-body">
+                <code>{p.code}</code>
+              </p>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div class="mt-6 rounded-2xl border border-edge bg-surface-raised/80 p-5">
+        <div class="flex items-center justify-between border-b border-edge pb-3 text-xs text-dim">
+          <span class="font-mono text-muted">$ {terminalSessionPreview.command}</span>
+          <span class="inline-flex items-center gap-1.5 text-accent">
+            <span class="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true"></span>
+            Sample terminal session
+          </span>
+        </div>
+        <pre class="mt-3 overflow-x-auto font-mono text-xs leading-relaxed text-body"><code>{terminalSessionPreview.lines.join('\n')}</code></pre>
+      </div>
+    </div>
+  </section>
+
+  {featuresSection && (
+    <Section id={featuresSection.id} title={featuresSection.title} subtitle={featuresSection.subtitle}>
+      <div class="mt-8 grid gap-6 md:grid-cols-3">
+        {primaryCapabilities.map((f) => (
+          <div class="rounded-2xl border border-edge-subtle bg-surface p-6">
+            <span class="inline-block rounded-full border border-edge bg-surface-raised px-2.5 py-0.5 text-xs font-medium text-accent">
+              {f.category}
+            </span>
+            <h3 class="mt-3 text-lg font-semibold text-heading">{f.title}</h3>
+            <p class="mt-2 text-sm text-dim">{f.desc}</p>
+          </div>
+        ))}
+      </div>
+
+      <div class="mt-6 flex flex-col justify-between gap-4 rounded-2xl border border-edge bg-surface-raised/50 p-6 md:flex-row md:items-center">
+        <div class="max-w-3xl">
+          <p class="text-xs font-mono text-muted">{optionalLedgerCallout.eyebrow}</p>
+          <h3 class="mt-1.5 text-lg font-semibold text-heading">{optionalLedgerCallout.title}</h3>
+          <p class="mt-1.5 text-sm text-dim">{optionalLedgerCallout.desc}</p>
+        </div>
+        <a
+          href={optionalLedgerCallout.href}
+          class="inline-flex shrink-0 items-center justify-center rounded-xl border border-edge px-4 py-2.5 text-sm text-body hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+        >
+          {optionalLedgerCallout.ctaLabel}
+        </a>
+      </div>
     </Section>
-  ))}
+  )}
+
+  {quickStartSection && quickStartSection.kind === 'code-cards' && (
+    <Section id={quickStartSection.id} title={quickStartSection.title} subtitle={quickStartSection.subtitle}>
+      <div class="mt-6 grid gap-6 md:grid-cols-2">
+        {quickStartSection.cards.map((c) => (
+          <div class="rounded-2xl border border-edge-subtle bg-surface p-6">
+            <div class="flex items-center justify-between gap-3">
+              <h3 class="text-lg font-semibold text-heading">{c.title}</h3>
+              <button
+                type="button"
+                data-copy={c.code}
+                class="rounded-lg border border-edge px-2.5 py-1 text-xs text-muted transition hover:bg-surface-raised hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                aria-label={`Copy ${c.title} snippet`}
+              >
+                Copy
+              </button>
+            </div>
+            <pre class="mt-4 overflow-x-auto rounded-xl border border-edge bg-surface-raised p-4 text-sm text-body"><code>{c.code}</code></pre>
+          </div>
+        ))}
+      </div>
+    </Section>
+  )}
+
+  {modulesSection && (
+    <Section id={modulesSection.id} title={modulesSection.title} subtitle={modulesSection.subtitle}>
+      <div class="mt-8 space-y-6">
+        {moduleGroups.map((group) => (
+          <div class="overflow-hidden rounded-2xl border border-edge-subtle bg-surface">
+            <div class="flex flex-col justify-between gap-1 border-b border-edge-subtle bg-surface-raised/60 px-5 py-4 sm:flex-row sm:items-center">
+              <h3 class="text-base font-semibold text-heading">{group.title}</h3>
+              <p class="text-xs text-dim">{group.summary}</p>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full border-collapse text-left text-xs">
+                <thead>
+                  <tr class="border-b border-edge-subtle text-dim">
+                    <th class="px-5 py-3 font-medium">Module</th>
+                    <th class="px-5 py-3 font-medium">Package</th>
+                    <th class="px-5 py-3 font-medium">Description</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {group.modules.map((m) => (
+                    <tr class="border-b border-edge-subtle last:border-b-0">
+                      <td class="whitespace-nowrap px-5 py-3 font-medium text-body">
+                        <a
+                          href={m.handbookPath}
+                          class="rounded-sm underline decoration-edge underline-offset-4 hover:text-accent hover:decoration-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        >
+                          {m.name}
+                        </a>
+                      </td>
+                      <td class="whitespace-nowrap px-5 py-3 font-mono text-muted">{m.pkg}</td>
+                      <td class="px-5 py-3 text-dim">{m.description}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ))}
+      </div>
+    </Section>
+  )}
+
+  {workflowSection && workflowSection.kind === 'code-cards' && (
+    <Section id={workflowSection.id} title={workflowSection.title} subtitle={workflowSection.subtitle}>
+      <div class="mt-6 grid gap-6 md:grid-cols-2">
+        {workflowSection.cards.map((c) => (
+          <div class="rounded-2xl border border-edge-subtle bg-surface p-6">
+            <div class="flex items-center justify-between gap-3">
+              <h3 class="text-lg font-semibold text-heading">{c.title}</h3>
+              <button
+                type="button"
+                data-copy={c.code}
+                class="rounded-lg border border-edge px-2.5 py-1 text-xs text-muted transition hover:bg-surface-raised hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                aria-label={`Copy ${c.title} snippet`}
+              >
+                Copy
+              </button>
+            </div>
+            <pre class="mt-4 overflow-x-auto rounded-xl border border-edge bg-surface-raised p-4 text-sm text-body"><code>{c.code}</code></pre>
+          </div>
+        ))}
+      </div>
+    </Section>
+  )}
+
+  <script is:inline>
+    (() => {
+      const badge = document.querySelector('header a span.bg-surface-strong');
+      if (badge) badge.setAttribute('aria-hidden', 'true');
+
+      for (const btn of document.querySelectorAll('button[data-copy]')) {
+        btn.addEventListener('click', async () => {
+          const text = btn.getAttribute('data-copy') || '';
+          try {
+            await navigator.clipboard.writeText(text);
+            const prev = btn.textContent;
+            btn.textContent = 'Copied!';
+            setTimeout(() => {
+              btn.textContent = prev || 'Copy';
+            }, 1500);
+          } catch {
+            btn.textContent = 'Copy failed';
+            setTimeout(() => {
+              btn.textContent = 'Copy';
+            }, 1500);
+          }
+        });
+      }
+    })();
+  </script>
 </BaseLayout>

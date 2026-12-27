@@ -239,8 +239,11 @@ function normalizeHandbookBody(raw) {
   body = body.replace(/^---\n[\s\S]*?\n---\n+/, '');
   // Strip optional leading `# H1` title line (Starlight renders `title:` from frontmatter).
   body = body.replace(/^# [^\n]+\n+/, '');
-  // Normalize `.md` extensions on relative markdown links so site routes match canonical files.
+  // Normalize `.md` extensions and Starlight handbook directory routes so
+  // canonical `docs/handbook/*.md` relative links match rendered site routes.
+  body = body.replace(/\]\(\/ai-rpg-engine\/handbook\/([^)\s#]+?)\/?(#[^)]*)?\)/g, '](./$1$2)');
   body = body.replace(/\]\((?!https?:\/\/|mailto:|#)([^)\s#]+?)\.md(#[^)]*)?\)/g, ']($1$2)');
+  body = body.replace(/\]\((\.\.?\/[^)\s#]+?)\/(#[^)]*)?\)/g, ']($1$2)');
   // Trim trailing whitespace per line and collapse leading/trailing blank lines.
   body = body
     .split('\n')
