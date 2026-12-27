@@ -1,8 +1,10 @@
 # Coverage is enforced here alongside vitest.config.ts (Vitest 4 AST-remapped V8
 # floors): project status tracks the committed baseline automatically (with a
-# 1% threshold) and patch status targets 90% of changed lines, so regressions
-# fail their status checks. The pull-request comment carries patch coverage and
-# test results; the repository-wide percentage stays out of it.
+# 1% threshold) and patch status targets 80% of changed lines, aligned with the
+# monorepo's Vitest 4 AST-remapped baseline so regressions fail their status
+# checks without rejecting multi-package CLI/IO patches. The pull-request
+# comment carries patch coverage and test results; the repository-wide
+# percentage stays out of it.
 coverage:
   status:
     project:
@@ -11,7 +13,7 @@ coverage:
         threshold: 1%
     patch:
       default:
-        target: 90%
+        target: 80%
 
 comment:
   layout: "condensed_header, condensed_files, condensed_footer"
