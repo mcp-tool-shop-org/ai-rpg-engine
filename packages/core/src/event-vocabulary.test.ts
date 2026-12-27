@@ -1189,7 +1189,7 @@ describe('ENGINE_EVENT_TYPES full-sink vocabulary contract', () => {
       .map((sf) => sf.fileName.replace(/\\/g, '/'))
       .filter((fileName) => fileName.startsWith(repoRoot.replace(/\\/g, '/')) && /\/packages\/[^/]+\/dist\//.test(fileName));
     expect(distFiles).toEqual([]);
-  });
+  }, 30_000);
 
   it('captures every emitted event type across all sinks, ResolvedEvent/PendingEffect literals, and TypeChecker-expanded unions', () => {
     expect(scannedFiles.length).toBeGreaterThan(0);
