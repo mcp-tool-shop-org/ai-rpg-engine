@@ -100,6 +100,13 @@ describe('PG-3: coverage ratchet is declared and non-vacuous', () => {
       expect(t[metric] as number, `thresholds.${metric} must stay a real floor`).toBeGreaterThanOrEqual(60);
     }
   });
+  it('vitest.config.ts declares explicit non-default testTimeout and hookTimeout', () => {
+    const testCfg = (vitestConfig as { test?: { testTimeout?: unknown; hookTimeout?: unknown } }).test;
+    expect(typeof testCfg?.testTimeout, 'testTimeout must be configured explicitly').toBe('number');
+    expect(typeof testCfg?.hookTimeout, 'hookTimeout must be configured explicitly').toBe('number');
+    expect(testCfg!.testTimeout as number).toBeGreaterThanOrEqual(15_000);
+    expect(testCfg!.hookTimeout as number).toBeGreaterThanOrEqual(20_000);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -282,8 +289,26 @@ describe('PG-6: docs-integrity I18N-01 code-span script gate', () => {
 // ---------------------------------------------------------------------------
 describe('workflow wiring: ship gates run in CI and release', () => {
   const ci = readFileSync(join(repoRoot, '.github/workflows/ci.yml'), 'utf8');
+  const docsIntegrityYml = readFileSync(join(repoRoot, '.github/workflows/docs-integrity.yml'), 'utf8');
   const release = readFileSync(join(repoRoot, '.github/workflows/release.yml'), 'utf8');
   const pages = readFileSync(join(repoRoot, '.github/workflows/pages.yml'), 'utf8');
+
+  it('ci.yml and docs-integrity.yml gate push to main and unify concurrency keys across PR and main', () => {
+    for (const [label, wf] of [
+      ['ci.yml', ci],
+      ['docs-integrity.yml', docsIntegrityYml],
+    ] as const) {
+      expect(wf, `${label} must restrict push to main`).toMatch(/on:\s*\r?\n\s+push:\s*\r?\n\s+branches:\s*\[main\]/);
+      expect(wf, `${label} must unify concurrency group`).toContain(
+        'group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}',
+      );
+      expect(wf, `${label} must protect main runs from self-cancellation`).toContain(
+        "cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}",
+      );
+    }
+    // ci.yml pull_request stays unfiltered so docs-only PRs still report required checks.
+    expect(ci).toMatch(/^\s{2}pull_request:\s*$/m);
+  });
 
   it('ci.yml path filters include Dockerfile and tsconfig.tests.json', () => {
     expect(ci).toContain("'Dockerfile'");
@@ -461,11 +486,19 @@ describe('workflow wiring: ship gates run in CI and release', () => {
     expect(npmJob).not.toMatch(/packages:\s*write/);
   });
 
-  it('pages.yml compiles the Astro handbook on pull_request; deploy stays main-only', () => {
-    expect(pages).toMatch(/pull_request:\s*\n\s*paths:/);
+  it('pages.yml compiles and verifies the Astro handbook on pull_request; deploy stays main-only', () => {
+    expect(pages).toMatch(/pull_request:\s*\r?\n\s*paths:/);
     expect(pages).toContain("'site/**'");
+    expect(pages).toContain('npm ci --ignore-scripts');
+    expect(pages).toContain('npm audit --omit=dev --audit-level=high');
+    expect(pages).toContain('npm run check');
     expect(pages).toContain('npm run build');
-    expect(pages).toMatch(/if:\s*github\.ref == 'refs\/heads\/main'/);
+    expect(pages).toContain('node scripts/verify-site.mjs');
+    expect(pages).toContain(
+      'group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}',
+    );
+    expect(pages).toContain("cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}");
+    expect(pages).toMatch(/if:\s*github\.ref == 'refs\/heads\/main' && github\.event_name != 'pull_request'/);
   });
 
   it('scorecard.yml guards both upload steps on results.sarif presence and sets overwrite: true (F-1598eeee)', () => {
@@ -1591,4 +1624,74 @@ describe('release.yml publish order helper and fail-closed wiring (F-0c1bb291, F
     }
   });
 });
+
+describe('site/scripts/verify-site.mjs post-build gate', () => {
+  const verifySite = join(repoRoot, 'site', 'scripts', 'verify-site.mjs');
+
+  function createValidSiteFixture(): string {
+    const dir = mkdtempSync(join(tmpdir(), 'site-verify-fixture-'));
+    mkdirSync(join(dir, 'handbook'), { recursive: true });
+    mkdirSync(join(dir, 'pagefind'), { recursive: true });
+    mkdirSync(join(dir, '_astro'), { recursive: true });
+    writeFileSync(join(dir, 'favicon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"></svg>\n');
+    writeFileSync(join(dir, 'sitemap-index.xml'), '<sitemapindex></sitemapindex>\n');
+    writeFileSync(join(dir, 'pagefind', 'pagefind.js'), 'export {};\n');
+    writeFileSync(join(dir, '_astro', 'logo.png'), 'PNG\n');
+    writeFileSync(
+      join(dir, 'index.html'),
+      [
+        '<!doctype html>',
+        '<html><head><link rel="icon" href="/ai-rpg-engine/favicon.svg"></head>',
+        '<body><a href="handbook/">Handbook</a><img src="/ai-rpg-engine/_astro/logo.png" alt="logo"></body></html>',
+      ].join('\n'),
+    );
+    writeFileSync(
+      join(dir, 'handbook', 'index.html'),
+      '<!doctype html><html><body><a href="/ai-rpg-engine/">Home</a></body></html>\n',
+    );
+    writeFileSync(
+      join(dir, '404.html'),
+      '<!doctype html><html><body><a href="/ai-rpg-engine/">Back home</a></body></html>\n',
+    );
+    return dir;
+  }
+
+  it('passes on a valid minimal site dist tree', () => {
+    const dir = createValidSiteFixture();
+    try {
+      const res = runNode([verifySite, `--dist=${dir}`]);
+      expect(res.status, res.output).toBe(0);
+      expect(res.output).toContain('site verification passed');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('FIRES on a broken internal link, broken image, missing base prefix, or missing 404.html', () => {
+    const dir = createValidSiteFixture();
+    try {
+      rmSync(join(dir, '404.html'));
+      writeFileSync(
+        join(dir, 'index.html'),
+        [
+          '<!doctype html>',
+          '<html><body>',
+          '<a href="/ai-rpg-engine/handbook/missing-chapter/">Broken</a>',
+          '<a href="/handbook/">No base</a>',
+          '<img src="/ai-rpg-engine/missing.png" alt="broken">',
+          '</body></html>',
+        ].join('\n'),
+      );
+      const res = runNode([verifySite, `--dist=${dir}`]);
+      expect(res.status, 'broken site fixture must fail closed').not.toBe(0);
+      expect(res.output).toContain('missing or empty required artifact: 404.html');
+      expect(res.output).toContain('/ai-rpg-engine/handbook/missing-chapter/');
+      expect(res.output).toContain('missing base prefix "/ai-rpg-engine/"');
+      expect(res.output).toContain('broken image "/ai-rpg-engine/missing.png"');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 
