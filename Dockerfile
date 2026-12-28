@@ -12,7 +12,7 @@
 # re-verify this digest when bumping Node 24.
 
 # --- build stage: compile the whole workspace ---
-FROM node:24-bookworm-slim@sha256:a5f4366e834695d5f363b920c104953a535d3a9864d1bdf74566a0ebe01daee5 AS build
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS build
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.json ./
 COPY packages ./packages
@@ -21,7 +21,7 @@ RUN npm ci
 RUN npm run build
 
 # --- runtime stage: prod deps + built dist only ---
-FROM node:24-bookworm-slim@sha256:a5f4366e834695d5f363b920c104953a535d3a9864d1bdf74566a0ebe01daee5 AS runtime
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS runtime
 WORKDIR /app
 # GIT_SHA is the CI build-arg (github.sha). VCS_REF is the OCI alias; created
 # is SOURCE_DATE_EPOCH (ISO-8601 from the workflow when set).
