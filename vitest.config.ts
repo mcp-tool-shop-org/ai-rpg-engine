@@ -28,6 +28,10 @@ const vitestDefaultCoverageExclude = [
   '**/.{eslint,mocha,prettier}rc.{?(c|m)js,yml}',
 ];
 
+const isCiOrCoverage =
+  Boolean(process.env.CI) ||
+  process.argv.some((arg) => arg === '--coverage' || arg.startsWith('--coverage='));
+
 export default defineConfig({
   test: {
     include: [
@@ -39,6 +43,10 @@ export default defineConfig({
       'scripts/**/*.test.ts',
     ],
     environment: 'node',
+    // Raised from Vitest's 5s/10s defaults so V8 AST-aware coverage runs on
+    // Node 22 CI runners do not flake under shared-runner CPU contention.
+    testTimeout: isCiOrCoverage ? 20_000 : 15_000,
+    hookTimeout: isCiOrCoverage ? 30_000 : 20_000,
     coverage: {
       // Measure product code only. The site (including its minified Astro
       // build output), docs scripts, and repo gate scripts are not product

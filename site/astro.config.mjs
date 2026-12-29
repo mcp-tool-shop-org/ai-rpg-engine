@@ -1,7 +1,59 @@
 // @ts-check
+import { existsSync, readdirSync } from 'node:fs';
+import { posix as pathPosix } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { satteri } from '@astrojs/markdown-satteri';
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import tailwindcss from '@tailwindcss/vite';
+
+const SITE_BASE = '/ai-rpg-engine';
+const REPO_BLOB_BASE = 'https://github.com/mcp-tool-shop-org/ai-rpg-engine/blob/main';
+const HANDBOOK_DIR = fileURLToPath(new URL('./src/content/docs/handbook', import.meta.url));
+const REPO_ROOT_URL = new URL('../', import.meta.url);
+const HANDBOOK_FILES = new Set(
+  readdirSync(HANDBOOK_DIR).filter((name) => name.endsWith('.md')),
+);
+
+/**
+ * Rewrite canonical GitHub-relative markdown links in mirrored handbook chapters
+ * so they resolve cleanly on GitHub Pages without modifying the mirrored bodies
+ * checked by `docs/check-docs-integrity.mjs`. Only rewrites links whose target
+ * exists on disk so broken references remain detectable by `verify-site.mjs`.
+ *
+ * @param {string | undefined} url
+ * @returns {string | undefined}
+ */
+function rewriteHandbookLink(url) {
+  if (
+    !url ||
+    url.startsWith('#') ||
+    url.startsWith('/') ||
+    /^(?:[a-z][a-z0-9+.-]*:)/i.test(url)
+  ) {
+    return undefined;
+  }
+  const hashIdx = url.indexOf('#');
+  const rawPath = hashIdx === -1 ? url : url.slice(0, hashIdx);
+  const hash = hashIdx === -1 ? '' : url.slice(hashIdx);
+  const siblingMatch = rawPath.match(/^(?:\.\/)?([^/]+)\.md$/);
+  if (siblingMatch) {
+    const slug = siblingMatch[1];
+    if (HANDBOOK_FILES.has(`${slug}.md`)) {
+      return slug === 'index'
+        ? `${SITE_BASE}/handbook/${hash}`
+        : `${SITE_BASE}/handbook/${slug}/${hash}`;
+    }
+    return undefined;
+  }
+  if (rawPath.startsWith('../')) {
+    const repoRel = pathPosix.normalize(pathPosix.join('docs/handbook', rawPath));
+    if (!repoRel.startsWith('..') && existsSync(new URL(repoRel, REPO_ROOT_URL))) {
+      return `${REPO_BLOB_BASE}/${repoRel}${hash}`;
+    }
+  }
+  return undefined;
+}
 
 // https://astro.build/config
 export default defineConfig({
@@ -175,9 +227,25 @@ export default defineConfig({
         },
       ],
       customCss: ['./src/styles/starlight-custom.css'],
-      disable404Route: true,
+      // Keep Starlight's default 404 route enabled so GitHub Pages serves
+      // site/dist/404.html instead of a bare host error page.
     }),
   ],
+  markdown: {
+    processor: satteri({
+      mdastPlugins: [
+        {
+          name: 'handbook-links',
+          link(node, ctx) {
+            const rewritten = rewriteHandbookLink(node.url);
+            if (rewritten) {
+              ctx.setField(node, 'url', rewritten);
+            }
+          },
+        },
+      ],
+    }),
+  },
   vite: {
     plugins: [tailwindcss()],
   },

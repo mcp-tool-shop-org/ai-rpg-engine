@@ -1,4 +1,4 @@
-import type { SiteConfig } from '@mcptoolshop/site-theme';
+import type { DefaultSiteConfig } from '@mcptoolshop/site-theme';
 
 export interface CapabilityCard {
   category: 'Core' | 'Combat' | 'Tooling';
@@ -157,7 +157,7 @@ export const moduleGroups: ModuleGroup[] = [
   },
 ];
 
-export const config: SiteConfig = {
+export const config: DefaultSiteConfig = {
   title: 'AI RPG Engine',
   description: 'Simulation-native toolkit for building, analyzing, and balancing RPG worlds',
   logoBadge: 'AR',
