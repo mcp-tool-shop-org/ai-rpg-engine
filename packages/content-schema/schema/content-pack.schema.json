@@ -468,6 +468,10 @@
       "properties": {
         "itemId": { "type": "string", "minLength": 1 },
         "entityId": { "type": "string", "minLength": 1 },
+        "zoneId": { "type": "string", "minLength": 1 },
+        "containerId": { "type": "string", "minLength": 1 },
+        "quantity": { "type": "integer", "minimum": 1 },
+        "slot": { "type": "string", "minLength": 1 },
         "hidden": { "type": "boolean" },
         "spawnCondition": { "$ref": "#/$defs/ConditionSpec" }
       }
@@ -577,6 +581,7 @@
         "engineVersion": { "type": "string", "minLength": 1 },
         "ruleset": { "type": "string", "minLength": 1 },
         "modules": { "type": "array", "items": { "type": "string" } },
+        "optionalModules": { "type": "array", "items": { "type": "string" } },
         "contentPacks": { "type": "array", "items": { "type": "string" } },
         "contentHash": { "type": "string" },
         "theme": { "type": "string" },

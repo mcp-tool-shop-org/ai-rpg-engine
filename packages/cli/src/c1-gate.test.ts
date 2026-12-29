@@ -28,6 +28,7 @@
 
 import { describe, it, expect } from 'vitest';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import {
   runLoadGate,
@@ -41,6 +42,7 @@ import {
   type ContentPack,
   type GateContext,
 } from '@ai-rpg-engine/content-schema';
+import { EQUIPMENT_CATALOG_FORMULA } from '@ai-rpg-engine/equipment';
 import {
   createStandardChannels,
   getRegisteredIntentProfiles,
@@ -49,6 +51,7 @@ import {
   unregisterEncounterSpawnContent,
   unregisterTypedHazards,
 } from '@ai-rpg-engine/modules';
+import { bootJsonContentPackFile } from './content-boot.js';
 import { allPacks } from './packs.js';
 import { FIXTURE_PACK_PATH } from './c0/fixture-path.js';
 import { ENGINE_VERSION } from './engine-version.js';
@@ -228,6 +231,159 @@ describe('C1/P2 — gate check: module ids resolved against a booted engine', ()
     });
     const check = r.checks.find((c) => c.check === 'module-ids')!;
     expect(check.skipped).toContain('booted engine');
+  });
+
+  it('GREEN (15766e51): unregistered optionalModules pass with a non-blocking advisory, and registering clears it', () => {
+    const pack = goodPack();
+    const baseIds = registeredIds().filter((id) => id !== 'equipment-core');
+    const bareCtx: GateContext = {
+      engineVersion: ENGINE_VERSION,
+      registeredModuleIds: baseIds,
+      manifest: {
+        engineVersion: `>=${ENGINE_VERSION} <99.0.0`,
+        modules: ['combat-core'],
+        optionalModules: ['equipment-core'],
+        contentHash: computeContentHash(pack),
+      },
+    };
+    const bare = runLoadGate(pack, bareCtx);
+    expect(bare.ok, bare.report).toBe(true);
+    expect(bare.errors).toEqual([]);
+    expect(
+      bare.advisories.some(
+        (a) => a.path === 'gate.module-ids' && a.code === 'OPTIONAL_MODULE_UNREGISTERED' && a.message.includes('equipment-core'),
+      ),
+    ).toBe(true);
+
+    const registeredCtx: GateContext = {
+      ...bareCtx,
+      registeredModuleIds: [...baseIds, 'equipment-core'],
+    };
+    const wired = runLoadGate(pack, registeredCtx);
+    expect(wired.ok, wired.report).toBe(true);
+    expect(wired.advisories).toEqual([]);
+  });
+
+  it('RED (15766e51): required phantom module IDs and malformed optionalModules still fail closed', () => {
+    const pack = goodPack();
+    const ids = registeredIds();
+
+    // Phantom in required manifest.modules fails even when optionalModules is valid
+    const phantomReq = runLoadGate(pack, {
+      engineVersion: ENGINE_VERSION,
+      registeredModuleIds: ids,
+      manifest: {
+        engineVersion: `>=${ENGINE_VERSION} <99.0.0`,
+        modules: ['combat-core', 'movement-core'],
+        optionalModules: ['equipment-core'],
+        contentHash: computeContentHash(pack),
+      },
+    });
+    expect(phantomReq.ok).toBe(false);
+    expect(phantomReq.report).toContain('movement-core');
+
+    // Putting an unregistered module in BOTH modules and optionalModules still fails closed
+    const overlap = runLoadGate(pack, {
+      engineVersion: ENGINE_VERSION,
+      registeredModuleIds: ids.filter((id) => id !== 'equipment-core'),
+      manifest: {
+        engineVersion: `>=${ENGINE_VERSION} <99.0.0`,
+        modules: ['combat-core', 'equipment-core'],
+        optionalModules: ['equipment-core'],
+        contentHash: computeContentHash(pack),
+      },
+    });
+    expect(overlap.ok).toBe(false);
+    expect(overlap.report).toContain('equipment-core');
+
+    // Non-array or non-string optionalModules fails closed
+    const nonArray = runLoadGate(pack, {
+      engineVersion: ENGINE_VERSION,
+      registeredModuleIds: ids,
+      manifest: {
+        engineVersion: `>=${ENGINE_VERSION} <99.0.0`,
+        modules: ['combat-core'],
+        optionalModules: 'equipment-core',
+        contentHash: computeContentHash(pack),
+      },
+    });
+    expect(nonArray.ok).toBe(false);
+    expect(nonArray.report).toContain('manifest.optionalModules must be an array');
+
+    const badElem = runLoadGate(pack, {
+      engineVersion: ENGINE_VERSION,
+      registeredModuleIds: ids,
+      manifest: {
+        engineVersion: `>=${ENGINE_VERSION} <99.0.0`,
+        modules: ['combat-core'],
+        optionalModules: [123],
+        contentHash: computeContentHash(pack),
+      },
+    });
+    expect(badElem.ok).toBe(false);
+    expect(badElem.report).toContain('manifest.optionalModules must contain only module id strings');
+  });
+
+  it('GREEN (15766e51): CLI bootJsonContentPackFile boots optional equipment-core via createEquipmentModuleRegistry', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-rpg-opt-eq-'));
+    try {
+      const pack: ContentPack = {
+        schemaVersion: '1.0.0',
+        zones: [{ id: 'yard', name: 'Yard', neighbors: [] }],
+        entities: [
+          {
+            id: 'hero',
+            type: 'player',
+            name: 'Hero',
+            tags: ['player'],
+            baseStats: { vigor: 6, instinct: 5, will: 4 },
+            baseResources: { hp: 20, maxHp: 20 },
+            inventory: ['chapel-blade'],
+          },
+        ],
+        placements: [{ entityId: 'hero', zoneId: 'yard' }],
+        items: [
+          {
+            id: 'chapel-blade',
+            name: 'Chapel Blade',
+            description: 'Blessed steel.',
+            slot: 'weapon',
+            rarity: 'uncommon',
+            statModifiers: { vigor: 2 },
+          },
+        ],
+      };
+      const manifest = {
+        id: 'cli-opt-eq',
+        title: 'CLI Optional Equipment',
+        version: '1.0.0',
+        engineVersion: `>=${ENGINE_VERSION} <99.0.0`,
+        ruleset: 'default',
+        modules: ['combat-core', 'traversal-core'],
+        optionalModules: ['equipment-core'],
+        contentPacks: ['cli-opt-eq'],
+        contentHash: computeContentHash(pack),
+      };
+      const packPath = path.join(tmpDir, 'pack.json');
+      const manifestPath = path.join(tmpDir, 'manifest.json');
+      fs.writeFileSync(packPath, JSON.stringify(pack));
+      fs.writeFileSync(manifestPath, JSON.stringify(manifest));
+
+      const booted = bootJsonContentPackFile(packPath, { manifestPath, seed: 9 });
+      expect(booted.ok).toBe(true);
+      if (booted.ok) {
+        try {
+          expect(booted.booted.engine.moduleManager.getModules().map((m) => m.id)).toContain('equipment-core');
+          expect(booted.booted.engine.formulas.has(EQUIPMENT_CATALOG_FORMULA)).toBe(true);
+          const evs = booted.booted.engine.submitAction('equip', { parameters: { itemId: 'chapel-blade' } });
+          expect(evs.some((e) => e.type === 'item.equipped' && e.payload.itemId === 'chapel-blade')).toBe(true);
+        } finally {
+          booted.booted.dispose();
+        }
+      }
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });
 

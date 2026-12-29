@@ -339,6 +339,7 @@ function synthesizePlayerEntity(
 function hydrateDirectedEdgeGatesIfAbsent(engine: Engine, pack: ContentPack): number {
   let hydrated = 0;
   const world = engine.store.state;
+  const explicitExits = new Set<string>();
 
   const setGate = (fromZoneId: string, toZoneId: string, condition: unknown, mode: 'hard' | 'soft', reason?: string): void => {
     const fromZone = world.zones[fromZoneId] as ZoneStateWithEdgeGates | undefined;
@@ -369,7 +370,8 @@ function hydrateDirectedEdgeGatesIfAbsent(engine: Engine, pack: ContentPack): nu
       for (const rawExit of z.exits) {
         if (!isRecord(rawExit)) continue;
         const exitRec = rawExit as unknown as Record<string, unknown>;
-        if (typeof exitRec.targetZoneId !== 'string') continue;
+        if (typeof exitRec.targetZoneId !== 'string' || exitRec.targetZoneId.length === 0) continue;
+        explicitExits.add(`${z.id}\0${exitRec.targetZoneId}`);
         if (exitRec.condition !== undefined) {
           const mode = exitRec.mode === 'soft' ? 'soft' : 'hard';
           const reason = typeof exitRec.reason === 'string'
@@ -394,7 +396,7 @@ function hydrateDirectedEdgeGatesIfAbsent(engine: Engine, pack: ContentPack): nu
         const mode = conn.mode === 'soft' ? 'soft' : 'hard';
         const reason = typeof conn.reason === 'string' ? conn.reason : undefined;
         setGate(fromId, toId, conn.condition, mode, reason);
-        if (conn.bidirectional === true) {
+        if (conn.bidirectional === true && !explicitExits.has(`${toId}\0${fromId}`)) {
           setGate(toId, fromId, conn.condition, mode, reason);
         }
       }
@@ -607,9 +609,21 @@ export function bootContentPack(
     }
   }
   if (options?.moduleRegistry) {
-    for (const modId of manifest.modules ?? []) {
-      if (registeredIds.has(modId)) continue;
-      const factory = options.moduleRegistry[modId];
+    const gateManifest =
+      isRecord(options.gate) && isRecord(options.gate.manifest)
+        ? (options.gate.manifest as { modules?: unknown; optionalModules?: unknown })
+        : undefined;
+    const requestedModules: unknown[] = [
+      ...(Array.isArray(manifest.modules) ? manifest.modules : []),
+      ...(Array.isArray(manifest.optionalModules) ? manifest.optionalModules : []),
+      ...(Array.isArray(gateManifest?.modules) ? gateManifest.modules : []),
+      ...(Array.isArray(gateManifest?.optionalModules) ? gateManifest.optionalModules : []),
+    ];
+    for (const modId of requestedModules) {
+      if (typeof modId !== 'string' || registeredIds.has(modId)) continue;
+      const factory = Object.hasOwn(options.moduleRegistry, modId)
+        ? options.moduleRegistry[modId]
+        : undefined;
       if (!factory) continue;
       const produced = factory(bootCtx);
       const list = Array.isArray(produced) ? produced : [produced];
@@ -644,7 +658,12 @@ export function bootContentPack(
 
   // --- Pristine pre-hydration contentHash / load-gate check ---
   const manifestHash = (manifest as unknown as { contentHash?: unknown }).contentHash;
-  const shouldRunGate = options?.gate !== false && (options?.gate !== undefined || manifestHash !== undefined);
+  const hasOptionalModules =
+    Array.isArray((manifest as unknown as { optionalModules?: unknown }).optionalModules) &&
+    ((manifest as unknown as { optionalModules?: unknown[] }).optionalModules?.length ?? 0) > 0;
+  const shouldRunGate =
+    options?.gate !== false &&
+    (options?.gate !== undefined || manifestHash !== undefined || hasOptionalModules);
   let gateResult: GateResult | undefined;
 
   if (shouldRunGate) {
@@ -662,6 +681,9 @@ export function bootContentPack(
       ...(resolvedGateManifest !== undefined ? { manifest: resolvedGateManifest } : {}),
     };
     gateResult = runLoadGate(pack, gateCtx);
+    for (const adv of gateResult.advisories) {
+      warnings.push(`${adv.path}: ${adv.message}`);
+    }
     if (!gateResult.ok) {
       errors.push(...gateResult.errors);
       const emptyIntake: ApplyContentPackResult = {

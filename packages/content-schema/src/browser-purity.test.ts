@@ -53,6 +53,9 @@ describe('F-b996e260 — browser purity & conditional export-map verification', 
     expect(typeof browserMod.extractSessionContent).toBe('function');
     expect(typeof browserMod.checkEdgeGateSelfLocks).toBe('function');
     expect(typeof browserMod.checkZoneReachability).toBe('function');
+    expect(browserMod.ENGINE_CAPABILITIES).toBeDefined();
+    expect(typeof browserMod.pendingItemSpawnKey).toBe('function');
+    expect(typeof browserMod.pendingEntitySpawnKey).toBe('function');
     // Node-only APIs must stay off the browser barrel
     expect('loadContentFromFile' in browserMod).toBe(false);
     expect('toJsonSchema' in browserMod).toBe(false);

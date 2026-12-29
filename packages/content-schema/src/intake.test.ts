@@ -34,6 +34,9 @@ import {
   extractSessionContent,
   consumedKeysFromSession,
   seedWorldFactionsFromMembership,
+  pendingEntitySpawnKey,
+  pendingItemSpawnKey,
+  ENGINE_CAPABILITIES,
   MODULE_INTAKE_KEYS,
   SESSION_SCOPED_KEYS,
   CORE_INTAKE_KEYS,
@@ -3184,6 +3187,303 @@ describe('Wave 20 F-a8f6b8b9 — session lifting of playerTemplate/spawnPoints, 
 
     // Reachability check passes under closedAuthority:true (crypt-key is on warden in reachable nave)
     expect(checkEdgeGateSelfLocks(packWithManifest, { closedAuthority: true }).ok).toBe(true);
+  });
+});
+
+// --- Loop Contract Regressions: 6015fe44, 15766e51, ad7d3059 ---
+
+describe('6015fe44 — ENGINE_CAPABILITIES manifest & unified pendingItems staging keys', () => {
+  it('exports a frozen, browser-pure ENGINE_CAPABILITIES contract matching engine 4.2.0+', async () => {
+    expect(Object.isFrozen(ENGINE_CAPABILITIES)).toBe(true);
+    expect(ENGINE_CAPABILITIES).toEqual({
+      engineVersion: '4.2.0',
+      directedEdgeGates: true,
+      hazardPassability: true,
+      conditionalEntitySpawns: true,
+      hiddenItemSpawns: true,
+      optionalModules: true,
+    });
+
+    const browserMod = await import('./browser.js');
+    expect(browserMod.ENGINE_CAPABILITIES).toBe(ENGINE_CAPABILITIES);
+    expect(typeof browserMod.pendingItemSpawnKey).toBe('function');
+    expect(typeof browserMod.pendingEntitySpawnKey).toBe('function');
+  });
+
+  it('validates and preserves zoneId, containerId, quantity, and slot on staged pendingItems and deduplicates by unified key', () => {
+    expect(
+      validateItemPlacementRecord({
+        itemId: 'item-secret-relic',
+        entityId: 'altar-chest',
+        zoneId: 'chapel-nave',
+        containerId: 'chest-slot-1',
+        quantity: 2,
+        slot: 'trinket',
+        hidden: true,
+      }).ok,
+    ).toBe(true);
+    expect(validateItemPlacementRecord({ itemId: 'relic', entityId: 'chest', zoneId: 42 }).ok).toBe(false);
+    expect(validateItemPlacementRecord({ itemId: 'relic', entityId: 'chest', containerId: 42 }).ok).toBe(false);
+    expect(validateItemPlacementRecord({ itemId: 'relic', entityId: 'chest', quantity: 0 }).ok).toBe(false);
+    expect(validateItemPlacementRecord({ itemId: 'relic', entityId: 'chest', quantity: 1.5 }).ok).toBe(false);
+
+    const engine = bootEngine();
+    const res = applyContentPack(engine, {
+      zones: [{ id: 'chapel-nave', name: 'Chapel Nave' }],
+      entities: [{ id: 'altar-chest', type: 'npc', name: 'Altar Chest' }],
+      items: [{ id: 'item-secret-relic', name: 'Secret Relic' }],
+      placements: [{ entityId: 'altar-chest', zoneId: 'chapel-nave' }],
+      itemPlacements: [
+        {
+          itemId: 'item-secret-relic',
+          entityId: 'altar-chest',
+          zoneId: 'chapel-nave',
+          containerId: 'reliquary',
+          quantity: 1,
+          hidden: true,
+        },
+      ],
+    });
+    expect(res.ok, JSON.stringify(res.errors)).toBe(true);
+    const ledger = engine.world.modules['world-spawns'] as WorldSpawnsModuleState;
+    expect(ledger.pendingItems).toHaveLength(1);
+    expect(ledger.pendingItems[0]).toMatchObject({
+      itemId: 'item-secret-relic',
+      entityId: 'altar-chest',
+      zoneId: 'chapel-nave',
+      containerId: 'reliquary',
+      quantity: 1,
+      hidden: true,
+      revealed: false,
+    });
+    expect(pendingItemSpawnKey(ledger.pendingItems[0])).toBe(
+      'item-secret-relic@altar-chest:chapel-nave:reliquary',
+    );
+    expect(pendingEntitySpawnKey({ entityId: 'ghost', zoneId: 'chapel-nave' })).toBe('ghost@chapel-nave');
+
+    // Simulating a pre-existing world-spawns record with a different id prefix (e.g. from registerConditionalSpawns):
+    // re-applying the same placement must deduplicate by unified staging key rather than appending a second copy.
+    ledger.pendingItems[0].id = 'item-spawn:item-secret-relic@altar-chest#0';
+    const overlay = applyContentPack(engine, {
+      items: [{ id: 'item-secret-relic', name: 'Secret Relic' }],
+      itemPlacements: [
+        {
+          itemId: 'item-secret-relic',
+          entityId: 'altar-chest',
+          zoneId: 'chapel-nave',
+          containerId: 'reliquary',
+          hidden: true,
+        },
+      ],
+    });
+    expect(overlay.ok).toBe(true);
+    const afterOverlay = engine.world.modules['world-spawns'] as WorldSpawnsModuleState;
+    expect(afterOverlay.pendingItems).toHaveLength(1);
+  });
+});
+
+describe('15766e51 — load gate optionalModules advisory handling', () => {
+  it('treats unregistered optionalModules as non-blocking advisories while failing closed on required or malformed modules', () => {
+    const pack: ContentPack = { zones: [{ id: 'z1', name: 'Z1' }], entities: [] };
+    const hash = computeContentHash(pack);
+    const registered = ['combat-core', 'traversal-core'];
+
+    // GREEN: unregistered optionalModules passes with advisory
+    const bareGate = runLoadGate(pack, {
+      engineVersion: '4.2.0',
+      registeredModuleIds: registered,
+      manifest: {
+        engineVersion: '>=4.0.0 <5.0.0',
+        modules: ['combat-core'],
+        optionalModules: ['equipment-core'],
+        contentHash: hash,
+      },
+    });
+    expect(bareGate.ok, bareGate.report).toBe(true);
+    expect(bareGate.advisories).toEqual([
+      expect.objectContaining({
+        path: 'gate.module-ids',
+        code: 'OPTIONAL_MODULE_UNREGISTERED',
+      }),
+    ]);
+    expect(bareGate.advisories[0].message).toContain('equipment-core');
+
+    // GREEN: registering optional module clears the advisory
+    const equippedGate = runLoadGate(pack, {
+      engineVersion: '4.2.0',
+      registeredModuleIds: [...registered, 'equipment-core'],
+      manifest: {
+        engineVersion: '>=4.0.0 <5.0.0',
+        modules: ['combat-core'],
+        optionalModules: ['equipment-core'],
+        contentHash: hash,
+      },
+    });
+    expect(equippedGate.ok, equippedGate.report).toBe(true);
+    expect(equippedGate.advisories).toEqual([]);
+
+    // RED: phantom required module STILL fails closed even when optionalModules is valid
+    const phantomGate = runLoadGate(pack, {
+      engineVersion: '4.2.0',
+      registeredModuleIds: registered,
+      manifest: {
+        engineVersion: '>=4.0.0 <5.0.0',
+        modules: ['combat-core', 'movement-core'],
+        optionalModules: ['equipment-core'],
+        contentHash: hash,
+      },
+    });
+    expect(phantomGate.ok).toBe(false);
+    expect(phantomGate.report).toContain('movement-core');
+
+    // RED: malformed optionalModules fails closed
+    const badOptional = runLoadGate(pack, {
+      engineVersion: '4.2.0',
+      registeredModuleIds: registered,
+      manifest: {
+        engineVersion: '>=4.0.0 <5.0.0',
+        modules: ['combat-core'],
+        optionalModules: 'equipment-core',
+        contentHash: hash,
+      },
+    });
+    expect(badOptional.ok).toBe(false);
+    expect(badOptional.report).toContain('manifest.optionalModules must be an array');
+  });
+});
+
+describe('ad7d3059 — edgeGate structural condition deduplication & explicit reverse exit preservation', () => {
+  it('deduplicates identical forward conditions across exits[] and connections[], upgrades mode to hard, and fills missing reason', () => {
+    const engine = bootEngine();
+    const res = applyContentPack(engine, {
+      zones: [
+        {
+          id: 'yard',
+          name: 'Surface Yard',
+          neighbors: ['vault'],
+          exits: [
+            {
+              targetZoneId: 'vault',
+              condition: { type: 'has-item', params: { id: 'rope' } },
+              mode: 'soft',
+            },
+            {
+              targetZoneId: 'vault',
+              condition: { type: 'party-level', params: { min: 10, op: 'gte' } },
+              mode: 'soft',
+            },
+            {
+              targetZoneId: 'vault',
+              condition: { type: 'always' } as unknown as { type: string; params: Record<string, string | number | boolean> },
+              mode: 'soft',
+            },
+          ],
+        },
+        {
+          id: 'vault',
+          name: 'Under Vault',
+          neighbors: ['yard'],
+          exits: [{ targetZoneId: 'yard' }],
+        },
+      ],
+      connections: [
+        {
+          fromZoneId: 'yard',
+          toZoneId: 'vault',
+          bidirectional: true,
+          condition: { type: 'has-item', params: { id: 'rope' } },
+          mode: 'hard',
+          reason: 'Need a rope to descend',
+        },
+        {
+          fromZoneId: 'yard',
+          toZoneId: 'vault',
+          bidirectional: true,
+          condition: { type: 'party-level', params: { op: 'gte', min: 10 } },
+          mode: 'soft',
+        },
+        {
+          fromZoneId: 'yard',
+          toZoneId: 'vault',
+          bidirectional: true,
+          condition: { type: 'always', params: {} },
+          mode: 'soft',
+        },
+      ],
+    });
+    expect(res.ok, JSON.stringify(res.errors)).toBe(true);
+
+    const yard = engine.world.zones['yard'] as ZoneState & { edgeGates?: Record<string, ZoneEntryGate> };
+    const vault = engine.world.zones['vault'] as ZoneState & { edgeGates?: Record<string, ZoneEntryGate> };
+
+    // Forward edge deduplicated: 3 distinct conditions (not 6), upgraded to hard, reason filled
+    expect(yard.edgeGates?.vault).toEqual({
+      conditions: [
+        { type: 'has-item', params: { id: 'rope' } },
+        { type: 'party-level', params: { min: 10, op: 'gte' } },
+        { type: 'always' },
+      ],
+      mode: 'hard',
+      reason: 'Need a rope to descend',
+    });
+
+    // Explicit open reverse exit (vault -> yard) stays completely unrestricted (no leaked edgeGates)
+    expect(vault.edgeGates).toBeUndefined();
+  });
+
+  it('preserves explicit always or custom reverse exits while still gating both directions on connections-only packs', () => {
+    // 1. Explicit always reverse exit must NOT receive forward connection's rope gate
+    const alwaysRevEngine = bootEngine();
+    const r1 = applyContentPack(alwaysRevEngine, {
+      zones: [
+        {
+          id: 'surface',
+          name: 'Surface',
+          exits: [{ targetZoneId: 'under', condition: { type: 'has-item', params: { id: 'rope' } }, mode: 'hard' }],
+        },
+        {
+          id: 'under',
+          name: 'Under',
+          exits: [{ targetZoneId: 'surface', condition: { type: 'always', params: {} }, mode: 'hard' }],
+        },
+      ],
+      connections: [
+        {
+          fromZoneId: 'surface',
+          toZoneId: 'under',
+          bidirectional: true,
+          condition: { type: 'has-item', params: { id: 'rope' } },
+          mode: 'hard',
+        },
+      ],
+    });
+    expect(r1.ok).toBe(true);
+    const under = alwaysRevEngine.world.zones['under'] as ZoneState & { edgeGates?: Record<string, ZoneEntryGate> };
+    expect(under.edgeGates?.surface?.conditions).toEqual([{ type: 'always', params: {} }]);
+
+    // 2. Connections-only bidirectional pack (no zones[].exits[]) still gates BOTH directions
+    const connOnlyEngine = bootEngine();
+    const r2 = applyContentPack(connOnlyEngine, {
+      zones: [
+        { id: 'east', name: 'East' },
+        { id: 'west', name: 'West' },
+      ],
+      connections: [
+        {
+          fromZoneId: 'east',
+          toZoneId: 'west',
+          bidirectional: true,
+          condition: { type: 'has-item', params: { id: 'bridge-pass' } },
+          mode: 'hard',
+          reason: 'Toll bridge',
+        },
+      ],
+    });
+    expect(r2.ok).toBe(true);
+    const east = connOnlyEngine.world.zones['east'] as ZoneState & { edgeGates?: Record<string, ZoneEntryGate> };
+    const west = connOnlyEngine.world.zones['west'] as ZoneState & { edgeGates?: Record<string, ZoneEntryGate> };
+    expect(east.edgeGates?.west?.conditions).toEqual([{ type: 'has-item', params: { id: 'bridge-pass' } }]);
+    expect(west.edgeGates?.east?.conditions).toEqual([{ type: 'has-item', params: { id: 'bridge-pass' } }]);
   });
 });
 

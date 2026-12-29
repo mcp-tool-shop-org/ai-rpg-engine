@@ -311,6 +311,14 @@ export type EntityAiState = {
 export type ItemPlacementRecord = {
   itemId: string;
   entityId: string;
+  /** Optional zone identifier where a hidden/conditional item resides. */
+  zoneId?: string;
+  /** Optional container identifier when placed inside a container. */
+  containerId?: string;
+  /** Optional stack quantity (defaults to 1). */
+  quantity?: number;
+  /** Optional equipment slot hint. */
+  slot?: string;
   /** When true, do not grant at tick 0; stage in `world.modules['world-spawns']`. */
   hidden?: boolean;
   /** When present, do not grant at tick 0; stage in `world.modules['world-spawns']`. */

@@ -39,6 +39,40 @@ function suggestedRange(engineVersion: string): string {
   }
 }
 
+// --- Engine capability contract -------------------------------------------
+
+/**
+ * Declarative runtime capability contract for `@ai-rpg-engine/content-schema`
+ * (engine 4.2.0+).
+ *
+ * Browser-pure and free of external dependencies so downstream exporters (such
+ * as `@world-forge/export-ai-rpg`) can mirror these flags statically in browser
+ * code and assert exact parity in Node-side drift-guard tests.
+ */
+export type EngineCapabilities = {
+  /** Minimum engine version guaranteeing these runtime capabilities. */
+  readonly engineVersion: string;
+  /** Per-edge traversal gates (`ZoneState.edgeGates` / `exits[].condition` / `connections[].condition`). */
+  readonly directedEdgeGates: boolean;
+  /** Movement-time enforcement of `hazardDefinitions[].passable` (`never` | `flying-only`). */
+  readonly hazardPassability: boolean;
+  /** Deferred runtime evaluation of `placements[].spawnCondition` via `world-spawns`. */
+  readonly conditionalEntitySpawns: boolean;
+  /** Deferred runtime reveal of hidden / conditional `itemPlacements[]` via `world-spawns`. */
+  readonly hiddenItemSpawns: boolean;
+  /** Load-gate advisory handling of `GameManifest.optionalModules` without blocking boot. */
+  readonly optionalModules: boolean;
+};
+
+export const ENGINE_CAPABILITIES: EngineCapabilities = Object.freeze({
+  engineVersion: '4.2.0',
+  directedEdgeGates: true,
+  hazardPassability: true,
+  conditionalEntitySpawns: true,
+  hiddenItemSpawns: true,
+  optionalModules: true,
+});
+
 // --- The allowlist --------------------------------------------------------
 
 /**
@@ -261,7 +295,12 @@ export type GateContext = {
    */
   registeredModuleIds?: readonly string[];
   /** The manifest the pack claims. Omit when the caller has no manifest to check. */
-  manifest?: { engineVersion?: unknown; modules?: unknown; contentHash?: unknown };
+  manifest?: {
+    engineVersion?: unknown;
+    modules?: unknown;
+    optionalModules?: unknown;
+    contentHash?: unknown;
+  };
   /**
    * Optional zone reachability & edge-gate self-lock check (F-d45a9c2a).
    * Omitted by default so existing four-check gate callers stay unchanged;
@@ -515,7 +554,7 @@ function checkEngineVersion(ctx: GateContext): GateCheckResult {
   }
 }
 
-function checkModuleIds(ctx: GateContext): GateCheckResult {
+function checkModuleIds(ctx: GateContext, advisories: ValidationError[]): GateCheckResult {
   if (!isPlainObject(ctx)) {
     return {
       check: 'module-ids',
@@ -546,33 +585,81 @@ function checkModuleIds(ctx: GateContext): GateCheckResult {
     return { check: 'module-ids', ok: true, skipped: 'requires a booted engine to resolve ids against' };
   }
   const modules = ctx.manifest.modules;
-  if (modules === undefined) return { check: 'module-ids', ok: true, skipped: 'manifest declares no modules' };
-  if (!Array.isArray(modules)) {
-    return {
-      check: 'module-ids',
-      ok: false,
-      expected: 'an array of module id strings',
-      actual: typeof modules,
-      message: 'manifest.modules must be an array.',
-      hint: 'Set manifest.modules to the ids this pack activates (an empty array is valid).',
-    };
+  const optionalModules = ctx.manifest.optionalModules;
+  if (modules === undefined && optionalModules === undefined) {
+    return { check: 'module-ids', ok: true, skipped: 'manifest declares no modules' };
   }
 
   const registered: readonly string[] = ctx.registeredModuleIds;
+  const requiredSet = new Set<string>();
   const unresolved: string[] = [];
-  for (const id of modules) {
-    if (typeof id !== 'string') {
+
+  if (modules !== undefined) {
+    if (!Array.isArray(modules)) {
       return {
         check: 'module-ids',
         ok: false,
-        expected: 'only strings in manifest.modules',
-        actual: `found ${typeof id}`,
-        message: 'manifest.modules must contain only module id strings.',
-        hint: 'Each entry is an id like "combat-core".',
+        expected: 'an array of module id strings',
+        actual: typeof modules,
+        message: 'manifest.modules must be an array.',
+        hint: 'Set manifest.modules to the ids this pack activates (an empty array is valid).',
       };
     }
-    if (!registered.includes(id)) unresolved.push(id);
+
+    for (const id of modules) {
+      if (typeof id !== 'string') {
+        return {
+          check: 'module-ids',
+          ok: false,
+          expected: 'only strings in manifest.modules',
+          actual: `found ${typeof id}`,
+          message: 'manifest.modules must contain only module id strings.',
+          hint: 'Each entry is an id like "combat-core".',
+        };
+      }
+      requiredSet.add(id);
+      if (!registered.includes(id)) unresolved.push(id);
+    }
   }
+
+  if (optionalModules !== undefined) {
+    if (!Array.isArray(optionalModules)) {
+      return {
+        check: 'module-ids',
+        ok: false,
+        expected: 'an array of optional module id strings',
+        actual: typeof optionalModules,
+        message: 'manifest.optionalModules must be an array when provided.',
+        hint: 'Set manifest.optionalModules to an array of optional module ids (e.g. ["equipment-core"]), or omit it.',
+      };
+    }
+    const seenOptional = new Set<string>();
+    for (const id of optionalModules) {
+      if (typeof id !== 'string') {
+        return {
+          check: 'module-ids',
+          ok: false,
+          expected: 'only strings in manifest.optionalModules',
+          actual: `found ${typeof id}`,
+          message: 'manifest.optionalModules must contain only module id strings.',
+          hint: 'Each entry is an optional module id like "equipment-core".',
+        };
+      }
+      if (seenOptional.has(id) || requiredSet.has(id) || registered.includes(id)) continue;
+      seenOptional.add(id);
+      const s = suggestModuleId(id, registered);
+      const safeId = sanitizeDiagnosticText(id);
+      advisories.push({
+        path: 'gate.module-ids',
+        code: 'OPTIONAL_MODULE_UNREGISTERED',
+        message:
+          `optional module "${safeId}" is not registered in this engine — continuing without it.` +
+          (s ? ` (did you mean "${s}"?)` : '') +
+          ' Register it via bootContentPack({ moduleRegistry }) or createGame() to enable its features.',
+      });
+    }
+  }
+
   if (unresolved.length === 0) return { check: 'module-ids', ok: true };
 
   const lines = unresolved.map((id) => {
@@ -691,9 +778,10 @@ function checkContentHash(pack: ContentPack, ctx: GateContext): GateCheckResult 
  * find out about the phantom module id in the same pass, not on the next one.
  */
 export function runLoadGate(pack: ContentPack, ctx: GateContext): GateResult {
+  const moduleAdvisories: ValidationError[] = [];
   const checks: GateCheckResult[] = [
     checkEngineVersion(ctx),
-    checkModuleIds(ctx),
+    checkModuleIds(ctx, moduleAdvisories),
     checkContentHash(pack, ctx),
     checkKeyAllowlist(pack),
   ];
@@ -708,6 +796,7 @@ export function runLoadGate(pack: ContentPack, ctx: GateContext): GateResult {
       advisories.push({ path: `gate.${c.check}`, message: `not verified — ${c.skipped}.` });
     }
   }
+  advisories.push(...moduleAdvisories);
 
   // A bare version is accepted as an exact-match range and CALLED OUT. C0's skew
   // hid behind exactly this: `engineVersion: '2.0.0'` that nothing read.

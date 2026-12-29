@@ -10,7 +10,13 @@
 // `world.modules['world-spawns']` completely absent and emit zero events.
 
 import type { Engine, EngineModule, WorldState, ResolvedEvent } from '@ai-rpg-engine/core';
-import type { ContentPack, IntakeChannel, ChannelReport } from '@ai-rpg-engine/content-schema';
+import {
+  pendingEntitySpawnKey,
+  pendingItemSpawnKey,
+  type ContentPack,
+  type IntakeChannel,
+  type ChannelReport,
+} from '@ai-rpg-engine/content-schema/browser';
 import { WORLD_SPAWNS_NAMESPACE } from './state-keys.js';
 import {
   evaluateCondition,
@@ -240,14 +246,12 @@ export function registerConditionalSpawns(
 
   const world = engine.store.state;
   const state = ensureWorldSpawnsState(world);
-  const existingEntityKeys = new Set(state.pendingEntities.map((r) => `${r.entityId}@${r.zoneId}`));
-  const existingItemKeys = new Set(
-    state.pendingItems.map((r) => `${r.itemId}@${r.entityId ?? ''}:${r.zoneId ?? ''}:${r.containerId ?? ''}`),
-  );
+  const existingEntityKeys = new Set(state.pendingEntities.map((r) => pendingEntitySpawnKey(r)));
+  const existingItemKeys = new Set(state.pendingItems.map((r) => pendingItemSpawnKey(r)));
 
   let addedEntities = 0;
   for (const rec of newEntities) {
-    const key = `${rec.entityId}@${rec.zoneId}`;
+    const key = pendingEntitySpawnKey(rec);
     if (!existingEntityKeys.has(key)) {
       state.pendingEntities.push(rec);
       existingEntityKeys.add(key);
@@ -270,7 +274,7 @@ export function registerConditionalSpawns(
 
   let addedItems = 0;
   for (const rec of newItems) {
-    const key = `${rec.itemId}@${rec.entityId ?? ''}:${rec.zoneId ?? ''}:${rec.containerId ?? ''}`;
+    const key = pendingItemSpawnKey(rec);
     if (!existingItemKeys.has(key)) {
       state.pendingItems.push(rec);
       existingItemKeys.add(key);
@@ -634,15 +638,13 @@ function ingestWorldSpawnsState(
   const world = engine.store.state;
   const state = ensureWorldSpawnsState(world);
   const existingEntityIds = new Set(state.pendingEntities.map((r) => r.id));
-  const existingEntityKeys = new Set(state.pendingEntities.map((r) => `${r.entityId}@${r.zoneId}`));
+  const existingEntityKeys = new Set(state.pendingEntities.map((r) => pendingEntitySpawnKey(r)));
   const existingItemIds = new Set(state.pendingItems.map((r) => r.id));
-  const existingItemKeys = new Set(
-    state.pendingItems.map((r) => `${r.itemId}@${r.entityId ?? ''}:${r.zoneId ?? ''}:${r.containerId ?? ''}`),
-  );
+  const existingItemKeys = new Set(state.pendingItems.map((r) => pendingItemSpawnKey(r)));
 
   let applied = 0;
   for (const rec of validEntities) {
-    const key = `${rec.entityId}@${rec.zoneId}`;
+    const key = pendingEntitySpawnKey(rec);
     if (!existingEntityIds.has(rec.id) && !existingEntityKeys.has(key)) {
       state.pendingEntities.push(rec);
       existingEntityIds.add(rec.id);
@@ -664,7 +666,7 @@ function ingestWorldSpawnsState(
   }
 
   for (const rec of validItems) {
-    const key = `${rec.itemId}@${rec.entityId ?? ''}:${rec.zoneId ?? ''}:${rec.containerId ?? ''}`;
+    const key = pendingItemSpawnKey(rec);
     if (!existingItemIds.has(rec.id) && !existingItemKeys.has(key)) {
       state.pendingItems.push(rec);
       existingItemIds.add(rec.id);

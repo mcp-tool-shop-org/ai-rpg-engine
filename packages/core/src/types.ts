@@ -19,6 +19,14 @@ export type GameManifest = {
   engineVersion: string;
   ruleset: string;
   modules: string[];
+  /**
+   * Optional extension module ids (e.g. `'equipment-core'`) that enhance gameplay
+   * when registered by the host but do not block boot when absent. The load gate
+   * reports unregistered optional modules as non-blocking advisories rather than
+   * hard failures, while `bootContentPack` still resolves them through
+   * `options.moduleRegistry` when a matching factory is provided.
+   */
+  optionalModules?: string[];
   contentPacks: string[];
   /**
    * `sha256:...` over the pack's sim-affecting content, stamped by the exporter

@@ -655,6 +655,13 @@ export function validateItemPlacementRecord(v: unknown, path = 'ItemPlacementRec
   const c = checker(path);
   reqStr(c, v, 'itemId');
   reqStr(c, v, 'entityId');
+  optStr(c, v, 'zoneId');
+  optStr(c, v, 'containerId');
+  optNum(c, v, 'quantity');
+  if (typeof v.quantity === 'number' && Number.isFinite(v.quantity) && (!Number.isInteger(v.quantity) || v.quantity < 1)) {
+    c.errors.push({ path: `${path}.quantity`, message: 'must be a positive integer if provided' });
+  }
+  optStr(c, v, 'slot');
   if (v.hidden !== undefined && typeof v.hidden !== 'boolean') {
     c.errors.push({ path: `${path}.hidden`, message: `must be a boolean if provided (got ${describeReceived(v.hidden)})` });
   }
