@@ -281,6 +281,31 @@ export type WorldSpawnsModuleState = {
   pendingItems: PendingItemSpawnRecord[];
 };
 
+/**
+ * Canonical deduplication key for a deferred `PendingEntitySpawnRecord`.
+ * Shared across `applyContentPack` (`intake.ts`), `registerConditionalSpawns`
+ * (`world-spawns.ts`), and `bootContentPack` (`host.ts`) so conditional entity
+ * placements are never staged twice.
+ */
+export function pendingEntitySpawnKey(
+  rec: Pick<PendingEntitySpawnRecord, 'entityId' | 'zoneId'>,
+): string {
+  return `${rec.entityId}@${rec.zoneId}`;
+}
+
+/**
+ * Canonical deduplication key for a deferred `PendingItemSpawnRecord`.
+ * Unifies `(itemId, entityId, zoneId, containerId)` across `applyContentPack`
+ * (`intake.ts`), `registerConditionalSpawns` (`world-spawns.ts`), and
+ * `bootContentPack` (`host.ts`) so revealed hidden/conditional items never
+ * enter inventory twice.
+ */
+export function pendingItemSpawnKey(
+  rec: Pick<PendingItemSpawnRecord, 'itemId' | 'entityId' | 'zoneId' | 'containerId'>,
+): string {
+  return `${rec.itemId}@${rec.entityId ?? ''}:${rec.zoneId ?? ''}:${rec.containerId ?? ''}`;
+}
+
 /** Local structural view of ZoneState with optional directed edgeGates (v4.2.0 §1.1 / §2.1). */
 type ZoneStateWithEdgeGates = ZoneState & {
   edgeGates?: Record<string, ZoneEntryGate>;
@@ -302,6 +327,33 @@ function cloneConditionSpec(
   return { type: cond.type };
 }
 
+/**
+ * Structural equality for compiled edge-gate conditions (`type` + scalar `params`).
+ * Treats omitted `params` and empty `{}` `params` as equal so parameterless
+ * conditions (`always`, `never`, etc.) never duplicate across dual exit + connection
+ * exports.
+ */
+function conditionsEqual(
+  a: { type: string; params?: Record<string, ScalarValue> },
+  b: { type: string; params?: Record<string, ScalarValue> },
+): boolean {
+  if (a.type !== b.type) return false;
+  const aParams = isRecord(a.params) ? a.params : undefined;
+  const bParams = isRecord(b.params) ? b.params : undefined;
+  const aKeys = aParams
+    ? Object.keys(aParams).filter((k) => !DANGEROUS_KEYS.has(k) && aParams[k] !== undefined)
+    : [];
+  const bKeys = bParams
+    ? Object.keys(bParams).filter((k) => !DANGEROUS_KEYS.has(k) && bParams[k] !== undefined)
+    : [];
+  if (aKeys.length !== bKeys.length) return false;
+  for (const k of aKeys) {
+    if (!Object.hasOwn(bParams!, k)) return false;
+    if (aParams![k] !== bParams![k]) return false;
+  }
+  return true;
+}
+
 function mergeEdgeGate(
   zone: ZoneStateWithEdgeGates,
   targetZoneId: string,
@@ -318,7 +370,9 @@ function mergeEdgeGate(
     ? zone.edgeGates[targetZoneId]
     : undefined;
   if (existing) {
-    existing.conditions.push(cloned);
+    if (!existing.conditions.some((c) => conditionsEqual(c, cloned))) {
+      existing.conditions.push(cloned);
+    }
     if (mode === 'hard') existing.mode = 'hard';
     if (existing.reason === undefined && typeof reason === 'string') {
       existing.reason = reason;
@@ -1070,6 +1124,7 @@ export function applyContentPack(
 
   // --- zones (core-only) ---
   const zones = pack.zones ?? [];
+  const explicitExits = new Set<string>();
   if (!Array.isArray(zones)) {
     errors.push({ path: 'pack.zones', message: 'must be an array if provided.' });
   } else {
@@ -1084,7 +1139,20 @@ export function applyContentPack(
           continue;
         }
       }
-      engine.store.addZone(zoneDefinitionToState(def as ZoneDefinition, dropped, label));
+      const zoneDef = def as ZoneDefinition;
+      if (Array.isArray(zoneDef.exits)) {
+        for (const exit of zoneDef.exits) {
+          if (
+            isRecord(exit) &&
+            typeof exit.targetZoneId === 'string' &&
+            exit.targetZoneId.length > 0 &&
+            !DANGEROUS_KEYS.has(exit.targetZoneId)
+          ) {
+            explicitExits.add(`${zoneDef.id}\0${exit.targetZoneId}`);
+          }
+        }
+      }
+      engine.store.addZone(zoneDefinitionToState(zoneDef, dropped, label));
       count++;
     }
     if (count > 0) applied.zones = count;
@@ -1145,7 +1213,7 @@ export function applyContentPack(
       if (condition !== undefined) {
         const gateMode: 'hard' | 'soft' = mode === 'soft' ? 'soft' : 'hard';
         mergeEdgeGate(fromZone, toZoneId, condition, gateMode, reason);
-        if (bidirectional === true) {
+        if (bidirectional === true && !explicitExits.has(`${toZoneId}\0${fromZoneId}`)) {
           mergeEdgeGate(toZone, fromZoneId, condition, gateMode, reason);
         }
       }
@@ -1392,7 +1460,16 @@ export function applyContentPack(
           continue;
         }
       }
-      const { itemId, entityId, hidden, spawnCondition } = rec as ItemPlacementRecord;
+      const {
+        itemId,
+        entityId,
+        zoneId,
+        containerId,
+        quantity,
+        slot,
+        hidden,
+        spawnCondition,
+      } = rec as ItemPlacementRecord;
       if (itemCatalogIds.size > 0 && !itemCatalogIds.has(itemId)) {
         errors.push({
           path: `${label}.itemId`,
@@ -1412,6 +1489,13 @@ export function applyContentPack(
         continue;
       }
       if (hidden === true || spawnCondition !== undefined) {
+        const normZoneId = typeof zoneId === 'string' && zoneId.length > 0 ? zoneId : undefined;
+        const normContainerId = typeof containerId === 'string' && containerId.length > 0 ? containerId : undefined;
+        const normSlot = typeof slot === 'string' && slot.length > 0 ? slot : undefined;
+        const normQuantity =
+          typeof quantity === 'number' && Number.isFinite(quantity) && quantity > 0
+            ? Math.floor(quantity)
+            : 1;
         const baseId = `spawn:item:${entityId}:${itemId}`;
         const occ = (itemSpawnIdCounts.get(baseId) ?? 0) + 1;
         itemSpawnIdCounts.set(baseId, occ);
@@ -1419,8 +1503,11 @@ export function applyContentPack(
         stagedPendingItems.push({
           id: spawnId,
           itemId,
+          ...(normZoneId !== undefined ? { zoneId: normZoneId } : {}),
+          ...(normContainerId !== undefined ? { containerId: normContainerId } : {}),
           entityId,
-          quantity: 1,
+          quantity: normQuantity,
+          ...(normSlot !== undefined ? { slot: normSlot } : {}),
           ...(hidden === true ? { hidden: true } : {}),
           ...(spawnCondition !== undefined ? { spawnCondition: cloneConditionSpec(spawnCondition) } : {}),
           revealed: false,
@@ -2533,6 +2620,7 @@ function mergeWorldSpawnsLedger(
 
   const mergedEntities: PendingEntitySpawnRecord[] = [];
   const entityIndexById = new Map<string, number>();
+  const entityIndexByKey = new Map<string, number>();
   if (Array.isArray(existingSlice?.pendingEntities)) {
     for (const prev of existingSlice.pendingEntities) {
       if (!isRecord(prev) || typeof prev.id !== 'string') continue;
@@ -2545,10 +2633,16 @@ function mergeWorldSpawnsLedger(
           : { type: 'never' },
         spawned: Boolean(prev.spawned),
       };
-      const idx = entityIndexById.get(cloned.id);
-      if (idx !== undefined) mergedEntities[idx] = cloned;
-      else {
-        entityIndexById.set(cloned.id, mergedEntities.length);
+      const key = pendingEntitySpawnKey(cloned);
+      const idx = entityIndexById.get(cloned.id) ?? entityIndexByKey.get(key);
+      if (idx !== undefined) {
+        mergedEntities[idx] = cloned;
+        entityIndexById.set(cloned.id, idx);
+        entityIndexByKey.set(key, idx);
+      } else {
+        const nextIdx = mergedEntities.length;
+        entityIndexById.set(cloned.id, nextIdx);
+        entityIndexByKey.set(key, nextIdx);
         mergedEntities.push(cloned);
       }
     }
@@ -2561,37 +2655,50 @@ function mergeWorldSpawnsLedger(
       spawnCondition: cloneConditionSpec(rec.spawnCondition),
       spawned: rec.spawned,
     };
-    const idx = entityIndexById.get(cloned.id);
-    if (idx !== undefined) mergedEntities[idx] = cloned;
-    else {
-      entityIndexById.set(cloned.id, mergedEntities.length);
+    const key = pendingEntitySpawnKey(cloned);
+    const idx = entityIndexById.get(cloned.id) ?? entityIndexByKey.get(key);
+    if (idx !== undefined) {
+      mergedEntities[idx] = cloned;
+      entityIndexById.set(cloned.id, idx);
+      entityIndexByKey.set(key, idx);
+    } else {
+      const nextIdx = mergedEntities.length;
+      entityIndexById.set(cloned.id, nextIdx);
+      entityIndexByKey.set(key, nextIdx);
       mergedEntities.push(cloned);
     }
   }
 
   const mergedItems: PendingItemSpawnRecord[] = [];
   const itemIndexById = new Map<string, number>();
+  const itemIndexByKey = new Map<string, number>();
   if (Array.isArray(existingSlice?.pendingItems)) {
     for (const prev of existingSlice.pendingItems) {
       if (!isRecord(prev) || typeof prev.id !== 'string') continue;
       const cloned: PendingItemSpawnRecord = {
         id: prev.id,
         itemId: typeof prev.itemId === 'string' ? prev.itemId : '',
-        ...(typeof prev.zoneId === 'string' ? { zoneId: prev.zoneId } : {}),
-        ...(typeof prev.containerId === 'string' ? { containerId: prev.containerId } : {}),
-        ...(typeof prev.entityId === 'string' ? { entityId: prev.entityId } : {}),
+        ...(typeof prev.zoneId === 'string' && prev.zoneId.length > 0 ? { zoneId: prev.zoneId } : {}),
+        ...(typeof prev.containerId === 'string' && prev.containerId.length > 0 ? { containerId: prev.containerId } : {}),
+        ...(typeof prev.entityId === 'string' && prev.entityId.length > 0 ? { entityId: prev.entityId } : {}),
         quantity: typeof prev.quantity === 'number' && Number.isFinite(prev.quantity) ? prev.quantity : 1,
-        ...(typeof prev.slot === 'string' ? { slot: prev.slot } : {}),
+        ...(typeof prev.slot === 'string' && prev.slot.length > 0 ? { slot: prev.slot } : {}),
         ...(prev.hidden === true ? { hidden: true } : {}),
         ...(isRecord(prev.spawnCondition) && typeof prev.spawnCondition.type === 'string'
           ? { spawnCondition: cloneConditionSpec(prev.spawnCondition as ConditionSpec) }
           : {}),
         revealed: Boolean(prev.revealed),
       };
-      const idx = itemIndexById.get(cloned.id);
-      if (idx !== undefined) mergedItems[idx] = cloned;
-      else {
-        itemIndexById.set(cloned.id, mergedItems.length);
+      const key = pendingItemSpawnKey(cloned);
+      const idx = itemIndexById.get(cloned.id) ?? itemIndexByKey.get(key);
+      if (idx !== undefined) {
+        mergedItems[idx] = cloned;
+        itemIndexById.set(cloned.id, idx);
+        itemIndexByKey.set(key, idx);
+      } else {
+        const nextIdx = mergedItems.length;
+        itemIndexById.set(cloned.id, nextIdx);
+        itemIndexByKey.set(key, nextIdx);
         mergedItems.push(cloned);
       }
     }
@@ -2609,10 +2716,16 @@ function mergeWorldSpawnsLedger(
       ...(rec.spawnCondition !== undefined ? { spawnCondition: cloneConditionSpec(rec.spawnCondition) } : {}),
       revealed: rec.revealed,
     };
-    const idx = itemIndexById.get(cloned.id);
-    if (idx !== undefined) mergedItems[idx] = cloned;
-    else {
-      itemIndexById.set(cloned.id, mergedItems.length);
+    const key = pendingItemSpawnKey(cloned);
+    const idx = itemIndexById.get(cloned.id) ?? itemIndexByKey.get(key);
+    if (idx !== undefined) {
+      mergedItems[idx] = cloned;
+      itemIndexById.set(cloned.id, idx);
+      itemIndexByKey.set(key, idx);
+    } else {
+      const nextIdx = mergedItems.length;
+      itemIndexById.set(cloned.id, nextIdx);
+      itemIndexByKey.set(key, nextIdx);
       mergedItems.push(cloned);
     }
   }

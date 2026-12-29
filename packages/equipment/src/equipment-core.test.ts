@@ -28,11 +28,13 @@ import {
   effectiveStat,
   hasStatus,
   giveItem,
+  bootContentPack,
 } from '@ai-rpg-engine/modules';
 import type { ItemCatalog, Loadout } from './types.js';
 import { createEmptyLoadout, equipItem } from './loadout.js';
 import {
   createEquipmentCore,
+  createEquipmentModuleRegistry,
   buildEquipmentStatusDefinitions,
   getEquipmentState,
   getEntityLoadout,
@@ -1029,5 +1031,148 @@ describe('F-5164895e: starting kits auto-wear on first loadout snapshot', () => 
     expect(player.statuses).toEqual(statusesBefore);
     expect(hasStatus(player, equipStatusId('trident-and-net'))).toBe(true);
     expect(getEntityLoadout(engine.world, 'player')?.equipped.weapon).toBe('trident-and-net');
+  });
+});
+
+describe('15766e51 — createEquipmentModuleRegistry host adapter for bootContentPack', () => {
+  const statuses: EquipmentStatusOps = {
+    registerDefinitions: registerStatusDefinitions,
+    apply: applyStatus,
+    remove: removeStatus,
+  };
+
+  it('registers equipment-core from pack.items via bootContentPack moduleRegistry, clears optional-module advisory, and enables equip/unequip', () => {
+    const pack = {
+      schemaVersion: '1.0.0',
+      manifest: {
+        id: 'forge-equip-world',
+        title: 'Forge Equipment World',
+        version: '1.0.0',
+        engineVersion: '>=4.0.0 <5.0.0',
+        ruleset: 'default',
+        modules: ['combat-core', 'traversal-core', 'inventory-core'],
+        optionalModules: ['equipment-core'],
+        contentPacks: ['forge-equip-world'],
+      },
+      zones: [{ id: 'yard', name: 'Chapel Yard', tags: ['safe'], neighbors: [] }],
+      entities: [
+        {
+          id: 'hero',
+          type: 'player',
+          name: 'Pilgrim',
+          tags: ['human', 'player'],
+          baseStats: { vigor: 6, instinct: 5, will: 4 },
+          baseResources: { hp: 20, maxHp: 20, stamina: 10 },
+          inventory: ['iron-blade'],
+        },
+      ],
+      placements: [{ entityId: 'hero', zoneId: 'yard' }],
+      items: [
+        {
+          id: 'iron-blade',
+          name: 'Iron Blade',
+          description: 'A sturdy chapel sword.',
+          slot: 'weapon',
+          rarity: 'uncommon',
+          statModifiers: { vigor: 3 },
+          resourceModifiers: { hp: 4 },
+        },
+      ],
+    };
+
+    // Bare bootContentPack passes with advisory for unregistered optional equipment-core
+    const bare = bootContentPack(pack, { seed: 5 });
+    try {
+      expect(bare.ok, JSON.stringify(bare.errors)).toBe(true);
+      expect(bare.gateResult?.ok).toBe(true);
+      expect(
+        bare.gateResult?.advisories.some(
+          (a) => a.code === 'OPTIONAL_MODULE_UNREGISTERED' && a.message.includes('equipment-core'),
+        ),
+      ).toBe(true);
+      expect(bare.engine.formulas.has(EQUIPMENT_CATALOG_FORMULA)).toBe(false);
+    } finally {
+      bare.dispose();
+    }
+
+    // Booting with createEquipmentModuleRegistry wires equipment-core and clears advisory
+    const wired = bootContentPack(pack, {
+      seed: 5,
+      moduleRegistry: createEquipmentModuleRegistry({ statuses }),
+    });
+    try {
+      expect(wired.ok, JSON.stringify(wired.errors)).toBe(true);
+      expect(wired.playable).toBe(true);
+      expect(wired.gateResult?.ok).toBe(true);
+      expect(
+        wired.gateResult?.advisories.filter((a) => a.path === 'gate.module-ids'),
+      ).toEqual([]);
+      expect(wired.engine.moduleManager.getModules().map((m) => m.id)).toContain('equipment-core');
+      expect(wired.engine.formulas.has(EQUIPMENT_CATALOG_FORMULA)).toBe(true);
+
+      const published = wired.engine.formulas.get(EQUIPMENT_CATALOG_FORMULA)() as ItemCatalog;
+      expect(published.items.map((i) => i.id)).toEqual(['iron-blade']);
+
+      // Live equip & unequip verbs move stat & resource modifiers end-to-end
+      const equipEvents = wired.engine.submitAction('equip', { parameters: { itemId: 'iron-blade' } });
+      expect(equipEvents.some((e) => e.type === 'item.equipped' && e.payload.itemId === 'iron-blade')).toBe(true);
+      const hero = wired.engine.world.entities['hero'];
+      expect(getEntityLoadout(wired.engine.world, 'hero')?.equipped.weapon).toBe('iron-blade');
+      expect(effectiveStat(hero, 'vigor', wired.engine.world, 0)).toBe(9);
+      expect(hero.resources.maxHp).toBe(24);
+
+      const unequipEvents = wired.engine.submitAction('unequip', { parameters: { itemId: 'iron-blade' } });
+      expect(unequipEvents.some((e) => e.type === 'item.unequipped' && e.payload.itemId === 'iron-blade')).toBe(true);
+      expect(getEntityLoadout(wired.engine.world, 'hero')?.equipped.weapon).toBeNull();
+      expect(effectiveStat(hero, 'vigor', wired.engine.world, 0)).toBe(6);
+      expect(hero.resources.maxHp).toBe(20);
+    } finally {
+      wired.dispose();
+    }
+  });
+
+  it('normalizes minimal pack items and falls back to fallbackCatalog when pack.items is empty', () => {
+    const registry = createEquipmentModuleRegistry({
+      statuses,
+      fallbackCatalog: catalog,
+    });
+    const fallbackMod = registry['equipment-core']({ pack: { items: [] } });
+    const fallbackEngine = new Engine({
+      manifest,
+      seed: 1,
+      modules: [statusCore, fallbackMod],
+    });
+    const fallbackPublished = fallbackEngine.formulas.get(EQUIPMENT_CATALOG_FORMULA)() as ItemCatalog;
+    expect(fallbackPublished.items.map((i) => i.id)).toEqual(catalog.items.map((i) => i.id));
+
+    // Minimal item with missing slot/rarity/description gets safe defaults and strips prototype keys
+    const minimalMod = registry['equipment-core']({
+      pack: {
+        items: [
+          {
+            id: 'odd-charm',
+            slot: 'unknown-slot',
+            rarity: 'mythic',
+            statModifiers: { will: 2, ['__proto__']: 99 },
+          },
+        ],
+      },
+    });
+    const minimalEngine = new Engine({
+      manifest,
+      seed: 2,
+      modules: [statusCore, minimalMod],
+    });
+    const minimalPublished = minimalEngine.formulas.get(EQUIPMENT_CATALOG_FORMULA)() as ItemCatalog;
+    expect(minimalPublished.items).toEqual([
+      {
+        id: 'odd-charm',
+        name: 'odd-charm',
+        description: '',
+        slot: 'trinket',
+        rarity: 'common',
+        statModifiers: { will: 2 },
+      },
+    ]);
   });
 });

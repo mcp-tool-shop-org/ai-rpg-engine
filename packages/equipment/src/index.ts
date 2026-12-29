@@ -66,6 +66,7 @@ export {
 // EquipmentStatusOps) so this package keeps zero runtime dependencies.
 export {
   createEquipmentCore,
+  createEquipmentModuleRegistry,
   buildEquipmentStatusDefinitions,
   getEquipmentState,
   getEntityLoadout,
@@ -81,6 +82,9 @@ export type {
   EquipmentStatusDefinition,
   EquipmentHookError,
   EquipmentErrorHook,
+  EquipmentBootContext,
+  EquipmentHostRegistryOptions,
+  EquipmentModuleRegistry,
 } from './equipment-core.js';
 
 // Chronicle write side: the opt-in EngineModule that populates an item's

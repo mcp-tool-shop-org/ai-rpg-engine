@@ -19,9 +19,13 @@ import {
   type ValidationError,
 } from '@ai-rpg-engine/content-schema';
 import {
+  applyStatus,
   createStandardChannels,
   getRegisteredIntentProfiles,
+  registerStatusDefinitions,
+  removeStatus,
 } from '@ai-rpg-engine/modules';
+import { createEquipmentModuleRegistry } from '@ai-rpg-engine/equipment';
 import {
   bootContentPack,
   type BootContentPackOptions,
@@ -322,6 +326,13 @@ export function bootJsonContentPackFile(
   const baseBootOptions: Omit<BootContentPackOptions, 'seed'> = {
     ...(opts.startZoneId !== undefined ? { startZoneId: opts.startZoneId } : {}),
     ...(hostPack?.ruleset ? { ruleset: hostPack.ruleset } : {}),
+    moduleRegistry: createEquipmentModuleRegistry({
+      statuses: {
+        registerDefinitions: registerStatusDefinitions,
+        apply: applyStatus,
+        remove: removeStatus,
+      },
+    }),
     unresolvedAiProfile: opts.unresolvedAiProfile ?? 'fail',
     gate:
       effectiveManifest !== undefined

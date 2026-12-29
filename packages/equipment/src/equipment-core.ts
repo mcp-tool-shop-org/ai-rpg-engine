@@ -47,7 +47,18 @@ import type {
   ScalarValue,
   WorldState,
 } from '@ai-rpg-engine/core';
-import type { EquipmentSlot, ItemCatalog, ItemDefinition, Loadout } from './types.js';
+import {
+  EQUIPMENT_SLOTS,
+  ITEM_PROVENANCE_FLAGS,
+  ITEM_RARITIES,
+  type EquipmentSlot,
+  type ItemCatalog,
+  type ItemDefinition,
+  type ItemProvenance,
+  type ItemProvenanceFlag,
+  type ItemRarity,
+  type Loadout,
+} from './types.js';
 import { createEmptyLoadout, equipItem, unequipItem } from './loadout.js';
 
 // ---------------------------------------------------------------------------
@@ -943,6 +954,165 @@ export function createEquipmentCore(config: EquipmentCoreConfig): EngineModule {
         ? ((ctx.formulas.get(EQUIPMENT_CATALOG_FORMULA)() as ItemCatalog | undefined) ?? config.catalog)
         : config.catalog;
       bindAutoWear(world, catalog, config.statuses, config.onHookError);
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Host registry helper for bootContentPack({ moduleRegistry })
+// ---------------------------------------------------------------------------
+
+/**
+ * Minimal structural view of `ModuleBootContext` from `@ai-rpg-engine/modules/host`,
+ * declared locally so `@ai-rpg-engine/equipment` keeps zero runtime dependency
+ * on `@ai-rpg-engine/modules` or `@ai-rpg-engine/content-schema`.
+ */
+export type EquipmentBootContext = {
+  pack?: { items?: readonly unknown[] };
+  session?: { items?: readonly unknown[] };
+};
+
+export type EquipmentHostRegistryOptions = {
+  /** Status machinery from `@ai-rpg-engine/modules` (`registerStatusDefinitions`, `applyStatus`, `removeStatus`). */
+  statuses: EquipmentStatusOps;
+  /** Optional fallback item catalog used when `pack.items` and `session.items` are absent or empty. */
+  fallbackCatalog?: ItemCatalog;
+  /** Optional hook invoked when injected `statuses.apply` throws during starting-kit auto-wear. */
+  onHookError?: EquipmentErrorHook;
+};
+
+/** `options.moduleRegistry` map entry binding `'equipment-core'` for `bootContentPack`. */
+export type EquipmentModuleRegistry = {
+  'equipment-core': (ctx: EquipmentBootContext) => EngineModule;
+};
+
+const VALID_SLOT_SET = new Set<string>(EQUIPMENT_SLOTS);
+const VALID_RARITY_SET = new Set<string>(ITEM_RARITIES);
+const VALID_PROVENANCE_FLAG_SET = new Set<string>(ITEM_PROVENANCE_FLAGS);
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function isPlainRecord(v: unknown): v is Record<string, unknown> {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+function copyFiniteNumberMap(raw: unknown): Record<string, number> | undefined {
+  if (!isPlainRecord(raw)) return undefined;
+  const out: Record<string, number> = {};
+  let count = 0;
+  for (const [k, v] of Object.entries(raw)) {
+    if (FORBIDDEN_KEYS.has(k)) continue;
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      out[k] = v;
+      count++;
+    }
+  }
+  return count > 0 ? out : undefined;
+}
+
+function copyStringArray(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out = raw.filter((v): v is string => typeof v === 'string' && v.length > 0);
+  return out.length > 0 ? out : undefined;
+}
+
+function normalizeProvenanceRecord(raw: unknown): ItemProvenance | undefined {
+  if (!isPlainRecord(raw)) return undefined;
+  const out: ItemProvenance = {};
+  let hasField = false;
+  if (typeof raw.origin === 'string' && raw.origin.length > 0) {
+    out.origin = raw.origin;
+    hasField = true;
+  }
+  if (typeof raw.factionId === 'string' && raw.factionId.length > 0) {
+    out.factionId = raw.factionId;
+    hasField = true;
+  }
+  if (typeof raw.lore === 'string' && raw.lore.length > 0) {
+    out.lore = raw.lore;
+    hasField = true;
+  }
+  if (Array.isArray(raw.flags)) {
+    const flags = raw.flags.filter(
+      (f): f is ItemProvenanceFlag => typeof f === 'string' && VALID_PROVENANCE_FLAG_SET.has(f),
+    );
+    if (flags.length > 0) {
+      out.flags = flags;
+      hasField = true;
+    }
+  }
+  return hasField ? out : undefined;
+}
+
+function normalizePackItems(rawItems: readonly unknown[] | undefined): ItemDefinition[] {
+  if (!Array.isArray(rawItems) || rawItems.length === 0) return [];
+  const items: ItemDefinition[] = [];
+  const seenIds = new Set<string>();
+  for (const entry of rawItems) {
+    if (!isPlainRecord(entry) || typeof entry.id !== 'string' || entry.id.length === 0) continue;
+    if (seenIds.has(entry.id)) continue;
+    seenIds.add(entry.id);
+
+    const slot: EquipmentSlot =
+      typeof entry.slot === 'string' && VALID_SLOT_SET.has(entry.slot)
+        ? (entry.slot as EquipmentSlot)
+        : 'trinket';
+    const rarity: ItemRarity =
+      typeof entry.rarity === 'string' && VALID_RARITY_SET.has(entry.rarity)
+        ? (entry.rarity as ItemRarity)
+        : 'common';
+    const statModifiers = copyFiniteNumberMap(entry.statModifiers);
+    const resourceModifiers = copyFiniteNumberMap(entry.resourceModifiers);
+    const grantedTags = copyStringArray(entry.grantedTags);
+    const grantedVerbs = copyStringArray(entry.grantedVerbs);
+    const requiredTags = copyStringArray(entry.requiredTags);
+    const provenance = normalizeProvenanceRecord(entry.provenance);
+
+    items.push({
+      id: entry.id,
+      name: typeof entry.name === 'string' && entry.name.length > 0 ? entry.name : entry.id,
+      description: typeof entry.description === 'string' ? entry.description : '',
+      slot,
+      rarity,
+      ...(statModifiers ? { statModifiers } : {}),
+      ...(resourceModifiers ? { resourceModifiers } : {}),
+      ...(grantedTags ? { grantedTags } : {}),
+      ...(grantedVerbs ? { grantedVerbs } : {}),
+      ...(requiredTags ? { requiredTags } : {}),
+      ...(provenance ? { provenance } : {}),
+    });
+  }
+  return items;
+}
+
+/**
+ * Build a `bootContentPack` `options.moduleRegistry` entry that registers
+ * `'equipment-core'` from `ctx.pack.items` (falling back to `ctx.session.items`
+ * or `options.fallbackCatalog`).
+ *
+ * Keeps `@ai-rpg-engine/modules`'s minimal dependency pin intact: hosts that
+ * install `@ai-rpg-engine/equipment` pass this helper directly into
+ * `bootContentPack(pack, { moduleRegistry: createEquipmentModuleRegistry({ statuses }) })`
+ * to activate `equip`/`unequip` verbs and publish `pack.items` under
+ * {@link EQUIPMENT_CATALOG_FORMULA}.
+ */
+export function createEquipmentModuleRegistry(
+  options: EquipmentHostRegistryOptions,
+): EquipmentModuleRegistry {
+  return {
+    'equipment-core': (ctx: EquipmentBootContext): EngineModule => {
+      const packItems = normalizePackItems(ctx?.pack?.items);
+      const sessionItems = packItems.length > 0 ? packItems : normalizePackItems(ctx?.session?.items);
+      const items =
+        sessionItems.length > 0
+          ? sessionItems
+          : options.fallbackCatalog
+            ? [...options.fallbackCatalog.items]
+            : [];
+      return createEquipmentCore({
+        catalog: { items },
+        statuses: options.statuses,
+        ...(options.onHookError ? { onHookError: options.onHookError } : {}),
+      });
     },
   };
 }
