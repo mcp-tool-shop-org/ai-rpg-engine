@@ -1,7 +1,7 @@
 {
   "name": "@ai-rpg-engine/character-creation",
-  "version": "4.2.0",
-  "description": "Headless character creation system — archetypes, backgrounds, traits, multiclassing, and build validation for AI RPG Engine",
+  "version": "4.3.0",
+  "description": "Headless character creation system \u2014 archetypes, backgrounds, traits, multiclassing, and build validation for AI RPG Engine",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

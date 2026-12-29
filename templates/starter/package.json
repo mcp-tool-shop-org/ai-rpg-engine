@@ -1,7 +1,7 @@
 {
   "name": "@ai-rpg-engine/starter-template",
-  "version": "4.2.0",
-  "description": "Starter template for ai-rpg-engine — scaffold a standalone game project from it",
+  "version": "4.3.0",
+  "description": "Starter template for ai-rpg-engine \u2014 scaffold a standalone game project from it",
   "type": "module",
   "engines": {
     "node": ">=20"

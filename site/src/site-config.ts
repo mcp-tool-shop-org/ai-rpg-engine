@@ -87,7 +87,7 @@ export const optionalLedgerCallout: SecondaryCallout = {
 export const terminalSessionPreview = {
   command: 'ai-rpg-engine run',
   lines: [
-    'AI RPG Engine v4.2.0 — 12 Starter Worlds Ready (seed: 42)',
+    'AI RPG Engine v4.3.0 — 12 Starter Worlds Ready (seed: 42)',
     '▶ Selected: The Chapel Threshold (Dark Fantasy)',
     '',
     '── Chapel Entrance · Dusk ───────────────────────────────',
@@ -168,7 +168,7 @@ export const config: DefaultSiteConfig = {
     'MIT Licensed — built by <a href="https://github.com/mcp-tool-shop-org" class="rounded-sm text-muted underline hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface">mcp-tool-shop-org</a> · <a href="handbook/" class="rounded-sm text-muted underline hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface">Handbook</a>',
 
   hero: {
-    badge: 'v4.2.0',
+    badge: 'v4.3.0',
     headline: 'AI RPG Engine',
     headlineAccent: 'Build worlds. Simulate them. Improve them.',
     description: 'A TypeScript toolkit for deterministic RPG simulation: a composable module runtime, six-pillar tactical combat, and an optional AI-assisted design library. Every run replays exactly.',
