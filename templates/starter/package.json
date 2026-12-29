@@ -27,7 +27,7 @@
   },
   "devDependencies": {
     "typescript": "^5.7.0",
-    "vitest": "^4.1.12"
+    "vitest": "^5.1.2"
   },
   "license": "MIT",
   "author": "mcp-tool-shop",
