@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [4.3.0] - 2026-12-28
+
+### Added
+
+- **Engine Capabilities & Optional Module Gate (`@ai-rpg-engine/content-schema`, `@ai-rpg-engine/equipment`, `@ai-rpg-engine/modules`, `@ai-rpg-engine/cli`, #82):** Exported frozen browser-pure `ENGINE_CAPABILITIES` manifest and unified `pendingEntitySpawnKey` / `pendingItemSpawnKey` staging keys across `intake.ts` and `world-spawns.ts`; added non-blocking `optionalModules` load-gate advisories; exported `createEquipmentModuleRegistry` from `@ai-rpg-engine/equipment` and wired it into `cli/content-boot.ts`; deduplicated merged edge gates (`conditionsEqual`) and tracked explicit `(zoneId, targetZoneId)` pairs across `intake.ts` and `host.ts`.
+
+### Performance
+
+- **Bounded `statusCore` Event Tail Scan & Indexed `FileAssetStore` (`@ai-rpg-engine/modules`, `@ai-rpg-engine/asset-registry`, `@ai-rpg-engine/image-gen`, #83):** Switched `statusCore` to a bounded current-tick tail scan (`12.5x` total / `114.7x` overhead speedup over 2,000 ticks) and added stat-validated in-memory indexing + bounded scan concurrency (`24`) to `FileAssetStore` plus kind-snapshot reuse in `image-gen/batch.ts` (`17.5x–145x` faster quota puts, filtered lookups, and 200-item portrait batches).
+
+### Fixed
+
+- **CI Deduplication, Vitest Timeouts & PR-Gated Astro Site Verification (`.github/workflows`, `site/`, #81):** Scoped `ci.yml` and `docs-integrity.yml` pushes to `main` with unified branch concurrency, tuned CI/coverage Vitest timeouts, gated Astro site builds on PRs, added a CodeQL-clean linear HTML link verifier (`site/scripts/verify-site.mjs`), added `favicon.svg` + `404.astro`, fixed 25 `astro check` errors in `site-config.ts`, and added a fail-closed Sätteri `mdastPlugins` link rewriter fixing 143 broken relative docs links.
+
 ## [4.2.0] - 2026-12-26
 
 ### Added

@@ -13,7 +13,7 @@ import { detectiveMinimalRuleset } from './ruleset.js';
 export const manifest: GameManifest = {
   id: 'gaslight-detective',
   title: 'Gaslight Detective',
-  version: '4.2.0',
+  version: '4.3.0',
   engineVersion: '>=4.0.0 <5.0.0',
   ruleset: 'detective-minimal',
   modules: [
@@ -698,7 +698,7 @@ export const packMeta: PackMetadata = {
   tones: ['noir', 'dark'],
   tags: ['investigation', 'victorian', 'interrogation', 'deduction'],
   engineVersion: '>=4.0.0 <5.0.0',
-  version: '4.2.0',
+  version: '4.3.0',
   description: 'Investigate a locked-room murder at Ashford Estate. Interrogate suspects, gather evidence, and survive the back alleys.',
   narratorTone: 'victorian noir, measured, atmospheric, suspenseful',
 };

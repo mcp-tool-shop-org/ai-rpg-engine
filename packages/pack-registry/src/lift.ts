@@ -27,7 +27,7 @@ import {
 } from './types.js';
 
 const MAX_DIAG_LEN = 256;
-const DEFAULT_BROWSER_ENGINE_VERSION = '4.2.0';
+const DEFAULT_BROWSER_ENGINE_VERSION = '4.3.0';
 
 function safeErrorReason(err: unknown): string {
   return sanitizeDiagnosticText(err instanceof Error ? err.message : String(err), MAX_DIAG_LEN);
