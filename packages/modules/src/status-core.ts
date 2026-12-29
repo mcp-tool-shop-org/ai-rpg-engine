@@ -37,15 +37,7 @@ export const statusCore: EngineModule = {
       // Purely additive: an entity with no matching `triggers` produces zero
       // reactions. Driven off action.resolved (not off damage events themselves),
       // so trigger-produced events cannot re-enter this hook this tick.
-      const seedDamage = world.eventLog.filter(
-        (e) => e.tick === tick &&
-          (e.type === 'combat.damage.applied' || e.type === 'ability.damage.applied') &&
-          // Hazard / periodic pulses already ran processStatusTriggers at
-          // writeHp or inside processPeriodicStatuses. World-tick pulses
-          // share this tick number with the next action.resolved (F-7793de81).
-          e.payload?.cause !== 'hazard' &&
-          e.payload?.cause !== 'status-periodic',
-      );
+      const seedDamage = collectCurrentTickSeedDamage(world.eventLog, tick);
       if (seedDamage.length > 0) {
         const procCtx = makeProcContext();
         for (const dmg of seedDamage) {
@@ -59,6 +51,51 @@ export const statusCore: EngineModule = {
     });
   },
 };
+
+/**
+ * Collect action-damage seed events for `tick` using a bounded backward tail
+ * scan of `world.eventLog`. Because `WorldStore.recordEvent()` appends
+ * synchronously with monotonic non-decreasing ticks (matching
+ * `hasEncounterClearedThisTick` in `engagement-core.ts`), walking backward
+ * until `entry.tick < tick` inspects only the current tick's tail segment
+ * instead of scanning full campaign history from index 0.
+ *
+ * Snapshots matches into a fresh array in chronological order up to the
+ * pre-emit log length so trigger-emitted damage events cannot re-enter this
+ * pass, and stops on `entry.tick < tick` (rather than `!==`) so synthetic
+ * future-tick entries cannot prematurely truncate the scan.
+ */
+function collectCurrentTickSeedDamage(
+  eventLog: readonly ResolvedEvent[],
+  tick: number,
+): ResolvedEvent[] {
+  const end = eventLog.length;
+  if (end === 0) return [];
+
+  let start = end;
+  while (start > 0) {
+    const entry = eventLog[start - 1];
+    if (entry.tick < tick) break;
+    start--;
+  }
+
+  const seedDamage: ResolvedEvent[] = [];
+  for (let i = start; i < end; i++) {
+    const e = eventLog[i];
+    if (
+      e.tick === tick &&
+      (e.type === 'combat.damage.applied' || e.type === 'ability.damage.applied') &&
+      // Hazard / periodic pulses already ran processStatusTriggers at
+      // writeHp or inside processPeriodicStatuses. World-tick pulses
+      // share this tick number with the next action.resolved (F-7793de81).
+      e.payload?.cause !== 'hazard' &&
+      e.payload?.cause !== 'status-periodic'
+    ) {
+      seedDamage.push(e);
+    }
+  }
+  return seedDamage;
+}
 
 /**
  * Deterministic AppliedStatus id when no WorldState is available to draw from

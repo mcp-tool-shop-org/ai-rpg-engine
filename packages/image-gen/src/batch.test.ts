@@ -1,5 +1,8 @@
-import { describe, it, expect } from 'vitest';
-import { MemoryAssetStore } from '@ai-rpg-engine/asset-registry';
+import { describe, it, expect, vi } from 'vitest';
+import * as fs from 'node:fs/promises';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { FileAssetStore, MemoryAssetStore } from '@ai-rpg-engine/asset-registry';
 import {
   generatePortraits,
   ensurePortraits,
@@ -321,5 +324,147 @@ describe('ensurePortraitVariants / scene / icon (F-1777850b)', () => {
     expect(isBatchFailure(icOut1.results[0])).toBe(false);
     expect(isBatchFailure(icOut2.results[0])).toBe(false);
     expect(farm.calls.length).toBe(calls);
+  });
+});
+
+describe('batch kind-filtered snapshot reuse (1d4fd4ba)', () => {
+  it('ensurePortraits, ensureBackgrounds, and ensureIcons call store.list() once per batch', async () => {
+    const store = new MemoryAssetStore();
+    const provider = new NamedProvider('farm');
+    const listSpy = vi.spyOn(store, 'list');
+
+    const portraits = Array.from({ length: 10 }, (_, i) => req(`Hero ${i}`));
+    const scenes = Array.from({ length: 10 }, (_, i) => scene(`zone-${i}`, `Zone ${i}`));
+    const icons = Array.from({ length: 10 }, (_, i) => icon(`item-${i}`, `Item ${i}`));
+
+    // Cold batches (10 misses each -> still 1 store.list({ kind }) call per batch)
+    listSpy.mockClear();
+    await ensurePortraits(portraits, provider, store);
+    expect(listSpy).toHaveBeenCalledTimes(1);
+    expect(listSpy).toHaveBeenCalledWith({ kind: 'portrait' });
+
+    listSpy.mockClear();
+    await ensureBackgrounds(scenes, provider, store);
+    expect(listSpy).toHaveBeenCalledTimes(1);
+    expect(listSpy).toHaveBeenCalledWith({ kind: 'background' });
+
+    listSpy.mockClear();
+    await ensureIcons(icons, provider, store);
+    expect(listSpy).toHaveBeenCalledTimes(1);
+    expect(listSpy).toHaveBeenCalledWith({ kind: 'icon' });
+
+    // Warm batches (10 cache hits each -> 0 provider calls and still 1 store.list({ kind }) per batch)
+    const callsBeforeWarm = provider.calls.length;
+
+    listSpy.mockClear();
+    const p2 = await ensurePortraits(portraits, provider, store);
+    expect(listSpy).toHaveBeenCalledTimes(1);
+    expect(p2.results.every((r) => !isPortraitBatchFailure(r))).toBe(true);
+
+    listSpy.mockClear();
+    const b2 = await ensureBackgrounds(scenes, provider, store);
+    expect(listSpy).toHaveBeenCalledTimes(1);
+    expect(b2.results.every((r) => !isSceneBatchFailure(r))).toBe(true);
+
+    listSpy.mockClear();
+    const i2 = await ensureIcons(icons, provider, store);
+    expect(listSpy).toHaveBeenCalledTimes(1);
+    expect(i2.results.every((r) => !isIconBatchFailure(r))).toBe(true);
+
+    expect(provider.calls.length).toBe(callsBeforeWarm);
+  });
+
+  it('ensurePortraitVariants, ensureBackgroundVariants, and ensureIconVariants call store.list() once per batch', async () => {
+    const store = new MemoryAssetStore();
+    const placeholder = new PlaceholderProvider();
+    const farm = new NamedProvider('farm');
+
+    const pBase = await generatePortraits([req('Aldric')], placeholder, store);
+    const bBase = await generateBackgrounds([scene('chapel', 'Ashen Chapel')], placeholder, store);
+    const iBase = await generateIcons([icon('chalice', 'Ashen Chalice')], placeholder, store);
+    if (
+      isPortraitBatchFailure(pBase.results[0]) ||
+      isSceneBatchFailure(bBase.results[0]) ||
+      isIconBatchFailure(iBase.results[0])
+    ) {
+      throw new Error('base generation failed');
+    }
+
+    const listSpy = vi.spyOn(store, 'list');
+
+    listSpy.mockClear();
+    await ensurePortraitVariants(
+      [
+        { baseHash: pBase.results[0].hash, request: req('Aldric'), variant: 'injured' },
+        { baseHash: pBase.results[0].hash, request: req('Aldric'), variant: 'aged' },
+        { baseHash: pBase.results[0].hash, request: req('Aldric'), variant: 'scarred' },
+      ],
+      farm,
+      store,
+    );
+    expect(listSpy).toHaveBeenCalledTimes(1);
+    expect(listSpy).toHaveBeenCalledWith({ kind: 'portrait' });
+
+    listSpy.mockClear();
+    await ensureBackgroundVariants(
+      [
+        { baseHash: bBase.results[0].hash, request: scene('chapel', 'Ashen Chapel'), variant: 'night' },
+        { baseHash: bBase.results[0].hash, request: scene('chapel', 'Ashen Chapel'), variant: 'ruined' },
+      ],
+      farm,
+      store,
+    );
+    expect(listSpy).toHaveBeenCalledTimes(1);
+    expect(listSpy).toHaveBeenCalledWith({ kind: 'background' });
+
+    listSpy.mockClear();
+    await ensureIconVariants(
+      [
+        { baseHash: iBase.results[0].hash, request: icon('chalice', 'Ashen Chalice'), variant: 'cracked' },
+        { baseHash: iBase.results[0].hash, request: icon('chalice', 'Ashen Chalice'), variant: 'gilded' },
+      ],
+      farm,
+      store,
+    );
+    expect(listSpy).toHaveBeenCalledTimes(1);
+    expect(listSpy).toHaveBeenCalledWith({ kind: 'icon' });
+  });
+
+  it('reuses a newly generated asset for duplicate requests within the same batch without re-scanning', async () => {
+    const store = new MemoryAssetStore();
+    const provider = new NamedProvider('farm');
+    const listSpy = vi.spyOn(store, 'list');
+
+    const out = await ensurePortraits([req('Aldric'), req('Aldric'), req('Nyx')], provider, store, {
+      concurrency: 1,
+    });
+    expect(listSpy).toHaveBeenCalledTimes(1);
+    expect(provider.calls).toHaveLength(2);
+    expect(out.results.every((r) => !isPortraitBatchFailure(r))).toBe(true);
+    if (!isPortraitBatchFailure(out.results[0]) && !isPortraitBatchFailure(out.results[1])) {
+      expect(out.results[1].hash).toBe(out.results[0].hash);
+    }
+  });
+
+  it('regenerates when a snapshotted FileAssetStore entry has a corrupt blob on disk', async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'image-gen-batch-corrupt-'));
+    try {
+      const store = new FileAssetStore(tmpDir);
+      const provider = new NamedProvider('farm');
+      const first = await ensurePortraits([req('Aldric')], provider, store);
+      if (isPortraitBatchFailure(first.results[0])) throw new Error('first ensure failed');
+
+      // Tamper the stored .bin so verify:true returns null
+      const origHash = first.results[0].hash;
+      const binPath = path.join(tmpDir, origHash.slice(0, 2), `${origHash}.bin`);
+      await fs.writeFile(binPath, Buffer.from('corrupt-bytes'));
+
+      const second = await ensurePortraits([req('Aldric')], provider, store);
+      expect(isPortraitBatchFailure(second.results[0])).toBe(false);
+      expect(provider.calls).toHaveLength(2);
+      expect(await store.get(origHash, { verify: true })).not.toBeNull();
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
   });
 });

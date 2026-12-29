@@ -7,8 +7,17 @@
 //       <hash>.json    — metadata
 
 import * as fs from 'node:fs/promises';
+import type { BigIntStats } from 'node:fs';
 import * as path from 'node:path';
-import type { AssetMetadata, AssetInput, AssetFilter, AssetGetOptions, AssetStore, StoreQuota } from './types.js';
+import type {
+  AssetKind,
+  AssetMetadata,
+  AssetInput,
+  AssetFilter,
+  AssetGetOptions,
+  AssetStore,
+  StoreQuota,
+} from './types.js';
 import { VALID_ASSET_KINDS } from './types.js';
 import { hashBytes, isValidHash } from './hash.js';
 import { matchesFilter, unionTags, cloneMetadata, validateAssetInput } from './filter.js';
@@ -26,10 +35,13 @@ import {
 } from './quota.js';
 
 const SHARD_RE = /^[a-f0-9]{2}$/;
+const SCAN_CONCURRENCY = 24;
 let atomicSeq = 0;
 
 /** Default maximum `.json` sidecar file size in bytes (1 MiB; F-b2578956). */
 export const DEFAULT_MAX_SIDECAR_BYTES = 1024 * 1024;
+
+export type FileAssetStoreConsistency = 'strict' | 'single-writer';
 
 export type FileAssetStoreDiagnosticCode =
   | 'oversized_sidecar'
@@ -55,7 +67,110 @@ export type FileAssetStoreOptions = {
   maxSidecarBytes?: number;
   /** Optional diagnostic hook invoked when skipping corrupt/unsafe/oversized sidecars or failing metadata writes. */
   onDiagnostic?: (diagnostic: FileAssetStoreDiagnostic) => void;
+  /**
+   * Index consistency mode (defaults to `'strict'`).
+   * - `'strict'`: validates directory timestamps and bigint file stat stamps on
+   *   queries so external disk mutations and multi-instance writers are observed
+   *   immediately without re-reading unchanged sidecar JSON files.
+   * - `'single-writer'`: trusts mutations performed through this instance once
+   *   hydrated, skipping per-call filesystem revalidation stats.
+   */
+  consistency?: FileAssetStoreConsistency;
 };
+
+type FileStatStamp = {
+  ino: bigint;
+  mtimeNs: bigint;
+  ctimeNs: bigint;
+  size: bigint;
+};
+
+type DirStatStamp = {
+  ino: bigint;
+  mtimeNs: bigint;
+  ctimeNs: bigint;
+};
+
+type IndexedAsset = {
+  meta: AssetMetadata;
+  actualBytes: number;
+  shard: string;
+  sidecarPath: string;
+  blobPath: string;
+  sidecarStat: FileStatStamp;
+  blobStat: FileStatStamp;
+};
+
+type IndexedShard = {
+  shard: string;
+  realPath: string;
+  stat: DirStatStamp | null;
+  hashes: Set<string>;
+  hasAnomalies: boolean;
+};
+
+type PreWriteStamps = {
+  rootMatches: boolean;
+  shardMatches: boolean;
+};
+
+function toFileStatStamp(st: BigIntStats): FileStatStamp {
+  return {
+    ino: st.ino,
+    mtimeNs: st.mtimeNs,
+    ctimeNs: st.ctimeNs,
+    size: st.size,
+  };
+}
+
+function toDirStatStamp(st: BigIntStats): DirStatStamp {
+  return {
+    ino: st.ino,
+    mtimeNs: st.mtimeNs,
+    ctimeNs: st.ctimeNs,
+  };
+}
+
+function sameFileStat(a: FileStatStamp, b: BigIntStats): boolean {
+  return a.ino === b.ino && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs && a.size === b.size;
+}
+
+function sameDirStat(a: DirStatStamp, b: BigIntStats): boolean {
+  return a.ino === b.ino && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
+}
+
+async function lstatBigIntSafe(
+  targetPath: string,
+): Promise<{ ok: true; stat: BigIntStats } | { ok: false; missing: boolean; err: unknown }> {
+  try {
+    const stat = await fs.lstat(targetPath, { bigint: true });
+    return { ok: true, stat };
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | null)?.code;
+    return { ok: false, missing: code === 'ENOENT', err };
+  }
+}
+
+async function mapConcurrent<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const limit = Math.max(1, Math.min(concurrency, items.length));
+  await Promise.all(
+    Array.from({ length: limit }, async () => {
+      for (;;) {
+        const i = next++;
+        if (i >= items.length) return;
+        results[i] = await worker(items[i], i);
+      }
+    }),
+  );
+  return results;
+}
 
 /**
  * Runtime shape check for a parsed metadata sidecar (F-4d8f612a, F-a920595e, F-fa70326c, F-123d0787).
@@ -114,10 +229,22 @@ function isContainedPath(realRoot: string, candidate: string): boolean {
 }
 
 export class FileAssetStore implements AssetStore {
-  /** Async mutex serializing mutating store operations (F-6876faf5). */
+  /** Async mutex serializing mutating store operations and index updates (F-6876faf5). */
   private writeQueue: Promise<void> = Promise.resolve();
   private readonly maxSidecarBytes: number;
   private readonly onDiagnostic?: (diagnostic: FileAssetStoreDiagnostic) => void;
+  private readonly consistency: FileAssetStoreConsistency;
+
+  /** Lazy stat-validated in-memory metadata index. */
+  private indexHydrated = false;
+  private indexedRealRoot: string | null = null;
+  private rootDirStat: DirStatStamp | null = null;
+  private rootHasUnsafeShards = false;
+  private readonly shards = new Map<string, IndexedShard>();
+  private readonly entries = new Map<string, IndexedAsset>();
+  private readonly byKind = new Map<AssetKind, Set<string>>();
+  private readonly byTag = new Map<string, Set<string>>();
+  private indexedTotalBytes = 0;
 
   constructor(
     private readonly root: string,
@@ -137,8 +264,219 @@ export class FileAssetStore implements AssetStore {
         );
       }
     }
+    if (
+      options?.consistency !== undefined &&
+      options.consistency !== 'strict' &&
+      options.consistency !== 'single-writer'
+    ) {
+      throw new RangeError(
+        `[asset-registry] FileAssetStore.consistency must be "strict" or "single-writer" ` +
+          `(got ${String(options.consistency)})`,
+      );
+    }
     this.maxSidecarBytes = options?.maxSidecarBytes ?? DEFAULT_MAX_SIDECAR_BYTES;
     this.onDiagnostic = options?.onDiagnostic;
+    this.consistency = options?.consistency ?? 'strict';
+  }
+
+  private indexReset(): void {
+    this.indexHydrated = false;
+    this.indexedRealRoot = null;
+    this.rootDirStat = null;
+    this.rootHasUnsafeShards = false;
+    this.shards.clear();
+    this.entries.clear();
+    this.byKind.clear();
+    this.byTag.clear();
+    this.indexedTotalBytes = 0;
+  }
+
+  private indexRemoveHash(hash: string): void {
+    const existing = this.entries.get(hash);
+    if (!existing) return;
+    this.entries.delete(hash);
+    this.indexedTotalBytes -= existing.actualBytes;
+
+    const kindSet = this.byKind.get(existing.meta.kind);
+    if (kindSet) {
+      kindSet.delete(hash);
+      if (kindSet.size === 0) this.byKind.delete(existing.meta.kind);
+    }
+
+    for (const tag of existing.meta.tags) {
+      const tagSet = this.byTag.get(tag);
+      if (tagSet) {
+        tagSet.delete(hash);
+        if (tagSet.size === 0) this.byTag.delete(tag);
+      }
+    }
+
+    const shard = this.shards.get(existing.shard);
+    if (shard) shard.hashes.delete(hash);
+  }
+
+  private indexUpsertEntry(entry: IndexedAsset): void {
+    const hash = entry.meta.hash;
+    if (this.entries.has(hash)) this.indexRemoveHash(hash);
+
+    const ownedMeta = cloneMetadata(entry.meta);
+    ownedMeta.sizeBytes = entry.actualBytes;
+    const storedEntry: IndexedAsset = {
+      ...entry,
+      meta: ownedMeta,
+    };
+    this.entries.set(hash, storedEntry);
+    this.indexedTotalBytes += storedEntry.actualBytes;
+
+    let kindSet = this.byKind.get(ownedMeta.kind);
+    if (!kindSet) {
+      kindSet = new Set();
+      this.byKind.set(ownedMeta.kind, kindSet);
+    }
+    kindSet.add(hash);
+
+    for (const tag of ownedMeta.tags) {
+      let tagSet = this.byTag.get(tag);
+      if (!tagSet) {
+        tagSet = new Set();
+        this.byTag.set(tag, tagSet);
+      }
+      tagSet.add(hash);
+    }
+
+    const shard = this.shards.get(storedEntry.shard);
+    if (shard) shard.hashes.add(hash);
+  }
+
+  private indexUpdateBlobSize(
+    entry: IndexedAsset,
+    newSize: number,
+    newBlobStat: FileStatStamp,
+  ): void {
+    this.indexedTotalBytes += newSize - entry.actualBytes;
+    entry.actualBytes = newSize;
+    entry.meta.sizeBytes = newSize;
+    entry.blobStat = newBlobStat;
+  }
+
+  private indexRemoveShard(shardName: string): void {
+    const shard = this.shards.get(shardName);
+    if (!shard) return;
+    for (const hash of [...shard.hashes]) {
+      this.indexRemoveHash(hash);
+    }
+    this.shards.delete(shardName);
+  }
+
+  private invalidateAfterAbortedWrite(shardName: string): void {
+    if (!this.indexHydrated) return;
+    this.rootDirStat = null;
+    const shard = this.shards.get(shardName);
+    if (shard) shard.stat = null;
+  }
+
+  private async capturePreWriteStampsForHashUnlocked(hash: string): Promise<PreWriteStamps> {
+    if (!this.indexHydrated) return { rootMatches: false, shardMatches: false };
+    if (this.consistency === 'single-writer') return { rootMatches: true, shardMatches: true };
+
+    const shardName = hash.slice(0, 2);
+    if (this.indexedRealRoot === null) {
+      // Root was previously observed absent — only treat newly created root/shard
+      // as clean if root is STILL absent right before our mkdir.
+      const existingRoot = await this.resolveRoot();
+      if (existingRoot === null) {
+        return { rootMatches: true, shardMatches: true };
+      }
+      return { rootMatches: false, shardMatches: false };
+    }
+
+    let rootMatches = false;
+    if (this.rootDirStat) {
+      const rootRes = await lstatBigIntSafe(this.indexedRealRoot);
+      rootMatches =
+        rootRes.ok &&
+        !rootRes.stat.isSymbolicLink() &&
+        rootRes.stat.isDirectory() &&
+        sameDirStat(this.rootDirStat, rootRes.stat);
+    }
+
+    const existingShard = this.shards.get(shardName);
+    let shardMatches = false;
+    if (!existingShard) {
+      if (rootMatches) {
+        const probe = await lstatBigIntSafe(path.join(this.indexedRealRoot, shardName));
+        shardMatches = !probe.ok && probe.missing;
+      }
+    } else if (existingShard.stat) {
+      const shardRes = await lstatBigIntSafe(existingShard.realPath);
+      shardMatches =
+        shardRes.ok &&
+        !shardRes.stat.isSymbolicLink() &&
+        shardRes.stat.isDirectory() &&
+        sameDirStat(existingShard.stat, shardRes.stat);
+    }
+    return { rootMatches, shardMatches };
+  }
+
+  private async syncSingleEntryAfterWriteUnlocked(
+    realRoot: string,
+    shardPath: string,
+    hash: string,
+    meta: AssetMetadata,
+    preWrite: PreWriteStamps,
+  ): Promise<void> {
+    if (!this.indexHydrated) return;
+    const shardName = hash.slice(0, 2);
+    const sidecarPath = path.join(shardPath, `${hash}.json`);
+    const blobPath = path.join(shardPath, `${hash}.bin`);
+    const [rootRes, shardRes, sidecarRes, blobRes] = await Promise.all([
+      lstatBigIntSafe(realRoot),
+      lstatBigIntSafe(shardPath),
+      lstatBigIntSafe(sidecarPath),
+      lstatBigIntSafe(blobPath),
+    ]);
+    if (
+      !rootRes.ok || rootRes.stat.isSymbolicLink() || !rootRes.stat.isDirectory() ||
+      !shardRes.ok || shardRes.stat.isSymbolicLink() || !shardRes.stat.isDirectory() ||
+      !sidecarRes.ok || sidecarRes.stat.isSymbolicLink() || !sidecarRes.stat.isFile() ||
+      !blobRes.ok || blobRes.stat.isSymbolicLink() || !blobRes.stat.isFile()
+    ) {
+      this.indexReset();
+      return;
+    }
+
+    if (this.indexedRealRoot !== null && this.indexedRealRoot !== realRoot) {
+      this.indexReset();
+      return;
+    }
+    this.indexedRealRoot = realRoot;
+    this.rootDirStat = preWrite.rootMatches ? toDirStatStamp(rootRes.stat) : null;
+
+    let shard = this.shards.get(shardName);
+    if (!shard) {
+      shard = {
+        shard: shardName,
+        realPath: shardPath,
+        stat: preWrite.shardMatches ? toDirStatStamp(shardRes.stat) : null,
+        hashes: new Set(),
+        hasAnomalies: false,
+      };
+      this.shards.set(shardName, shard);
+    } else {
+      shard.realPath = shardPath;
+      shard.stat = preWrite.shardMatches ? toDirStatStamp(shardRes.stat) : null;
+    }
+
+    const actualBytes = Number(blobRes.stat.size);
+    this.indexUpsertEntry({
+      meta,
+      actualBytes,
+      shard: shardName,
+      sidecarPath,
+      blobPath,
+      sidecarStat: toFileStatStamp(sidecarRes.stat),
+      blobStat: toFileStatStamp(blobRes.stat),
+    });
   }
 
   private emitDiagnostic(code: FileAssetStoreDiagnosticCode, filePath: string, message: string): void {
@@ -178,24 +516,84 @@ export class FileAssetStore implements AssetStore {
   }
 
   /**
-   * Verify a shard directory is a non-symlink directory contained inside `realRoot`.
+   * Verify a shard directory is a non-symlink directory contained inside `realRoot`,
+   * returning its canonical path and bigint directory stat stamp.
    */
-  private async verifyShardDir(realRoot: string, shardPath: string): Promise<string | null> {
-    try {
-      const lstat = await fs.lstat(shardPath);
-      if (lstat.isSymbolicLink() || !lstat.isDirectory()) {
-        this.emitDiagnostic('unsafe_path', shardPath, 'shard path is a symlink or non-directory');
-        return null;
+  private async verifyShardDirBigInt(
+    realRoot: string,
+    shardPath: string,
+  ): Promise<{ ok: true; realPath: string; stat: DirStatStamp } | { ok: false; unsafe: boolean }> {
+    const res = await lstatBigIntSafe(shardPath);
+    if (!res.ok) {
+      if (!res.missing) {
+        this.emitIoErrorIfNotEnoent(shardPath, 'inspecting shard directory', res.err);
       }
+      return { ok: false, unsafe: false };
+    }
+    if (res.stat.isSymbolicLink() || !res.stat.isDirectory()) {
+      this.emitDiagnostic('unsafe_path', shardPath, 'shard path is a symlink or non-directory');
+      return { ok: false, unsafe: true };
+    }
+    try {
       const real = await fs.realpath(shardPath);
       if (!isContainedPath(realRoot, real)) {
         this.emitDiagnostic('unsafe_path', shardPath, 'shard directory escapes store root');
-        return null;
+        return { ok: false, unsafe: true };
       }
-      return real;
+      return { ok: true, realPath: real, stat: toDirStatStamp(res.stat) };
     } catch (err) {
       this.emitIoErrorIfNotEnoent(shardPath, 'inspecting shard directory', err);
-      return null;
+      return { ok: false, unsafe: false };
+    }
+  }
+
+  /**
+   * Verify a shard directory is a non-symlink directory contained inside `realRoot`.
+   */
+  private async verifyShardDir(realRoot: string, shardPath: string): Promise<string | null> {
+    const res = await this.verifyShardDirBigInt(realRoot, shardPath);
+    return res.ok ? res.realPath : null;
+  }
+
+  /**
+   * Verify a regular file (never a symlink) contained inside `realRoot`,
+   * distinguishing ENOENT (`missing: true`) from unsafe/IO failures and
+   * returning bigint stat metadata.
+   */
+  private async verifyRegularFileDetailedBigInt(
+    realRoot: string,
+    filePath: string,
+  ): Promise<
+    | { ok: true; realPath: string; size: number; stat: FileStatStamp }
+    | { ok: false; missing: boolean }
+  > {
+    const res = await lstatBigIntSafe(filePath);
+    if (!res.ok) {
+      if (res.missing) return { ok: false, missing: true };
+      this.emitIoErrorIfNotEnoent(filePath, 'inspecting regular file', res.err);
+      return { ok: false, missing: false };
+    }
+    if (res.stat.isSymbolicLink() || !res.stat.isFile()) {
+      this.emitDiagnostic('unsafe_path', filePath, 'file path is a symlink or non-regular file');
+      return { ok: false, missing: false };
+    }
+    try {
+      const real = await fs.realpath(filePath);
+      if (!isContainedPath(realRoot, real)) {
+        this.emitDiagnostic('unsafe_path', filePath, 'file path escapes store root');
+        return { ok: false, missing: false };
+      }
+      return {
+        ok: true,
+        realPath: real,
+        size: Number(res.stat.size),
+        stat: toFileStatStamp(res.stat),
+      };
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException | null)?.code;
+      if (code === 'ENOENT') return { ok: false, missing: true };
+      this.emitIoErrorIfNotEnoent(filePath, 'inspecting regular file', err);
+      return { ok: false, missing: false };
     }
   }
 
@@ -207,24 +605,8 @@ export class FileAssetStore implements AssetStore {
     realRoot: string,
     filePath: string,
   ): Promise<{ ok: true; realPath: string; size: number } | { ok: false; missing: boolean }> {
-    try {
-      const lstat = await fs.lstat(filePath);
-      if (lstat.isSymbolicLink() || !lstat.isFile()) {
-        this.emitDiagnostic('unsafe_path', filePath, 'file path is a symlink or non-regular file');
-        return { ok: false, missing: false };
-      }
-      const real = await fs.realpath(filePath);
-      if (!isContainedPath(realRoot, real)) {
-        this.emitDiagnostic('unsafe_path', filePath, 'file path escapes store root');
-        return { ok: false, missing: false };
-      }
-      return { ok: true, realPath: real, size: lstat.size };
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException | null)?.code;
-      if (code === 'ENOENT') return { ok: false, missing: true };
-      this.emitIoErrorIfNotEnoent(filePath, 'inspecting regular file', err);
-      return { ok: false, missing: false };
-    }
+    const res = await this.verifyRegularFileDetailedBigInt(realRoot, filePath);
+    return res.ok ? { ok: true, realPath: res.realPath, size: res.size } : res;
   }
 
   /**
@@ -348,6 +730,7 @@ export class FileAssetStore implements AssetStore {
           });
         }
       }
+      const preWrite = await this.capturePreWriteStampsForHashUnlocked(hash);
       const { realRoot, shardPath } = await this.ensureSafeShardDir(hash);
       if (!intact) {
         await this.writeFileAtomic(realRoot, path.join(shardPath, `${hash}.bin`), data);
@@ -358,6 +741,9 @@ export class FileAssetStore implements AssetStore {
         (existing.pinned !== true || existing.keep !== true);
       const needsSizeRepair = existing.sizeBytes !== data.length;
       if (!mergedTags && !needsPin && !needsSizeRepair) {
+        if (!intact) {
+          await this.syncSingleEntryAfterWriteUnlocked(realRoot, shardPath, hash, existing, preWrite);
+        }
         return cloneMetadata(existing);
       }
       const base: AssetMetadata = {
@@ -366,11 +752,17 @@ export class FileAssetStore implements AssetStore {
         tags: mergedTags ?? [...existing.tags],
       };
       const merged = needsPin ? applyPinFlags(base, true) : base;
-      await this.writeFileAtomic(
-        realRoot,
-        path.join(shardPath, `${hash}.json`),
-        JSON.stringify(merged, null, 2),
-      );
+      try {
+        await this.writeFileAtomic(
+          realRoot,
+          path.join(shardPath, `${hash}.json`),
+          JSON.stringify(merged, null, 2),
+        );
+      } catch (err) {
+        this.invalidateAfterAbortedWrite(hash.slice(0, 2));
+        throw err;
+      }
+      await this.syncSingleEntryAfterWriteUnlocked(realRoot, shardPath, hash, merged, preWrite);
       return cloneMetadata(merged);
     }
 
@@ -391,6 +783,7 @@ export class FileAssetStore implements AssetStore {
     };
     const stored = tagsRequestPin(metadata.tags) ? applyPinFlags(metadata, true) : metadata;
 
+    const preWrite = await this.capturePreWriteStampsForHashUnlocked(hash);
     const { realRoot, shardPath } = await this.ensureSafeShardDir(hash);
     const binPath = path.join(shardPath, `${hash}.bin`);
     const jsonPath = path.join(shardPath, `${hash}.json`);
@@ -406,9 +799,11 @@ export class FileAssetStore implements AssetStore {
         const reason = unlinkErr instanceof Error ? unlinkErr.message : String(unlinkErr);
         this.emitDiagnostic('rollback_failed', binPath, `failed to unlink orphaned blob after sidecar write error: ${reason}`);
       }
+      this.invalidateAfterAbortedWrite(hash.slice(0, 2));
       throw err;
     }
 
+    await this.syncSingleEntryAfterWriteUnlocked(realRoot, shardPath, hash, stored, preWrite);
     return cloneMetadata(stored);
   }
 
@@ -532,105 +927,478 @@ export class FileAssetStore implements AssetStore {
   }
 
   /**
-   * Scan all valid entries in the store, verifying shard format, sidecar
-   * filename match, symlink safety, realpath containment, and actual .bin size
-   * (F-a920595e, F-fae05ab2, F-fa70326c).
+   * Read, validate, and upsert a single sidecar + blob pair from disk into the
+   * in-memory index. Returns `true` when an anomaly (unsafe path, oversized/
+   * corrupt/wrong-shaped sidecar, hash mismatch, or missing blob) was observed
+   * so the enclosing shard stays marked for strict re-checks.
+   */
+  private async loadAndIndexSingleEntryUnlocked(
+    realRoot: string,
+    shardName: string,
+    shardRealPath: string,
+    stem: string,
+  ): Promise<boolean> {
+    const sidecarPath = path.join(shardRealPath, `${stem}.json`);
+    const sidecarRes = await this.verifyRegularFileDetailedBigInt(realRoot, sidecarPath);
+    if (!sidecarRes.ok) {
+      this.indexRemoveHash(stem);
+      return !sidecarRes.missing;
+    }
+    if (sidecarRes.size > this.maxSidecarBytes) {
+      this.emitDiagnostic(
+        'oversized_sidecar',
+        sidecarRes.realPath,
+        `sidecar size ${sidecarRes.size} bytes exceeds maxSidecarBytes (${this.maxSidecarBytes})`,
+      );
+      this.indexRemoveHash(stem);
+      return true;
+    }
+
+    let parsed: unknown;
+    try {
+      const json = await fs.readFile(sidecarRes.realPath, 'utf-8');
+      parsed = JSON.parse(json);
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      this.emitDiagnostic('corrupt_sidecar', sidecarRes.realPath, `failed to read/parse sidecar JSON: ${reason}`);
+      this.indexRemoveHash(stem);
+      return true;
+    }
+    const shapeError = validateAssetMetadataShape(parsed);
+    if (shapeError !== null) {
+      this.emitDiagnostic(
+        'invalid_sidecar_shape',
+        sidecarRes.realPath,
+        `sidecar JSON failed AssetMetadata shape validation: ${shapeError} — remove the corrupt sidecar or re-put the asset`,
+      );
+      this.indexRemoveHash(stem);
+      return true;
+    }
+    const validMeta = parsed as AssetMetadata;
+    if (validMeta.hash !== stem || validMeta.hash.slice(0, 2) !== shardName) {
+      this.emitDiagnostic(
+        'hash_mismatch',
+        sidecarRes.realPath,
+        `sidecar hash "${validMeta.hash}" does not match filename stem "${stem}"`,
+      );
+      this.indexRemoveHash(stem);
+      return true;
+    }
+
+    const blobPath = path.join(shardRealPath, `${validMeta.hash}.bin`);
+    const blobRes = await this.verifyRegularFileDetailedBigInt(realRoot, blobPath);
+    if (!blobRes.ok) {
+      if (blobRes.missing) {
+        this.emitDiagnostic(
+          'missing_blob',
+          blobPath,
+          `orphaned ghost sidecar "${sidecarRes.realPath}" references missing blob "${validMeta.hash}.bin" — call delete("${validMeta.hash}") to clean up the ghost sidecar or re-put the asset bytes`,
+        );
+      }
+      this.indexRemoveHash(stem);
+      return true;
+    }
+
+    const overlaid = cloneMetadata(validMeta);
+    overlaid.sizeBytes = blobRes.size;
+    this.indexUpsertEntry({
+      meta: overlaid,
+      actualBytes: blobRes.size,
+      shard: shardName,
+      sidecarPath: sidecarRes.realPath,
+      blobPath: blobRes.realPath,
+      sidecarStat: sidecarRes.stat,
+      blobStat: blobRes.stat,
+    });
+    return false;
+  }
+
+  /**
+   * Stat-validate a cached entry against disk without re-reading unchanged
+   * `.json` sidecars. Reloads only when the sidecar stat stamp changes, and
+   * updates actual `.bin` size or emits diagnostics when the blob changes or
+   * disappears.
+   */
+  private async revalidateSingleEntryUnlocked(
+    realRoot: string,
+    entry: IndexedAsset,
+  ): Promise<void> {
+    const hash = entry.meta.hash;
+    const shardObj = this.shards.get(entry.shard);
+    const [sRes, bRes] = await Promise.all([
+      lstatBigIntSafe(entry.sidecarPath),
+      lstatBigIntSafe(entry.blobPath),
+    ]);
+
+    if (!sRes.ok) {
+      if (!sRes.missing) {
+        this.emitIoErrorIfNotEnoent(entry.sidecarPath, 'inspecting regular file', sRes.err);
+        if (shardObj) shardObj.hasAnomalies = true;
+      }
+      this.indexRemoveHash(hash);
+      return;
+    }
+    if (sRes.stat.isSymbolicLink() || !sRes.stat.isFile()) {
+      this.emitDiagnostic('unsafe_path', entry.sidecarPath, 'file path is a symlink or non-regular file');
+      this.indexRemoveHash(hash);
+      if (shardObj) shardObj.hasAnomalies = true;
+      return;
+    }
+    if (!sameFileStat(entry.sidecarStat, sRes.stat)) {
+      const shardRealPath = shardObj?.realPath ?? path.dirname(entry.sidecarPath);
+      const hadAnomaly = await this.loadAndIndexSingleEntryUnlocked(
+        realRoot,
+        entry.shard,
+        shardRealPath,
+        hash,
+      );
+      if (hadAnomaly && shardObj) shardObj.hasAnomalies = true;
+      return;
+    }
+
+    // Sidecar is unchanged — validate blob stat stamp and size without reading JSON.
+    if (!bRes.ok) {
+      if (bRes.missing) {
+        this.emitDiagnostic(
+          'missing_blob',
+          entry.blobPath,
+          `orphaned ghost sidecar "${entry.sidecarPath}" references missing blob "${hash}.bin" — call delete("${hash}") to clean up the ghost sidecar or re-put the asset bytes`,
+        );
+      } else {
+        this.emitIoErrorIfNotEnoent(entry.blobPath, 'inspecting regular file', bRes.err);
+      }
+      this.indexRemoveHash(hash);
+      if (shardObj) shardObj.hasAnomalies = true;
+      return;
+    }
+    if (bRes.stat.isSymbolicLink() || !bRes.stat.isFile()) {
+      this.emitDiagnostic('unsafe_path', entry.blobPath, 'file path is a symlink or non-regular file');
+      this.indexRemoveHash(hash);
+      if (shardObj) shardObj.hasAnomalies = true;
+      return;
+    }
+    if (!sameFileStat(entry.blobStat, bRes.stat)) {
+      if (bRes.stat.ino !== entry.blobStat.ino) {
+        try {
+          const realBlob = await fs.realpath(entry.blobPath);
+          if (!isContainedPath(realRoot, realBlob)) {
+            this.emitDiagnostic('unsafe_path', entry.blobPath, 'file path escapes store root');
+            this.indexRemoveHash(hash);
+            if (shardObj) shardObj.hasAnomalies = true;
+            return;
+          }
+          entry.blobPath = realBlob;
+        } catch (err) {
+          this.emitIoErrorIfNotEnoent(entry.blobPath, 'inspecting regular file', err);
+          this.indexRemoveHash(hash);
+          if (shardObj) shardObj.hasAnomalies = true;
+          return;
+        }
+      }
+      this.indexUpdateBlobSize(entry, Number(bRes.stat.size), toFileStatStamp(bRes.stat));
+    }
+  }
+
+  /**
+   * Hydrate or strictly sync the root directory and shard directories with
+   * bounded concurrency (at most {@link SCAN_CONCURRENCY} active FS ops across
+   * both shard discovery and sidecar loading). Populates `scannedShards` with
+   * every shard whose entries were already validated during this pass.
+   */
+  private async syncRootAndShardsUnlocked(scannedShards: Set<string>): Promise<string | null> {
+    if (this.consistency === 'single-writer' && this.indexHydrated) {
+      return this.indexedRealRoot;
+    }
+
+    const realRoot = await this.resolveRoot();
+    if (!realRoot) {
+      this.indexReset();
+      this.indexHydrated = true;
+      this.indexedRealRoot = null;
+      return null;
+    }
+
+    const rootRes = await lstatBigIntSafe(realRoot);
+    if (!rootRes.ok || rootRes.stat.isSymbolicLink() || !rootRes.stat.isDirectory()) {
+      if (!rootRes.ok && !rootRes.missing) {
+        this.emitIoErrorIfNotEnoent(realRoot, 'inspecting store root', rootRes.err);
+      }
+      this.indexReset();
+      this.indexHydrated = true;
+      this.indexedRealRoot = null;
+      return null;
+    }
+
+    if (this.indexHydrated && this.indexedRealRoot !== realRoot) {
+      this.indexReset();
+    }
+
+    const isCold = !this.indexHydrated;
+    const rootChanged =
+      isCold ||
+      !this.rootDirStat ||
+      !sameDirStat(this.rootDirStat, rootRes.stat) ||
+      this.rootHasUnsafeShards;
+
+    const shardNamesToInspect: string[] = [];
+    if (rootChanged) {
+      let diskEntries: string[];
+      try {
+        diskEntries = await fs.readdir(realRoot);
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException | null)?.code;
+        if (code === 'ENOENT') {
+          this.indexReset();
+          this.indexHydrated = true;
+          this.indexedRealRoot = null;
+          return null;
+        }
+        this.emitIoErrorIfNotEnoent(realRoot, 'listing store root directory', err);
+        return null;
+      }
+      this.rootHasUnsafeShards = false;
+      this.rootDirStat = toDirStatStamp(rootRes.stat);
+      this.indexedRealRoot = realRoot;
+
+      const diskShards = new Set<string>();
+      for (const name of diskEntries) {
+        if (SHARD_RE.test(name)) {
+          diskShards.add(name);
+          shardNamesToInspect.push(name);
+        }
+      }
+      for (const knownShard of [...this.shards.keys()]) {
+        if (!diskShards.has(knownShard)) {
+          this.indexRemoveShard(knownShard);
+        }
+      }
+    } else {
+      for (const knownShard of this.shards.keys()) {
+        shardNamesToInspect.push(knownShard);
+      }
+    }
+
+    type ShardWorkItem = {
+      shardName: string;
+      shardRealPath: string;
+      stem: string;
+    };
+    const workItems: ShardWorkItem[] = [];
+
+    // Stage 1: inspect shard directories concurrently and gather stems from any
+    // newly discovered, modified, or previously anomalous shards.
+    await mapConcurrent(shardNamesToInspect, SCAN_CONCURRENCY, async (shardName) => {
+      const shardPath = path.join(realRoot, shardName);
+      const existingShard = this.shards.get(shardName);
+
+      let shardRealPath: string;
+      let shardStat: DirStatStamp;
+      let needsScan = false;
+
+      if (!existingShard) {
+        const verified = await this.verifyShardDirBigInt(realRoot, shardPath);
+        if (!verified.ok) {
+          if (verified.unsafe) this.rootHasUnsafeShards = true;
+          return;
+        }
+        shardRealPath = verified.realPath;
+        shardStat = verified.stat;
+        needsScan = true;
+      } else {
+        const stRes = await lstatBigIntSafe(shardPath);
+        if (!stRes.ok) {
+          if (!stRes.missing) {
+            this.emitIoErrorIfNotEnoent(shardPath, 'inspecting shard directory', stRes.err);
+          }
+          this.indexRemoveShard(shardName);
+          return;
+        }
+        if (stRes.stat.isSymbolicLink() || !stRes.stat.isDirectory()) {
+          this.emitDiagnostic('unsafe_path', shardPath, 'shard path is a symlink or non-directory');
+          this.indexRemoveShard(shardName);
+          this.rootHasUnsafeShards = true;
+          return;
+        }
+
+        const dirChanged = !existingShard.stat || !sameDirStat(existingShard.stat, stRes.stat);
+        if (!dirChanged && !existingShard.hasAnomalies) {
+          return;
+        }
+
+        if (!existingShard.stat || existingShard.stat.ino !== stRes.stat.ino) {
+          const verified = await this.verifyShardDirBigInt(realRoot, shardPath);
+          if (!verified.ok) {
+            this.indexRemoveShard(shardName);
+            if (verified.unsafe) this.rootHasUnsafeShards = true;
+            return;
+          }
+          shardRealPath = verified.realPath;
+          shardStat = verified.stat;
+        } else {
+          shardRealPath = existingShard.realPath;
+          shardStat = toDirStatStamp(stRes.stat);
+        }
+        needsScan = true;
+      }
+
+      if (!needsScan) return;
+
+      let files: string[];
+      try {
+        files = await fs.readdir(shardRealPath);
+      } catch (err) {
+        this.emitIoErrorIfNotEnoent(shardRealPath, 'listing shard directory', err);
+        return;
+      }
+
+      let shardObj = this.shards.get(shardName);
+      if (!shardObj) {
+        shardObj = {
+          shard: shardName,
+          realPath: shardRealPath,
+          stat: shardStat,
+          hashes: new Set(),
+          hasAnomalies: false,
+        };
+        this.shards.set(shardName, shardObj);
+      } else {
+        shardObj.realPath = shardRealPath;
+        shardObj.stat = shardStat;
+        shardObj.hasAnomalies = false;
+      }
+
+      const stemSet = new Set<string>();
+      for (const file of files) {
+        if (!file.endsWith('.json')) continue;
+        const stem = file.slice(0, -'.json'.length);
+        if (!isValidHash(stem) || stem.slice(0, 2) !== shardName) continue;
+        stemSet.add(stem);
+        workItems.push({ shardName, shardRealPath, stem });
+      }
+      for (const oldHash of [...shardObj.hashes]) {
+        if (!stemSet.has(oldHash)) this.indexRemoveHash(oldHash);
+      }
+      scannedShards.add(shardName);
+    });
+
+    // Stage 2: stat-validate / load entries across all dirty shards using the
+    // same flat bounded-concurrency pool so total active FS ops never exceed SCAN_CONCURRENCY.
+    if (workItems.length > 0) {
+      await mapConcurrent(workItems, SCAN_CONCURRENCY, async ({ shardName, shardRealPath, stem }) => {
+        const expectedSidecar = path.join(shardRealPath, `${stem}.json`);
+        const cached = this.entries.get(stem);
+        if (cached && cached.shard === shardName && cached.sidecarPath === expectedSidecar) {
+          await this.revalidateSingleEntryUnlocked(realRoot, cached);
+          return;
+        }
+        const hadAnomaly = await this.loadAndIndexSingleEntryUnlocked(
+          realRoot,
+          shardName,
+          shardRealPath,
+          stem,
+        );
+        if (hadAnomaly) {
+          const shardObj = this.shards.get(shardName);
+          if (shardObj) shardObj.hasAnomalies = true;
+        }
+      });
+    }
+
+    this.indexedRealRoot = realRoot;
+    this.indexHydrated = true;
+    return realRoot;
+  }
+
+  private async revalidateEntriesUnlocked(
+    realRoot: string,
+    hashes: readonly string[],
+    alreadyScannedShards: ReadonlySet<string>,
+  ): Promise<void> {
+    if (this.consistency === 'single-writer' || hashes.length === 0) return;
+    const toCheck: IndexedAsset[] = [];
+    for (const hash of hashes) {
+      const entry = this.entries.get(hash);
+      if (!entry || alreadyScannedShards.has(entry.shard)) continue;
+      toCheck.push(entry);
+    }
+    if (toCheck.length === 0) return;
+    await mapConcurrent(toCheck, SCAN_CONCURRENCY, (entry) =>
+      this.revalidateSingleEntryUnlocked(realRoot, entry),
+    );
+  }
+
+  /**
+   * Ensure the full index matches disk truth (root, shards, and all entries).
+   * Used by unfiltered `list()`, `count()`, `totalBytes()`, `evictUntil()`, and
+   * `enforceQuotaUnlocked()`.
+   */
+  private async syncIndexForFullReadUnlocked(): Promise<string | null> {
+    const scannedShards = new Set<string>();
+    const realRoot = await this.syncRootAndShardsUnlocked(scannedShards);
+    if (!realRoot) return null;
+    if (this.consistency === 'strict') {
+      await this.revalidateEntriesUnlocked(realRoot, [...this.entries.keys()], scannedShards);
+    }
+    return realRoot;
+  }
+
+  private selectCandidateHashes(filter?: AssetFilter): string[] {
+    if (filter?.kind && filter?.tag) {
+      const kindSet = this.byKind.get(filter.kind);
+      const tagSet = this.byTag.get(filter.tag);
+      if (!kindSet || !tagSet) return [];
+      const [smaller, larger] = kindSet.size <= tagSet.size ? [kindSet, tagSet] : [tagSet, kindSet];
+      const out: string[] = [];
+      for (const hash of smaller) {
+        if (larger.has(hash)) out.push(hash);
+      }
+      return out;
+    }
+    if (filter?.tag) {
+      const tagSet = this.byTag.get(filter.tag);
+      return tagSet ? [...tagSet] : [];
+    }
+    if (filter?.kind) {
+      const kindSet = this.byKind.get(filter.kind);
+      return kindSet ? [...kindSet] : [];
+    }
+    return [...this.entries.keys()];
+  }
+
+  /**
+   * List valid entries in the store using the stat-validated metadata index.
+   * Filtered `{ kind, tag }` queries narrow candidates through the inverted
+   * index before stat-validating matching entries, skipping full JSON re-reads
+   * for unchanged sidecars (F-a920595e, F-fae05ab2, F-fa70326c).
    */
   private async listWithActualSizesUnlocked(
     filter?: AssetFilter,
   ): Promise<Array<{ meta: AssetMetadata; actualBytes: number }>> {
+    const scannedShards = new Set<string>();
+    const realRoot = await this.syncRootAndShardsUnlocked(scannedShards);
+    if (!realRoot) return [];
+
+    const candidates = this.selectCandidateHashes(filter);
+    if (this.consistency === 'strict') {
+      await this.revalidateEntriesUnlocked(realRoot, candidates, scannedShards);
+    }
+
     const results: Array<{ meta: AssetMetadata; actualBytes: number }> = [];
-    const realRoot = await this.resolveRoot();
-    if (!realRoot) return results;
-
-    let shards: string[];
-    try {
-      shards = await fs.readdir(realRoot);
-    } catch (err) {
-      this.emitIoErrorIfNotEnoent(realRoot, 'listing store root directory', err);
-      return results;
-    }
-
-    for (const shard of shards) {
-      if (!SHARD_RE.test(shard)) continue;
-      const shardPath = await this.verifyShardDir(realRoot, path.join(realRoot, shard));
-      if (!shardPath) continue;
-
-      let files: string[];
-      try {
-        files = await fs.readdir(shardPath);
-      } catch (err) {
-        this.emitIoErrorIfNotEnoent(shardPath, 'listing shard directory', err);
-        continue;
-      }
-
-      for (const file of files) {
-        if (!file.endsWith('.json')) continue;
-        const stem = file.slice(0, -'.json'.length);
-        if (!isValidHash(stem) || stem.slice(0, 2) !== shard) continue;
-
-        const sidecar = await this.verifyRegularFile(realRoot, path.join(shardPath, file));
-        if (!sidecar) continue;
-        if (sidecar.size > this.maxSidecarBytes) {
-          this.emitDiagnostic(
-            'oversized_sidecar',
-            sidecar.realPath,
-            `sidecar size ${sidecar.size} bytes exceeds maxSidecarBytes (${this.maxSidecarBytes})`,
-          );
-          continue;
-        }
-
-        let parsed: unknown;
-        try {
-          const json = await fs.readFile(sidecar.realPath, 'utf-8');
-          parsed = JSON.parse(json);
-        } catch (err) {
-          const reason = err instanceof Error ? err.message : String(err);
-          this.emitDiagnostic('corrupt_sidecar', sidecar.realPath, `failed to read/parse sidecar JSON: ${reason}`);
-          continue;
-        }
-        const shapeError = validateAssetMetadataShape(parsed);
-        if (shapeError !== null) {
-          this.emitDiagnostic(
-            'invalid_sidecar_shape',
-            sidecar.realPath,
-            `sidecar JSON failed AssetMetadata shape validation: ${shapeError} — remove the corrupt sidecar or re-put the asset`,
-          );
-          continue;
-        }
-        const validMeta = parsed as AssetMetadata;
-        if (validMeta.hash !== stem || validMeta.hash.slice(0, 2) !== shard) {
-          this.emitDiagnostic('hash_mismatch', sidecar.realPath, `sidecar hash "${validMeta.hash}" does not match filename stem "${stem}"`);
-          continue;
-        }
-
-        const blobPath = path.join(shardPath, `${validMeta.hash}.bin`);
-        const blobRes = await this.verifyRegularFileDetailed(realRoot, blobPath);
-        if (!blobRes.ok) {
-          if (blobRes.missing) {
-            this.emitDiagnostic(
-              'missing_blob',
-              blobPath,
-              `orphaned ghost sidecar "${sidecar.realPath}" references missing blob "${validMeta.hash}.bin" — call delete("${validMeta.hash}") to clean up the ghost sidecar or re-put the asset bytes`,
-            );
-          }
-          continue;
-        }
-
-        const overlaid = cloneMetadata(validMeta);
-        overlaid.sizeBytes = blobRes.size;
-        if (!filter || matchesFilter(overlaid, filter)) {
-          results.push({ meta: overlaid, actualBytes: blobRes.size });
-        }
+    for (const hash of candidates) {
+      const entry = this.entries.get(hash);
+      if (!entry) continue;
+      if (!filter || matchesFilter(entry.meta, filter)) {
+        results.push({ meta: cloneMetadata(entry.meta), actualBytes: entry.actualBytes });
       }
     }
-
     return results;
   }
 
   async list(filter?: AssetFilter): Promise<AssetMetadata[]> {
-    const entries = await this.listWithActualSizesUnlocked(filter);
-    return entries.map((e) => e.meta);
+    return this.withLock(async () => {
+      const entries = await this.listWithActualSizesUnlocked(filter);
+      return entries.map((e) => e.meta);
+    });
   }
 
   async delete(hash: string): Promise<boolean> {
@@ -641,9 +1409,11 @@ export class FileAssetStore implements AssetStore {
     if (!isValidHash(hash)) return false;
     const realRoot = await this.resolveRoot();
     if (!realRoot) return false;
-    const shard = await this.verifyShardDir(realRoot, path.join(realRoot, hash.slice(0, 2)));
+    const shardName = hash.slice(0, 2);
+    const shard = await this.verifyShardDir(realRoot, path.join(realRoot, shardName));
     if (!shard) return false;
 
+    const preWrite = await this.capturePreWriteStampsForHashUnlocked(hash);
     let existed = false;
     let blobDeleted = false;
     const binPath = path.join(shard, `${hash}.bin`);
@@ -685,6 +1455,14 @@ export class FileAssetStore implements AssetStore {
                   ? `partial delete: blob "${binPath}" was already permanently removed, leaving an orphaned sidecar at "${jsonPath}" because sidecar unlink failed (${reason}) — retry delete("${hash}") or remove the orphaned sidecar manually`
                   : `failed to unlink sidecar: ${reason}`,
               );
+              if (blobDeleted && this.indexHydrated) {
+                this.indexRemoveHash(hash);
+                const shardObj = this.shards.get(shardName);
+                if (shardObj) {
+                  shardObj.hasAnomalies = true;
+                  shardObj.stat = null;
+                }
+              }
               return blobDeleted;
             }
           }
@@ -693,24 +1471,61 @@ export class FileAssetStore implements AssetStore {
     }
     if (!existed) return false;
 
+    let shardRemoved = false;
     try {
       const remaining = await fs.readdir(shard);
-      if (remaining.length === 0) await fs.rmdir(shard);
+      if (remaining.length === 0) {
+        await fs.rmdir(shard);
+        shardRemoved = true;
+      }
     } catch {
       // Shard dir already gone or not empty.
+    }
+
+    if (this.indexHydrated) {
+      this.indexRemoveHash(hash);
+      if (shardRemoved) {
+        this.indexRemoveShard(shardName);
+      } else {
+        const shardObj = this.shards.get(shardName);
+        if (shardObj) {
+          if (preWrite.shardMatches) {
+            const postShard = await lstatBigIntSafe(shard);
+            shardObj.stat =
+              postShard.ok && !postShard.stat.isSymbolicLink() && postShard.stat.isDirectory()
+                ? toDirStatStamp(postShard.stat)
+                : null;
+          } else {
+            shardObj.stat = null;
+          }
+        }
+      }
+      if (preWrite.rootMatches) {
+        const postRoot = await lstatBigIntSafe(realRoot);
+        this.rootDirStat =
+          postRoot.ok && !postRoot.stat.isSymbolicLink() && postRoot.stat.isDirectory()
+            ? toDirStatStamp(postRoot.stat)
+            : null;
+      } else {
+        this.rootDirStat = null;
+      }
     }
 
     return true;
   }
 
   async count(): Promise<number> {
-    const entries = await this.listWithActualSizesUnlocked();
-    return entries.length;
+    return this.withLock(async () => {
+      const realRoot = await this.syncIndexForFullReadUnlocked();
+      return realRoot ? this.entries.size : 0;
+    });
   }
 
   async totalBytes(): Promise<number> {
-    const entries = await this.listWithActualSizesUnlocked();
-    return entries.reduce((s, e) => s + e.actualBytes, 0);
+    return this.withLock(async () => {
+      const realRoot = await this.syncIndexForFullReadUnlocked();
+      return realRoot ? this.indexedTotalBytes : 0;
+    });
   }
 
   async evictUntil(quota: StoreQuota, keepHashes?: readonly string[]): Promise<number> {
@@ -722,14 +1537,15 @@ export class FileAssetStore implements AssetStore {
     quota: StoreQuota,
     keepHashes?: readonly string[],
   ): Promise<number> {
-    const entries = await this.listWithActualSizesUnlocked();
+    const realRoot = await this.syncIndexForFullReadUnlocked();
+    if (!realRoot || this.entries.size === 0) return 0;
+
     const sizeByHash = new Map<string, number>();
     const metas: AssetMetadata[] = [];
-    let bytes = 0;
-    for (const e of entries) {
+    let bytes = this.indexedTotalBytes;
+    for (const e of this.entries.values()) {
       sizeByHash.set(e.meta.hash, e.actualBytes);
-      metas.push({ ...e.meta, sizeBytes: e.actualBytes });
-      bytes += e.actualBytes;
+      metas.push(cloneMetadata(e.meta));
     }
 
     const ordered = sortOldestFirst(metas, keepHashes, quota.policy);
@@ -753,13 +1569,20 @@ export class FileAssetStore implements AssetStore {
     return this.withLock(async () => {
       const existing = await this.readSidecarUnlocked(hash);
       if (!existing || !(await this.hasUnlocked(hash))) return false;
+      const preWrite = await this.capturePreWriteStampsForHashUnlocked(hash);
       const { realRoot, shardPath } = await this.ensureSafeShardDir(hash);
       const merged = applyPinFlags(existing, true);
-      await this.writeFileAtomic(
-        realRoot,
-        path.join(shardPath, `${hash}.json`),
-        JSON.stringify(merged, null, 2),
-      );
+      try {
+        await this.writeFileAtomic(
+          realRoot,
+          path.join(shardPath, `${hash}.json`),
+          JSON.stringify(merged, null, 2),
+        );
+      } catch (err) {
+        this.invalidateAfterAbortedWrite(hash.slice(0, 2));
+        throw err;
+      }
+      await this.syncSingleEntryAfterWriteUnlocked(realRoot, shardPath, hash, merged, preWrite);
       return true;
     });
   }
@@ -768,13 +1591,20 @@ export class FileAssetStore implements AssetStore {
     return this.withLock(async () => {
       const existing = await this.readSidecarUnlocked(hash);
       if (!existing || !(await this.hasUnlocked(hash))) return false;
+      const preWrite = await this.capturePreWriteStampsForHashUnlocked(hash);
       const { realRoot, shardPath } = await this.ensureSafeShardDir(hash);
       const merged = applyPinFlags(existing, false);
-      await this.writeFileAtomic(
-        realRoot,
-        path.join(shardPath, `${hash}.json`),
-        JSON.stringify(merged, null, 2),
-      );
+      try {
+        await this.writeFileAtomic(
+          realRoot,
+          path.join(shardPath, `${hash}.json`),
+          JSON.stringify(merged, null, 2),
+        );
+      } catch (err) {
+        this.invalidateAfterAbortedWrite(hash.slice(0, 2));
+        throw err;
+      }
+      await this.syncSingleEntryAfterWriteUnlocked(realRoot, shardPath, hash, merged, preWrite);
       return true;
     });
   }
@@ -797,6 +1627,7 @@ export class FileAssetStore implements AssetStore {
     const existing = await this.readSidecarUnlocked(hash);
     if (!existing || !(await this.hasUnlocked(hash))) return false;
     const merged = stampAccessed(existing, new Date().toISOString());
+    const preWrite = await this.capturePreWriteStampsForHashUnlocked(hash);
     try {
       const { realRoot, shardPath } = await this.ensureSafeShardDir(hash);
       await this.writeFileAtomic(
@@ -804,8 +1635,10 @@ export class FileAssetStore implements AssetStore {
         path.join(shardPath, `${hash}.json`),
         JSON.stringify(merged, null, 2),
       );
+      await this.syncSingleEntryAfterWriteUnlocked(realRoot, shardPath, hash, merged, preWrite);
       return true;
     } catch (err) {
+      this.invalidateAfterAbortedWrite(hash.slice(0, 2));
       const reason = err instanceof Error ? err.message : String(err);
       this.emitDiagnostic('touch_failed', path.join(this.root, hash.slice(0, 2), `${hash}.json`), `failed to stamp accessedAt: ${reason}`);
       return false;
@@ -814,8 +1647,9 @@ export class FileAssetStore implements AssetStore {
 
   /**
    * Enforce quota before writing a new blob (or repairing a missing/corrupt blob).
-   * Single directory walk (F-bcdf47b4), feasibility pre-check before eviction
-   * (F-e2508f74), and actual .bin sizes for quota accounting (F-fa70326c).
+   * Uses the stat-validated in-memory index (F-bcdf47b4), feasibility pre-check
+   * before eviction (F-e2508f74), and actual .bin sizes for quota accounting
+   * (F-fa70326c).
    * When `replace` is provided (corrupt blob repair), only the positive byte
    * delta against the already-counted entry is enforced, and `existingHash` is
    * excluded from eviction candidates.
@@ -826,8 +1660,11 @@ export class FileAssetStore implements AssetStore {
   ): Promise<void> {
     const quota = this.quota;
     if (!quota) return;
-    const entries = await this.listWithActualSizesUnlocked();
-    const metasWithActualSizes = entries.map((e) => ({ ...e.meta, sizeBytes: e.actualBytes }));
+    await this.syncIndexForFullReadUnlocked();
+    const metasWithActualSizes: AssetMetadata[] = [];
+    for (const e of this.entries.values()) {
+      metasWithActualSizes.push(cloneMetadata(e.meta));
+    }
 
     if (replace) {
       const deltaBytes = incomingBytes - replace.existingBytes;

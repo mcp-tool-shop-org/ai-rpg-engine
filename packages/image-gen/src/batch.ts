@@ -1,6 +1,13 @@
 // Batch generation — roster/zone/icon fan-out with partial success.
 
-import type { AssetMetadata, AssetStore } from '@ai-rpg-engine/asset-registry';
+import type {
+  AssetFilter,
+  AssetInput,
+  AssetKind,
+  AssetMetadata,
+  AssetStore,
+  AssetGetOptions,
+} from '@ai-rpg-engine/asset-registry';
 import {
   ensurePortrait,
   generatePortrait,
@@ -186,6 +193,126 @@ async function runBatch<TRequest>(
   return { results };
 }
 
+function cloneAssetMeta(meta: AssetMetadata): AssetMetadata {
+  return { ...meta, tags: [...meta.tags] };
+}
+
+/**
+ * Per-batch kind-filtered snapshot wrapper around an {@link AssetStore}.
+ *
+ * Batch `ensure*` helpers check `store.list({ kind, tag })` once per item.
+ * Lazily loading `store.list({ kind })` at most once per batch and indexing by
+ * tag removes quadratic store scans while keeping same-batch duplicate hits
+ * coherent via `put()` / `get()` updates.
+ */
+function createKindSnapshotStore(store: AssetStore, kind: AssetKind): AssetStore {
+  type KindSnapshot = {
+    byHash: Map<string, AssetMetadata>;
+    byTag: Map<string, Set<string>>;
+  };
+
+  let snapshotPromise: Promise<KindSnapshot> | null = null;
+  let loadedSnapshot: KindSnapshot | null = null;
+
+  function removeEntry(snapshot: KindSnapshot, hash: string): void {
+    const prev = snapshot.byHash.get(hash);
+    if (!prev) return;
+    snapshot.byHash.delete(hash);
+    for (const tag of prev.tags) {
+      const set = snapshot.byTag.get(tag);
+      if (set) {
+        set.delete(hash);
+        if (set.size === 0) snapshot.byTag.delete(tag);
+      }
+    }
+  }
+
+  function indexEntry(snapshot: KindSnapshot, meta: AssetMetadata): void {
+    removeEntry(snapshot, meta.hash);
+    const copy = cloneAssetMeta(meta);
+    snapshot.byHash.set(copy.hash, copy);
+    for (const tag of copy.tags) {
+      let set = snapshot.byTag.get(tag);
+      if (!set) {
+        set = new Set();
+        snapshot.byTag.set(tag, set);
+      }
+      set.add(copy.hash);
+    }
+  }
+
+  function getSnapshot(): Promise<KindSnapshot> {
+    if (loadedSnapshot) return Promise.resolve(loadedSnapshot);
+    if (!snapshotPromise) {
+      snapshotPromise = store.list({ kind }).then(
+        (items) => {
+          const snap: KindSnapshot = { byHash: new Map(), byTag: new Map() };
+          for (const item of items) {
+            if (item.kind === kind) indexEntry(snap, item);
+          }
+          loadedSnapshot = snap;
+          return snap;
+        },
+        (err) => {
+          snapshotPromise = null;
+          throw err;
+        },
+      );
+    }
+    return snapshotPromise;
+  }
+
+  const overrides: Partial<AssetStore> = {
+    async put(data: Uint8Array, input: AssetInput): Promise<AssetMetadata> {
+      const meta = await store.put(data, input);
+      if (meta.kind === kind && loadedSnapshot) {
+        indexEntry(loadedSnapshot, meta);
+      }
+      return meta;
+    },
+    async get(hash: string, opts?: AssetGetOptions): Promise<Uint8Array | null> {
+      const bytes = await store.get(hash, opts);
+      if (bytes === null && loadedSnapshot) {
+        removeEntry(loadedSnapshot, hash);
+      }
+      return bytes;
+    },
+    async list(filter?: AssetFilter): Promise<AssetMetadata[]> {
+      if (
+        !filter ||
+        filter.kind !== kind ||
+        filter.mimeType !== undefined ||
+        filter.minSize !== undefined ||
+        filter.maxSize !== undefined
+      ) {
+        return store.list(filter);
+      }
+      const snap = await getSnapshot();
+      if (filter.tag) {
+        const hashes = snap.byTag.get(filter.tag);
+        if (!hashes || hashes.size === 0) return [];
+        const out: AssetMetadata[] = [];
+        for (const h of hashes) {
+          const meta = snap.byHash.get(h);
+          if (meta) out.push(cloneAssetMeta(meta));
+        }
+        return out;
+      }
+      return Array.from(snap.byHash.values(), cloneAssetMeta);
+    },
+  };
+
+  return new Proxy(store, {
+    get(target, prop, receiver) {
+      if (Object.prototype.hasOwnProperty.call(overrides, prop)) {
+        return overrides[prop as keyof AssetStore];
+      }
+      const value = Reflect.get(target, prop, receiver);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
+
 /** Generate every request; isolate ImageGenError per item so one timeout does not abort the roster. */
 export async function generatePortraits(
   requests: readonly PortraitRequest[],
@@ -203,7 +330,8 @@ export async function ensurePortraits(
   store: AssetStore,
   opts?: PortraitBatchOptions,
 ): Promise<PortraitBatchResult> {
-  return runBatch(requests, provider, store, opts, ensurePortrait, 'portraits');
+  const snapshotStore = createKindSnapshotStore(store, 'portrait');
+  return runBatch(requests, provider, snapshotStore, opts, ensurePortrait, 'portraits');
 }
 
 /** Zone atlas fan-out — one ImageGenError must not abort the rest (F-3a495263). */
@@ -223,7 +351,8 @@ export async function ensureBackgrounds(
   store: AssetStore,
   opts?: SceneBatchOptions,
 ): Promise<SceneBatchResult> {
-  return runBatch(requests, provider, store, opts, ensureBackground, 'backgrounds');
+  const snapshotStore = createKindSnapshotStore(store, 'background');
+  return runBatch(requests, provider, snapshotStore, opts, ensureBackground, 'backgrounds');
 }
 
 /** Inventory-sheet fan-out — one ImageGenError must not abort the rest (F-3a495263). */
@@ -243,7 +372,8 @@ export async function ensureIcons(
   store: AssetStore,
   opts?: IconBatchOptions,
 ): Promise<IconBatchResult> {
-  return runBatch(requests, provider, store, opts, ensureIcon, 'icons');
+  const snapshotStore = createKindSnapshotStore(store, 'icon');
+  return runBatch(requests, provider, snapshotStore, opts, ensureIcon, 'icons');
 }
 
 function portraitVariantOneShot(
@@ -295,7 +425,8 @@ export async function ensurePortraitVariants(
   store: AssetStore,
   opts?: PortraitBatchOptions,
 ): Promise<PortraitVariantBatchResult> {
-  return runBatch(jobs, provider, store, opts, portraitVariantOneShot, 'portrait variants');
+  const snapshotStore = createKindSnapshotStore(store, 'portrait');
+  return runBatch(jobs, provider, snapshotStore, opts, portraitVariantOneShot, 'portrait variants');
 }
 
 /** Zone atlas variant fan-out (F-1777850b). */
@@ -305,7 +436,8 @@ export async function ensureBackgroundVariants(
   store: AssetStore,
   opts?: SceneBatchOptions,
 ): Promise<SceneVariantBatchResult> {
-  return runBatch(jobs, provider, store, opts, backgroundVariantOneShot, 'background variants');
+  const snapshotStore = createKindSnapshotStore(store, 'background');
+  return runBatch(jobs, provider, snapshotStore, opts, backgroundVariantOneShot, 'background variants');
 }
 
 /** Inventory-sheet variant fan-out (F-1777850b). */
@@ -315,5 +447,6 @@ export async function ensureIconVariants(
   store: AssetStore,
   opts?: IconBatchOptions,
 ): Promise<IconVariantBatchResult> {
-  return runBatch(jobs, provider, store, opts, iconVariantOneShot, 'icon variants');
+  const snapshotStore = createKindSnapshotStore(store, 'icon');
+  return runBatch(jobs, provider, snapshotStore, opts, iconVariantOneShot, 'icon variants');
 }
