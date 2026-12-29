@@ -88,15 +88,83 @@ function* walkHtmlFiles(dir) {
   }
 }
 
+function isTagBoundary(ch) {
+  return ch === '>' || ch === '/' || ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f';
+}
+
+function findClosingRawTag(lower, tagName, fromIndex) {
+  const needle = `</${tagName}`;
+  let idx = lower.indexOf(needle, fromIndex);
+  while (idx !== -1) {
+    let cursor = idx + needle.length;
+    while (
+      cursor < lower.length &&
+      (lower[cursor] === ' ' || lower[cursor] === '\t' || lower[cursor] === '\n' || lower[cursor] === '\r' || lower[cursor] === '\f')
+    ) {
+      cursor++;
+    }
+    if (cursor < lower.length && lower[cursor] === '>') {
+      return { start: idx, end: cursor + 1 };
+    }
+    idx = lower.indexOf(needle, idx + 1);
+  }
+  return null;
+}
+
 /**
- * Strip HTML comments and the bodies of <script>/<style> blocks while keeping
- * opening tags intact so <script src="..."> is still verified.
+ * Strip HTML comments and the bodies of <script>/<style> blocks using linear
+ * index scanning (no HTML-filtering regexes) while keeping opening tags intact
+ * so <script src="..."> is still verified.
  */
 function stripNonMarkupBodies(html) {
-  return html
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/(<script\b[^>]*>)[\s\S]*?(<\/script>)/gi, '$1$2')
-    .replace(/(<style\b[^>]*>)[\s\S]*?(<\/style>)/gi, '$1$2');
+  const lower = html.toLowerCase();
+  const out = [];
+  let i = 0;
+
+  while (i < html.length) {
+    const lt = html.indexOf('<', i);
+    if (lt === -1) {
+      out.push(html.slice(i));
+      break;
+    }
+    if (lt > i) {
+      out.push(html.slice(i, lt));
+    }
+
+    if (html.startsWith('<!--', lt)) {
+      const closeComment = html.indexOf('-->', lt + 4);
+      i = closeComment === -1 ? html.length : closeComment + 3;
+      continue;
+    }
+
+    let rawTag = null;
+    if (lower.startsWith('<script', lt) && lt + 7 < lower.length && isTagBoundary(lower[lt + 7])) {
+      rawTag = 'script';
+    } else if (lower.startsWith('<style', lt) && lt + 6 < lower.length && isTagBoundary(lower[lt + 6])) {
+      rawTag = 'style';
+    }
+
+    if (rawTag !== null) {
+      const openEnd = html.indexOf('>', lt + 1);
+      if (openEnd === -1) {
+        out.push(html.slice(lt));
+        break;
+      }
+      out.push(html.slice(lt, openEnd + 1));
+      const closing = findClosingRawTag(lower, rawTag, openEnd + 1);
+      if (!closing) {
+        break;
+      }
+      out.push(html.slice(closing.start, closing.end));
+      i = closing.end;
+      continue;
+    }
+
+    out.push('<');
+    i = lt + 1;
+  }
+
+  return out.join('');
 }
 
 function extractReferences(html) {
