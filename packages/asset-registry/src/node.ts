@@ -3,6 +3,7 @@
 export {
   FileAssetStore,
   DEFAULT_MAX_SIDECAR_BYTES,
+  type FileAssetStoreConsistency,
   type FileAssetStoreOptions,
   type FileAssetStoreDiagnostic,
   type FileAssetStoreDiagnosticCode,
