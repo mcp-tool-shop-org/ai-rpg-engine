@@ -208,87 +208,46 @@
   ],
   "changes": {
     "fileCounts": {
-      "added": 3,
+      "added": 4,
       "assigned": 0,
-      "changed": 100,
+      "changed": 4,
       "moved": 0,
-      "parts": 37,
+      "parts": 2,
       "removed": 0,
       "unassigned": 0
     },
     "items": [
       {
         "kind": "door",
-        "sentence": "CI's push trigger now also names `main`.",
+        "sentence": "CI runs 1 more file than before.",
         "subjects": [
           ".github/workflows/ci.yml"
         ]
       },
       {
         "kind": "door",
-        "sentence": "CI now also runs files in site/.",
+        "sentence": "Release runs 1 more file than before.",
         "subjects": [
-          ".github/workflows/ci.yml",
-          "site/"
-        ]
-      },
-      {
-        "kind": "door",
-        "sentence": "CI runs 2 more files than before.",
-        "subjects": [
-          ".github/workflows/ci.yml"
-        ]
-      },
-      {
-        "kind": "door",
-        "sentence": "And 4 more changes to doors.",
-        "subjects": []
-      },
-      {
-        "kind": "landing",
-        "sentence": ".github/workflows/docs-integrity.yml is now also read by scripts/gates.test.ts.",
-        "subjects": [
-          ".github/workflows/docs-integrity.yml",
-          "scripts/gates.test.ts"
+          ".github/workflows/release.yml"
         ]
       },
       {
         "kind": "landing",
-        "sentence": "docs/handbook/ is now also read by site/astro.config.mjs.",
+        "sentence": "site/ is now read by scripts/site-a11y.test.ts.",
         "subjects": [
-          "docs/handbook/",
-          "site/astro.config.mjs"
-        ]
-      },
-      {
-        "kind": "landing",
-        "sentence": "site/scripts/verify-site.mjs is now read by scripts/gates.test.ts.",
-        "subjects": [
-          "site/scripts/verify-site.mjs",
-          "scripts/gates.test.ts"
-        ]
-      },
-      {
-        "kind": "landing",
-        "sentence": "And 1 more new writer or reader of a place.",
-        "subjects": []
-      },
-      {
-        "kind": "sequence",
-        "sentence": "In packages/cli/src/content-boot.ts, `bootJsonContentPackFile` gained a step, `createEquipmentModuleRegistry`, before `bootContentPack`.",
-        "subjects": [
-          "packages/cli/src/content-boot.ts"
+          "site/",
+          "scripts/site-a11y.test.ts"
         ]
       },
       {
         "kind": "counts",
-        "sentence": "3 files added and 100 changed content, across 37 parts.",
+        "sentence": "4 files added and 4 changed content, across 2 parts.",
         "subjects": []
       }
     ],
     "since": {
-      "commit": "df29ff6234bd9dbe8ef9fa5626ca714d2f542c4d",
-      "generatedAt": "2026-12-26T06:00:17.170Z"
+      "commit": "f05fb348f2e4304cc76c664ff4c5b0e3912bc0a0",
+      "generatedAt": "2027-01-02T12:51:45.364Z"
     },
     "unchanged": false
   },
@@ -374,9 +333,9 @@
     "Window: 180 days; a pair counts from 10 shared commits, since 63 source files reach 10 revisions; the floor falls to 3 when fewer than 20 do."
   ],
   "changesTogetherWithTests": 13,
-  "commit": "f05fb348f2e4304cc76c664ff4c5b0e3912bc0a0",
+  "commit": "89f74974ca94cb2f6520de84d4bae0c50789ea36",
   "defaultBranch": "main",
-  "derived": "40 parts, mostly TypeScript (899 files), JavaScript (15), GDScript (3), CSS (2) and Astro (1). Work enters through 7 doors; CI and Release each reach 36 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.",
+  "derived": "40 parts, mostly TypeScript (900 files), JavaScript (15), Astro (4), GDScript (3) and CSS (2). Work enters through 7 doors; CI and Release each reach 36 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.",
   "doors": [
     {
       "builds": [
@@ -391,7 +350,7 @@
         "vitest.config.ts"
       ],
       "checksCount": 6,
-      "checksMore": 10,
+      "checksMore": 11,
       "file": ".github/workflows/ci.yml",
       "id": ".github/workflows/ci.yml",
       "landings": [
@@ -502,7 +461,7 @@
         {
           "boundary": "scripts",
           "depth": 0,
-          "files": 5
+          "files": 6
         },
         {
           "boundary": "sidecar",
@@ -512,7 +471,7 @@
         {
           "boundary": "site",
           "depth": 0,
-          "files": 6
+          "files": 9
         },
         {
           "boundary": "soundpack-core",
@@ -731,7 +690,6 @@
         "packages/starter-ronin/src/content-truth.test.ts",
         "packages/starter-ronin/src/content.test.ts",
         "packages/starter-ronin/src/intent-profiles.test.ts",
-        "packages/starter-ronin/src/perception.test.ts",
         "packages/starter-vampire/src/ability-integration.test.ts",
         "packages/starter-vampire/src/content-truth.test.ts",
         "packages/starter-vampire/src/content.test.ts",
@@ -748,10 +706,11 @@
         "packages/terminal-ui/src/relic-hud.test.ts",
         "packages/terminal-ui/src/renderer.test.ts",
         "scripts/gates.test.ts",
+        "scripts/site-a11y.test.ts",
         "templates/starter/src/starter.test.ts"
       ],
-      "runsCount": 448,
-      "runsMore": 445,
+      "runsCount": 449,
+      "runsMore": 446,
       "sends": [
         "uploads coverage to Codecov"
       ],
@@ -775,7 +734,7 @@
         "vitest.config.ts"
       ],
       "checksCount": 6,
-      "checksMore": 10,
+      "checksMore": 11,
       "file": ".github/workflows/release.yml",
       "id": ".github/workflows/release.yml",
       "landings": [
@@ -886,7 +845,7 @@
         {
           "boundary": "scripts",
           "depth": 0,
-          "files": 5
+          "files": 6
         },
         {
           "boundary": "sidecar",
@@ -896,7 +855,7 @@
         {
           "boundary": "site",
           "depth": 0,
-          "files": 6
+          "files": 9
         },
         {
           "boundary": "soundpack-core",
@@ -1115,7 +1074,6 @@
         "packages/starter-ronin/src/content-truth.test.ts",
         "packages/starter-ronin/src/content.test.ts",
         "packages/starter-ronin/src/intent-profiles.test.ts",
-        "packages/starter-ronin/src/perception.test.ts",
         "packages/starter-vampire/src/ability-integration.test.ts",
         "packages/starter-vampire/src/content-truth.test.ts",
         "packages/starter-vampire/src/content.test.ts",
@@ -1132,10 +1090,11 @@
         "packages/terminal-ui/src/relic-hud.test.ts",
         "packages/terminal-ui/src/renderer.test.ts",
         "scripts/gates.test.ts",
+        "scripts/site-a11y.test.ts",
         "templates/starter/src/starter.test.ts"
       ],
-      "runsCount": 448,
-      "runsMore": 445,
+      "runsCount": 449,
+      "runsMore": 446,
       "sends": [
         "publishes workspace packages to npm and a container image (on a run by hand, only with dry_run false)"
       ],
@@ -1158,7 +1117,7 @@
         {
           "boundary": "site",
           "depth": 0,
-          "files": 6
+          "files": 9
         }
       ],
       "runs": [
@@ -1691,7 +1650,7 @@
       ]
     }
   ],
-  "generatedAt": "2027-01-02T12:51:45.364Z",
+  "generatedAt": "2027-01-02T15:26:38.272Z",
   "limits": [
     "6 imports could not be resolved: `fixtures/verify_state_digest_vectors.gd` imports `res://framing.gd`; `fixtures/verify_state_digest_vectors.gd` imports `res://sidecar_client.gd`; `packages/cli/src/external-pack.ts` imports a path built at run time; and 3 more.",
     "7 writes and 47 reads use paths built at run time and are not named here.",
@@ -1701,8 +1660,8 @@
     "13 writes and 9 reads go to the directory the command is run in, not to this repository.",
     "8 writes and 3 reads go to a temporary directory, not to this repository.",
     "7 commands are built at run time and not followed, 4 of them in tests.",
-    "CI runs or checks 490 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 490.",
-    "Release runs or checks 490 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 490."
+    "CI runs or checks 491 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 491.",
+    "Release runs or checks 491 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 491."
   ],
   "mainDoor": ".github/workflows/ci.yml",
   "partLabels": {
@@ -2008,7 +1967,7 @@
   ],
   "summary": null,
   "summaryFrom": null,
-  "testFiles": 446,
+  "testFiles": 447,
   "testedBy": {
     "asset-registry": 9,
     "audio-director": 3,

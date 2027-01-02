@@ -1,7 +1,9 @@
 /* Align Starlight with @mcptoolshop/site-theme palette (dark + light parity) */
-/* Accent: emerald (WCAG 2.1 AA+ contrast in both themes) */
+/* Accent: emerald (WCAG 2.2 AA+ contrast in both themes) */
 :root:not([data-theme='light']),
-:root[data-theme='dark'] {
+:root:not([data-theme='light']) ::backdrop,
+:root[data-theme='dark'],
+:root[data-theme='dark'] ::backdrop {
   --sl-color-accent-low: #022c22;
   --sl-color-accent: #34d399;
   --sl-color-accent-high: #6ee7b7;
@@ -11,27 +13,33 @@
   --sl-color-black: #09090b;
   --sl-color-hairline-light: #71717a;
   --sl-color-hairline: #71717a;
+  --sl-color-hairline-shade: #71717a;
   --sl-color-gray-6: #18181b;
   --sl-color-gray-5: #27272a;
   --sl-color-gray-4: #52525b;
   --sl-color-gray-3: #a1a1aa;
   --sl-color-gray-2: #d4d4d8;
+  --sl-color-gray-1: #f4f4f5;
   --sl-color-white: #fafafa;
   --sl-color-text: #e4e4e7;
   --sl-color-text-accent: #6ee7b7;
+  --sl-color-text-invert: #09090b;
+  --sl-color-bg-accent: #34d399;
 
-  /* Expressive Code token alignment (Carbon Raised #18181b, 12px rounded-xl) */
+  /* Expressive Code token alignment (Carbon Raised #18181b, 12px rounded-xl, >= 3.0:1 border & focus) */
   --ec-codeBg: #18181b;
   --ec-frm-edBg: #18181b;
   --ec-frm-trmBg: #18181b;
   --ec-frm-trmTtbBg: #111114;
   --ec-frm-edTabBarBg: #111114;
-  --ec-brdCol: #27272a;
+  --ec-brdCol: #71717a;
+  --ec-focusBrd: #6ee7b7;
   --ec-brdRad: 12px;
   --ec-frm-frameBoxShdCssVal: none;
 }
 
-:root[data-theme='light'] {
+:root[data-theme='light'],
+[data-theme='light'] ::backdrop {
   --sl-color-accent-low: #d1fae5;
   --sl-color-accent: #047857;
   --sl-color-accent-high: #064e3b;
@@ -41,22 +49,27 @@
   --sl-color-black: #ffffff;
   --sl-color-hairline-light: #71717a;
   --sl-color-hairline: #71717a;
+  --sl-color-hairline-shade: #71717a;
   --sl-color-gray-6: #f4f4f5;
   --sl-color-gray-5: #e4e4e7;
   --sl-color-gray-4: #a1a1aa;
   --sl-color-gray-3: #52525b;
   --sl-color-gray-2: #3f3f46;
+  --sl-color-gray-1: #27272a;
   --sl-color-white: #09090b;
   --sl-color-text: #18181b;
   --sl-color-text-accent: #047857;
+  --sl-color-text-invert: #ffffff;
+  --sl-color-bg-accent: #047857;
 
-  /* Expressive Code light-mode parity */
+  /* Expressive Code light-mode parity (>= 3.0:1 border & focus) */
   --ec-codeBg: #f4f4f5;
   --ec-frm-edBg: #f4f4f5;
   --ec-frm-trmBg: #f4f4f5;
   --ec-frm-trmTtbBg: #e4e4e7;
   --ec-frm-edTabBarBg: #e4e4e7;
-  --ec-brdCol: #d4d4d8;
+  --ec-brdCol: #71717a;
+  --ec-focusBrd: #064e3b;
   --ec-brdRad: 12px;
   --ec-frm-frameBoxShdCssVal: none;
 }
@@ -133,7 +146,40 @@
   margin-bottom: 0.625rem;
 }
 
-/* WCAG 2.2 SC 1.4.3 / 1.4.11 / 2.4.7: search border, placeholder, and focus indicators */
+/* WCAG 2.2 SC 1.4.10 reflow & keyboard-scrollable tables / code regions */
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+.sl-markdown-content :not(pre) > code {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.sl-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  margin-top: var(--sl-content-gap-y);
+  border-radius: 0.25rem;
+}
+
+.sl-markdown-content .sl-table-scroll > table {
+  display: table;
+  width: 100%;
+  overflow: visible;
+  margin-top: 0;
+}
+
+/* WCAG 2.2 SC 1.4.3 / 1.4.11 / 2.4.7: search border, interactive control borders, placeholder, and focus indicators */
+#starlight__search .pagefind-ui__search-input,
+starlight-theme-select select,
+starlight-lang-select select,
+.pagination-links a {
+  border-color: var(--sl-color-hairline);
+}
+
 #starlight__search .pagefind-ui__search-input {
   border: 1px solid var(--sl-color-hairline);
 }
@@ -145,7 +191,23 @@
 
 a:focus-visible,
 button:focus-visible,
-summary:focus-visible {
+summary:focus-visible,
+input:focus-visible,
+select:focus-visible,
+pre:focus-visible,
+.sl-table-scroll:focus-visible,
+.sl-markdown-content pre[role='region']:focus-visible,
+.expressive-code pre[role='region']:focus-visible {
   outline: 2px solid var(--sl-color-accent-high);
   outline-offset: 2px;
+}
+
+/* WCAG 2.2 SC 2.5.8 minimum 24x24px interactive targets in chrome */
+header a,
+header button,
+nav a,
+footer a,
+.pagination-links a {
+  min-height: 24px;
+  min-width: 24px;
 }

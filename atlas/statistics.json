@@ -157,7 +157,7 @@
       "confidence": "full",
       "highWater": 0.796067,
       "name": "cli",
-      "qualifyingSourceCommits": 122,
+      "qualifyingSourceCommits": 123,
       "rebaseline": null
     },
     {
@@ -235,7 +235,7 @@
       "confidence": "low",
       "highWater": null,
       "name": "core",
-      "qualifyingSourceCommits": 28,
+      "qualifyingSourceCommits": 29,
       "rebaseline": null
     },
     {
@@ -390,7 +390,7 @@
       "confidence": "full",
       "highWater": 0.8125,
       "name": "modules",
-      "qualifyingSourceCommits": 117,
+      "qualifyingSourceCommits": 118,
       "rebaseline": null
     },
     {
@@ -1008,8 +1008,8 @@
         "path": "SHIP_GATE.md"
       },
       {
-        "commits": 17,
-        "lines": 735,
+        "commits": 18,
+        "lines": 778,
         "path": "atlas/README.md"
       },
       {
@@ -1018,18 +1018,18 @@
         "path": "atlas/boundaries.yaml"
       },
       {
-        "commits": 17,
-        "lines": 6061,
+        "commits": 18,
+        "lines": 6219,
         "path": "atlas/page.json"
       },
       {
-        "commits": 17,
-        "lines": 54615,
+        "commits": 18,
+        "lines": 56018,
         "path": "atlas/statistics.json"
       },
       {
-        "commits": 17,
-        "lines": 180137,
+        "commits": 18,
+        "lines": 181321,
         "path": "atlas/structure.json"
       },
       {
@@ -2283,8 +2283,8 @@
         "path": "packages/cli/src/inspect.test.ts"
       },
       {
-        "commits": 16,
-        "lines": 1286,
+        "commits": 17,
+        "lines": 1297,
         "path": "packages/cli/src/inspect.ts"
       },
       {
@@ -2383,8 +2383,8 @@
         "path": "packages/cli/src/prompts.ts"
       },
       {
-        "commits": 3,
-        "lines": 199,
+        "commits": 4,
+        "lines": 203,
         "path": "packages/cli/src/restore-session.ts"
       },
       {
@@ -2463,8 +2463,8 @@
         "path": "packages/cli/src/wave17-visual-polish.test.ts"
       },
       {
-        "commits": 1,
-        "lines": 358,
+        "commits": 2,
+        "lines": 376,
         "path": "packages/cli/src/wave2-cli-hardening.test.ts"
       },
       {
@@ -2763,8 +2763,8 @@
         "path": "packages/core/src/engine.test.ts"
       },
       {
-        "commits": 11,
-        "lines": 1216,
+        "commits": 12,
+        "lines": 1245,
         "path": "packages/core/src/engine.ts"
       },
       {
@@ -2838,8 +2838,8 @@
         "path": "packages/core/src/runtime-hardening.test.ts"
       },
       {
-        "commits": 8,
-        "lines": 1319,
+        "commits": 9,
+        "lines": 1400,
         "path": "packages/core/src/save-hardening.test.ts"
       },
       {
@@ -2913,8 +2913,8 @@
         "path": "packages/core/src/world.test.ts"
       },
       {
-        "commits": 16,
-        "lines": 1427,
+        "commits": 17,
+        "lines": 1464,
         "path": "packages/core/src/world.ts"
       },
       {
@@ -3898,8 +3898,8 @@
         "path": "packages/modules/src/move-advisor.ts"
       },
       {
-        "commits": 1,
-        "lines": 344,
+        "commits": 2,
+        "lines": 436,
         "path": "packages/modules/src/movement-gate.test.ts"
       },
       {
@@ -4268,8 +4268,8 @@
         "path": "packages/modules/src/world-binding.ts"
       },
       {
-        "commits": 2,
-        "lines": 756,
+        "commits": 3,
+        "lines": 865,
         "path": "packages/modules/src/world-spawns.ts"
       },
       {
@@ -7123,9 +7123,9 @@
     "level": "full",
     "reason": "at least 30 qualifying commits, and at least 20 source files reach 10 revisions"
   },
-  "generatedAt": "2027-01-02T12:51:45.364Z",
+  "generatedAt": "2027-01-02T15:26:38.272Z",
   "generatedFrom": {
-    "commit": "f05fb348f2e4304cc76c664ff4c5b0e3912bc0a0"
+    "commit": "89f74974ca94cb2f6520de84d4bae0c50789ea36"
   },
   "packageImports": {
     "filesWithLeftOutImports": 0,
@@ -7492,6 +7492,48 @@
       "either": 25,
       "shared": 13,
       "strength": 0.52
+    },
+    {
+      "a": "atlas/README.md",
+      "b": "atlas/page.json",
+      "either": 10,
+      "shared": 10,
+      "strength": 1
+    },
+    {
+      "a": "atlas/README.md",
+      "b": "atlas/statistics.json",
+      "either": 10,
+      "shared": 10,
+      "strength": 1
+    },
+    {
+      "a": "atlas/README.md",
+      "b": "atlas/structure.json",
+      "either": 10,
+      "shared": 10,
+      "strength": 1
+    },
+    {
+      "a": "atlas/page.json",
+      "b": "atlas/statistics.json",
+      "either": 10,
+      "shared": 10,
+      "strength": 1
+    },
+    {
+      "a": "atlas/page.json",
+      "b": "atlas/structure.json",
+      "either": 10,
+      "shared": 10,
+      "strength": 1
+    },
+    {
+      "a": "atlas/statistics.json",
+      "b": "atlas/structure.json",
+      "either": 10,
+      "shared": 10,
+      "strength": 1
     },
     {
       "a": "package.json",
@@ -10528,16 +10570,16 @@
     "floor": "strong",
     "floorHeld": false,
     "floorTrigger": null,
-    "headDate": "2027-01-02T03:55:43-05:00",
-    "inScopeFiles": 1509,
+    "headDate": "2027-01-02T07:58:39-05:00",
+    "inScopeFiles": 1513,
     "pinnedStart": null,
     "priorFloor": "strong",
-    "qualifyingCommits": 454,
+    "qualifyingCommits": 455,
     "qualifyingMinimum": 30,
     "revisions": 5,
     "shared": 10,
     "sharedFloorUsed": 10,
-    "since": "2026-07-06T08:55:43.000Z",
+    "since": "2026-07-06T12:58:39.000Z",
     "sourceExtensions": [
       ".js",
       ".mjs",

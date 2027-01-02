@@ -1,0 +1,200 @@
+---
+import '@astrojs/starlight/style/markdown.css';
+
+const html = await Astro.slots.render('default');
+
+/** Strip HTML tags conservatively using plain character scanning (no tag-filter regex). */
+function stripTags(input: string): string {
+  let out = '';
+  let inTag = false;
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input[i];
+    if (ch === '<') {
+      inTag = true;
+    } else if (ch === '>') {
+      inTag = false;
+    } else if (!inTag) {
+      out += ch;
+    }
+  }
+  return out
+    .replaceAll('&amp;', '&')
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#39;', "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function escapeAttr(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+}
+
+function makeUnique(base: string, counts: Map<string, number>): string {
+  const key = base.trim() || 'Content region';
+  const prev = counts.get(key) ?? 0;
+  counts.set(key, prev + 1);
+  return prev === 0 ? key : `${key} (${prev + 1})`;
+}
+
+/** Find the nearest preceding heading text before `pos` to label a table contextually. */
+function findPrecedingHeading(src: string, pos: number): string {
+  let bestStart = -1;
+  for (let level = 1; level <= 6; level += 1) {
+    const idx = src.lastIndexOf(`<h${level}`, pos);
+    if (idx > bestStart) bestStart = idx;
+  }
+  if (bestStart === -1) return '';
+  const openEnd = src.indexOf('>', bestStart);
+  if (openEnd === -1 || openEnd >= pos) return '';
+  const tagName = src.slice(bestStart + 1, bestStart + 3);
+  const closeIdx = src.indexOf(`</${tagName}>`, openEnd + 1);
+  if (closeIdx === -1 || closeIdx > pos) return '';
+  return stripTags(src.slice(openEnd + 1, closeIdx));
+}
+
+function findTableCaption(tableHtml: string): string {
+  const lower = tableHtml.toLowerCase();
+  const capStart = lower.indexOf('<caption');
+  if (capStart === -1) return '';
+  const openEnd = lower.indexOf('>', capStart);
+  if (openEnd === -1) return '';
+  const capEnd = lower.indexOf('</caption>', openEnd + 1);
+  if (capEnd === -1) return '';
+  return stripTags(tableHtml.slice(openEnd + 1, capEnd));
+}
+
+/** Wrap every rendered Markdown <table> in a focusable scroll region with a unique aria-label. */
+function wrapTables(src: string, labelCounts: Map<string, number>): string {
+  const lower = src.toLowerCase();
+  let cursor = 0;
+  let result = '';
+  let tableIndex = 0;
+
+  while (cursor < src.length) {
+    const openIdx = lower.indexOf('<table', cursor);
+    if (openIdx === -1) {
+      result += src.slice(cursor);
+      break;
+    }
+    const nextChar = lower[openIdx + 6];
+    if (nextChar !== '>' && nextChar !== ' ' && nextChar !== '\n' && nextChar !== '\t' && nextChar !== '\r') {
+      result += src.slice(cursor, openIdx + 6);
+      cursor = openIdx + 6;
+      continue;
+    }
+
+    // Track nesting depth to find the matching </table>.
+    let depth = 0;
+    let scan = openIdx;
+    let closeEnd = -1;
+    while (scan < lower.length) {
+      const nextOpen = lower.indexOf('<table', scan);
+      const nextClose = lower.indexOf('</table>', scan);
+      if (nextClose === -1) break;
+
+      if (nextOpen !== -1 && nextOpen < nextClose) {
+        const ch = lower[nextOpen + 6];
+        if (ch === '>' || ch === ' ' || ch === '\n' || ch === '\t' || ch === '\r') {
+          depth += 1;
+        }
+        scan = nextOpen + 6;
+      } else {
+        depth -= 1;
+        if (depth === 0) {
+          closeEnd = nextClose + '</table>'.length;
+          break;
+        }
+        scan = nextClose + '</table>'.length;
+      }
+    }
+
+    if (closeEnd === -1) {
+      result += src.slice(cursor);
+      break;
+    }
+
+    tableIndex += 1;
+    const tableHtml = src.slice(openIdx, closeEnd);
+    const caption = findTableCaption(tableHtml);
+    const heading = caption || findPrecedingHeading(src, openIdx);
+    const baseLabel = heading ? `${heading} table` : `Data table ${tableIndex}`;
+    const uniqueLabel = makeUnique(baseLabel, labelCounts);
+
+    result += src.slice(cursor, openIdx);
+    result += `<div class="sl-table-scroll" tabindex="0" role="region" aria-label="${escapeAttr(uniqueLabel)}">${tableHtml}</div>`;
+    cursor = closeEnd;
+  }
+
+  return result;
+}
+
+/** Deduplicate aria-label attributes on `<pre ... role="region" ...>` elements within the page. */
+function dedupePreRegionLabels(src: string, labelCounts: Map<string, number>): string {
+  const lower = src.toLowerCase();
+  let cursor = 0;
+  let result = '';
+  let preIndex = 0;
+
+  while (cursor < src.length) {
+    const openIdx = lower.indexOf('<pre', cursor);
+    if (openIdx === -1) {
+      result += src.slice(cursor);
+      break;
+    }
+    const nextChar = lower[openIdx + 4];
+    if (nextChar !== '>' && nextChar !== ' ' && nextChar !== '\n' && nextChar !== '\t' && nextChar !== '\r') {
+      result += src.slice(cursor, openIdx + 4);
+      cursor = openIdx + 4;
+      continue;
+    }
+    const tagEnd = src.indexOf('>', openIdx);
+    if (tagEnd === -1) {
+      result += src.slice(cursor);
+      break;
+    }
+
+    const openTag = src.slice(openIdx, tagEnd + 1);
+    const isRegion = /\brole\s*=\s*(["'])region\1/i.test(openTag);
+    if (!isRegion) {
+      result += src.slice(cursor, tagEnd + 1);
+      cursor = tagEnd + 1;
+      continue;
+    }
+
+    preIndex += 1;
+    const labelMatch = /\baria-label\s*=\s*(["'])(.*?)\1/i.exec(openTag);
+    let updatedTag = openTag;
+    if (labelMatch) {
+      const rawLabel = labelMatch[2] ?? `Code block ${preIndex}`;
+      const uniqueLabel = makeUnique(rawLabel, labelCounts);
+      if (uniqueLabel !== rawLabel) {
+        const attrStart = openTag.indexOf(labelMatch[0]);
+        const attrEnd = attrStart + labelMatch[0].length;
+        updatedTag =
+          openTag.slice(0, attrStart) +
+          `aria-label="${escapeAttr(uniqueLabel)}"` +
+          openTag.slice(attrEnd);
+      }
+    } else {
+      const uniqueLabel = makeUnique(`Code block ${preIndex}`, labelCounts);
+      updatedTag = `${openTag.slice(0, -1)} aria-label="${escapeAttr(uniqueLabel)}">`;
+    }
+
+    result += src.slice(cursor, openIdx) + updatedTag;
+    cursor = tagEnd + 1;
+  }
+
+  return result;
+}
+
+const labelCounts = new Map<string, number>();
+const processedHtml = dedupePreRegionLabels(wrapTables(html, labelCounts), labelCounts);
+---
+
+<div class="sl-markdown-content" set:html={processedHtml} />
