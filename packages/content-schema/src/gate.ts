@@ -43,7 +43,7 @@ function suggestedRange(engineVersion: string): string {
 
 /**
  * Declarative runtime capability contract for `@ai-rpg-engine/content-schema`
- * (engine 4.3.0+).
+ * (engine 4.3.1+).
  *
  * Browser-pure and free of external dependencies so downstream exporters (such
  * as `@world-forge/export-ai-rpg`) can mirror these flags statically in browser
@@ -65,7 +65,7 @@ export type EngineCapabilities = {
 };
 
 export const ENGINE_CAPABILITIES: EngineCapabilities = Object.freeze({
-  engineVersion: '4.3.0',
+  engineVersion: '4.3.1',
   directedEdgeGates: true,
   hazardPassability: true,
   conditionalEntitySpawns: true,

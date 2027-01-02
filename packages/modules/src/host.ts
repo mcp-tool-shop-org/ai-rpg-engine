@@ -116,7 +116,7 @@ export type BootContentPackResult = {
   dispose: () => void;
 };
 
-const HOST_ENGINE_VERSION = '4.3.0';
+const HOST_ENGINE_VERSION = '4.3.1';
 
 const SESSION_LIFTED_KEYS = new Set<string>([
   'manifest',

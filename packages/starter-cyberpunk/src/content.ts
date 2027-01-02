@@ -13,7 +13,7 @@ import { cyberpunkMinimalRuleset } from './ruleset.js';
 export const manifest: GameManifest = {
   id: 'neon-lockbox',
   title: 'Neon Lockbox',
-  version: '4.3.0',
+  version: '4.3.1',
   engineVersion: '>=4.0.0 <5.0.0',
   ruleset: 'cyberpunk-minimal',
   modules: ['traversal-core', 'status-core', 'combat-core', 'inventory-core', 'dialogue-core'],
@@ -634,7 +634,7 @@ export const packMeta: PackMetadata = {
   tones: ['noir', 'gritty'],
   tags: ['hacking', 'neon', 'corporate', 'netrunning'],
   engineVersion: '>=4.0.0 <5.0.0',
-  version: '4.3.0',
+  version: '4.3.1',
   description: 'Meet a fixer in a neon-lit alley, breach a server corridor, and crack a data vault defended by an ICE sentry.',
   narratorTone: 'cyberpunk noir, terse, neon-lit, paranoid',
 };

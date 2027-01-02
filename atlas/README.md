@@ -1,17 +1,14 @@
 # ai-rpg-engine: how it works
 
-Mapped at 2027-01-02 from commit 89f7497 by Atlas 1.28.0.
+Mapped at 2027-01-02 from commit 7b4dd61 by Atlas 1.28.0.
 
 ## What this is
 
 40 parts, mostly TypeScript (900 files), JavaScript (15), Astro (4), GDScript (3) and CSS (2). Work enters through 7 doors; CI and Release each reach 36 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.
 
-## What changed since 2027-01-02 (f05fb34)
+## What changed since 2027-01-02 (89f7497)
 
-- CI runs 1 more file than before.
-- Release runs 1 more file than before.
-- site/ is now read by scripts/site-a11y.test.ts.
-- 4 files added and 4 changed content, across 2 parts.
+Nothing structural changed since 2027-01-02; 56 files changed content.
 
 ## What comes in
 

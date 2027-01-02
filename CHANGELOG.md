@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [4.3.1] - 2027-01-02
+
+### Fixed & Performance
+
+- **Save/load JSON dedup & random-probability spawns (`#94`):** Eliminated redundant save/load JSON serialization round-trips in `@ai-rpg-engine/core` and evaluated fractional random-probability spawn tables in `@ai-rpg-engine/modules`.
+- **Docs WCAG 2.2 AA & CI resilience (`#89`, `#95`):** Mounted a persistent Starlight Search live status region, fixed mobile menu ARIA attributes, keyboard-focusable scroll regions, and light/dark contrast tokens, added `fail-fast: false` across CI matrices, and grouped Dependabot minor/patch updates.
+
 ## [4.3.0] - 2026-12-28
 
 ### Added
