@@ -341,4 +341,96 @@ describe('Pillar 2B — dynamic conditional spawns (world-spawns)', () => {
     expect(engine.store.state.entities['scout']?.zoneId).toBe('camp');
     expect(engine.store.state.entities['player']?.inventory).toEqual(['flare', 'flare', 'pack-map']);
   });
+
+  it('accepts and deterministically evaluates random-probability spawn conditions instead of rejecting them with a gate error', () => {
+    const makeWorld = (seed: number) => {
+      const engine = new Engine({
+        manifest: MANIFEST,
+        seed,
+        modules: [statusCore, createTraversalCore(), createWorldSpawns()],
+      });
+      engine.store.addZone({ id: 'camp', roomId: 'camp', name: 'Camp', tags: ['town'], neighbors: ['ruins'] });
+      engine.store.addZone({ id: 'ruins', roomId: 'ruins', name: 'Ruins', tags: ['wild'], neighbors: ['camp'] });
+      engine.store.addEntity(makeActor('player', 'player', 'camp'));
+      engine.store.addEntity(makeActor('always-spawn', 'npc', 'ruins'));
+      engine.store.addEntity(makeActor('never-spawn', 'npc', 'ruins'));
+      engine.store.addEntity(makeActor('maybe-spawn', 'npc', 'ruins'));
+      engine.store.state.playerId = 'player';
+      engine.store.state.locationId = 'camp';
+      return engine;
+    };
+
+    const pack: ContentPack = {
+      schemaVersion: '1.0.0',
+      placements: [
+        {
+          entityId: 'always-spawn',
+          zoneId: 'ruins',
+          spawnCondition: { type: 'random-probability', params: { p: 1 } },
+        },
+        {
+          entityId: 'never-spawn',
+          zoneId: 'ruins',
+          spawnCondition: { type: 'random-probability', params: { p: 0 } },
+        },
+        {
+          entityId: 'maybe-spawn',
+          zoneId: 'ruins',
+          spawnCondition: { type: 'random-probability', params: { p: 0.5 } },
+        },
+      ],
+      itemPlacements: [
+        {
+          itemId: 'lucky-charm',
+          entityId: 'player',
+          spawnCondition: { type: 'random-probability', params: { p: 1 } },
+        } as unknown as NonNullable<ContentPack['itemPlacements']>[number],
+      ],
+    };
+
+    const engineA = makeWorld(42);
+    const engineB = makeWorld(42);
+    const reportA = registerConditionalSpawns(engineA, pack);
+    const reportB = registerConditionalSpawns(engineB, pack);
+
+    // None of the valid random-probability records are dropped.
+    expect(reportA.dropped).toHaveLength(0);
+    expect(reportA.pendingEntities).toBe(3);
+    expect(reportA.pendingItems).toBe(1);
+    expect(reportB.dropped).toHaveLength(0);
+
+    // Stepping both same-seed engines yields identical deterministic outcomes.
+    const stepA = runWorldSpawnStep(engineA);
+    const stepB = runWorldSpawnStep(engineB);
+    expect(stepA.spawnedEntities.map((r) => r.entityId)).toEqual(stepB.spawnedEntities.map((r) => r.entityId));
+    expect(engineA.store.state.entities['always-spawn']?.zoneId).toBe('ruins');
+    expect(engineA.store.state.entities['never-spawn']?.zoneId).toBeUndefined();
+    expect(engineA.store.state.entities['player']?.inventory).toContain('lucky-charm');
+    expect(engineA.store.state.entities['maybe-spawn']?.zoneId).toBe(
+      engineB.store.state.entities['maybe-spawn']?.zoneId,
+    );
+
+    // Invalid probability values drop with a spawn-specific parameter error (not a door-gate message),
+    // while player-level / party-level remain honestly reported as unevaluable.
+    const invalidPack: ContentPack = {
+      schemaVersion: '1.0.0',
+      placements: [
+        {
+          entityId: 'always-spawn',
+          zoneId: 'ruins',
+          spawnCondition: { type: 'random-probability', params: { p: 1.5 } },
+        },
+        {
+          entityId: 'never-spawn',
+          zoneId: 'ruins',
+          spawnCondition: { type: 'player-level', params: { op: '>=', value: 5 } },
+        },
+      ],
+    };
+    const invalidReport = registerConditionalSpawns(makeWorld(7), invalidPack);
+    expect(invalidReport.dropped).toHaveLength(2);
+    expect(invalidReport.dropped[0]?.detail).toContain('random-probability');
+    expect(invalidReport.dropped[0]?.detail).not.toContain('not a lock');
+    expect(invalidReport.dropped[1]?.detail).toContain('player-level');
+  });
 });

@@ -9,7 +9,7 @@
 // Preserves SEED-0 identity: packs with no conditional spawns leave
 // `world.modules['world-spawns']` completely absent and emit zero events.
 
-import type { Engine, EngineModule, WorldState, ResolvedEvent } from '@ai-rpg-engine/core';
+import { SeededRNG, type Engine, type EngineModule, type WorldState, type ResolvedEvent } from '@ai-rpg-engine/core';
 import {
   pendingEntitySpawnKey,
   pendingItemSpawnKey,
@@ -20,9 +20,9 @@ import {
 import { WORLD_SPAWNS_NAMESPACE } from './state-keys.js';
 import {
   evaluateCondition,
-  GATE_REFUSED_OPERANDS,
   UNEVALUABLE_OPERANDS,
   type ConditionSpecLike,
+  type ConditionVerdict,
 } from './condition-eval.js';
 
 // ---------------------------------------------------------------------------
@@ -102,6 +102,79 @@ function normalizeCondition(raw: unknown): ConditionSpecLike | undefined {
   return Object.keys(params).length > 0 ? { type: raw.type, params } : { type: raw.type };
 }
 
+/**
+ * Extract a finite probability in [0, 1] for `random-probability` spawn conditions.
+ * World Forge compiles `random:<p>` into `{ type: 'random-probability', params: { p } }`;
+ * also accepts `probability`, `chance`, or `value` as aliases.
+ */
+function extractSpawnProbability(params: ConditionSpecLike['params']): number | undefined {
+  if (!params) return undefined;
+  const raw = params.p ?? params.probability ?? params.chance ?? params.value;
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < 0 || raw > 1) return undefined;
+  return raw;
+}
+
+/**
+ * Validate whether a spawn condition operand can be evaluated by `world-spawns`.
+ * Unlike door/entry gates (where `random-probability` is refused via `GATE_REFUSED_OPERANDS`),
+ * spawns ARE the intended home for `random-probability`.
+ */
+function validateSpawnCondition(cond: ConditionSpecLike): string | undefined {
+  if (cond.type === 'random-probability') {
+    if (extractSpawnProbability(cond.params) === undefined) {
+      return 'random-probability requires a finite numeric parameter "p" (or "probability") in [0, 1].';
+    }
+    return undefined;
+  }
+  return UNEVALUABLE_OPERANDS[cond.type];
+}
+
+/**
+ * Derive a deterministic seeded RNG from world state + tick + spawn record salt
+ * (same pure derivation as `targeting.ts`, never touching `Math.random` or `store.rng`).
+ */
+function deriveSpawnRng(world: WorldState, salt: string): SeededRNG {
+  let h = (world.meta.seed | 0) ^ Math.imul(world.meta.tick | 0, 0x9e3779b1);
+  for (let i = 0; i < salt.length; i++) {
+    h = (Math.imul(h, 31) + salt.charCodeAt(i)) | 0;
+  }
+  return new SeededRNG(h);
+}
+
+/**
+ * Evaluate a spawn condition, handling `random-probability` deterministically
+ * from `(world.meta.seed, world.meta.tick, salt)` and delegating all other
+ * operands to `evaluateCondition`.
+ */
+function evaluateSpawnCondition(
+  spec: ConditionSpecLike,
+  world: WorldState,
+  actorId: string,
+  salt: string,
+): ConditionVerdict {
+  if (spec.type === 'random-probability') {
+    const p = extractSpawnProbability(spec.params);
+    if (p === undefined) {
+      return {
+        ok: false,
+        evaluable: false,
+        reason: 'random-probability requires a finite numeric parameter "p" (or "probability") in [0, 1]',
+      };
+    }
+    if (p <= 0) {
+      return { ok: false, evaluable: true, reason: 'random-probability is 0' };
+    }
+    if (p >= 1) {
+      return { ok: true, evaluable: true };
+    }
+    const roll = deriveSpawnRng(world, salt).next();
+    return roll < p
+      ? { ok: true, evaluable: true }
+      : { ok: false, evaluable: true, reason: `random-probability roll missed (p=${p})` };
+  }
+  return evaluateCondition(spec, world, actorId);
+}
+
 /** Read `world.modules['world-spawns']` without attaching it if absent (SEED-0 safe). */
 export function getWorldSpawnsState(world: WorldState): WorldSpawnsModuleState | undefined {
   const raw = world.modules[WORLD_SPAWNS_NAMESPACE];
@@ -167,12 +240,12 @@ export function registerConditionalSpawns(
         });
         continue;
       }
-      if (UNEVALUABLE_OPERANDS[cond.type] || GATE_REFUSED_OPERANDS[cond.type]) {
-        const why = UNEVALUABLE_OPERANDS[cond.type] ?? GATE_REFUSED_OPERANDS[cond.type];
+      const unsupportedReason = validateSpawnCondition(cond);
+      if (unsupportedReason) {
         dropped.push({
           path: `pack.placements[${i}].spawnCondition`,
           reason: 'needs-module-vocabulary',
-          detail: `placement for "${p.entityId}" uses unsupported spawnCondition "${cond.type}": ${why}`,
+          detail: `placement for "${p.entityId}" uses unsupported spawnCondition "${cond.type}": ${unsupportedReason}`,
         });
         continue;
       }
@@ -206,12 +279,12 @@ export function registerConditionalSpawns(
           });
           continue;
         }
-        if (UNEVALUABLE_OPERANDS[cond.type] || GATE_REFUSED_OPERANDS[cond.type]) {
-          const why = UNEVALUABLE_OPERANDS[cond.type] ?? GATE_REFUSED_OPERANDS[cond.type];
+        const unsupportedReason = validateSpawnCondition(cond);
+        if (unsupportedReason) {
           dropped.push({
             path: `pack.itemPlacements[${i}].spawnCondition`,
             reason: 'needs-module-vocabulary',
-            detail: `item placement for "${ip.itemId}" uses unsupported spawnCondition "${cond.type}": ${why}`,
+            detail: `item placement for "${ip.itemId}" uses unsupported spawnCondition "${cond.type}": ${unsupportedReason}`,
           });
           continue;
         }
@@ -321,7 +394,7 @@ export function runWorldSpawnStep(
     if (!entity) continue;
     if (!world.zones[rec.zoneId]) continue;
 
-    const verdict = evaluateCondition(rec.spawnCondition, world, actorId);
+    const verdict = evaluateSpawnCondition(rec.spawnCondition, world, actorId, rec.id);
     if (!verdict.ok) continue;
 
     entity.zoneId = rec.zoneId;
@@ -350,7 +423,7 @@ export function runWorldSpawnStep(
 
     // Hidden zone items without a spawnCondition reveal when the actor enters that zone.
     if (rec.spawnCondition) {
-      const verdict = evaluateCondition(rec.spawnCondition, world, actorId);
+      const verdict = evaluateSpawnCondition(rec.spawnCondition, world, actorId, rec.id);
       if (!verdict.ok) continue;
     } else if (rec.hidden) {
       if (rec.zoneId && playerZoneId !== rec.zoneId) continue;
@@ -430,7 +503,7 @@ export function createWorldSpawns(): EngineModule {
           if (rec.spawned) continue;
           const entity = world.entities[rec.entityId];
           if (!entity || !world.zones[rec.zoneId]) continue;
-          if (!evaluateCondition(rec.spawnCondition, world, actorId).ok) continue;
+          if (!evaluateSpawnCondition(rec.spawnCondition, world, actorId, rec.id).ok) continue;
 
           entity.zoneId = rec.zoneId;
           rec.spawned = true;
@@ -453,7 +526,7 @@ export function createWorldSpawns(): EngineModule {
         for (const rec of state.pendingItems) {
           if (rec.revealed) continue;
           if (rec.spawnCondition) {
-            if (!evaluateCondition(rec.spawnCondition, world, actorId).ok) continue;
+            if (!evaluateSpawnCondition(rec.spawnCondition, world, actorId, rec.id).ok) continue;
           } else if (rec.hidden) {
             if (rec.zoneId && zoneId !== rec.zoneId) continue;
           }
@@ -542,12 +615,12 @@ function ingestWorldSpawnsState(
           });
           continue;
         }
-        if (UNEVALUABLE_OPERANDS[cond.type] || GATE_REFUSED_OPERANDS[cond.type]) {
-          const why = UNEVALUABLE_OPERANDS[cond.type] ?? GATE_REFUSED_OPERANDS[cond.type];
+        const unsupportedReason = validateSpawnCondition(cond);
+        if (unsupportedReason) {
           dropped.push({
             path: `pack.${WORLD_SPAWNS_NAMESPACE}.pendingEntities[${i}].spawnCondition`,
             reason: 'needs-module-vocabulary',
-            detail: `pending entity spawn "${raw.id}" uses unsupported spawnCondition "${cond.type}": ${why}`,
+            detail: `pending entity spawn "${raw.id}" uses unsupported spawnCondition "${cond.type}": ${unsupportedReason}`,
           });
           continue;
         }
@@ -593,12 +666,12 @@ function ingestWorldSpawnsState(
             });
             continue;
           }
-          if (UNEVALUABLE_OPERANDS[cond.type] || GATE_REFUSED_OPERANDS[cond.type]) {
-            const why = UNEVALUABLE_OPERANDS[cond.type] ?? GATE_REFUSED_OPERANDS[cond.type];
+          const unsupportedReason = validateSpawnCondition(cond);
+          if (unsupportedReason) {
             dropped.push({
               path: `pack.${WORLD_SPAWNS_NAMESPACE}.pendingItems[${i}].spawnCondition`,
               reason: 'needs-module-vocabulary',
-              detail: `pending item spawn "${raw.id}" uses unsupported spawnCondition "${cond.type}": ${why}`,
+              detail: `pending item spawn "${raw.id}" uses unsupported spawnCondition "${cond.type}": ${unsupportedReason}`,
             });
             continue;
           }

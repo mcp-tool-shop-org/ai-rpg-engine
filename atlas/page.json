@@ -208,26 +208,89 @@
   ],
   "changes": {
     "fileCounts": {
-      "added": 0,
+      "added": 3,
       "assigned": 0,
-      "changed": 16,
+      "changed": 100,
       "moved": 0,
-      "parts": 8,
+      "parts": 37,
       "removed": 0,
       "unassigned": 0
     },
     "items": [
       {
+        "kind": "door",
+        "sentence": "CI's push trigger now also names `main`.",
+        "subjects": [
+          ".github/workflows/ci.yml"
+        ]
+      },
+      {
+        "kind": "door",
+        "sentence": "CI now also runs files in site/.",
+        "subjects": [
+          ".github/workflows/ci.yml",
+          "site/"
+        ]
+      },
+      {
+        "kind": "door",
+        "sentence": "CI runs 2 more files than before.",
+        "subjects": [
+          ".github/workflows/ci.yml"
+        ]
+      },
+      {
+        "kind": "door",
+        "sentence": "And 4 more changes to doors.",
+        "subjects": []
+      },
+      {
+        "kind": "landing",
+        "sentence": ".github/workflows/docs-integrity.yml is now also read by scripts/gates.test.ts.",
+        "subjects": [
+          ".github/workflows/docs-integrity.yml",
+          "scripts/gates.test.ts"
+        ]
+      },
+      {
+        "kind": "landing",
+        "sentence": "docs/handbook/ is now also read by site/astro.config.mjs.",
+        "subjects": [
+          "docs/handbook/",
+          "site/astro.config.mjs"
+        ]
+      },
+      {
+        "kind": "landing",
+        "sentence": "site/scripts/verify-site.mjs is now read by scripts/gates.test.ts.",
+        "subjects": [
+          "site/scripts/verify-site.mjs",
+          "scripts/gates.test.ts"
+        ]
+      },
+      {
+        "kind": "landing",
+        "sentence": "And 1 more new writer or reader of a place.",
+        "subjects": []
+      },
+      {
+        "kind": "sequence",
+        "sentence": "In packages/cli/src/content-boot.ts, `bootJsonContentPackFile` gained a step, `createEquipmentModuleRegistry`, before `bootContentPack`.",
+        "subjects": [
+          "packages/cli/src/content-boot.ts"
+        ]
+      },
+      {
         "kind": "counts",
-        "sentence": "Nothing structural changed since 2026-12-26; 16 files changed content.",
+        "sentence": "3 files added and 100 changed content, across 37 parts.",
         "subjects": []
       }
     ],
     "since": {
-      "commit": "80b3b63b7361e5d97285d3f04a91204c046ab2a8",
-      "generatedAt": "2026-12-26T05:45:47.805Z"
+      "commit": "df29ff6234bd9dbe8ef9fa5626ca714d2f542c4d",
+      "generatedAt": "2026-12-26T06:00:17.170Z"
     },
-    "unchanged": true
+    "unchanged": false
   },
   "changesTogether": [
     {
@@ -307,13 +370,13 @@
     }
   ],
   "changesTogetherNote": [
-    "12 files changed together with their own tests, as expected.",
+    "13 files changed together with their own tests, as expected.",
     "Window: 180 days; a pair counts from 10 shared commits, since 63 source files reach 10 revisions; the floor falls to 3 when fewer than 20 do."
   ],
-  "changesTogetherWithTests": 12,
-  "commit": "df29ff6234bd9dbe8ef9fa5626ca714d2f542c4d",
+  "changesTogetherWithTests": 13,
+  "commit": "f05fb348f2e4304cc76c664ff4c5b0e3912bc0a0",
   "defaultBranch": "main",
-  "derived": "40 parts, mostly TypeScript (898 files), JavaScript (14), GDScript (3), CSS (2) and Astro (1). Work enters through 7 doors; CI and Release each reach 35 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.",
+  "derived": "40 parts, mostly TypeScript (899 files), JavaScript (15), GDScript (3), CSS (2) and Astro (1). Work enters through 7 doors; CI and Release each reach 36 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.",
   "doors": [
     {
       "builds": [
@@ -324,10 +387,11 @@
         "docs/",
         "eslint.config.js",
         "scripts/",
+        "site/",
         "vitest.config.ts"
       ],
-      "checksCount": 5,
-      "checksMore": 6,
+      "checksCount": 6,
+      "checksMore": 10,
       "file": ".github/workflows/ci.yml",
       "id": ".github/workflows/ci.yml",
       "landings": [
@@ -348,7 +412,7 @@
         {
           "boundary": "asset-registry",
           "depth": 0,
-          "files": 14
+          "files": 15
         },
         {
           "boundary": "audio-director",
@@ -444,6 +508,11 @@
           "boundary": "sidecar",
           "depth": 0,
           "files": 22
+        },
+        {
+          "boundary": "site",
+          "depth": 0,
+          "files": 6
         },
         {
           "boundary": "soundpack-core",
@@ -528,6 +597,7 @@
         "scripts/verify-mixed-game-viability.mjs",
         "docs/examples/examples.test.ts",
         "packages/asset-registry/src/file-store-delete-error.test.ts",
+        "packages/asset-registry/src/file-store-index.test.ts",
         "packages/asset-registry/src/file-store.test.ts",
         "packages/asset-registry/src/hash.test.ts",
         "packages/asset-registry/src/memory-store.test.ts",
@@ -666,12 +736,10 @@
         "packages/starter-vampire/src/content-truth.test.ts",
         "packages/starter-vampire/src/content.test.ts",
         "packages/starter-vampire/src/intent-profiles.test.ts",
-        "packages/starter-vampire/src/perception.test.ts",
         "packages/starter-weird-west/src/content-truth.test.ts",
         "packages/starter-weird-west/src/content.test.ts",
         "packages/starter-weird-west/src/intent-profiles.test.ts",
         "packages/starter-weird-west/src/perception.test.ts",
-        "packages/starter-weird-west/src/quests.test.ts",
         "packages/starter-zombie/src/ability-integration.test.ts",
         "packages/starter-zombie/src/content-truth.test.ts",
         "packages/starter-zombie/src/content.test.ts",
@@ -682,15 +750,15 @@
         "scripts/gates.test.ts",
         "templates/starter/src/starter.test.ts"
       ],
-      "runsCount": 447,
-      "runsMore": 444,
+      "runsCount": 448,
+      "runsMore": 445,
       "sends": [
         "uploads coverage to Codecov"
       ],
       "stages": [],
       "triggers": [
         "on a pull request",
-        "on a push touching 17 paths",
+        "on a push to main touching 17 paths",
         "or by hand"
       ]
     },
@@ -703,10 +771,11 @@
         "docs/",
         "eslint.config.js",
         "scripts/",
+        "site/",
         "vitest.config.ts"
       ],
-      "checksCount": 5,
-      "checksMore": 6,
+      "checksCount": 6,
+      "checksMore": 10,
       "file": ".github/workflows/release.yml",
       "id": ".github/workflows/release.yml",
       "landings": [
@@ -727,7 +796,7 @@
         {
           "boundary": "asset-registry",
           "depth": 0,
-          "files": 14
+          "files": 15
         },
         {
           "boundary": "audio-director",
@@ -825,6 +894,11 @@
           "files": 22
         },
         {
+          "boundary": "site",
+          "depth": 0,
+          "files": 6
+        },
+        {
           "boundary": "soundpack-core",
           "depth": 0,
           "files": 16
@@ -907,6 +981,7 @@
         "scripts/verify-isolated-consumer.mjs",
         "scripts/verify-mixed-game-viability.mjs",
         "packages/asset-registry/src/file-store-delete-error.test.ts",
+        "packages/asset-registry/src/file-store-index.test.ts",
         "packages/asset-registry/src/file-store.test.ts",
         "packages/asset-registry/src/hash.test.ts",
         "packages/asset-registry/src/memory-store.test.ts",
@@ -1045,12 +1120,10 @@
         "packages/starter-vampire/src/content-truth.test.ts",
         "packages/starter-vampire/src/content.test.ts",
         "packages/starter-vampire/src/intent-profiles.test.ts",
-        "packages/starter-vampire/src/perception.test.ts",
         "packages/starter-weird-west/src/content-truth.test.ts",
         "packages/starter-weird-west/src/content.test.ts",
         "packages/starter-weird-west/src/intent-profiles.test.ts",
         "packages/starter-weird-west/src/perception.test.ts",
-        "packages/starter-weird-west/src/quests.test.ts",
         "packages/starter-zombie/src/ability-integration.test.ts",
         "packages/starter-zombie/src/content-truth.test.ts",
         "packages/starter-zombie/src/content.test.ts",
@@ -1061,8 +1134,8 @@
         "scripts/gates.test.ts",
         "templates/starter/src/starter.test.ts"
       ],
-      "runsCount": 447,
-      "runsMore": 444,
+      "runsCount": 448,
+      "runsMore": 445,
       "sends": [
         "publishes workspace packages to npm and a container image (on a run by hand, only with dry_run false)"
       ],
@@ -1085,17 +1158,18 @@
         {
           "boundary": "site",
           "depth": 0,
-          "files": 5
+          "files": 6
         }
       ],
       "runs": [
+        "site/scripts/verify-site.mjs",
         "site/astro.config.mjs",
         "site/src/"
       ],
-      "runsCount": 2,
+      "runsCount": 3,
       "runsMore": 0,
       "sends": [
-        "deploys the site on main"
+        "deploys the site on a push to main or by hand"
       ],
       "stages": [],
       "triggers": [
@@ -1132,7 +1206,7 @@
       "stages": [],
       "triggers": [
         "on a pull request touching 5 paths",
-        "on a push touching 5 paths",
+        "on a push to main touching 5 paths",
         "or by hand"
       ]
     },
@@ -1566,7 +1640,7 @@
       "to": "pack-registry"
     }
   ],
-  "engine": "1.29.0",
+  "engine": "1.28.0",
   "generated": [
     {
       "place": "docs/c0-alignment/intake-table.json",
@@ -1617,18 +1691,18 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-26T06:00:17.170Z",
+  "generatedAt": "2027-01-02T12:51:45.364Z",
   "limits": [
     "6 imports could not be resolved: `fixtures/verify_state_digest_vectors.gd` imports `res://framing.gd`; `fixtures/verify_state_digest_vectors.gd` imports `res://sidecar_client.gd`; `packages/cli/src/external-pack.ts` imports a path built at run time; and 3 more.",
-    "7 writes and 45 reads use paths built at run time and are not named here.",
+    "7 writes and 47 reads use paths built at run time and are not named here.",
     "1 write goes to places this repository does not track, so it is not listed as generated.",
-    "13 writes and 141 reads go to a path their caller passes, not to this repository.",
+    "13 writes and 164 reads go to a path their caller passes, not to this repository.",
     "10 writes and 13 reads go to the directory the command is run in or a path their caller passes, not to this repository.",
     "13 writes and 9 reads go to the directory the command is run in, not to this repository.",
     "8 writes and 3 reads go to a temporary directory, not to this repository.",
     "7 commands are built at run time and not followed, 4 of them in tests.",
-    "CI runs or checks 488 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 488.",
-    "Release runs or checks 488 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 488."
+    "CI runs or checks 490 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 490.",
+    "Release runs or checks 490 files and directories; the map records 200 of them, some from every directory, and walks its reach from all 490."
   ],
   "mainDoor": ".github/workflows/ci.yml",
   "partLabels": {
@@ -1874,6 +1948,12 @@
               "phrase": "`runLoadGate`"
             },
             {
+              "name": "createEquipmentModuleRegistry",
+              "part": "equipment",
+              "partLabel": "equipment",
+              "phrase": "`createEquipmentModuleRegistry`"
+            },
+            {
               "name": "bootContentPack",
               "part": "modules",
               "partLabel": "modules",
@@ -1928,9 +2008,9 @@
   ],
   "summary": null,
   "summaryFrom": null,
-  "testFiles": 445,
+  "testFiles": 446,
   "testedBy": {
-    "asset-registry": 8,
+    "asset-registry": 9,
     "audio-director": 3,
     "campaign-memory": 10,
     "character-creation": 129,
@@ -1947,7 +2027,7 @@
     "presentation": 6,
     "rumor-system": 3,
     "scripts": 1,
-    "sidecar": 22,
+    "sidecar": 23,
     "soundpack-core": 8,
     "starter": 3,
     "starter-bounty-hunter": 43,

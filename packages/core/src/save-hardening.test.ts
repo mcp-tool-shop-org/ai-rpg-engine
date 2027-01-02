@@ -20,7 +20,7 @@
 // unexercised mechanism. Fixture migrations are injected per-test and removed
 // in afterEach — nothing fake ships in production code.
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { Engine } from './engine.js';
 import {
   WorldStore,
@@ -776,6 +776,85 @@ describe('Wave 20 — F-b40c2837 ZoneState.edgeGates contract & save hardening',
         expect((e as SaveLoadError).code, label).toBe('SAVE_MALFORMED');
         expect((e as SaveLoadError).message, label).toMatch(pattern);
       }
+    }
+  });
+});
+
+describe('single-pass serialization & deserialization (no redundant JSON round-trips)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('Engine.serialize performs a single JSON.stringify and zero JSON.parse calls (default and compacted)', () => {
+    const engine = new Engine({
+      manifest: testManifest,
+      seed: 101,
+      modules: [echoModule()],
+      eventLogRetention: { mode: 'keep-last-ticks', ticks: 1 },
+    });
+    engine.store.addZone({ id: 'z1', roomId: 'r1', name: 'Start', tags: [], neighbors: [] });
+    engine.store.addEntity({
+      id: 'hero',
+      blueprintId: 'hero',
+      type: 'player',
+      name: 'Hero',
+      tags: ['player'],
+      stats: { vigor: 5 },
+      resources: { hp: 10 },
+      statuses: [],
+      zoneId: 'z1',
+    });
+    engine.store.state.playerId = 'hero';
+    engine.store.state.locationId = 'z1';
+    engine.submitAction('echo');
+    engine.submitAction('echo');
+    engine.submitAction('echo');
+
+    const liveEventCount = engine.world.eventLog.length;
+    const liveIdCounter = engine.world.meta.idCounter;
+    const liveHash = engine.hash();
+
+    const stringifySpy = vi.spyOn(JSON, 'stringify');
+    const parseSpy = vi.spyOn(JSON, 'parse');
+
+    const saved = engine.serialize();
+
+    expect(stringifySpy).toHaveBeenCalledTimes(1);
+    expect(parseSpy).toHaveBeenCalledTimes(0);
+
+    // Live state must remain completely untouched by copy-on-write compaction.
+    expect(engine.world.eventLog.length).toBe(liveEventCount);
+    expect(engine.world.meta.idCounter).toBe(liveIdCounter);
+    expect(engine.hash()).toBe(liveHash);
+
+    stringifySpy.mockRestore();
+    parseSpy.mockRestore();
+
+    const parsed = JSON.parse(saved) as { world: { state: { eventLog: Array<{ type: string }> } } };
+    expect(parsed.world.state.eventLog.some((e) => e.type === 'event.log.compacted')).toBe(true);
+    expect(parsed.world.state.eventLog.length).toBeLessThan(liveEventCount);
+  });
+
+  it('Engine.deserialize performs a single JSON.parse and zero JSON.stringify calls', () => {
+    const saved = savedGame(102);
+
+    const stringifySpy = vi.spyOn(JSON, 'stringify');
+    const parseSpy = vi.spyOn(JSON, 'parse');
+
+    const restored = Engine.deserialize(saved, { modules: [echoModule()] });
+
+    expect(parseSpy).toHaveBeenCalledTimes(1);
+    expect(stringifySpy).toHaveBeenCalledTimes(0);
+
+    stringifySpy.mockRestore();
+    parseSpy.mockRestore();
+
+    expect(restored.serialize()).toBe(saved);
+  });
+
+  it('WorldStore.deserializeObject rejects malformed non-object inputs with SAVE_MALFORMED', () => {
+    for (const bad of [undefined, null, 'str', 42, []]) {
+      expect(() => WorldStore.deserializeObject(bad)).toThrow(SaveLoadError);
     }
   });
 });
