@@ -39,7 +39,7 @@
     "verify": "npm run build && npm run test"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0",
+    "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^4.1.12",
     "eslint": "^9.0.0",
     "fast-check": "^4.11.0",
