@@ -470,10 +470,13 @@ export function runInspectSave(savePath?: string, deps: InspectDeps = defaultDep
       // Unparseable file → raw text through the same gate (its JSON error is
       // the verdict). Pack-not-installed → deserialize only; there is no
       // module list to migrate against.
-      const worldJson = parsed
-        ? JSON.stringify((envelope as { world?: unknown } | null)?.world)
-        : raw;
-      store = WorldStore.deserialize(worldJson, undefined, pack?.ruleset ?? undefined);
+      store = parsed
+        ? WorldStore.deserializeObject(
+            (envelope as { world?: unknown } | null)?.world,
+            undefined,
+            pack?.ruleset ?? undefined,
+          )
+        : WorldStore.deserialize(raw, undefined, pack?.ruleset ?? undefined);
     }
   } catch (e) {
     if (e instanceof SaveLoadError) {

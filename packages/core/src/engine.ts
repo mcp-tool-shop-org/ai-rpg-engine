@@ -685,22 +685,25 @@ export class Engine {
 
   /**
    * Serialize full engine state. Side-effect-free on live state (F-545fea94):
-   * when `eventLogRetention` is active, compaction runs on a detached snapshot
-   * clone so `this.store.state`, `meta.idCounter`, `this.hash()`, and live
-   * EventBus subscribers are never mutated by saving. Compacts the parsed
-   * snapshot directly rather than re-running `WorldStore.deserialize` so
-   * saving succeeds consistently even if `state.playerId` references a removed
-   * entity (F-9acb4693).
+   * when `eventLogRetention` is active, compaction runs on a copy-on-write
+   * shallow clone of `state`, `meta`, and `eventLog` so `this.store.state`,
+   * `meta.idCounter`, `this.hash()`, and live EventBus subscribers are never
+   * mutated by saving — without a redundant JSON stringify/parse round-trip.
+   * Compacts the detached snapshot directly rather than re-running
+   * `WorldStore.deserialize` so saving succeeds consistently even if
+   * `state.playerId` references a removed entity (F-9acb4693).
    */
   serialize(): string {
     const retention = this.store.getEventLogRetention();
-    const worldData = JSON.parse(this.store.serialize()) as {
-      state: WorldState;
-      rngState: number;
-      rngDomains?: Record<string, number>;
-    };
+    const worldData = this.store.toSnapshot();
     if (retention && retention.mode !== 'keep-all') {
-      compactEventLogState(worldData.state, retention);
+      const detachedState: WorldState = {
+        ...worldData.state,
+        meta: { ...worldData.state.meta },
+        eventLog: worldData.state.eventLog.slice(),
+      };
+      compactEventLogState(detachedState, retention);
+      worldData.state = detachedState;
     }
     return JSON.stringify({
       world: worldData,
@@ -823,7 +826,7 @@ export class Engine {
     // Engine construction wires directly against the restored store (no
     // throwaway WorldStore — F-68af2673).
     const restoredBus = new EventBus({ onListenerError: options.onListenerError });
-    const restored = WorldStore.deserialize(JSON.stringify(data.world), restoredBus, options.ruleset);
+    const restored = WorldStore.deserializeObject(data.world, restoredBus, options.ruleset);
     if (options.eventLogRetention) {
       restored.setEventLogRetention(options.eventLogRetention);
     }

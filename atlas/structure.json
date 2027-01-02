@@ -32,19 +32,19 @@
       "externals": 0,
       "files": [
         {
-          "hash": "88c0b68700c9def6a2df57ae5e511212eba91ea403b68b1684213348ff6f838e",
+          "hash": "a498adfdb3d167d235fea9de4defe986b80f34491c873abb19e1012cbe9fab0c",
           "path": ".github/dependabot.yml"
         },
         {
-          "hash": "398c6647e4a4d1eccc9a155ab41e8962742f8feada2a6fb8e99b741d6c41ce7c",
+          "hash": "f979a92b90d17dc11c73e0256baf980bd9bb52c965a7b304c42eef4d4429a24d",
           "path": ".github/workflows/ci.yml"
         },
         {
-          "hash": "bd1210df0379c902725c34d208d7b8e7f1d928e29c7495ae75f71e20387e368d",
+          "hash": "7571fa982f80ff0abf1d5845d29ef100f3317fefd0bbaa5407e94a94ec48bbd8",
           "path": ".github/workflows/docs-integrity.yml"
         },
         {
-          "hash": "3654105e8db168fa37b8ef5342c55f1ccd9e7b3e74416d1d2b7d3357d6814123",
+          "hash": "a3f7ac84227d8a36c4ea30afff70d1864f096d30968a15af7f9595c457f60872",
           "path": ".github/workflows/pages.yml"
         },
         {
@@ -114,7 +114,7 @@
           "path": "packages/asset-registry/README.zh.md"
         },
         {
-          "hash": "af210ecf50dd67afe4077feee9a774b6a7adb94df2737c8bfbabfefdfcfabb31",
+          "hash": "fb0ff639124d805b212ab81ed6e24360324f0f0760bdb658923974bdc1e1d7f0",
           "path": "packages/asset-registry/package.json"
         },
         {
@@ -181,6 +181,51 @@
           "testFramework": "vitest"
         },
         {
+          "hash": "5590fc6d9fe16f632150bf2f0f02234708fe8cb640949ad8ddb301adc69e3dd5",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 1,
+              "names": [
+                {
+                  "name": "describe"
+                },
+                {
+                  "name": "it"
+                },
+                {
+                  "name": "expect"
+                },
+                {
+                  "name": "beforeEach"
+                },
+                {
+                  "name": "afterEach"
+                },
+                {
+                  "name": "vi"
+                }
+              ],
+              "purl": "pkg:npm/vitest",
+              "specifier": "vitest",
+              "typeOnly": false
+            }
+          ],
+          "importsFiles": [
+            "packages/asset-registry/src/file-store.ts",
+            "packages/asset-registry/src/hash.ts",
+            "packages/asset-registry/src/types.ts"
+          ],
+          "packages": [
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/vitest"
+            }
+          ],
+          "path": "packages/asset-registry/src/file-store-index.test.ts",
+          "testFramework": "vitest"
+        },
+        {
           "hash": "7fbdc279232ef939253bbc2f4606bd2ad89e0773afc8574ad8c2203442f13e2a",
           "importNames": [
             {
@@ -238,177 +283,222 @@
         {
           "failurePaths": [
             {
+              "in": "lstatBigIntSafe",
+              "kind": "catch",
+              "line": 148
+            },
+            {
               "in": "constructor",
               "kind": "throw",
-              "line": 134
+              "line": 261
+            },
+            {
+              "in": "constructor",
+              "kind": "throw",
+              "line": 272
             },
             {
               "in": "resolveRoot",
               "kind": "catch",
-              "line": 174
+              "line": 512
             },
             {
-              "in": "verifyShardDir",
+              "in": "verifyShardDirBigInt",
               "kind": "catch",
-              "line": 196
+              "line": 544
             },
             {
-              "in": "verifyRegularFileDetailed",
+              "in": "verifyRegularFileDetailedBigInt",
               "kind": "catch",
-              "line": 222
+              "line": 592
             },
             {
               "in": "ensureSafeShardDir",
               "kind": "throw",
-              "line": 250
+              "line": 632
             },
             {
               "in": "ensureSafeShardDir",
               "kind": "throw",
-              "line": 256
+              "line": 638
             },
             {
               "in": "ensureSafeShardDir",
               "kind": "throw",
-              "line": 260
+              "line": 642
             },
             {
               "in": "ensureSafeShardDir",
               "kind": "catch",
-              "line": 263
+              "line": 645
             },
             {
               "in": "ensureSafeShardDir",
               "kind": "throw",
-              "line": 265
+              "line": 647
             },
             {
               "in": "ensureSafeShardDir",
               "kind": "throw",
-              "line": 270
+              "line": 652
             },
             {
               "in": "writeFileAtomic",
               "kind": "throw",
-              "line": 283
+              "line": 665
             },
             {
               "in": "writeFileAtomic",
               "kind": "throw",
-              "line": 287
-            },
-            {
-              "in": "writeFileAtomic",
-              "kind": "catch",
-              "line": 289
-            },
-            {
-              "in": "writeFileAtomic",
-              "kind": "throw",
-              "line": 291
+              "line": 669
             },
             {
               "in": "writeFileAtomic",
               "kind": "catch",
-              "line": 300
+              "line": 671
             },
             {
               "in": "writeFileAtomic",
               "kind": "throw",
-              "line": 302
+              "line": 673
+            },
+            {
+              "in": "writeFileAtomic",
+              "kind": "catch",
+              "line": 682
+            },
+            {
+              "in": "writeFileAtomic",
+              "kind": "throw",
+              "line": 684
             },
             {
               "in": "putUnlocked",
               "kind": "catch",
-              "line": 400
-            },
-            {
-              "in": "putUnlocked",
-              "kind": "catch",
-              "line": 405
+              "line": 761
             },
             {
               "in": "putUnlocked",
               "kind": "throw",
-              "line": 409
+              "line": 763
+            },
+            {
+              "in": "putUnlocked",
+              "kind": "catch",
+              "line": 793
+            },
+            {
+              "in": "putUnlocked",
+              "kind": "catch",
+              "line": 798
+            },
+            {
+              "in": "putUnlocked",
+              "kind": "throw",
+              "line": 803
             },
             {
               "in": "readBlobWithPathUnlocked",
               "kind": "catch",
-              "line": 432
+              "line": 827
             },
             {
               "in": "readSidecarUnlocked",
               "kind": "catch",
-              "line": 485
+              "line": 880
             },
             {
-              "in": "listWithActualSizesUnlocked",
+              "in": "loadAndIndexSingleEntryUnlocked",
               "kind": "catch",
-              "line": 549
+              "line": 961
             },
             {
-              "in": "listWithActualSizesUnlocked",
+              "in": "revalidateSingleEntryUnlocked",
               "kind": "catch",
-              "line": 562
+              "line": 1091
             },
             {
-              "in": "listWithActualSizesUnlocked",
+              "in": "syncRootAndShardsUnlocked",
               "kind": "catch",
-              "line": 587
+              "line": 1148
             },
             {
-              "in": "deleteUnlocked",
+              "in": "syncRootAndShardsUnlocked",
               "kind": "catch",
-              "line": 657
-            },
-            {
-              "in": "deleteUnlocked",
-              "kind": "catch",
-              "line": 670
+              "line": 1249
             },
             {
               "in": "deleteUnlocked",
               "kind": "catch",
-              "line": 677
+              "line": 1427
             },
             {
               "in": "deleteUnlocked",
               "kind": "catch",
-              "line": 699
+              "line": 1440
+            },
+            {
+              "in": "deleteUnlocked",
+              "kind": "catch",
+              "line": 1447
+            },
+            {
+              "in": "deleteUnlocked",
+              "kind": "catch",
+              "line": 1481
+            },
+            {
+              "in": "pin",
+              "kind": "catch",
+              "line": 1581
+            },
+            {
+              "in": "pin",
+              "kind": "throw",
+              "line": 1583
+            },
+            {
+              "in": "unpin",
+              "kind": "catch",
+              "line": 1603
+            },
+            {
+              "in": "unpin",
+              "kind": "throw",
+              "line": 1605
             },
             {
               "in": "stampNowUnlocked",
               "kind": "catch",
-              "line": 808
+              "line": 1640
             },
             {
               "in": "enforceQuotaUnlocked",
               "kind": "throw",
-              "line": 842
+              "line": 1679
             },
             {
               "in": "enforceQuotaUnlocked",
               "kind": "throw",
-              "line": 853
+              "line": 1690
             },
             {
               "in": "enforceQuotaUnlocked",
               "kind": "throw",
-              "line": 874
+              "line": 1711
             },
             {
               "in": "enforceQuotaUnlocked",
               "kind": "throw",
-              "line": 895
+              "line": 1732
             },
             {
               "in": "enforceQuotaUnlocked",
               "kind": "throw",
-              "line": 938
+              "line": 1775
             }
           ],
-          "hash": "1e4117afcdd0390c0b4c327ef6293d03d70398576e992e2416861c1bc59f8f37",
+          "hash": "db50af9e81ed80355bbf3d176d01ca36118c78eb14dc56a0a34de70c72e9cfd9",
           "importOrder": [
             "packages/asset-registry/src/types.ts",
             "packages/asset-registry/src/hash.ts",
@@ -599,7 +689,7 @@
           "path": "packages/asset-registry/src/memory-store.ts"
         },
         {
-          "hash": "c31bde15fca998cd8fde2aaac071490ac335ee788e08afa8c9aa037c6710280d",
+          "hash": "b964d91cae29f94dc8fc946b49593751b8509b3871d5aa7450c0e66fb2a69da3",
           "importsFiles": [
             "packages/asset-registry/src/file-store.ts"
           ],
@@ -691,20 +781,20 @@
       "origin": "authored",
       "outsidePlaces": [
         {
-          "reads": 6,
+          "reads": 18,
           "where": [
             "caller"
           ],
           "writes": 3
         }
       ],
-      "outsideReads": 6,
+      "outsideReads": 18,
       "outsideWrites": 3,
       "role": "code",
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 8,
+      "testedBy": 9,
       "unresolvedSites": 0
     },
     {
@@ -754,7 +844,7 @@
           "path": "packages/audio-director/README.zh.md"
         },
         {
-          "hash": "99522374f4d1069b089982fd986bc32c7e7f55b9bb2f830220f8436d89aeba23",
+          "hash": "a4dfded642083ca2d5f87344efe42fe220f7830b4f38d2e379dc2bc6778da070",
           "path": "packages/audio-director/package.json"
         },
         {
@@ -1016,7 +1106,7 @@
           "path": "packages/campaign-memory/README.zh.md"
         },
         {
-          "hash": "55c01c3ccbea9a2bdb66748d4bb77a588022ba4a66e31e59af2d138e34648911",
+          "hash": "c2a6883f20c3d7c887c6c4de9c0d0e56844811b51b32ec510b47ecd89c067e44",
           "path": "packages/campaign-memory/package.json"
         },
         {
@@ -1569,7 +1659,7 @@
           "path": "packages/character-creation/README.zh.md"
         },
         {
-          "hash": "74ada4238c16b8f2127314141c9f2d6846c7abc680a8437a344350d67464b84d",
+          "hash": "b2f416bbb0663668006dcb78d8be4dad6448e2dc30ac078f6bef66cec5c6c2ed",
           "path": "packages/character-creation/package.json"
         },
         {
@@ -2476,7 +2566,7 @@
           "path": "packages/character-profile/README.zh.md"
         },
         {
-          "hash": "5b6647eb04758b2b8a4d5aef5fe3c0292329bab9af0d0930eadcf87e38c07b92",
+          "hash": "ba37e7537856a05111046981304ba1b04f165b548059e08828f4e2af14a96469",
           "path": "packages/character-profile/package.json"
         },
         {
@@ -3492,7 +3582,7 @@
           "path": "packages/cli/README.zh.md"
         },
         {
-          "hash": "fe0cb666fc0461f90fde4d5f0eccf3d7ad91837214e821f04a729308590fbb2c",
+          "hash": "5a655ce6eca2bd0190a72e1caf0a420fdb3cf783a18f3fd5112713a3ecfb3eb9",
           "path": "packages/cli/package.json"
         },
         {
@@ -4597,7 +4687,7 @@
                 {
                   "inner": [
                     {
-                      "line": 68,
+                      "line": 72,
                       "name": "readBoundedRegularFileSync",
                       "target": {
                         "file": "packages/cli/src/bounded-read.ts"
@@ -4605,7 +4695,7 @@
                       "via": "readBoundedContentPackFile"
                     },
                     {
-                      "line": 68,
+                      "line": 72,
                       "name": "CLI_JSON_FILE_MAX_BYTES",
                       "passed": true,
                       "target": {
@@ -4614,7 +4704,7 @@
                       "via": "readBoundedContentPackFile"
                     },
                     {
-                      "line": 92,
+                      "line": 96,
                       "name": "loadContent",
                       "target": {
                         "file": "packages/content-schema/src/index.ts"
@@ -4622,7 +4712,7 @@
                       "via": "readBoundedContentPackFile"
                     },
                     {
-                      "line": 120,
+                      "line": 124,
                       "name": "readBoundedRegularFileSync",
                       "target": {
                         "file": "packages/cli/src/bounded-read.ts"
@@ -4630,7 +4720,7 @@
                       "via": "readBoundedManifestFile"
                     },
                     {
-                      "line": 120,
+                      "line": 124,
                       "name": "MANIFEST_MAX_BYTES",
                       "passed": true,
                       "target": {
@@ -4639,7 +4729,7 @@
                       "via": "readBoundedManifestFile"
                     },
                     {
-                      "line": 286,
+                      "line": 290,
                       "name": "find",
                       "target": {
                         "file": "packages/cli/src/packs.ts"
@@ -4647,21 +4737,28 @@
                     },
                     {
                       "branch": "!hostPack",
-                      "line": 292,
+                      "line": 296,
                       "name": "map",
                       "target": {
                         "file": "packages/cli/src/packs.ts"
                       }
                     },
                     {
-                      "line": 309,
+                      "line": 313,
                       "name": "runLoadGate",
                       "target": {
                         "file": "packages/content-schema/src/index.ts"
                       }
                     },
                     {
-                      "line": 336,
+                      "line": 329,
+                      "name": "createEquipmentModuleRegistry",
+                      "target": {
+                        "file": "packages/equipment/src/index.ts"
+                      }
+                    },
+                    {
+                      "line": 347,
                       "name": "bootContentPack",
                       "target": {
                         "file": "packages/modules/src/host.ts"
@@ -7027,7 +7124,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "76b9efbfd741a6fa8dd115301694656c893197575ef678ca430b300a994ee2e6",
+          "hash": "3dc9615c6f7594c2a98110172f83a9c6b2f02241dfca72a4390d95376727fc7d",
           "importNames": [
             {
               "form": "import",
@@ -7049,7 +7146,7 @@
             },
             {
               "form": "import",
-              "line": 32,
+              "line": 33,
               "names": [
                 {
                   "name": "runLoadGate"
@@ -7090,7 +7187,19 @@
             },
             {
               "form": "import",
-              "line": 44,
+              "line": 45,
+              "names": [
+                {
+                  "name": "EQUIPMENT_CATALOG_FORMULA"
+                }
+              ],
+              "purl": "pkg:npm/%40ai-rpg-engine/equipment",
+              "specifier": "@ai-rpg-engine/equipment",
+              "typeOnly": false
+            },
+            {
+              "form": "import",
+              "line": 46,
               "names": [
                 {
                   "name": "createStandardChannels"
@@ -7118,22 +7227,30 @@
           ],
           "importOrder": [
             "packages/content-schema/src/index.ts",
+            "packages/equipment/src/index.ts",
             "packages/modules/src/index.ts",
+            "packages/cli/src/content-boot.ts",
             "packages/cli/src/packs.ts",
             "packages/cli/src/c0/fixture-path.ts",
             "packages/cli/src/engine-version.ts"
           ],
           "importsFiles": [
             "packages/cli/src/c0/fixture-path.ts",
+            "packages/cli/src/content-boot.ts",
             "packages/cli/src/engine-version.ts",
             "packages/cli/src/packs.ts",
             "packages/content-schema/src/index.ts",
+            "packages/equipment/src/index.ts",
             "packages/modules/src/index.ts"
           ],
           "packages": [
             {
               "manifest": "packages/cli/package.json",
               "purl": "pkg:npm/%40ai-rpg-engine/content-schema"
+            },
+            {
+              "manifest": "packages/cli/package.json",
+              "purl": "pkg:npm/%40ai-rpg-engine/equipment"
             },
             {
               "manifest": "packages/cli/package.json",
@@ -8928,30 +9045,30 @@
             {
               "in": "readBoundedContentPackFile",
               "kind": "catch",
-              "line": 69
+              "line": 73
             },
             {
               "in": "readBoundedContentPackFile",
               "kind": "catch",
-              "line": 82
+              "line": 86
             },
             {
               "in": "readBoundedManifestFile",
               "kind": "catch",
-              "line": 121
+              "line": 125
             },
             {
               "in": "readBoundedManifestFile",
               "kind": "catch",
-              "line": 129
+              "line": 133
             },
             {
               "in": "probeContentPackKeyLedger",
               "kind": "catch",
-              "line": 509
+              "line": 520
             }
           ],
-          "hash": "444fefabe324f6ea318bc2b72f52a35aefc35eae24c77628203e3e3410d51c49",
+          "hash": "94309069695b69bb19b7f0111464ef1847b893140db6d45f7e6956269ce518a5",
           "importNames": [
             {
               "form": "import",
@@ -9009,10 +9126,19 @@
               "line": 21,
               "names": [
                 {
+                  "name": "applyStatus"
+                },
+                {
                   "name": "createStandardChannels"
                 },
                 {
                   "name": "getRegisteredIntentProfiles"
+                },
+                {
+                  "name": "registerStatusDefinitions"
+                },
+                {
+                  "name": "removeStatus"
                 }
               ],
               "purl": "pkg:npm/%40ai-rpg-engine/modules",
@@ -9021,7 +9147,19 @@
             },
             {
               "form": "import",
-              "line": 25,
+              "line": 28,
+              "names": [
+                {
+                  "name": "createEquipmentModuleRegistry"
+                }
+              ],
+              "purl": "pkg:npm/%40ai-rpg-engine/equipment",
+              "specifier": "@ai-rpg-engine/equipment",
+              "typeOnly": false
+            },
+            {
+              "form": "import",
+              "line": 29,
               "names": [
                 {
                   "name": "bootContentPack"
@@ -9045,7 +9183,7 @@
             },
             {
               "form": "import",
-              "line": 31,
+              "line": 35,
               "names": [
                 {
                   "name": "PackIntakeSummary",
@@ -9064,6 +9202,7 @@
             "packages/cli/src/packs.ts",
             "packages/content-schema/src/index.ts",
             "packages/core/src/index.ts",
+            "packages/equipment/src/index.ts",
             "packages/modules/src/host.ts",
             "packages/modules/src/index.ts",
             "packages/sidecar/src/index.ts"
@@ -9079,6 +9218,10 @@
             },
             {
               "manifest": "packages/cli/package.json",
+              "purl": "pkg:npm/%40ai-rpg-engine/equipment"
+            },
+            {
+              "manifest": "packages/cli/package.json",
               "purl": "pkg:npm/%40ai-rpg-engine/modules"
             },
             {
@@ -9091,14 +9234,14 @@
             {
               "calls": [
                 {
-                  "line": 68,
+                  "line": 72,
                   "name": "readBoundedRegularFileSync",
                   "target": {
                     "file": "packages/cli/src/bounded-read.ts"
                   }
                 },
                 {
-                  "line": 68,
+                  "line": 72,
                   "name": "CLI_JSON_FILE_MAX_BYTES",
                   "passed": true,
                   "target": {
@@ -9106,7 +9249,7 @@
                   }
                 },
                 {
-                  "line": 92,
+                  "line": 96,
                   "name": "loadContent",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -9121,14 +9264,14 @@
             {
               "calls": [
                 {
-                  "line": 120,
+                  "line": 124,
                   "name": "readBoundedRegularFileSync",
                   "target": {
                     "file": "packages/cli/src/bounded-read.ts"
                   }
                 },
                 {
-                  "line": 120,
+                  "line": 124,
                   "name": "MANIFEST_MAX_BYTES",
                   "passed": true,
                   "target": {
@@ -9144,7 +9287,7 @@
             {
               "calls": [
                 {
-                  "line": 68,
+                  "line": 72,
                   "name": "readBoundedRegularFileSync",
                   "target": {
                     "file": "packages/cli/src/bounded-read.ts"
@@ -9152,7 +9295,7 @@
                   "via": "readBoundedContentPackFile"
                 },
                 {
-                  "line": 68,
+                  "line": 72,
                   "name": "CLI_JSON_FILE_MAX_BYTES",
                   "passed": true,
                   "target": {
@@ -9161,7 +9304,7 @@
                   "via": "readBoundedContentPackFile"
                 },
                 {
-                  "line": 92,
+                  "line": 96,
                   "name": "loadContent",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -9169,7 +9312,7 @@
                   "via": "readBoundedContentPackFile"
                 },
                 {
-                  "line": 120,
+                  "line": 124,
                   "name": "readBoundedRegularFileSync",
                   "target": {
                     "file": "packages/cli/src/bounded-read.ts"
@@ -9177,7 +9320,7 @@
                   "via": "readBoundedManifestFile"
                 },
                 {
-                  "line": 120,
+                  "line": 124,
                   "name": "MANIFEST_MAX_BYTES",
                   "passed": true,
                   "target": {
@@ -9186,7 +9329,7 @@
                   "via": "readBoundedManifestFile"
                 },
                 {
-                  "line": 286,
+                  "line": 290,
                   "name": "find",
                   "target": {
                     "file": "packages/cli/src/packs.ts"
@@ -9194,21 +9337,28 @@
                 },
                 {
                   "branch": "!hostPack",
-                  "line": 292,
+                  "line": 296,
                   "name": "map",
                   "target": {
                     "file": "packages/cli/src/packs.ts"
                   }
                 },
                 {
-                  "line": 309,
+                  "line": 313,
                   "name": "runLoadGate",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
                   }
                 },
                 {
-                  "line": 336,
+                  "line": 329,
+                  "name": "createEquipmentModuleRegistry",
+                  "target": {
+                    "file": "packages/equipment/src/index.ts"
+                  }
+                },
+                {
+                  "line": 347,
                   "name": "bootContentPack",
                   "target": {
                     "file": "packages/modules/src/host.ts"
@@ -9223,7 +9373,7 @@
             {
               "calls": [
                 {
-                  "line": 68,
+                  "line": 72,
                   "name": "readBoundedRegularFileSync",
                   "target": {
                     "file": "packages/cli/src/bounded-read.ts"
@@ -9231,7 +9381,7 @@
                   "via": "readBoundedContentPackFile"
                 },
                 {
-                  "line": 68,
+                  "line": 72,
                   "name": "CLI_JSON_FILE_MAX_BYTES",
                   "passed": true,
                   "target": {
@@ -9240,7 +9390,7 @@
                   "via": "readBoundedContentPackFile"
                 },
                 {
-                  "line": 92,
+                  "line": 96,
                   "name": "loadContent",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -9248,7 +9398,7 @@
                   "via": "readBoundedContentPackFile"
                 },
                 {
-                  "line": 120,
+                  "line": 124,
                   "name": "readBoundedRegularFileSync",
                   "target": {
                     "file": "packages/cli/src/bounded-read.ts"
@@ -9256,7 +9406,7 @@
                   "via": "readBoundedManifestFile"
                 },
                 {
-                  "line": 120,
+                  "line": 124,
                   "name": "MANIFEST_MAX_BYTES",
                   "passed": true,
                   "target": {
@@ -9265,21 +9415,21 @@
                   "via": "readBoundedManifestFile"
                 },
                 {
-                  "line": 465,
+                  "line": 476,
                   "name": "createStandardChannels",
                   "target": {
                     "file": "packages/modules/src/index.ts"
                   }
                 },
                 {
-                  "line": 466,
+                  "line": 477,
                   "name": "getRegisteredIntentProfiles",
                   "target": {
                     "file": "packages/modules/src/index.ts"
                   }
                 },
                 {
-                  "line": 464,
+                  "line": 475,
                   "name": "applyContentPack",
                   "target": {
                     "file": "packages/content-schema/src/index.ts"
@@ -9294,7 +9444,7 @@
             {
               "calls": [
                 {
-                  "line": 501,
+                  "line": 512,
                   "name": "bootContentPack",
                   "target": {
                     "file": "packages/modules/src/host.ts"
@@ -11597,15 +11747,15 @@
             {
               "in": "runInspectSave",
               "kind": "catch",
-              "line": 478
+              "line": 481
             },
             {
               "in": "runInspectSave",
               "kind": "throw",
-              "line": 488
+              "line": 491
             }
           ],
-          "hash": "8121f114c20ddbc8a6d1e482b94bd9e1dfbf4e337803f8a1770762c392fffbaa",
+          "hash": "49ef97651e57a97d10d4e54d98c0acf44e5cb8725b281a6183d8b35b6ab94778",
           "importNames": [
             {
               "form": "import",
@@ -15148,7 +15298,7 @@
               "line": 62
             }
           ],
-          "hash": "59668c441eea483ab1ca7c8b0b1380d40eeb82860ac7e7eddb26086200fa9d5f",
+          "hash": "1b52c88e29115774bd3e45afd1d3cacfc1fb5c3f4669960c96fbc5573b018fd7",
           "importNames": [
             {
               "form": "import",
@@ -15210,7 +15360,7 @@
                 },
                 {
                   "line": 75,
-                  "name": "deserialize",
+                  "name": "deserializeObject",
                   "target": {
                     "file": "packages/core/src/index.ts"
                   }
@@ -16833,7 +16983,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "ff849c996e8199a8bf8a765b1c6447c3b696a44944e5537c36ebd5f3a957dcf7",
+          "hash": "8f0c3f17c63121ef9c765ba693a439b477ab887e024a81887fb9ae0b83da520a",
           "importNames": [
             {
               "form": "import",
@@ -17296,11 +17446,11 @@
           "path": "packages/content-schema/README.zh.md"
         },
         {
-          "hash": "baf8e537afc6dfc0b3f0a71af415c48ab8a99dd822c98a4a13c137bfde1b443c",
+          "hash": "90972a888f5b27e03a278e502737cd3bed07ac1f9fe7fceee8de9baf15432ee8",
           "path": "packages/content-schema/package.json"
         },
         {
-          "hash": "cee1e292a970f1228a5c6a4d1f7bb01c1cfa98965c2a7956ebee468adaf71000",
+          "hash": "b420d2b65a101be8dd1efdbcc88329e0ef4bb1739ac44d41666dba23bdd843d9",
           "path": "packages/content-schema/schema/content-pack.schema.json"
         },
         {
@@ -17385,7 +17535,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "945c128fe852627b61a22c0250e84b3c07eefc4d8dbd0e727a1f4e2718771bbe",
+          "hash": "a4ead2d4a9e56a5901e7a88fb47bda8b7fd0fec94aae1e3e6a14f4b6c280b4f6",
           "importNames": [
             {
               "form": "import",
@@ -17575,20 +17725,20 @@
             {
               "in": "canonicalize",
               "kind": "throw",
-              "line": 314
+              "line": 353
             },
             {
               "in": "checkEngineVersion",
               "kind": "catch",
-              "line": 505
+              "line": 544
             },
             {
               "in": "checkContentHash",
               "kind": "catch",
-              "line": 660
+              "line": 747
             }
           ],
-          "hash": "3510fd88baccd3037d538f87a6a845f99d90c9f62aede6ef3f95d279e86fae46",
+          "hash": "af892fda44cd5cd1d7d4f65ca0f9dc9768ac3c0c2d5fb656448689e2edd6ed41",
           "importNames": [
             {
               "form": "import",
@@ -17639,7 +17789,7 @@
           "reexportsOnly": true
         },
         {
-          "hash": "a0ecac67f3e4c7d0a65488fed9ef1752201b4b44f34a0186987f1f10d652b721",
+          "hash": "0fc4d04908a72170e31b430c43e5bcf40e4e3f7261e6ad80c9d17107cc3dc935",
           "importNames": [
             {
               "form": "import",
@@ -17694,9 +17844,11 @@
           "importOrder": [
             "packages/core/src/index.ts",
             "packages/content-schema/src/index.ts",
-            "packages/content-schema/src/intake.ts"
+            "packages/content-schema/src/intake.ts",
+            "packages/content-schema/src/browser.ts"
           ],
           "importsFiles": [
+            "packages/content-schema/src/browser.ts",
             "packages/content-schema/src/index.ts",
             "packages/content-schema/src/intake.ts",
             "packages/core/src/index.ts"
@@ -17721,6 +17873,8 @@
             "consumedKeysFromSession",
             "entityBlueprintToState",
             "extractSessionContent",
+            "pendingEntitySpawnKey",
+            "pendingItemSpawnKey",
             "resolveEntityAi",
             "seedWorldFactionsFromMembership",
             "zoneDefinitionToState"
@@ -17729,65 +17883,65 @@
             {
               "in": "applyContentPack",
               "kind": "throw",
-              "line": 1016
+              "line": 1070
             },
             {
               "in": "applyContentPack",
               "kind": "catch",
-              "line": 1019
+              "line": 1073
             },
             {
               "in": "applyContentPack",
               "kind": "catch",
-              "line": 1561
+              "line": 1648
             },
             {
               "in": "applyContentPack",
               "kind": "catch",
-              "line": 1598
+              "line": 1685
             },
             {
               "in": "rollbackChannels",
               "kind": "catch",
-              "line": 1622
+              "line": 1709
             },
             {
               "in": "applyContentPack",
               "kind": "catch",
-              "line": 1641
+              "line": 1728
             },
             {
               "in": "applyContentPack",
               "kind": "throw",
-              "line": 1652
+              "line": 1739
             },
             {
               "in": "deepCloneItemValue",
               "kind": "throw",
-              "line": 2424
+              "line": 2511
             },
             {
               "in": "registerItemCatalog",
               "kind": "catch",
-              "line": 2468
+              "line": 2555
             },
             {
               "in": "registerItemCatalog",
               "kind": "throw",
-              "line": 2473
+              "line": 2560
             },
             {
               "in": "registerItemCatalog",
               "kind": "catch",
-              "line": 2492
+              "line": 2579
             },
             {
               "in": "registerItemCatalog",
               "kind": "throw",
-              "line": 2498
+              "line": 2585
             }
           ],
-          "hash": "97bc9a32a5af8b26dab99e88d4bf0d83697d6424c244837fe6718041c435da7a",
+          "hash": "d5ce442220ba857117c80c5f16dc75412f781e3a7d43434db4b7a772745fc601",
           "importNames": [
             {
               "form": "import",
@@ -18158,7 +18312,7 @@
             "validateGameContent",
             "validateRefs"
           ],
-          "hash": "1fcb5ab11e4267de2dc172db294f994e5bd4caf13180d32c3e165ae1ead9acd1",
+          "hash": "d877ff0b2dad51e881b929fe0ace78f6e33e3582943be36e897c4eb5dd68f66b",
           "importNames": [
             {
               "form": "import",
@@ -18466,7 +18620,7 @@
             "validateStatusPackAgainstRuleset",
             "validateZoneDefinition"
           ],
-          "hash": "a7725987901b33608f9082230be02e414f05b24cae858b4b638555ab7de8e7b0",
+          "hash": "02b22cf955972b073252f0c610c74d36d1f20fa7df0a7b2124f369cbe047be29",
           "importsFiles": [
             "packages/content-schema/src/diagnostic.ts"
           ],
@@ -18547,7 +18701,7 @@
           "path": "packages/core/README.zh.md"
         },
         {
-          "hash": "22623d874da38872904aceb76d3b0571d3bc7d52c470eabbe8563e45574344fc",
+          "hash": "6eb2e7014ff88847a0c2d835ed81f5b53818f9d6a476db3a98608bc2e3fa6dd2",
           "path": "packages/core/package.json"
         },
         {
@@ -18868,70 +19022,70 @@
             {
               "in": "deserialize",
               "kind": "catch",
-              "line": 743
+              "line": 746
             },
             {
               "in": "deserialize",
               "kind": "throw",
-              "line": 744
+              "line": 747
             },
             {
               "in": "deserialize",
               "kind": "throw",
-              "line": 751
+              "line": 754
             },
             {
               "in": "deserialize",
               "kind": "throw",
-              "line": 763
+              "line": 766
             },
             {
               "in": "deserialize",
               "kind": "throw",
-              "line": 775
+              "line": 778
             },
             {
               "in": "deserialize",
               "kind": "throw",
-              "line": 787
+              "line": 790
             },
             {
               "in": "deserialize",
               "kind": "throw",
-              "line": 796
+              "line": 799
             },
             {
               "in": "deserialize",
               "kind": "throw",
-              "line": 805
+              "line": 808
             },
             {
               "in": "deserialize",
               "kind": "throw",
-              "line": 813
+              "line": 816
             },
             {
               "in": "deserialize",
               "kind": "catch",
-              "line": 876
+              "line": 879
             },
             {
               "in": "deserialize",
               "kind": "throw",
-              "line": 878
+              "line": 881
             },
             {
               "in": "deserialize",
               "kind": "catch",
-              "line": 892
+              "line": 895
             },
             {
               "in": "deserialize",
               "kind": "throw",
-              "line": 894
+              "line": 897
             }
           ],
-          "hash": "ea26c66884dc55154ccdecd7abeb1e29e1384cf9e350d60f7c89163a62461bc9",
+          "hash": "1a9ecfd36a400a4cbf338a4e447382017b5e223888ee68fbd7962de1c4e6e7ff",
           "importOrder": [
             "packages/core/src/types.ts",
             "packages/core/src/world.ts",
@@ -18955,7 +19109,7 @@
           "path": "packages/core/src/engine.ts"
         },
         {
-          "hash": "ae50b7da3b1d6d41e534e92a1b5fb72580802a8bad779e3e6f3b7432ff186916",
+          "hash": "ec79b2f69abf0bf54e6da63178c74b115c7ac469b1d67d93779a52361a02e017",
           "importNames": [
             {
               "form": "import",
@@ -19525,7 +19679,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "2c6e8a180c0b9a2b303cc02b9cdc9f8f5ba7a498aaa5905777fc0114a6e7d247",
+          "hash": "8207be0bf8ffdeae4c9872a98d72d0e79f97b477b990c319d4c4ff7030f2aa79",
           "importNames": [
             {
               "form": "import",
@@ -19542,6 +19696,9 @@
                 },
                 {
                   "name": "afterEach"
+                },
+                {
+                  "name": "vi"
                 }
               ],
               "purl": "pkg:npm/vitest",
@@ -19857,7 +20014,7 @@
           "path": "packages/core/src/test-harness.ts"
         },
         {
-          "hash": "de3aca2bac54e66dbc3a0f7cb4a0d4c41baf682aefc1da3cb8f79f41abdb0c2d",
+          "hash": "c62d58e31603f686f59360a5ebf455058ee47a7575d66539d48daf8f09b345bf",
           "path": "packages/core/src/types.ts"
         },
         {
@@ -20198,55 +20355,55 @@
             {
               "in": "deserialize",
               "kind": "catch",
-              "line": 1017
+              "line": 1026
             },
             {
               "in": "deserialize",
               "kind": "throw",
-              "line": 1018
+              "line": 1027
             },
             {
-              "in": "deserialize",
+              "in": "deserializeObject",
               "kind": "throw",
-              "line": 1025
+              "line": 1048
             },
             {
-              "in": "deserialize",
+              "in": "deserializeObject",
               "kind": "throw",
-              "line": 1037
+              "line": 1060
             },
             {
-              "in": "deserialize",
+              "in": "deserializeObject",
               "kind": "throw",
-              "line": 1049
+              "line": 1072
             },
             {
-              "in": "deserialize",
+              "in": "deserializeObject",
               "kind": "throw",
-              "line": 1062
+              "line": 1085
             },
             {
-              "in": "deserialize",
-              "kind": "throw",
-              "line": 1075
-            },
-            {
-              "in": "deserialize",
-              "kind": "throw",
-              "line": 1083
-            },
-            {
-              "in": "deserialize",
-              "kind": "throw",
-              "line": 1091
-            },
-            {
-              "in": "deserialize",
+              "in": "deserializeObject",
               "kind": "throw",
               "line": 1098
+            },
+            {
+              "in": "deserializeObject",
+              "kind": "throw",
+              "line": 1106
+            },
+            {
+              "in": "deserializeObject",
+              "kind": "throw",
+              "line": 1114
+            },
+            {
+              "in": "deserializeObject",
+              "kind": "throw",
+              "line": 1121
             }
           ],
-          "hash": "05408cce1a871997d7e2badcaca93b6e38f7344e81194c731e04e1c5298251c3",
+          "hash": "c3efeb124f10d9ff58c9643249f50bcf777ce839dc045e1a85500681a2fdd514",
           "importOrder": [
             "packages/core/src/types.ts",
             "packages/core/src/rng.ts",
@@ -20353,15 +20510,15 @@
             {
               "in": "walk",
               "kind": "catch",
-              "line": 375
+              "line": 378
             },
             {
               "in": "walk",
               "kind": "catch",
-              "line": 384
+              "line": 387
             }
           ],
-          "hash": "204e974aaaa9914f0a36f271d02064b7b8beaec1592b0282c16fa5949b82aa38",
+          "hash": "493f5db256bc8ea644ef17ce06912ae3fd13c2fa0a3fe32d48146a8624439fd0",
           "path": "docs/check-docs-integrity.mjs",
           "sequences": []
         },
@@ -21005,7 +21162,7 @@
           "path": "docs/handbook/02-engine-philosophy.md"
         },
         {
-          "hash": "1eae84640869f99d9fa6a9c07d7191ed55db65e60bbb5c31becbbfc60688824b",
+          "hash": "e2774795c8b9c236e00b6407fed195c8d55fbeeef6f351cadb326fd54e5f7ea7",
           "path": "docs/handbook/03-quick-start.md"
         },
         {
@@ -21289,7 +21446,7 @@
           "path": "docs/handbook/appendix-d-cli-reference.md"
         },
         {
-          "hash": "c29e5c7917a5fef09118bb559403ea73608793f677ef15ead8db5f17f2a6585c",
+          "hash": "b776cf544ad258b6ec9433d71a9db23b055a0fc61969c8d0c5a2f951749c6024",
           "path": "docs/handbook/index.md"
         },
         {
@@ -21596,7 +21753,7 @@
           "path": "packages/equipment/README.zh.md"
         },
         {
-          "hash": "f0b155e425983e7b260d48034800d6b569a00ecdec72ebf8eba4685f43d50f68",
+          "hash": "2be43ad65787ab7dede3dbac10004000f124f11671625724d0d67c1e4566e03e",
           "path": "packages/equipment/package.json"
         },
         {
@@ -21805,7 +21962,7 @@
           "path": "packages/equipment/src/chronicle-core.ts"
         },
         {
-          "hash": "054977c604af64afb6806602f43b7dba037895a5c161b3c3c07546b5647b7f27",
+          "hash": "6838860ceb5f2435e8b217341473abd2e7c3e9077defa972c3100ecfb619da8d",
           "importNames": [
             {
               "form": "import",
@@ -21898,6 +22055,9 @@
                 },
                 {
                   "name": "giveItem"
+                },
+                {
+                  "name": "bootContentPack"
                 }
               ],
               "purl": "pkg:npm/%40ai-rpg-engine/modules",
@@ -21940,6 +22100,7 @@
           "exports": [
             "buildEquipmentStatusDefinitions",
             "createEquipmentCore",
+            "createEquipmentModuleRegistry",
             "ensureStartingLoadouts",
             "equipStatusId",
             "getEntityLoadout",
@@ -21949,35 +22110,35 @@
             {
               "in": "wearIfSlotEmpty",
               "kind": "catch",
-              "line": 263
+              "line": 274
             },
             {
               "in": "wearIfSlotEmpty",
               "kind": "catch",
-              "line": 274
+              "line": 285
             },
             {
               "in": "equipHandler",
               "kind": "catch",
-              "line": 687
+              "line": 698
             },
             {
               "in": "equipHandler",
               "kind": "throw",
-              "line": 691
+              "line": 702
             },
             {
               "in": "unequipHandler",
               "kind": "catch",
-              "line": 803
+              "line": 814
             },
             {
               "in": "unequipHandler",
               "kind": "throw",
-              "line": 805
+              "line": 816
             }
           ],
-          "hash": "271a493140d8a7aa35efffbe512e2f4ee03bf028a811e7a0a2de0d219faecb38",
+          "hash": "dca6e6e6dfe8ee20cb06ec99c4d016921c4fff95f1893f40511f1556c4f5d2cd",
           "importNames": [
             {
               "form": "import",
@@ -22032,7 +22193,7 @@
           "path": "packages/equipment/src/equipment-core.ts"
         },
         {
-          "hash": "286aed9539b9c0c9137b583e9582aacc00de9b2e99fe54723b3b775ac602fc15",
+          "hash": "94c04cfbf448ff3981a551e618d52faac306e239431897c91b1383eaeaebfbca",
           "importOrder": [
             "packages/equipment/src/types.ts",
             "packages/equipment/src/loadout.ts",
@@ -22387,11 +22548,11 @@
           "path": "packages/image-gen/docs/placeholder-aldric.svg"
         },
         {
-          "hash": "71f60adb11bf344f732596cc35e370c39ff1f62698115a13c29fb134e346f8a5",
+          "hash": "7c322b4409d0ec54ba7a16f96595ba8a610fc1bbb7e619fddc530b96d7c18a33",
           "path": "packages/image-gen/package.json"
         },
         {
-          "hash": "60ed5bc3d6c2d888ee6e805ac279cb3668f66bc92f33cccde4339bacf57b2861",
+          "hash": "5ad859d096e08164d7abdc7fd478110b7c72c2ffbdbc11abb9cb9e752d7f837d",
           "importNames": [
             {
               "form": "import",
@@ -22405,6 +22566,9 @@
                 },
                 {
                   "name": "expect"
+                },
+                {
+                  "name": "vi"
                 }
               ],
               "purl": "pkg:npm/vitest",
@@ -22413,8 +22577,11 @@
             },
             {
               "form": "import",
-              "line": 2,
+              "line": 5,
               "names": [
+                {
+                  "name": "FileAssetStore"
+                },
                 {
                   "name": "MemoryAssetStore"
                 }
@@ -22463,31 +22630,52 @@
             {
               "in": "runBatch",
               "kind": "throw",
-              "line": 150
+              "line": 157
             },
             {
               "in": "runBatch",
               "kind": "throw",
-              "line": 154
+              "line": 161
             },
             {
               "in": "runBatch",
               "kind": "catch",
-              "line": 179
+              "line": 186
+            },
+            {
+              "in": "getSnapshot",
+              "kind": "throw",
+              "line": 258
             }
           ],
-          "hash": "bf772bffa381997fc7d367ea7e33465c0db4a47d288a9d72d99314ae37f90320",
+          "hash": "205df7809ed9d5fc3bb44bbaa056c7710e125636317da9190060f2326657ca76",
           "importNames": [
             {
               "form": "import",
               "line": 3,
               "names": [
                 {
+                  "name": "AssetFilter",
+                  "type": true
+                },
+                {
+                  "name": "AssetInput",
+                  "type": true
+                },
+                {
+                  "name": "AssetKind",
+                  "type": true
+                },
+                {
                   "name": "AssetMetadata",
                   "type": true
                 },
                 {
                   "name": "AssetStore",
+                  "type": true
+                },
+                {
+                  "name": "AssetGetOptions",
                   "type": true
                 }
               ],
@@ -23073,14 +23261,14 @@
       "origin": "authored",
       "outsidePlaces": [
         {
-          "reads": 4,
+          "reads": 8,
           "where": [
             "caller"
           ],
           "writes": 0
         }
       ],
-      "outsideReads": 4,
+      "outsideReads": 8,
       "role": "code",
       "testRunners": [
         "vitest"
@@ -23111,7 +23299,7 @@
           "path": "packages/ledger-adapter/README.md"
         },
         {
-          "hash": "8f67c8b2e096d5ccad406c56595e60d1153d1c66f2a2bc7e4b96073dd529919e",
+          "hash": "ee995ac16100a5e7ce8f85f95a4417d73cb44af0f3cc3109cc7c7f46cec672ee",
           "path": "packages/ledger-adapter/package.json"
         },
         {
@@ -25591,7 +25779,7 @@
           "path": "packages/modules/README.zh.md"
         },
         {
-          "hash": "cd95735045fe5f46861f943e529433287fd6fbf86a3b66db2c8a7984728b30a7",
+          "hash": "f03c029d329247093395c94acdce8c86769e819643ca6b43dcf1dadb2138af6b",
           "path": "packages/modules/package.json"
         },
         {
@@ -33031,7 +33219,7 @@
           "path": "packages/modules/src/hazard-interpreter.ts"
         },
         {
-          "hash": "35ca545138be47b2e1b2e1d2c44c22034ce0ed327e4d5523f2af15e4b9277498",
+          "hash": "8188ca22bbbba0e6a09d189f76f10116569d88ad71091fb327288ab8c28f0047",
           "importNames": [
             {
               "form": "import",
@@ -33089,7 +33277,7 @@
           "exports": [
             "bootContentPack"
           ],
-          "hash": "f02c1bb81a96727a4ff083f1305f286e3b7e68b2bf8d430908489f431737f213",
+          "hash": "450aae627b4963520112c96d59f9c5ddc68be971dbe20c2dacc1f563926bdc01",
           "importNames": [
             {
               "form": "import",
@@ -34399,7 +34587,7 @@
           "path": "packages/modules/src/move-advisor.ts"
         },
         {
-          "hash": "abd2ddbddc5a1700ceca9414c251f1a5f2b70ff5a4466f6e98ec70da6eaf8583",
+          "hash": "ba63677e8556048a9a630671776b708ec95ab2ac9c34939c27c91c5c789da638",
           "importNames": [
             {
               "form": "import",
@@ -37769,7 +37957,7 @@
           "path": "packages/modules/src/state-keys.ts"
         },
         {
-          "hash": "73855cad2894064c27059cc66cb793cc494ae40e8d27a66db349d014f4be3031",
+          "hash": "067ea4ba340ebb2fc6b6e25f3a2318a0f0208075141c6e0cbc8e3da34121b0b5",
           "importNames": [
             {
               "form": "import",
@@ -37849,7 +38037,7 @@
             "hasStatus",
             "removeStatus"
           ],
-          "hash": "923fa4d5adab46b7398f9eb7c365c3f404adb6a494c5665d2055cc05187d051f",
+          "hash": "d596fd26f6e46b78431a4069bc5ab229fa86d3c5804ada7a5f35dfbb7db68eee",
           "importNames": [
             {
               "form": "import",
@@ -37898,7 +38086,7 @@
             },
             {
               "form": "type-import",
-              "line": 148,
+              "line": 185,
               "names": [
                 {
                   "name": "ScalarValue",
@@ -37911,7 +38099,7 @@
             },
             {
               "form": "type-import",
-              "line": 240,
+              "line": 277,
               "names": [
                 {
                   "name": "ModuleRegistrationContext",
@@ -40152,12 +40340,15 @@
             "runWorldSpawnStep",
             "worldSpawnsChannel"
           ],
-          "hash": "d5b7bd0cf6478010f8815a8e188688d775a5935f305764578c1ac7e286d0816d",
+          "hash": "5afffc7ce7faa22e98eae8bb100721e631ffab653845e9ca477b231f69b4f2ef",
           "importNames": [
             {
               "form": "import",
               "line": 12,
               "names": [
+                {
+                  "name": "SeededRNG"
+                },
                 {
                   "name": "Engine",
                   "type": true
@@ -40177,12 +40368,18 @@
               ],
               "purl": "pkg:npm/%40ai-rpg-engine/core",
               "specifier": "@ai-rpg-engine/core",
-              "typeOnly": true
+              "typeOnly": false
             },
             {
               "form": "import",
               "line": 13,
               "names": [
+                {
+                  "name": "pendingEntitySpawnKey"
+                },
+                {
+                  "name": "pendingItemSpawnKey"
+                },
                 {
                   "name": "ContentPack",
                   "type": true
@@ -40197,18 +40394,18 @@
                 }
               ],
               "purl": "pkg:npm/%40ai-rpg-engine/content-schema",
-              "specifier": "@ai-rpg-engine/content-schema",
-              "typeOnly": true
+              "specifier": "@ai-rpg-engine/content-schema/browser",
+              "typeOnly": false
             }
           ],
           "importOrder": [
             "packages/core/src/index.ts",
-            "packages/content-schema/src/index.ts",
+            "packages/content-schema/src/browser.ts",
             "packages/modules/src/state-keys.ts",
             "packages/modules/src/condition-eval.ts"
           ],
           "importsFiles": [
-            "packages/content-schema/src/index.ts",
+            "packages/content-schema/src/browser.ts",
             "packages/core/src/index.ts",
             "packages/modules/src/condition-eval.ts",
             "packages/modules/src/state-keys.ts"
@@ -40978,7 +41175,7 @@
           "path": "packages/ollama/README.zh.md"
         },
         {
-          "hash": "f76c7b751ce1a8045c2d7c7502ce9b677cb2114a9f7184145333cb7fc4e6535a",
+          "hash": "396496f370171aa25788f4b8886cb7424c55afa2f59789eba06a204357b67780",
           "path": "packages/ollama/package.json"
         },
         {
@@ -46857,7 +47054,7 @@
           "path": "packages/pack-registry/README.zh.md"
         },
         {
-          "hash": "a65811069d54c6c9395822a8b85163e732f7397980bbec5580581c4d482395ee",
+          "hash": "bcab7619ff04c717dffc4953f8c80187639ede34b9244a6efc60c7490e33d966",
           "path": "packages/pack-registry/package.json"
         },
         {
@@ -47581,7 +47778,7 @@
               "line": 556
             }
           ],
-          "hash": "dcd7cb1031419cc001b8138d449aac338c5258a8667d0c7ae570bd1398635203",
+          "hash": "07b75ededfa1a31aa4614a82700467e9f869b65e4d77421a98c2312a1b533ed0",
           "importNames": [
             {
               "form": "import",
@@ -48097,7 +48294,7 @@
           "path": "packages/presentation/README.zh.md"
         },
         {
-          "hash": "fee57c80c7034e7de52b8ad0a502de55d7ccee8dd2d354fc7d7829a8c6cac2e8",
+          "hash": "924c82bf4fe00cf0ea5734b8a868a6dc4348b40fe66610769101b72c60cd940a",
           "path": "packages/presentation/package.json"
         },
         {
@@ -48256,7 +48453,7 @@
           "path": ".polyglot-pins.json"
         },
         {
-          "hash": "e9e7a27f93a1ffae8cc0bfab6c93ebee821a06bd3bd056148cfe3ad8aed537f0",
+          "hash": "230e6b193b243fb786e22adbf18cea9382a4ed103e582e5bfdea1e71d6ece860",
           "path": "CHANGELOG.md"
         },
         {
@@ -48312,7 +48509,7 @@
           "path": "README.zh.md"
         },
         {
-          "hash": "e98288e75144dd401af734e442cc2ada74dcff3d5d0d86f1830ae3c124a80aba",
+          "hash": "f9552dfb3c420c6cb4a4ff829dc6a0ecaf166678cba0ebbdfcc72e9fcedbf8df",
           "path": "SCORECARD.md"
         },
         {
@@ -48320,15 +48517,15 @@
           "path": "SECURITY.md"
         },
         {
-          "hash": "ed3782e60629562eb5eb140fa4188d6d1e2d45a1d268713638abdaa9ad413ec5",
+          "hash": "a4c54af2037f65692b178255cc473c04d668dcbac377acb8ee15ac4f8ee4d1cf",
           "path": "SHIP_GATE.md"
         },
         {
-          "hash": "f9efc6ea6eba8a288b692b3758e74407e350644e7815d3507b7bded1d8126036",
+          "hash": "ec8eb9c1f901f24aec095ccca14eea8c42a47ae7e80e7007c9ec7c0fb2036883",
           "path": "codecov.yml"
         },
         {
-          "hash": "11b32bcd1faae0b0b5f1db937ce5b95f8b1262aa7ea89008564eb123bbf22b50",
+          "hash": "bb11fce6e0b9c802e55be7102c6102fbe1de425a08a24b2b7f2d7254a947375c",
           "importNames": [
             {
               "form": "import",
@@ -48352,11 +48549,11 @@
           "path": "eslint.config.js"
         },
         {
-          "hash": "14e5d2848797fd4d04745bfa166303b76bff06e22f930e3fb59138014cb678b0",
+          "hash": "a734dfc9faa283c771e10c31e7889d9c03f411fc0fabe81153e1556fc0aa4f29",
           "path": "package-lock.json"
         },
         {
-          "hash": "3e191b56528197b37f5d73f77ecaec403ce963e26f6bc37c6c01e68fc551026a",
+          "hash": "a0a109c2f7e17185bc23919aeb08a7ddd85ce52f3c096a0a047f12356ef40ee6",
           "path": "package.json"
         },
         {
@@ -48368,7 +48565,7 @@
           "path": "tsconfig.tests.json"
         },
         {
-          "hash": "bb345a66c13f1d8b8609ca824d7d4b71f964e9c8dd5ca8e12c198a9140453ec6",
+          "hash": "77094c9dac1e5fcf270736036c3cdafc9fc179767b18711b8079bb125284b174",
           "importNames": [
             {
               "form": "import",
@@ -48452,7 +48649,7 @@
           "path": "packages/rumor-system/README.zh.md"
         },
         {
-          "hash": "88686e9bd5c19540feef80a93da10488c5ee53fa12812ed9867e2643ee0d611a",
+          "hash": "2f908c7f96a43bede5f0e8d0ded2d6c8a2db47168edccd4722b156c13ad00851",
           "path": "packages/rumor-system/package.json"
         },
         {
@@ -48770,7 +48967,7 @@
           "sequences": []
         },
         {
-          "hash": "f6bb92b6a784511e11420fea63a150246af3367b32632dea4b7244e212c6f00f",
+          "hash": "2b8fafe1053ad52d578bb8a2a2402642c5c96680006d064b5a24665f7689a389",
           "importNames": [
             {
               "form": "import",
@@ -48814,7 +49011,8 @@
             "docs/check-docs-integrity.mjs",
             "scripts/check-packaging.mjs",
             "scripts/topo-publish-order.mjs",
-            "scripts/verify-isolated-consumer.mjs"
+            "scripts/verify-isolated-consumer.mjs",
+            "site/scripts/verify-site.mjs"
           ],
           "testFramework": "vitest"
         },
@@ -49000,7 +49198,7 @@
           "path": "packages/sidecar/gdscript/sidecar_client.gd"
         },
         {
-          "hash": "0ff1e65f2783bff2ec951f86a74e327a76ab4a2aecba3a0d84b04b91e09d2bcf",
+          "hash": "9e26e87059447fef0ff11d98005041df3813d61418a3ad41ad62450f6a990cec",
           "path": "packages/sidecar/package.json"
         },
         {
@@ -50209,11 +50407,11 @@
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 22,
+      "testedBy": 23,
       "unresolvedSites": 0
     },
     {
-      "dynamicReads": 0,
+      "dynamicReads": 2,
       "dynamicSpawns": 0,
       "dynamicSpawnsInTests": 0,
       "dynamicWrites": 0,
@@ -50221,11 +50419,23 @@
       "externals": 0,
       "files": [
         {
-          "hash": "1fc83816b6b089a8d39bdb7d2db1f168e82c057944eedad928cbffcc360968c7",
+          "hash": "eec56a418cdf4877bc5d2c301d3f2a71cf1d3be5a07c28eb5873896f0536a2ef",
           "importNames": [
             {
               "form": "import",
-              "line": 2,
+              "line": 5,
+              "names": [
+                {
+                  "name": "satteri"
+                }
+              ],
+              "purl": "pkg:npm/%40astrojs/markdown-satteri",
+              "specifier": "@astrojs/markdown-satteri",
+              "typeOnly": false
+            },
+            {
+              "form": "import",
+              "line": 6,
               "names": [
                 {
                   "name": "defineConfig"
@@ -50237,7 +50447,7 @@
             },
             {
               "form": "import",
-              "line": 3,
+              "line": 7,
               "names": [
                 {
                   "name": "default"
@@ -50249,7 +50459,7 @@
             },
             {
               "form": "import",
-              "line": 4,
+              "line": 8,
               "names": [
                 {
                   "name": "default"
@@ -50261,6 +50471,10 @@
             }
           ],
           "packages": [
+            {
+              "manifest": "site/package.json",
+              "purl": "pkg:npm/%40astrojs/markdown-satteri"
+            },
             {
               "manifest": "site/package.json",
               "purl": "pkg:npm/%40astrojs/starlight"
@@ -50277,12 +50491,45 @@
           "path": "site/astro.config.mjs"
         },
         {
-          "hash": "2e3cb50c39ecb1bfc2386a6d012f6d94ca2f5cf2179e11987e4edbb2b9759c3c",
+          "hash": "22d026dbf3a380c15cba983cedf618058527c12935cdba8a537810bcd48ae61e",
           "path": "site/package-lock.json"
         },
         {
-          "hash": "98232750d54d6ba129b89b6741bd3a55a53acf24da26e063b6474371993f8ac1",
+          "hash": "607b88d0b6f0064c4fa5b44b47f2a9e531fd51c1621f8758a09df54c631f514a",
           "path": "site/package.json"
+        },
+        {
+          "hash": "0412554ad60f4628e2a4a78efb514676361deccf9e694eac079808f723295df4",
+          "path": "site/public/favicon.svg"
+        },
+        {
+          "entry": "main",
+          "entryRule": 1,
+          "failurePaths": [
+            {
+              "in": "parseArgs",
+              "kind": "throw",
+              "line": 56
+            },
+            {
+              "in": "isRegularNonEmptyFile",
+              "kind": "catch",
+              "line": 66
+            },
+            {
+              "in": "isRegularFile",
+              "kind": "catch",
+              "line": 74
+            },
+            {
+              "in": "decodePathSafely",
+              "kind": "catch",
+              "line": 202
+            }
+          ],
+          "hash": "10a1991fd6cecbf86db846888b061314ca4a303d56b7047d399231faefe11b32",
+          "path": "site/scripts/verify-site.mjs",
+          "sequences": []
         },
         {
           "constantOnly": true,
@@ -50330,7 +50577,7 @@
           "path": "site/src/content/docs/handbook/02-engine-philosophy.md"
         },
         {
-          "hash": "dd09cdf3f158eac6890d0a62ae63b4bfd4c8f799d45146c1387884e867300b3b",
+          "hash": "7e956510b9afd0f5bf6281ee01ad57e2f9c91cd113338b80bb9b33fb973c2895",
           "path": "site/src/content/docs/handbook/03-quick-start.md"
         },
         {
@@ -50618,11 +50865,11 @@
           "path": "site/src/content/docs/handbook/beginners.md"
         },
         {
-          "hash": "0aff4b491c2f04d7b73d176ade54f2227b22951f7f49d7591fc2f270381afa6a",
+          "hash": "587adb5530c08b371b700378ecb6c9910150917871640371a8ef1a82e67e4199",
           "path": "site/src/content/docs/handbook/index.md"
         },
         {
-          "hash": "391533713539035d3c92282579d43de0f137067867fdb502d7eaea3c74601d2a",
+          "hash": "15e7986764ca1d983e47b808996cd1398ec67f92eb7611360e0cdb10978836f6",
           "importNames": [
             {
               "form": "import",
@@ -50645,67 +50892,7 @@
                 }
               ],
               "purl": "pkg:npm/%40mcptoolshop/site-theme",
-              "specifier": "@mcptoolshop/site-theme/components/Hero.astro",
-              "typeOnly": false
-            },
-            {
-              "form": "import",
-              "line": 5,
-              "names": [
-                {
-                  "name": "default"
-                }
-              ],
-              "purl": "pkg:npm/%40mcptoolshop/site-theme",
               "specifier": "@mcptoolshop/site-theme/components/Section.astro",
-              "typeOnly": false
-            },
-            {
-              "form": "import",
-              "line": 6,
-              "names": [
-                {
-                  "name": "default"
-                }
-              ],
-              "purl": "pkg:npm/%40mcptoolshop/site-theme",
-              "specifier": "@mcptoolshop/site-theme/components/FeatureGrid.astro",
-              "typeOnly": false
-            },
-            {
-              "form": "import",
-              "line": 7,
-              "names": [
-                {
-                  "name": "default"
-                }
-              ],
-              "purl": "pkg:npm/%40mcptoolshop/site-theme",
-              "specifier": "@mcptoolshop/site-theme/components/DataTable.astro",
-              "typeOnly": false
-            },
-            {
-              "form": "import",
-              "line": 8,
-              "names": [
-                {
-                  "name": "default"
-                }
-              ],
-              "purl": "pkg:npm/%40mcptoolshop/site-theme",
-              "specifier": "@mcptoolshop/site-theme/components/CodeCardGrid.astro",
-              "typeOnly": false
-            },
-            {
-              "form": "import",
-              "line": 9,
-              "names": [
-                {
-                  "name": "default"
-                }
-              ],
-              "purl": "pkg:npm/%40mcptoolshop/site-theme",
-              "specifier": "@mcptoolshop/site-theme/components/ApiList.astro",
               "typeOnly": false
             }
           ],
@@ -50726,15 +50913,14 @@
           "path": "site/src/pages/index.astro"
         },
         {
-          "constantOnly": true,
-          "hash": "0e0c9eb74303abb44340d96198fd0c851062fff58199294ac3c46d5a9244f94d",
+          "hash": "ac2c67057356b34cf6a2894e1634bdbe9105192e0a84c524b2bc7a9bca0021ab",
           "importNames": [
             {
               "form": "import",
               "line": 1,
               "names": [
                 {
-                  "name": "SiteConfig",
+                  "name": "DefaultSiteConfig",
                   "type": true
                 }
               ],
@@ -50756,7 +50942,7 @@
           "path": "site/src/styles/global.css"
         },
         {
-          "hash": "9d0af66ff6f8ae106b3b70bd53bfca2a21b910aafbf50c447cf0cfd7f47693b1",
+          "hash": "75135c875251a196239fbb2f4bf7a6cfbe9448f6b099093d784c2a73a1456883",
           "path": "site/src/styles/starlight-custom.css"
         },
         {
@@ -50770,8 +50956,22 @@
       "importConfidence": "full",
       "name": "site",
       "origin": "authored",
+      "outsidePlaces": [
+        {
+          "reads": 7,
+          "where": [
+            "caller"
+          ],
+          "writes": 0
+        }
+      ],
+      "outsideReads": 7,
       "role": "docs",
-      "testedBy": 0,
+      "testRunners": [
+        "vitest"
+      ],
+      "testedBy": 1,
+      "testedThroughSpawn": true,
       "unresolvedSites": 0
     },
     {
@@ -50822,7 +51022,7 @@
           "path": "packages/soundpack-core/README.zh.md"
         },
         {
-          "hash": "4bac1e1df8a79b0f9ca1eea66095c69012aaebde8f4088ca32d04f01adf7c156",
+          "hash": "92ff32513a41de9794f8062e35b27d989dde4f96a22cd1e243410125c0a238da",
           "path": "packages/soundpack-core/package.json"
         },
         {
@@ -51341,7 +51541,7 @@
           "path": "templates/starter/SCAFFOLD.md"
         },
         {
-          "hash": "9128e716e515cbd32b43acde661593f16f4fd38143bacf9b1c40f457e053fed5",
+          "hash": "eed6090b7d7597b6822b1acc22dbb6567842dab676fbe401fe01bda9a2fc68eb",
           "path": "templates/starter/package.json"
         },
         {
@@ -51843,7 +52043,7 @@
           "path": "packages/starter-bounty-hunter/README.zh.md"
         },
         {
-          "hash": "3f4f7c355001744ee12399337c23500a5fce606451add1b238127fd40f3a6f72",
+          "hash": "b5c4dcf3ac9730cf1af5457505798bad50ace1e0cb122d470ca65e6b687a22e0",
           "path": "packages/starter-bounty-hunter/package.json"
         },
         {
@@ -52010,7 +52210,7 @@
           "exports": [
             "toContentPack"
           ],
-          "hash": "52344412bc33dd5daa7e22d05e23651545b6f6e32133a7eb80a51069fe95bb0e",
+          "hash": "c88d78ffdd78fbebcd5ae4c175f8c37828c5906b316a6319feebcc5c904c39dd",
           "importNames": [
             {
               "form": "import",
@@ -52864,7 +53064,7 @@
           "path": "packages/starter-colony/README.zh.md"
         },
         {
-          "hash": "1f7c7bb3454e929b5102c77418d10fc52fa48bc4ddf9b89510adb5c3ef810b0f",
+          "hash": "240518cf106a4cbaf53f5fce746807642c257dbe95058158a3489f471acfa6b3",
           "path": "packages/starter-colony/package.json"
         },
         {
@@ -53196,7 +53396,7 @@
           "exports": [
             "toContentPack"
           ],
-          "hash": "136712375db28454417dba73eccc99954607bc2002963b89b4ed16c4e3277d43",
+          "hash": "b7a8544b35a9958f66054b0175956775ba6e0853ad7deda68e8e2846396da032",
           "importNames": [
             {
               "form": "import",
@@ -54075,7 +54275,7 @@
           "path": "packages/starter-cyberpunk/README.zh.md"
         },
         {
-          "hash": "a9a6648b46d24da79389ce4b81123d2fe7cd0602687413d00fecf795b3ac5da9",
+          "hash": "77178da4a34868dea22d5961c4ff38234b058bcb49ed5710bbb677b0c228f2ce",
           "path": "packages/starter-cyberpunk/package.json"
         },
         {
@@ -54278,7 +54478,7 @@
           "exports": [
             "toContentPack"
           ],
-          "hash": "6690a7e0ba565436db864e44b6e203fe91a073669d958454b77e66f1f0d6574a",
+          "hash": "c8bde35661b9d7c2befc534093509c21adeab851777ffebd69872e7bdfe0a84d",
           "importNames": [
             {
               "form": "import",
@@ -55591,7 +55791,7 @@
           "path": "packages/starter-detective/README.zh.md"
         },
         {
-          "hash": "277cf147e6ee3764b109d3869ced82ef04fabf0e4a28d46983f88bb2c0eb36e6",
+          "hash": "eebbfd099dee74838d553ed2d02cba93e9e88913014322d97852fcbee1a356f8",
           "path": "packages/starter-detective/package.json"
         },
         {
@@ -55988,7 +56188,7 @@
           "exports": [
             "toContentPack"
           ],
-          "hash": "1d50c1befeb0c99aae13b4bb41a9f58be833f1a3217b6a03aeb054f26cb5a6d0",
+          "hash": "66204c35ad879029bea8863e791e8aa7c6aa388955dede9df2dea7565a2f6f05",
           "importNames": [
             {
               "form": "import",
@@ -56890,7 +57090,7 @@
           "path": "packages/starter-fantasy/README.zh.md"
         },
         {
-          "hash": "e695cc74e1178796f598a15f47d30d4e9969388160e75525ff13b8abab974bc9",
+          "hash": "9b1c312e3e2e1d97a00749b4d687d42367522519ea481e845dee8c188e46710d",
           "path": "packages/starter-fantasy/package.json"
         },
         {
@@ -57203,7 +57403,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "ce16ae5ffe67e1f0577d661bfee792ecf1dddc99077a560d41cb12ce1f14a839",
+          "hash": "a0e8e1e26f0852a3a76a2556a7eed6520470715f7155b11f58a3465d056b2e31",
           "path": "packages/starter-fantasy/src/content.json"
         },
         {
@@ -57296,7 +57496,7 @@
           "exports": [
             "toContentPack"
           ],
-          "hash": "56afb7176cca27bff3ba3b0a94b7b52606fffd33974e37eeb4c577cffc1d05ff",
+          "hash": "af6468fd22e098f1194dbdffcc169a015ad36bb47083cf36ad476ee8c7517d87",
           "importNames": [
             {
               "form": "import",
@@ -58503,7 +58703,7 @@
           "path": "packages/starter-gladiator/README.zh.md"
         },
         {
-          "hash": "ba715fb93c9874c67a435283e731c49d8c2f5e5b642933b03d2d60ee6db1a934",
+          "hash": "360998a9c33020dbfbf047f09aac1baf99a48dd11ff190207deefbd250127dc8",
           "path": "packages/starter-gladiator/package.json"
         },
         {
@@ -58845,7 +59045,7 @@
           "exports": [
             "toContentPack"
           ],
-          "hash": "9ea3acc5ec3555535242e9146493a263a195fc07e50fb640bbc6027f88ee6e25",
+          "hash": "fddfa32dbce524f263ce528089cb128e33cfe6b8a0030d0298f8597555fe266e",
           "importNames": [
             {
               "form": "import",
@@ -59990,7 +60190,7 @@
           "path": "packages/starter-merchant/README.zh.md"
         },
         {
-          "hash": "7da135424dfbfc1069200165e92181e856a24c9d696cb8c8196fdcb6901a5b9f",
+          "hash": "da16561f95e2fd2262843b2fff18f78ca79435f689f5315029e142fc0c06919d",
           "path": "packages/starter-merchant/package.json"
         },
         {
@@ -60236,7 +60436,7 @@
           "exports": [
             "toContentPack"
           ],
-          "hash": "562d72d6278bcd094c1371cd241841fa4ba0131b7a78c5481a9579bcca04d424",
+          "hash": "532d5e80bec0ecff9d0f3847aefa7d5a84eaccaef0207d14ac5bbf394c6ff844",
           "importNames": [
             {
               "form": "import",
@@ -61482,7 +61682,7 @@
           "path": "packages/starter-pirate/README.zh.md"
         },
         {
-          "hash": "0c2a4096e158786d18ba003b52dc55092d2c9421a2e97ff6897af336d6741b4f",
+          "hash": "9474fc7f1a508f221c71d8abac55171c75e05ceb5df72c12e5f7db93469c4de4",
           "path": "packages/starter-pirate/package.json"
         },
         {
@@ -61842,7 +62042,7 @@
           "exports": [
             "toContentPack"
           ],
-          "hash": "9e600852c5643219df241159fe3102cc6c27218c5ab3d1cfb624071b9aa0e879",
+          "hash": "c7283a4c07700e39659c106a1af4240f1fc562fa0b61a410736fdc0fb6e58d98",
           "importNames": [
             {
               "form": "import",
@@ -62717,7 +62917,7 @@
           "path": "packages/starter-ronin/README.zh.md"
         },
         {
-          "hash": "80f1a9b395c4b232be82f999384dc54ec8271302c774e5775cb596f1cfc2939c",
+          "hash": "4d32b3bc60518ce2ed9579933eff7ae3444907985e75bbe088f8db863896e62c",
           "path": "packages/starter-ronin/package.json"
         },
         {
@@ -63059,7 +63259,7 @@
           "exports": [
             "toContentPack"
           ],
-          "hash": "a2bb1635f4605f97dd2b7ea32dc7a8f98b05ac00e2beb075ce6f4ae0fa9cacb2",
+          "hash": "c779281b7999215822461ad88513bf5fdc90d40a1919e997d99689b3641ee08a",
           "importNames": [
             {
               "form": "import",
@@ -63979,7 +64179,7 @@
           "path": "packages/starter-vampire/README.zh.md"
         },
         {
-          "hash": "965a8ee919f13c96964921067e4b16e9e975fc36c664375a9091856e41bedd4a",
+          "hash": "bc7824fcd1fb70c4477dff0d88baa125ebfb97be7633a254cc395b6575faf56f",
           "path": "packages/starter-vampire/package.json"
         },
         {
@@ -64287,7 +64487,7 @@
           "exports": [
             "toContentPack"
           ],
-          "hash": "53be939429ca4e8108cf3e61ed2112b6d092235673d8a51900343063b90b3e63",
+          "hash": "e764dbaf44557d292fc12d8ca39da11bec49674a09ca2759396383a226e16478",
           "importNames": [
             {
               "form": "import",
@@ -65204,7 +65404,7 @@
           "path": "packages/starter-weird-west/README.zh.md"
         },
         {
-          "hash": "4c807ae258e83d23093eb369b54cadacaa66ea48857ed36a20e51ce3d3ad076f",
+          "hash": "5895df4daf1ef500554a39fce2adaf6d710d11bd07d6694e8b67e0097f264080",
           "path": "packages/starter-weird-west/package.json"
         },
         {
@@ -65407,7 +65607,7 @@
           "exports": [
             "toContentPack"
           ],
-          "hash": "510e474930a50f13379481435a6b4997e4e5a33a2044871bdef411454a298cb4",
+          "hash": "bb4490e244907d21a422020acb88b7361c5ef783a0a1b2e72bb9fd830ffddedf",
           "importNames": [
             {
               "form": "import",
@@ -66278,7 +66478,7 @@
           "path": "packages/starter-zombie/README.zh.md"
         },
         {
-          "hash": "ba79cf1c04c70ef43aeb6cca2f1b527aadb3e575496f139bd1b21c7c5044f6c5",
+          "hash": "737cdcebd296946153e402c46f47c56c5d0d5e973da566a11b14e980c9493302",
           "path": "packages/starter-zombie/package.json"
         },
         {
@@ -66641,7 +66841,7 @@
           "exports": [
             "toContentPack"
           ],
-          "hash": "d3a84e0bd43ce16b29cabf55e023278bcca31ee0ca2b5999ffbd4cfd4de19cc1",
+          "hash": "d45aa863068ef800e095fed109cd3398788213e6ecc23713adbfacc824b7f857",
           "importNames": [
             {
               "form": "import",
@@ -67609,7 +67809,7 @@
           "path": "packages/terminal-ui/README.zh.md"
         },
         {
-          "hash": "30e689ba45116914cc711c6526440a2620a8c6d3241394af810075da0d4cc687",
+          "hash": "dad609b5c4a1ec4f71f49ad4412b7f3801580b1fa3a02e9943e2a25839a0f7f2",
           "path": "packages/terminal-ui/package.json"
         },
         {
@@ -68212,7 +68412,7 @@
   ],
   "doors": [
     {
-      "checksCount": 40,
+      "checksCount": 41,
       "commands": [
         {
           "dir": "",
@@ -68490,7 +68690,7 @@
         {
           "boundary": "asset-registry",
           "depth": 0,
-          "files": 14
+          "files": 15
         },
         {
           "boundary": "audio-director",
@@ -68586,6 +68786,11 @@
           "boundary": "sidecar",
           "depth": 0,
           "files": 22
+        },
+        {
+          "boundary": "site",
+          "depth": 0,
+          "files": 6
         },
         {
           "boundary": "soundpack-core",
@@ -68729,6 +68934,13 @@
           "job": "build-and-test",
           "matched": true,
           "path": "packages/asset-registry/src/file-store-delete-error.test.ts",
+          "runKind": "executes",
+          "via": "vitest vitest.config.ts"
+        },
+        {
+          "job": "build-and-test",
+          "matched": true,
+          "path": "packages/asset-registry/src/file-store-index.test.ts",
           "runKind": "executes",
           "via": "vitest vitest.config.ts"
         },
@@ -69921,13 +70133,6 @@
           "via": "vitest vitest.config.ts"
         },
         {
-          "job": "build-and-test",
-          "matched": true,
-          "path": "packages/starter-vampire/src/perception.test.ts",
-          "runKind": "executes",
-          "via": "vitest vitest.config.ts"
-        },
-        {
           "directory": true,
           "job": "build-and-test",
           "matched": true,
@@ -69960,13 +70165,6 @@
           "job": "build-and-test",
           "matched": true,
           "path": "packages/starter-weird-west/src/perception.test.ts",
-          "runKind": "executes",
-          "via": "vitest vitest.config.ts"
-        },
-        {
-          "job": "build-and-test",
-          "matched": true,
-          "path": "packages/starter-weird-west/src/quests.test.ts",
           "runKind": "executes",
           "via": "vitest vitest.config.ts"
         },
@@ -70069,6 +70267,14 @@
           "directory": true,
           "job": "build-and-test",
           "matched": true,
+          "path": "site/",
+          "runKind": "checks",
+          "via": "eslint eslint.config.js"
+        },
+        {
+          "directory": true,
+          "job": "build-and-test",
+          "matched": true,
           "path": "templates/",
           "runKind": "checks",
           "via": "eslint eslint.config.js"
@@ -70103,7 +70309,7 @@
           "via": "eslint eslint.config.js"
         }
       ],
-      "runsCount": 488,
+      "runsCount": 490,
       "runsCut": true,
       "secrets": [],
       "sends": {
@@ -70127,7 +70333,7 @@
         },
         {
           "config": "vitest.config.ts",
-          "files": 442,
+          "files": 443,
           "job": "build-and-test",
           "runner": "vitest",
           "step": "13",
@@ -70138,7 +70344,7 @@
         {
           "config": "vitest.config.ts",
           "coverage": true,
-          "files": 442,
+          "files": 443,
           "job": "build-and-test",
           "junit": true,
           "runner": "vitest",
@@ -70150,6 +70356,9 @@
           "event": "pull_request"
         },
         {
+          "branches": [
+            "main"
+          ],
           "event": "push",
           "paths": [
             ".github/workflows/**",
@@ -70282,6 +70491,9 @@
           ]
         },
         {
+          "branches": [
+            "main"
+          ],
           "event": "push",
           "paths": [
             "**/*.md",
@@ -70318,7 +70530,31 @@
           "programs": [
             "npm"
           ],
+          "step": "Audit site production dependencies"
+        },
+        {
+          "dir": "site",
+          "job": "build",
+          "programs": [
+            "npm"
+          ],
+          "step": "Typecheck site (astro check)"
+        },
+        {
+          "dir": "site",
+          "job": "build",
+          "programs": [
+            "npm"
+          ],
           "step": "Build site"
+        },
+        {
+          "dir": "site",
+          "job": "build",
+          "programs": [
+            "node"
+          ],
+          "step": "Verify built site (HTML, assets, internal links)"
         }
       ],
       "elsewhere": [],
@@ -70326,6 +70562,7 @@
       "gated": [
         {
           "jobs": [
+            "build",
             "deploy"
           ],
           "pushes": false,
@@ -70336,7 +70573,9 @@
           "when": {
             "branches": [
               "main"
-            ]
+            ],
+            "byHand": true,
+            "event": "push"
           }
         }
       ],
@@ -70403,7 +70642,7 @@
         {
           "boundary": "site",
           "depth": 0,
-          "files": 5
+          "files": 6
         }
       ],
       "readers": [],
@@ -70416,6 +70655,11 @@
           "via": "astro build"
         },
         {
+          "job": "build",
+          "path": "site/scripts/verify-site.mjs",
+          "runKind": "executes"
+        },
+        {
           "directory": true,
           "job": "build",
           "matched": true,
@@ -70424,7 +70668,7 @@
           "via": "astro build"
         }
       ],
-      "runsCount": 2,
+      "runsCount": 3,
       "secrets": [],
       "sends": {
         "deploysPages": false,
@@ -70468,7 +70712,7 @@
       "usesWorkflowToken": false
     },
     {
-      "checksCount": 40,
+      "checksCount": 41,
       "commands": [
         {
           "dir": "",
@@ -70708,7 +70952,7 @@
         {
           "boundary": "asset-registry",
           "depth": 0,
-          "files": 14
+          "files": 15
         },
         {
           "boundary": "audio-director",
@@ -70804,6 +71048,11 @@
           "boundary": "sidecar",
           "depth": 0,
           "files": 22
+        },
+        {
+          "boundary": "site",
+          "depth": 0,
+          "files": 6
         },
         {
           "boundary": "soundpack-core",
@@ -70940,6 +71189,13 @@
           "job": "npm",
           "matched": true,
           "path": "packages/asset-registry/src/file-store-delete-error.test.ts",
+          "runKind": "executes",
+          "via": "vitest vitest.config.ts"
+        },
+        {
+          "job": "npm",
+          "matched": true,
+          "path": "packages/asset-registry/src/file-store-index.test.ts",
           "runKind": "executes",
           "via": "vitest vitest.config.ts"
         },
@@ -72142,13 +72398,6 @@
           "via": "vitest vitest.config.ts"
         },
         {
-          "job": "npm",
-          "matched": true,
-          "path": "packages/starter-vampire/src/perception.test.ts",
-          "runKind": "executes",
-          "via": "vitest vitest.config.ts"
-        },
-        {
           "directory": true,
           "job": "npm",
           "matched": true,
@@ -72181,13 +72430,6 @@
           "job": "npm",
           "matched": true,
           "path": "packages/starter-weird-west/src/perception.test.ts",
-          "runKind": "executes",
-          "via": "vitest vitest.config.ts"
-        },
-        {
-          "job": "npm",
-          "matched": true,
-          "path": "packages/starter-weird-west/src/quests.test.ts",
           "runKind": "executes",
           "via": "vitest vitest.config.ts"
         },
@@ -72293,6 +72535,14 @@
         },
         {
           "directory": true,
+          "job": "npm",
+          "matched": true,
+          "path": "site/",
+          "runKind": "checks",
+          "via": "eslint eslint.config.js"
+        },
+        {
+          "directory": true,
           "job": "docker",
           "packed": true,
           "path": "templates/",
@@ -72329,7 +72579,7 @@
           "via": "eslint eslint.config.js"
         }
       ],
-      "runsCount": 488,
+      "runsCount": 490,
       "runsCut": true,
       "secrets": [
         "GITHUB_TOKEN"
@@ -72348,7 +72598,7 @@
       "tests": [
         {
           "config": "vitest.config.ts",
-          "files": 442,
+          "files": 443,
           "job": "npm",
           "runner": "vitest",
           "step": "8",
@@ -73851,10 +74101,10 @@
       "to": "soundpack-core"
     }
   ],
-  "engine": "1.29.0",
+  "engine": "1.28.0",
   "generatedFrom": {
-    "commit": "df29ff6234bd9dbe8ef9fa5626ca714d2f542c4d",
-    "tracked": 1501
+    "commit": "f05fb348f2e4304cc76c664ff4c5b0e3912bc0a0",
+    "tracked": 1504
   },
   "landings": [
     {
@@ -74002,6 +74252,12 @@
           "by": "dogfood/roadmap/swarm-1788226678-0c6b.json",
           "call": "literal",
           "confidence": "text"
+        },
+        {
+          "by": "scripts/gates.test.ts",
+          "call": "readFileSync",
+          "confidence": "ast",
+          "fromTests": true
         }
       ],
       "target": ".github/workflows/docs-integrity.yml",
@@ -74753,6 +75009,11 @@
         {
           "by": "docs/check-docs-integrity.mjs",
           "call": "readdirSync",
+          "confidence": "ast"
+        },
+        {
+          "by": "site/astro.config.mjs",
+          "call": "literal",
           "confidence": "ast"
         }
       ],
@@ -77657,6 +77918,18 @@
     {
       "readers": [
         {
+          "by": "scripts/gates.test.ts",
+          "call": "literal",
+          "confidence": "ast",
+          "fromTests": true
+        }
+      ],
+      "target": "site/scripts/verify-site.mjs",
+      "writers": []
+    },
+    {
+      "readers": [
+        {
           "by": "site/astro.config.mjs",
           "call": "content-collection",
           "confidence": "ast"
@@ -77679,7 +77952,12 @@
         },
         {
           "by": "site/astro.config.mjs",
-          "call": "autogenerate",
+          "call": "readdirSync",
+          "confidence": "ast"
+        },
+        {
+          "by": "site/scripts/verify-site.mjs",
+          "call": "literal",
           "confidence": "ast"
         }
       ],
@@ -77872,49 +78150,49 @@
       "private": true,
       "role": "root",
       "roleFrom": "the root manifest",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "@ai-rpg-engine/asset-registry",
       "path": "packages/asset-registry/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "@ai-rpg-engine/audio-director",
       "path": "packages/audio-director/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "@ai-rpg-engine/campaign-memory",
       "path": "packages/campaign-memory/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "@ai-rpg-engine/character-creation",
       "path": "packages/character-creation/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "@ai-rpg-engine/character-profile",
       "path": "packages/character-profile/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "@ai-rpg-engine/cli",
       "path": "packages/cli/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "mini-pack-fixture",
@@ -77928,175 +78206,175 @@
       "path": "packages/content-schema/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "@ai-rpg-engine/core",
       "path": "packages/core/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "@ai-rpg-engine/equipment",
       "path": "packages/equipment/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "@ai-rpg-engine/image-gen",
       "path": "packages/image-gen/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "@ai-rpg-engine/ledger-adapter",
       "path": "packages/ledger-adapter/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "@ai-rpg-engine/modules",
       "path": "packages/modules/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "@ai-rpg-engine/ollama",
       "path": "packages/ollama/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "@ai-rpg-engine/pack-registry",
       "path": "packages/pack-registry/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "@ai-rpg-engine/presentation",
       "path": "packages/presentation/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "@ai-rpg-engine/rumor-system",
       "path": "packages/rumor-system/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "@ai-rpg-engine/sidecar",
       "path": "packages/sidecar/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "@ai-rpg-engine/soundpack-core",
       "path": "packages/soundpack-core/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "@ai-rpg-engine/starter-bounty-hunter",
       "path": "packages/starter-bounty-hunter/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "@ai-rpg-engine/starter-colony",
       "path": "packages/starter-colony/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "@ai-rpg-engine/starter-cyberpunk",
       "path": "packages/starter-cyberpunk/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "@ai-rpg-engine/starter-detective",
       "path": "packages/starter-detective/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "@ai-rpg-engine/starter-fantasy",
       "path": "packages/starter-fantasy/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "@ai-rpg-engine/starter-gladiator",
       "path": "packages/starter-gladiator/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "@ai-rpg-engine/starter-merchant",
       "path": "packages/starter-merchant/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "@ai-rpg-engine/starter-pirate",
       "path": "packages/starter-pirate/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "@ai-rpg-engine/starter-ronin",
       "path": "packages/starter-ronin/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "@ai-rpg-engine/starter-vampire",
       "path": "packages/starter-vampire/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "@ai-rpg-engine/starter-weird-west",
       "path": "packages/starter-weird-west/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "@ai-rpg-engine/starter-zombie",
       "path": "packages/starter-zombie/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "@ai-rpg-engine/terminal-ui",
       "path": "packages/terminal-ui/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "name": "site",
@@ -78111,7 +78389,7 @@
       "path": "templates/starter/package.json",
       "role": "member",
       "roleFrom": "workspaces in package.json",
-      "version": "4.2.0"
+      "version": "4.3.0"
     }
   ],
   "overlaps": [],
@@ -78292,7 +78570,7 @@
       "manifest": "packages/cli/package.json",
       "name": "@ai-rpg-engine/content-schema",
       "purl": "pkg:npm/%40ai-rpg-engine/content-schema",
-      "range": "^4.0.0",
+      "range": "^4.3.0",
       "unknown": "package-lock.json links @ai-rpg-engine/content-schema from packages/content-schema",
       "version": null
     },
@@ -78314,7 +78592,7 @@
       "manifest": "packages/cli/package.json",
       "name": "@ai-rpg-engine/equipment",
       "purl": "pkg:npm/%40ai-rpg-engine/equipment",
-      "range": "^4.0.0",
+      "range": "^4.3.0",
       "unknown": "package-lock.json links @ai-rpg-engine/equipment from packages/equipment",
       "version": null
     },
@@ -78325,7 +78603,7 @@
       "manifest": "packages/cli/package.json",
       "name": "@ai-rpg-engine/modules",
       "purl": "pkg:npm/%40ai-rpg-engine/modules",
-      "range": "^4.0.0",
+      "range": "^4.3.0",
       "unknown": "package-lock.json links @ai-rpg-engine/modules from packages/modules",
       "version": null
     },
@@ -78653,7 +78931,7 @@
       "manifest": "packages/modules/package.json",
       "name": "@ai-rpg-engine/content-schema",
       "purl": "pkg:npm/%40ai-rpg-engine/content-schema",
-      "range": "^4.0.0",
+      "range": "^4.3.0",
       "unknown": "package-lock.json links @ai-rpg-engine/content-schema from packages/content-schema",
       "version": null
     },
@@ -78718,7 +78996,7 @@
       "manifest": "packages/pack-registry/package.json",
       "name": "@ai-rpg-engine/content-schema",
       "purl": "pkg:npm/%40ai-rpg-engine/content-schema",
-      "range": "^4.0.0",
+      "range": "^4.3.0",
       "unknown": "package-lock.json links @ai-rpg-engine/content-schema from packages/content-schema",
       "version": null
     },
@@ -79683,6 +79961,16 @@
       "field": "dependencies",
       "kind": "registry",
       "manifest": "site/package.json",
+      "name": "@astrojs/markdown-satteri",
+      "purl": "pkg:npm/%40astrojs/markdown-satteri",
+      "range": "^0.4.10",
+      "version": "0.4.10",
+      "versionFrom": "site/package-lock.json"
+    },
+    {
+      "field": "dependencies",
+      "kind": "registry",
+      "manifest": "site/package.json",
       "name": "@astrojs/starlight",
       "purl": "pkg:npm/%40astrojs/starlight",
       "range": "^0.43.2",
@@ -79727,6 +80015,26 @@
       "purl": "pkg:npm/tailwindcss",
       "range": "^4.2.0",
       "version": "4.3.5",
+      "versionFrom": "site/package-lock.json"
+    },
+    {
+      "field": "devDependencies",
+      "kind": "registry",
+      "manifest": "site/package.json",
+      "name": "@astrojs/check",
+      "purl": "pkg:npm/%40astrojs/check",
+      "range": "^0.9.12",
+      "version": "0.9.12",
+      "versionFrom": "site/package-lock.json"
+    },
+    {
+      "field": "devDependencies",
+      "kind": "registry",
+      "manifest": "site/package.json",
+      "name": "typescript",
+      "purl": "pkg:npm/typescript",
+      "range": "^5.9.3",
+      "version": "5.9.3",
       "versionFrom": "site/package-lock.json"
     },
     {
@@ -79827,7 +80135,7 @@
       "name": "@ai-rpg-engine/asset-registry",
       "purl": "pkg:npm/%40ai-rpg-engine/asset-registry",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "doors": [
@@ -79838,7 +80146,7 @@
       "name": "@ai-rpg-engine/audio-director",
       "purl": "pkg:npm/%40ai-rpg-engine/audio-director",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "doors": [
@@ -79849,7 +80157,7 @@
       "name": "@ai-rpg-engine/campaign-memory",
       "purl": "pkg:npm/%40ai-rpg-engine/campaign-memory",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "doors": [
@@ -79860,7 +80168,7 @@
       "name": "@ai-rpg-engine/character-creation",
       "purl": "pkg:npm/%40ai-rpg-engine/character-creation",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "doors": [
@@ -79871,7 +80179,7 @@
       "name": "@ai-rpg-engine/character-profile",
       "purl": "pkg:npm/%40ai-rpg-engine/character-profile",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "doors": [
@@ -79882,7 +80190,7 @@
       "name": "@ai-rpg-engine/cli",
       "purl": "pkg:npm/%40ai-rpg-engine/cli",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "doors": [
@@ -79893,7 +80201,7 @@
       "name": "@ai-rpg-engine/content-schema",
       "purl": "pkg:npm/%40ai-rpg-engine/content-schema",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "doors": [
@@ -79904,7 +80212,7 @@
       "name": "@ai-rpg-engine/core",
       "purl": "pkg:npm/%40ai-rpg-engine/core",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "doors": [
@@ -79915,7 +80223,7 @@
       "name": "@ai-rpg-engine/equipment",
       "purl": "pkg:npm/%40ai-rpg-engine/equipment",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "doors": [
@@ -79926,7 +80234,7 @@
       "name": "@ai-rpg-engine/image-gen",
       "purl": "pkg:npm/%40ai-rpg-engine/image-gen",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "doors": [
@@ -79937,7 +80245,7 @@
       "name": "@ai-rpg-engine/ledger-adapter",
       "purl": "pkg:npm/%40ai-rpg-engine/ledger-adapter",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "doors": [
@@ -79948,7 +80256,7 @@
       "name": "@ai-rpg-engine/modules",
       "purl": "pkg:npm/%40ai-rpg-engine/modules",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "doors": [
@@ -79959,7 +80267,7 @@
       "name": "@ai-rpg-engine/ollama",
       "purl": "pkg:npm/%40ai-rpg-engine/ollama",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "doors": [
@@ -79970,7 +80278,7 @@
       "name": "@ai-rpg-engine/pack-registry",
       "purl": "pkg:npm/%40ai-rpg-engine/pack-registry",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "doors": [
@@ -79981,7 +80289,7 @@
       "name": "@ai-rpg-engine/presentation",
       "purl": "pkg:npm/%40ai-rpg-engine/presentation",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "doors": [
@@ -79992,7 +80300,7 @@
       "name": "@ai-rpg-engine/rumor-system",
       "purl": "pkg:npm/%40ai-rpg-engine/rumor-system",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "doors": [
@@ -80003,7 +80311,7 @@
       "name": "@ai-rpg-engine/sidecar",
       "purl": "pkg:npm/%40ai-rpg-engine/sidecar",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "doors": [
@@ -80014,7 +80322,7 @@
       "name": "@ai-rpg-engine/soundpack-core",
       "purl": "pkg:npm/%40ai-rpg-engine/soundpack-core",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "doors": [
@@ -80025,7 +80333,7 @@
       "name": "@ai-rpg-engine/starter-bounty-hunter",
       "purl": "pkg:npm/%40ai-rpg-engine/starter-bounty-hunter",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "doors": [
@@ -80036,7 +80344,7 @@
       "name": "@ai-rpg-engine/starter-colony",
       "purl": "pkg:npm/%40ai-rpg-engine/starter-colony",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "doors": [
@@ -80047,7 +80355,7 @@
       "name": "@ai-rpg-engine/starter-cyberpunk",
       "purl": "pkg:npm/%40ai-rpg-engine/starter-cyberpunk",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "doors": [
@@ -80058,7 +80366,7 @@
       "name": "@ai-rpg-engine/starter-detective",
       "purl": "pkg:npm/%40ai-rpg-engine/starter-detective",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "doors": [
@@ -80069,7 +80377,7 @@
       "name": "@ai-rpg-engine/starter-fantasy",
       "purl": "pkg:npm/%40ai-rpg-engine/starter-fantasy",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "doors": [
@@ -80080,7 +80388,7 @@
       "name": "@ai-rpg-engine/starter-gladiator",
       "purl": "pkg:npm/%40ai-rpg-engine/starter-gladiator",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "doors": [
@@ -80091,7 +80399,7 @@
       "name": "@ai-rpg-engine/starter-merchant",
       "purl": "pkg:npm/%40ai-rpg-engine/starter-merchant",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "doors": [
@@ -80102,7 +80410,7 @@
       "name": "@ai-rpg-engine/starter-pirate",
       "purl": "pkg:npm/%40ai-rpg-engine/starter-pirate",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "doors": [
@@ -80113,7 +80421,7 @@
       "name": "@ai-rpg-engine/starter-ronin",
       "purl": "pkg:npm/%40ai-rpg-engine/starter-ronin",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "doors": [
@@ -80124,7 +80432,7 @@
       "name": "@ai-rpg-engine/starter-vampire",
       "purl": "pkg:npm/%40ai-rpg-engine/starter-vampire",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "doors": [
@@ -80135,7 +80443,7 @@
       "name": "@ai-rpg-engine/starter-weird-west",
       "purl": "pkg:npm/%40ai-rpg-engine/starter-weird-west",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "doors": [
@@ -80146,7 +80454,7 @@
       "name": "@ai-rpg-engine/starter-zombie",
       "purl": "pkg:npm/%40ai-rpg-engine/starter-zombie",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "doors": [
@@ -80157,7 +80465,7 @@
       "name": "@ai-rpg-engine/terminal-ui",
       "purl": "pkg:npm/%40ai-rpg-engine/terminal-ui",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     },
     {
       "doors": [
@@ -80168,12 +80476,12 @@
       "name": "@ai-rpg-engine/starter-template",
       "purl": "pkg:npm/%40ai-rpg-engine/starter-template",
       "repository": "https://github.com/mcp-tool-shop-org/ai-rpg-engine",
-      "version": "4.2.0"
+      "version": "4.3.0"
     }
   ],
   "submodules": [],
   "symlinks": [],
-  "testFiles": 445,
+  "testFiles": 446,
   "unassigned": [],
   "workspaces": [
     "packages/asset-registry",

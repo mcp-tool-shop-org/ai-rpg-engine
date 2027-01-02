@@ -72,8 +72,8 @@ export function restoreSessionFromSave(pack: LoadedPack, saveData?: unknown): Se
   const seed = data.world?.state?.meta?.seed ?? 42;
   const engine = pack.createGame(seed);
 
-  const restored = WorldStore.deserialize(
-    JSON.stringify(data.world),
+  const restored = WorldStore.deserializeObject(
+    data.world,
     engine.store.events,
     pack.ruleset,
   );

@@ -219,6 +219,24 @@ describe('F-9a74c913: restoreSessionFromSave rejects non-object envelopes with S
       expect(() => restoreSessionFromSave(pack, bad)).toThrow(SaveLoadError);
     }
   });
+
+  it('restores an already-parsed save object without redundant JSON stringify/parse round-trips', () => {
+    const pack = allPacks[0];
+    const original = pack.createGame(17);
+    const parsedSave = JSON.parse(original.serialize()) as unknown;
+
+    const stringifySpy = vi.spyOn(JSON, 'stringify');
+    const parseSpy = vi.spyOn(JSON, 'parse');
+    try {
+      const { engine } = restoreSessionFromSave(pack, parsedSave);
+      expect(stringifySpy).toHaveBeenCalledTimes(0);
+      expect(parseSpy).toHaveBeenCalledTimes(0);
+      expect(engine.world.meta.seed).toBe(17);
+    } finally {
+      stringifySpy.mockRestore();
+      parseSpy.mockRestore();
+    }
+  });
 });
 
 describe('F-195fa22f, F-a8272e28, F-57c8521f: runtime ASCII rules/glyphs and hostile finale parity', () => {

@@ -992,28 +992,37 @@ export class WorldStore {
 
   // --- Serialization ---
 
-  serialize(): string {
+  /**
+   * Build the plain serializable snapshot object without stringifying.
+   * Callers that mutate the returned `state` (e.g. event-log compaction) must
+   * shallow-copy the mutated fields first so live `this.state` is never modified.
+   */
+  toSnapshot(): { state: WorldState; rngState: number; rngDomains?: Record<string, number> } {
     if (this.domainRngs.size === 0) {
-      return JSON.stringify({
+      return {
         state: this.state,
         rngState: this.rng.getState(),
-      });
+      };
     }
     const rngDomains: Record<string, number> = {};
     for (const domain of [...this.domainRngs.keys()].sort()) {
       rngDomains[domain] = this.domainRngs.get(domain)!.getState();
     }
-    return JSON.stringify({
+    return {
       state: this.state,
       rngState: this.rng.getState(),
       rngDomains,
-    });
+    };
+  }
+
+  serialize(): string {
+    return JSON.stringify(this.toSnapshot());
   }
 
   static deserialize(json: string, eventBus?: EventBus, ruleset?: RulesetDefinition): WorldStore {
-    let data: { state: WorldState; rngState: number; rngDomains?: unknown };
+    let data: unknown;
     try {
-      data = JSON.parse(json) as { state: WorldState; rngState: number; rngDomains?: unknown };
+      data = JSON.parse(json) as unknown;
     } catch {
       throw new SaveLoadError({
         code: 'SAVE_MALFORMED',
@@ -1021,6 +1030,20 @@ export class WorldStore {
         hint: 'The save may be truncated or corrupted. Restore from a backup.',
       });
     }
+    return WorldStore.deserializeObject(data, eventBus, ruleset);
+  }
+
+  /**
+   * Reconstruct a WorldStore from an already-parsed save object, avoiding a
+   * redundant `JSON.stringify` → `JSON.parse` round-trip when the caller
+   * already parsed an outer envelope (e.g. `Engine.deserialize`, CLI restore).
+   */
+  static deserializeObject(
+    rawData: unknown,
+    eventBus?: EventBus,
+    ruleset?: RulesetDefinition,
+  ): WorldStore {
+    const data = rawData as { state: WorldState; rngState: number; rngDomains?: unknown };
     if (typeof data !== 'object' || data === null || Array.isArray(data)) {
       throw new SaveLoadError({
         code: 'SAVE_MALFORMED',
