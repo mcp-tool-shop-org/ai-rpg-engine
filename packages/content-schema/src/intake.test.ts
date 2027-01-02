@@ -3193,10 +3193,10 @@ describe('Wave 20 F-a8f6b8b9 — session lifting of playerTemplate/spawnPoints, 
 // --- Loop Contract Regressions: 6015fe44, 15766e51, ad7d3059 ---
 
 describe('6015fe44 — ENGINE_CAPABILITIES manifest & unified pendingItems staging keys', () => {
-  it('exports a frozen, browser-pure ENGINE_CAPABILITIES contract matching engine 4.3.0+', async () => {
+  it('exports a frozen, browser-pure ENGINE_CAPABILITIES contract matching engine 4.3.1+', async () => {
     expect(Object.isFrozen(ENGINE_CAPABILITIES)).toBe(true);
     expect(ENGINE_CAPABILITIES).toEqual({
-      engineVersion: '4.3.0',
+      engineVersion: '4.3.1',
       directedEdgeGates: true,
       hazardPassability: true,
       conditionalEntitySpawns: true,

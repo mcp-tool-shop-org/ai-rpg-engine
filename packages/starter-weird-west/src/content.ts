@@ -13,7 +13,7 @@ import { weirdWestMinimalRuleset } from './ruleset.js';
 export const manifest: GameManifest = {
   id: 'dust-devils-bargain',
   title: "Dust Devil's Bargain",
-  version: '4.3.0',
+  version: '4.3.1',
   engineVersion: '>=4.0.0 <5.0.0',
   ruleset: 'weird-west-minimal',
   modules: [
@@ -685,7 +685,7 @@ export const packMeta: PackMetadata = {
   tones: ['eerie', 'gritty'],
   tags: ['supernatural', 'frontier', 'duel', 'spirits', 'cult'],
   engineVersion: '>=4.0.0 <5.0.0',
-  version: '4.3.0',
+  version: '4.3.1',
   description: 'Drift into a cursed frontier town. Investigate a mesa cult, duel undead gunslingers, and commune with spirits before the dust takes you.',
   narratorTone: 'weird western, laconic, sun-bleached, haunted',
 };

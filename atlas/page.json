@@ -208,48 +208,26 @@
   ],
   "changes": {
     "fileCounts": {
-      "added": 4,
+      "added": 0,
       "assigned": 0,
-      "changed": 4,
+      "changed": 56,
       "moved": 0,
-      "parts": 2,
+      "parts": 34,
       "removed": 0,
       "unassigned": 0
     },
     "items": [
       {
-        "kind": "door",
-        "sentence": "CI runs 1 more file than before.",
-        "subjects": [
-          ".github/workflows/ci.yml"
-        ]
-      },
-      {
-        "kind": "door",
-        "sentence": "Release runs 1 more file than before.",
-        "subjects": [
-          ".github/workflows/release.yml"
-        ]
-      },
-      {
-        "kind": "landing",
-        "sentence": "site/ is now read by scripts/site-a11y.test.ts.",
-        "subjects": [
-          "site/",
-          "scripts/site-a11y.test.ts"
-        ]
-      },
-      {
         "kind": "counts",
-        "sentence": "4 files added and 4 changed content, across 2 parts.",
+        "sentence": "Nothing structural changed since 2027-01-02; 56 files changed content.",
         "subjects": []
       }
     ],
     "since": {
-      "commit": "f05fb348f2e4304cc76c664ff4c5b0e3912bc0a0",
-      "generatedAt": "2027-01-02T12:51:45.364Z"
+      "commit": "89f74974ca94cb2f6520de84d4bae0c50789ea36",
+      "generatedAt": "2027-01-02T15:26:38.272Z"
     },
-    "unchanged": false
+    "unchanged": true
   },
   "changesTogether": [
     {
@@ -333,7 +311,7 @@
     "Window: 180 days; a pair counts from 10 shared commits, since 63 source files reach 10 revisions; the floor falls to 3 when fewer than 20 do."
   ],
   "changesTogetherWithTests": 13,
-  "commit": "89f74974ca94cb2f6520de84d4bae0c50789ea36",
+  "commit": "7b4dd61efbb3665ae6dc7133a89a57d95bb5b4b6",
   "defaultBranch": "main",
   "derived": "40 parts, mostly TypeScript (900 files), JavaScript (15), Astro (4), GDScript (3) and CSS (2). Work enters through 7 doors; CI and Release each reach 36 parts, and CI is followed because a pull request goes through it. It publishes workspace packages to npm and a container image. It deploys a site to GitHub Pages. People run ai and ai-rpg-engine.",
   "doors": [
@@ -1650,7 +1628,7 @@
       ]
     }
   ],
-  "generatedAt": "2027-01-02T15:26:38.272Z",
+  "generatedAt": "2027-01-02T20:28:56.615Z",
   "limits": [
     "6 imports could not be resolved: `fixtures/verify_state_digest_vectors.gd` imports `res://framing.gd`; `fixtures/verify_state_digest_vectors.gd` imports `res://sidecar_client.gd`; `packages/cli/src/external-pack.ts` imports a path built at run time; and 3 more.",
     "7 writes and 47 reads use paths built at run time and are not named here.",

@@ -12,7 +12,7 @@ import { roninMinimalRuleset } from './ruleset.js';
 export const manifest: GameManifest = {
   id: 'jade-veil',
   title: 'Jade Veil',
-  version: '4.3.0',
+  version: '4.3.1',
   engineVersion: '>=4.0.0 <5.0.0',
   ruleset: 'ronin-minimal',
   modules: ['traversal-core', 'status-core', 'combat-core', 'inventory-core', 'dialogue-core'],
@@ -724,7 +724,7 @@ export const packMeta: PackMetadata = {
   tones: ['atmospheric', 'tense'],
   tags: ['feudal', 'ronin', 'investigation', 'honor', 'poison', 'court'],
   engineVersion: '>=4.0.0 <5.0.0',
-  version: '4.3.0',
+  version: '4.3.1',
   description: 'Investigate a lord\'s poisoning in a feudal castle where every accusation costs honor. Navigate court politics, duel suspects, and find the truth before dawn.',
   narratorTone: 'feudal court, restrained, precise, weighted with consequence',
 };
