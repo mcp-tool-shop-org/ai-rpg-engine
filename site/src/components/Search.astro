@@ -1,5 +1,6 @@
 ---
 import { Icon } from '@astrojs/starlight/components';
+// @ts-expect-error Starlight virtual module provided at build time
 import project from 'virtual:starlight/project-context';
 
 const pagefindTranslations = {
@@ -75,6 +76,7 @@ if (project.trailingSlash === 'never') dataAttributes['data-strip-trailing-slash
 </script>
 
 <script>
+	// @ts-expect-error Starlight virtual module provided at build time
 	import { pagefindUserConfig } from 'virtual:starlight/pagefind-config';
 
 	class SiteSearch extends HTMLElement {
