@@ -1,6 +1,6 @@
 /* Align Starlight with @mcptoolshop/site-theme palette (dark + light parity) */
 /* Accent: emerald (WCAG 2.1 AA+ contrast in both themes) */
-:root,
+:root:not([data-theme='light']),
 :root[data-theme='dark'] {
   --sl-color-accent-low: #022c22;
   --sl-color-accent: #34d399;
@@ -9,8 +9,8 @@
   --sl-color-bg-sidebar: #09090b;
   --sl-color-bg: #09090b;
   --sl-color-black: #09090b;
-  --sl-color-hairline-light: #27272a;
-  --sl-color-hairline: #27272a;
+  --sl-color-hairline-light: #71717a;
+  --sl-color-hairline: #71717a;
   --sl-color-gray-6: #18181b;
   --sl-color-gray-5: #27272a;
   --sl-color-gray-4: #52525b;
@@ -39,8 +39,8 @@
   --sl-color-bg-sidebar: #f4f4f5;
   --sl-color-bg: #ffffff;
   --sl-color-black: #ffffff;
-  --sl-color-hairline-light: #e4e4e7;
-  --sl-color-hairline: #d4d4d8;
+  --sl-color-hairline-light: #71717a;
+  --sl-color-hairline: #71717a;
   --sl-color-gray-6: #f4f4f5;
   --sl-color-gray-5: #e4e4e7;
   --sl-color-gray-4: #a1a1aa;
@@ -131,4 +131,21 @@
 
 .sl-markdown-content details.cw-toc-part[open] summary {
   margin-bottom: 0.625rem;
+}
+
+/* WCAG 2.2 SC 1.4.3 / 1.4.11 / 2.4.7: search border, placeholder, and focus indicators */
+#starlight__search .pagefind-ui__search-input {
+  border: 1px solid var(--sl-color-hairline);
+}
+
+#starlight__search .pagefind-ui__search-input::placeholder {
+  color: var(--sl-color-gray-3);
+  opacity: 1;
+}
+
+a:focus-visible,
+button:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--sl-color-accent-high);
+  outline-offset: 2px;
 }
