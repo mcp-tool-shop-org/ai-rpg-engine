@@ -1,3 +1,67 @@
 @import "tailwindcss";
 @import "@mcptoolshop/site-theme/styles/theme.css";
 @source "../../node_modules/@mcptoolshop/site-theme";
+
+@theme {
+  --color-edge: #71717a;
+  --color-edge-interactive: #71717a;
+}
+
+@layer base {
+  html,
+  body {
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
+  main,
+  main > section,
+  .grid > *,
+  .flex > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  header,
+  header nav,
+  footer > div,
+  footer nav {
+    flex-wrap: wrap;
+  }
+
+  div:has(> table),
+  pre {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  :not(pre) > code {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+}
+
+@layer components {
+  header a,
+  header nav a,
+  footer a,
+  footer nav a,
+  button[data-copy] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 24px;
+    min-width: 24px;
+  }
+
+  header a:focus-visible,
+  header nav a:focus-visible,
+  footer a:focus-visible,
+  footer nav a:focus-visible,
+  button[data-copy]:focus-visible,
+  pre:focus-visible,
+  [role='region']:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}

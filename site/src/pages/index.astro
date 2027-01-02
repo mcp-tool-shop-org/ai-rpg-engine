@@ -97,7 +97,12 @@ const featuresSection = config.sections.find((s) => s.id === 'features');
             Sample terminal session
           </span>
         </div>
-        <pre class="mt-3 overflow-x-auto font-mono text-xs leading-relaxed text-body"><code>{terminalSessionPreview.lines.join('\n')}</code></pre>
+        <pre
+          tabindex="0"
+          role="region"
+          aria-label="Sample terminal session"
+          class="mt-3 overflow-x-auto font-mono text-xs leading-relaxed text-body"
+        ><code>{terminalSessionPreview.lines.join('\n')}</code></pre>
       </div>
     </div>
   </section>
@@ -148,7 +153,12 @@ const featuresSection = config.sections.find((s) => s.id === 'features');
                 Copy
               </button>
             </div>
-            <pre class="mt-4 overflow-x-auto rounded-xl border border-edge bg-surface-raised p-4 text-sm text-body"><code>{c.code}</code></pre>
+            <pre
+              tabindex="0"
+              role="region"
+              aria-label={`${c.title} code snippet`}
+              class="mt-4 overflow-x-auto rounded-xl border border-edge bg-surface-raised p-4 text-sm text-body"
+            ><code>{c.code}</code></pre>
           </div>
         ))}
       </div>
@@ -164,13 +174,18 @@ const featuresSection = config.sections.find((s) => s.id === 'features');
               <h3 class="text-base font-semibold text-heading">{group.title}</h3>
               <p class="text-xs text-dim">{group.summary}</p>
             </div>
-            <div class="overflow-x-auto">
+            <div
+              class="overflow-x-auto"
+              tabindex="0"
+              role="region"
+              aria-label={`${group.title} modules table`}
+            >
               <table class="w-full border-collapse text-left text-xs">
                 <thead>
                   <tr class="border-b border-edge-subtle text-dim">
-                    <th class="px-5 py-3 font-medium">Module</th>
-                    <th class="px-5 py-3 font-medium">Package</th>
-                    <th class="px-5 py-3 font-medium">Description</th>
+                    <th scope="col" class="px-5 py-3 font-medium">Module</th>
+                    <th scope="col" class="px-5 py-3 font-medium">Package</th>
+                    <th scope="col" class="px-5 py-3 font-medium">Description</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -213,30 +228,53 @@ const featuresSection = config.sections.find((s) => s.id === 'features');
                 Copy
               </button>
             </div>
-            <pre class="mt-4 overflow-x-auto rounded-xl border border-edge bg-surface-raised p-4 text-sm text-body"><code>{c.code}</code></pre>
+            <pre
+              tabindex="0"
+              role="region"
+              aria-label={`${c.title} code snippet`}
+              class="mt-4 overflow-x-auto rounded-xl border border-edge bg-surface-raised p-4 text-sm text-body"
+            ><code>{c.code}</code></pre>
           </div>
         ))}
       </div>
     </Section>
   )}
 
+  <div class="sr-only" role="status" aria-live="polite" aria-atomic="true" data-copy-status></div>
+
   <script is:inline>
     (() => {
       const badge = document.querySelector('header a span.bg-surface-strong');
       if (badge) badge.setAttribute('aria-hidden', 'true');
+      const primaryNav = document.querySelector('header nav');
+      if (primaryNav && !primaryNav.hasAttribute('aria-label')) {
+        primaryNav.setAttribute('aria-label', 'Primary');
+      }
+
+      const copyStatus = document.querySelector('[data-copy-status]');
+      const announceCopy = (message) => {
+        if (!copyStatus) return;
+        copyStatus.textContent = '';
+        requestAnimationFrame(() => {
+          copyStatus.textContent = message;
+        });
+      };
 
       for (const btn of document.querySelectorAll('button[data-copy]')) {
         btn.addEventListener('click', async () => {
           const text = btn.getAttribute('data-copy') || '';
+          const label = btn.getAttribute('aria-label') || 'snippet';
           try {
             await navigator.clipboard.writeText(text);
             const prev = btn.textContent;
             btn.textContent = 'Copied!';
+            announceCopy(`Copied to clipboard: ${label}`);
             setTimeout(() => {
               btn.textContent = prev || 'Copy';
             }, 1500);
           } catch {
             btn.textContent = 'Copy failed';
+            announceCopy(`Copy failed: ${label}`);
             setTimeout(() => {
               btn.textContent = 'Copy';
             }, 1500);

@@ -55,6 +55,62 @@ function rewriteHandbookLink(url) {
   return undefined;
 }
 
+/**
+ * Recursively mark Expressive Code <pre> elements as keyboard-focusable scroll regions.
+ *
+ * @param {unknown} node
+ * @param {string} label
+ */
+function markPreFocusable(node, label) {
+  if (!node || typeof node !== 'object') return;
+  const el = /** @type {{ type?: string; tagName?: string; properties?: Record<string, unknown>; children?: unknown[] }} */ (
+    node
+  );
+  if (el.type === 'element' && el.tagName === 'pre') {
+    el.properties = el.properties ?? {};
+    if (el.properties.tabIndex === undefined && el.properties.tabindex === undefined) {
+      el.properties.tabindex = '0';
+    }
+    if (!el.properties.role) {
+      el.properties.role = 'region';
+    }
+    if (!el.properties['aria-label'] && !el.properties.ariaLabel) {
+      el.properties['aria-label'] = label;
+    }
+  }
+  if (Array.isArray(el.children)) {
+    for (const child of el.children) {
+      markPreFocusable(child, label);
+    }
+  }
+}
+
+/** Expressive Code plugin ensuring every rendered code block is a focusable region. */
+const focusableCodeBlocksPlugin = {
+  name: 'focusable-code-blocks',
+  hooks: {
+    postprocessRenderedBlock(
+      /** @type {{ codeBlock?: { meta?: string; language?: string }; renderData?: { blockAst?: unknown } }} */ context,
+    ) {
+      const codeBlock = context?.codeBlock;
+      const metaTitle =
+        typeof codeBlock?.meta === 'string'
+          ? /title="([^"]+)"/.exec(codeBlock.meta)?.[1]
+          : undefined;
+      const language =
+        typeof codeBlock?.language === 'string' && codeBlock.language.trim()
+          ? codeBlock.language.trim()
+          : '';
+      const label = metaTitle
+        ? `${metaTitle} code block`
+        : language
+          ? `${language} code block`
+          : 'Code block';
+      markPreFocusable(context?.renderData?.blockAst, label);
+    },
+  },
+};
+
 // https://astro.build/config
 export default defineConfig({
   site: 'https://mcp-tool-shop-org.github.io',
@@ -226,6 +282,14 @@ export default defineConfig({
           ],
         },
       ],
+      components: {
+        Search: './src/components/Search.astro',
+        MarkdownContent: './src/components/MarkdownContent.astro',
+        MobileMenuToggle: './src/components/MobileMenuToggle.astro',
+      },
+      expressiveCode: {
+        plugins: [focusableCodeBlocksPlugin],
+      },
       customCss: ['./src/styles/starlight-custom.css'],
       // Keep Starlight's default 404 route enabled so GitHub Pages serves
       // site/dist/404.html instead of a bare host error page.

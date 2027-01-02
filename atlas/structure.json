@@ -49021,6 +49021,40 @@
           "path": "scripts/mixed-game-viability-proof.tsconfig.json"
         },
         {
+          "hash": "63d981283e24ee0e624e88bfa178e0985ea6324054ec2fb6e09923e4508fd4c4",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 6,
+              "names": [
+                {
+                  "name": "describe"
+                },
+                {
+                  "name": "expect"
+                },
+                {
+                  "name": "it"
+                }
+              ],
+              "purl": "pkg:npm/vitest",
+              "specifier": "vitest",
+              "typeOnly": false
+            }
+          ],
+          "names": [
+            "site/astro.config.mjs"
+          ],
+          "packages": [
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/vitest"
+            }
+          ],
+          "path": "scripts/site-a11y.test.ts",
+          "testFramework": "vitest"
+        },
+        {
           "entry": "fail",
           "entryRule": 1,
           "failurePaths": [
@@ -50419,7 +50453,7 @@
       "externals": 0,
       "files": [
         {
-          "hash": "eec56a418cdf4877bc5d2c301d3f2a71cf1d3be5a07c28eb5873896f0536a2ef",
+          "hash": "e31bd2981604a2d502531ff91fb4716b6844ba99cf8487701639b171676fa3f2",
           "importNames": [
             {
               "form": "import",
@@ -50530,6 +50564,75 @@
           "hash": "10a1991fd6cecbf86db846888b061314ca4a303d56b7047d399231faefe11b32",
           "path": "site/scripts/verify-site.mjs",
           "sequences": []
+        },
+        {
+          "hash": "7fda2defad776033d7cfa67530b1fe19c8605e341a3dcc853ce6c31b52b6be0e",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 2,
+              "names": [],
+              "purl": "pkg:npm/%40astrojs/starlight",
+              "sideEffect": true,
+              "specifier": "@astrojs/starlight/style/markdown.css",
+              "typeOnly": false
+            }
+          ],
+          "packages": [
+            {
+              "manifest": "site/package.json",
+              "purl": "pkg:npm/%40astrojs/starlight"
+            }
+          ],
+          "path": "site/src/components/MarkdownContent.astro"
+        },
+        {
+          "hash": "db8b27b81bc59639b3ccf7926c1aa95d28c218fb38f8d872c2a0fdbb6d47097b",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 2,
+              "names": [
+                {
+                  "name": "Icon"
+                }
+              ],
+              "purl": "pkg:npm/%40astrojs/starlight",
+              "specifier": "@astrojs/starlight/components",
+              "typeOnly": false
+            }
+          ],
+          "packages": [
+            {
+              "manifest": "site/package.json",
+              "purl": "pkg:npm/%40astrojs/starlight"
+            }
+          ],
+          "path": "site/src/components/MobileMenuToggle.astro"
+        },
+        {
+          "hash": "21be69c8c548dbdd2983bee885b32b2910ead7ea8c3190ff41fa78f6a422944f",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 2,
+              "names": [
+                {
+                  "name": "Icon"
+                }
+              ],
+              "purl": "pkg:npm/%40astrojs/starlight",
+              "specifier": "@astrojs/starlight/components",
+              "typeOnly": false
+            }
+          ],
+          "packages": [
+            {
+              "manifest": "site/package.json",
+              "purl": "pkg:npm/%40astrojs/starlight"
+            }
+          ],
+          "path": "site/src/components/Search.astro"
         },
         {
           "constantOnly": true,
@@ -50869,7 +50972,7 @@
           "path": "site/src/content/docs/handbook/index.md"
         },
         {
-          "hash": "15e7986764ca1d983e47b808996cd1398ec67f92eb7611360e0cdb10978836f6",
+          "hash": "b31e1322f0464a60949750747912bbfedb8609014ddb2a5864a0df7093c81479",
           "importNames": [
             {
               "form": "import",
@@ -50938,11 +51041,11 @@
           "path": "site/src/site-config.ts"
         },
         {
-          "hash": "29ee8df91833e694bdba973126b34a6177de4cf01dab6d9ef7d3126e8e2b67fb",
+          "hash": "6c886cac67b3e76f1035c212150712bb7f8d95cd09931487120b69d3b0e5d15e",
           "path": "site/src/styles/global.css"
         },
         {
-          "hash": "75135c875251a196239fbb2f4bf7a6cfbe9448f6b099093d784c2a73a1456883",
+          "hash": "e4d5f662de5ca5a4cb2bbdd2bcdb33fa375e05f7036678eb01f54164db6f6833",
           "path": "site/src/styles/starlight-custom.css"
         },
         {
@@ -68780,7 +68883,7 @@
         {
           "boundary": "scripts",
           "depth": 0,
-          "files": 5
+          "files": 6
         },
         {
           "boundary": "sidecar",
@@ -68790,7 +68893,7 @@
         {
           "boundary": "site",
           "depth": 0,
-          "files": 6
+          "files": 9
         },
         {
           "boundary": "soundpack-core",
@@ -70090,13 +70193,6 @@
           "via": "vitest vitest.config.ts"
         },
         {
-          "job": "build-and-test",
-          "matched": true,
-          "path": "packages/starter-ronin/src/perception.test.ts",
-          "runKind": "executes",
-          "via": "vitest vitest.config.ts"
-        },
-        {
           "directory": true,
           "job": "build-and-test",
           "matched": true,
@@ -70255,6 +70351,13 @@
         },
         {
           "job": "build-and-test",
+          "matched": true,
+          "path": "scripts/site-a11y.test.ts",
+          "runKind": "executes",
+          "via": "vitest vitest.config.ts"
+        },
+        {
+          "job": "build-and-test",
           "path": "scripts/verify-isolated-consumer.mjs",
           "runKind": "executes"
         },
@@ -70309,7 +70412,7 @@
           "via": "eslint eslint.config.js"
         }
       ],
-      "runsCount": 490,
+      "runsCount": 491,
       "runsCut": true,
       "secrets": [],
       "sends": {
@@ -70333,7 +70436,7 @@
         },
         {
           "config": "vitest.config.ts",
-          "files": 443,
+          "files": 444,
           "job": "build-and-test",
           "runner": "vitest",
           "step": "13",
@@ -70344,7 +70447,7 @@
         {
           "config": "vitest.config.ts",
           "coverage": true,
-          "files": 443,
+          "files": 444,
           "job": "build-and-test",
           "junit": true,
           "runner": "vitest",
@@ -70642,7 +70745,7 @@
         {
           "boundary": "site",
           "depth": 0,
-          "files": 6
+          "files": 9
         }
       ],
       "readers": [],
@@ -71042,7 +71145,7 @@
         {
           "boundary": "scripts",
           "depth": 0,
-          "files": 5
+          "files": 6
         },
         {
           "boundary": "sidecar",
@@ -71052,7 +71155,7 @@
         {
           "boundary": "site",
           "depth": 0,
-          "files": 6
+          "files": 9
         },
         {
           "boundary": "soundpack-core",
@@ -72355,13 +72458,6 @@
           "via": "vitest vitest.config.ts"
         },
         {
-          "job": "npm",
-          "matched": true,
-          "path": "packages/starter-ronin/src/perception.test.ts",
-          "runKind": "executes",
-          "via": "vitest vitest.config.ts"
-        },
-        {
           "directory": true,
           "job": "npm",
           "matched": true,
@@ -72520,6 +72616,13 @@
         },
         {
           "job": "npm",
+          "matched": true,
+          "path": "scripts/site-a11y.test.ts",
+          "runKind": "executes",
+          "via": "vitest vitest.config.ts"
+        },
+        {
+          "job": "npm",
           "path": "scripts/topo-publish-order.mjs",
           "runKind": "executes"
         },
@@ -72579,7 +72682,7 @@
           "via": "eslint eslint.config.js"
         }
       ],
-      "runsCount": 490,
+      "runsCount": 491,
       "runsCut": true,
       "secrets": [
         "GITHUB_TOKEN"
@@ -72598,7 +72701,7 @@
       "tests": [
         {
           "config": "vitest.config.ts",
-          "files": 443,
+          "files": 444,
           "job": "npm",
           "runner": "vitest",
           "step": "8",
@@ -74103,8 +74206,8 @@
   ],
   "engine": "1.28.0",
   "generatedFrom": {
-    "commit": "f05fb348f2e4304cc76c664ff4c5b0e3912bc0a0",
-    "tracked": 1504
+    "commit": "89f74974ca94cb2f6520de84d4bae0c50789ea36",
+    "tracked": 1508
   },
   "landings": [
     {
@@ -77918,6 +78021,30 @@
     {
       "readers": [
         {
+          "by": "scripts/site-a11y.test.ts",
+          "call": "existsSync",
+          "confidence": "ast",
+          "fromTests": true
+        },
+        {
+          "by": "scripts/site-a11y.test.ts",
+          "call": "readFileSync",
+          "confidence": "ast",
+          "fromTests": true
+        },
+        {
+          "by": "scripts/site-a11y.test.ts",
+          "call": "readdirSync",
+          "confidence": "ast",
+          "fromTests": true
+        }
+      ],
+      "target": "site",
+      "writers": []
+    },
+    {
+      "readers": [
+        {
           "by": "scripts/gates.test.ts",
           "call": "literal",
           "confidence": "ast",
@@ -80481,7 +80608,7 @@
   ],
   "submodules": [],
   "symlinks": [],
-  "testFiles": 446,
+  "testFiles": 447,
   "unassigned": [],
   "workspaces": [
     "packages/asset-registry",
